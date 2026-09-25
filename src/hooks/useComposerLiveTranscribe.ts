@@ -18,11 +18,12 @@ const CHUNK_DURATION_MS = Platform.OS === 'ios' ? 240 : 300;
 const SOCKET_TIMEOUT_MS = 8000;
 const READY_TIMEOUT_MS = 1800;
 const FINAL_FLUSH_MS = 320;
-// The server re-transcribes the last utterance with Gemini on stop (~2s).
-const REFINED_FINAL_WAIT_MS = 4500;
 const PING_INTERVAL_MS = 15000;
 const MIN_PCM_BYTES = 320;
 const MIN_AAC_BYTES = 64;
+// After "stop" the server re-transcribes the last sentence with Gemini
+// (~2s); wait this long for that corrected final before closing.
+const REFINED_FINAL_WAIT_MS = 4500;
 
 type ActiveTranscription = {
   token: object;
@@ -32,10 +33,10 @@ type ActiveTranscription = {
 let activeTranscription: ActiveTranscription | null = null;
 
 type TranscribeHandlers = {
-  onFinal?: (text: string) => void;
+  // refined: the text was checked by the server's Gemini pass and marks the
+  // end of a spoken sentence.
+  onFinal?: (text: string, meta?: { refined: boolean }) => void;
   onInterim?: (text: string) => void;
-  /** true while the server re-checks an utterance with Gemini, false after. */
-  onRefining?: (active: boolean) => void;
   // Agora owns the audio session during calls; do not reconfigure it.
   preserveAudioSession?: boolean;
   captureEnabled?: boolean;
@@ -311,7 +312,6 @@ const readFileSlice = async (uri: string, position: number, length: number) => {
 export default function useComposerLiveTranscribe({
   onFinal,
   onInterim,
-  onRefining,
   preserveAudioSession = false,
   captureEnabled = true,
 }: TranscribeHandlers = {}) {
@@ -332,13 +332,12 @@ export default function useComposerLiveTranscribe({
   const lastPartialRef = useRef('');
   const lastFinalRef = useRef('');
   const ownerTokenRef = useRef<object | null>(null);
-  const onRefiningRef = useRef(onRefining);
-  const refineEnabledRef = useRef(false);
+  // Server reports whether it re-checks each sentence with Gemini.
+  const refineRef = useRef(false);
   const finalWaiterRef = useRef<(() => void) | null>(null);
 
   onFinalRef.current = onFinal;
   onInterimRef.current = onInterim;
-  onRefiningRef.current = onRefining;
 
   const clearPing = useCallback(() => {
     if (pingTimerRef.current) {
@@ -457,7 +456,7 @@ export default function useComposerLiveTranscribe({
         return;
       }
       if (payload?.type === 'ready') {
-        refineEnabledRef.current = payload.refine === true;
+        refineRef.current = payload.refine === true;
         readyResolverRef.current?.();
         readyResolverRef.current = null;
         return;
@@ -467,14 +466,11 @@ export default function useComposerLiveTranscribe({
         setListening(false);
         return;
       }
-      if (payload?.type === 'status' && payload.message === 'refining') {
-        if (!ignoreResultsRef.current) onRefiningRef.current?.(true);
-        return;
-      }
-      if (payload?.type === 'final') {
-        onRefiningRef.current?.(false);
-        finalWaiterRef.current?.();
+      if (payload?.type === 'final' && payload.done) {
+        const waiter = finalWaiterRef.current;
         finalWaiterRef.current = null;
+        // Resolve after this final has been delivered below.
+        if (waiter) setTimeout(waiter, 0);
       }
       if (ignoreResultsRef.current) return;
 
@@ -484,7 +480,7 @@ export default function useComposerLiveTranscribe({
         if (isSameSpeechText(finalText, lastFinalRef.current)) return;
         lastFinalRef.current = finalText;
         lastPartialRef.current = '';
-        onFinalRef.current?.(finalText);
+        onFinalRef.current?.(finalText, { refined: refineRef.current });
       };
 
       if (payload?.type === 'partial') {
@@ -499,6 +495,12 @@ export default function useComposerLiveTranscribe({
       if (payload?.type === 'final' || payload?.type === 'utterance-end') {
         if (payload?.type === 'final' && !isTerminalSpeechResult(payload))
           return;
+        // Gemini heard no speech, or the draft was a stale tail: the rough
+        // live text must not be used instead.
+        if (payload?.empty || (refineRef.current && !payload.text)) {
+          lastPartialRef.current = '';
+          return;
+        }
         emitFinal(payload.text || lastPartialRef.current);
       }
     },
@@ -522,7 +524,7 @@ export default function useComposerLiveTranscribe({
       const started = sendJson({
         type: 'start',
         language,
-        // Lets the server pick the live-preview model when language is auto.
+        // Which language the Gemini pass should expect first in Auto mode.
         hint: settings.language === 'bn' ? 'bn' : 'en',
         mimeType: pcm ? 'audio/l16' : 'audio/aac',
         encoding: pcm ? 'linear16' : '',
@@ -684,6 +686,16 @@ export default function useComposerLiveTranscribe({
         ownerTokenRef.current = null;
       }
       if (opts?.discard) ignoreResultsRef.current = true;
+      // Armed before the mic stops so a quick last final is not missed.
+      const lastFinal =
+        refineRef.current &&
+        !opts?.discard &&
+        wantListenRef.current &&
+        wsRef.current?.readyState === WebSocket.OPEN
+          ? new Promise<void>(resolve => {
+              finalWaiterRef.current = resolve;
+            })
+          : null;
       wantListenRef.current = false;
       const pendingLoop = loopPromiseRef.current;
       if (pendingLoop) {
@@ -714,20 +726,15 @@ export default function useComposerLiveTranscribe({
         }
       }
       if (wsRef.current?.readyState === WebSocket.OPEN) {
-        const finalArrived = new Promise<void>(resolve => {
-          finalWaiterRef.current = resolve;
-        });
-        sendJson({ type: 'stop' });
-        // With Gemini refinement the last final arrives ~2s after stop; wait
-        // for it (or a timeout) instead of cutting the transcript off.
-        await Promise.race([
-          opts?.discard || !refineEnabledRef.current
-            ? sleep(FINAL_FLUSH_MS)
-            : finalArrived,
-          sleep(REFINED_FINAL_WAIT_MS),
-        ]);
-        finalWaiterRef.current = null;
+        if (lastFinal) {
+          sendJson({ type: 'stop' });
+          await Promise.race([lastFinal, sleep(REFINED_FINAL_WAIT_MS)]);
+        } else {
+          sendJson({ type: 'stop' });
+          await sleep(FINAL_FLUSH_MS);
+        }
       }
+      finalWaiterRef.current = null;
       closeSocket();
       setListening(false);
       if (!preserveAudioSession) {
@@ -758,6 +765,7 @@ export default function useComposerLiveTranscribe({
         await previous.stop({ discard: true });
       }
       ignoreResultsRef.current = false;
+      refineRef.current = false;
       lastPartialRef.current = '';
       lastFinalRef.current = '';
       const granted = await requestChatMicPermission();
@@ -789,6 +797,8 @@ export default function useComposerLiveTranscribe({
         ws.onclose = () => {
           wsRef.current = null;
           wantListenRef.current = false;
+          finalWaiterRef.current?.();
+          finalWaiterRef.current = null;
         };
 
         wantListenRef.current = true;
