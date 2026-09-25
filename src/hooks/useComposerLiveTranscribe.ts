@@ -18,6 +18,8 @@ const CHUNK_DURATION_MS = Platform.OS === 'ios' ? 240 : 300;
 const SOCKET_TIMEOUT_MS = 8000;
 const READY_TIMEOUT_MS = 1800;
 const FINAL_FLUSH_MS = 320;
+// The server re-transcribes the last utterance with Gemini on stop (~2s).
+const REFINED_FINAL_WAIT_MS = 4500;
 const PING_INTERVAL_MS = 15000;
 const MIN_PCM_BYTES = 320;
 const MIN_AAC_BYTES = 64;
@@ -32,6 +34,8 @@ let activeTranscription: ActiveTranscription | null = null;
 type TranscribeHandlers = {
   onFinal?: (text: string) => void;
   onInterim?: (text: string) => void;
+  /** Called when the server starts its accurate (Gemini) pass on an utterance. */
+  onRefining?: () => void;
   // Agora owns the audio session during calls; do not reconfigure it.
   preserveAudioSession?: boolean;
   captureEnabled?: boolean;
@@ -307,6 +311,7 @@ const readFileSlice = async (uri: string, position: number, length: number) => {
 export default function useComposerLiveTranscribe({
   onFinal,
   onInterim,
+  onRefining,
   preserveAudioSession = false,
   captureEnabled = true,
 }: TranscribeHandlers = {}) {
@@ -327,9 +332,13 @@ export default function useComposerLiveTranscribe({
   const lastPartialRef = useRef('');
   const lastFinalRef = useRef('');
   const ownerTokenRef = useRef<object | null>(null);
+  const onRefiningRef = useRef(onRefining);
+  const refineEnabledRef = useRef(false);
+  const finalWaiterRef = useRef<(() => void) | null>(null);
 
   onFinalRef.current = onFinal;
   onInterimRef.current = onInterim;
+  onRefiningRef.current = onRefining;
 
   const clearPing = useCallback(() => {
     if (pingTimerRef.current) {
@@ -448,6 +457,7 @@ export default function useComposerLiveTranscribe({
         return;
       }
       if (payload?.type === 'ready') {
+        refineEnabledRef.current = payload.refine === true;
         readyResolverRef.current?.();
         readyResolverRef.current = null;
         return;
@@ -456,6 +466,14 @@ export default function useComposerLiveTranscribe({
         wantListenRef.current = false;
         setListening(false);
         return;
+      }
+      if (payload?.type === 'status' && payload.message === 'refining') {
+        if (!ignoreResultsRef.current) onRefiningRef.current?.();
+        return;
+      }
+      if (payload?.type === 'final') {
+        finalWaiterRef.current?.();
+        finalWaiterRef.current = null;
       }
       if (ignoreResultsRef.current) return;
 
@@ -503,6 +521,8 @@ export default function useComposerLiveTranscribe({
       const started = sendJson({
         type: 'start',
         language,
+        // Lets the server pick the live-preview model when language is auto.
+        hint: settings.language === 'bn' ? 'bn' : 'en',
         mimeType: pcm ? 'audio/l16' : 'audio/aac',
         encoding: pcm ? 'linear16' : '',
         sampleRate: TARGET_SAMPLE_RATE,
@@ -513,7 +533,7 @@ export default function useComposerLiveTranscribe({
       waitForReady();
       return true;
     },
-    [sendJson, waitForReady],
+    [sendJson, settings.language, waitForReady],
   );
 
   const sendRecordedUri = useCallback(
@@ -693,8 +713,19 @@ export default function useComposerLiveTranscribe({
         }
       }
       if (wsRef.current?.readyState === WebSocket.OPEN) {
+        const finalArrived = new Promise<void>(resolve => {
+          finalWaiterRef.current = resolve;
+        });
         sendJson({ type: 'stop' });
-        await sleep(FINAL_FLUSH_MS);
+        // With Gemini refinement the last final arrives ~2s after stop; wait
+        // for it (or a timeout) instead of cutting the transcript off.
+        await Promise.race([
+          opts?.discard || !refineEnabledRef.current
+            ? sleep(FINAL_FLUSH_MS)
+            : finalArrived,
+          sleep(REFINED_FINAL_WAIT_MS),
+        ]);
+        finalWaiterRef.current = null;
       }
       closeSocket();
       setListening(false);

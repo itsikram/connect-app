@@ -128,7 +128,8 @@ export const useLudoAudio = () => {
         if (existing) {
           const status = await existing.getStatusAsync();
           if (status.isLoaded) {
-            await existing.replayAsync();
+            await existing.setPositionAsync(0);
+            await existing.playAsync();
             return;
           }
         }

@@ -1,4 +1,4 @@
-import { HOME_COLUMN_LENGTH, PATHS } from './constants';
+import { PATHS } from './constants';
 import type { Piece, Player, Position } from './types';
 
 export const getBoardSeatIndex = (playerIndex: number, playerCount: number) =>
@@ -53,11 +53,6 @@ export const applyPieceLifecycle = (
   piece.isHome = safeSteps === 0;
   piece.isInPlay = safeSteps > 0 && safeSteps < maxStepsValue;
   return piece;
-};
-
-export const isHomeColumnSteps = (steps: number, maxStepsValue: number) => {
-  const homeStart = maxStepsValue - (HOME_COLUMN_LENGTH - 1);
-  return steps >= homeStart && steps <= maxStepsValue;
 };
 
 export const generateGameId = () =>

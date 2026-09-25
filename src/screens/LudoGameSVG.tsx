@@ -52,6 +52,7 @@ import {
 import {
   applyPieceLifecycle,
   clonePlayers,
+  countOccupiedLobbySeats,
   generateGameId,
   getBoardSeatIndex,
   getRenderPlayerOrder,
@@ -153,6 +154,9 @@ const LudoGameSVG = () => {
   const gameIdRef = useRef(gameId);
   const onlineModeRef = useRef(onlineMode);
   const latestSnapshotVersionRef = useRef(0);
+  const waitingForPlayersRef = useRef(false);
+  const awaitingHostAfterMoveRef = useRef(false);
+  const moveEpochRef = useRef(0);
   const lastRollTimeRef = useRef(0);
   const lastLocalDiceRollTimeRef = useRef(0);
   const isRollingRef = useRef(false);
@@ -183,6 +187,7 @@ const LudoGameSVG = () => {
   useEffect(() => { playWithComputerRef.current = playWithComputer; }, [playWithComputer]);
   useEffect(() => { gameIdRef.current = gameId; }, [gameId]);
   useEffect(() => { onlineModeRef.current = onlineMode; }, [onlineMode]);
+  useEffect(() => { waitingForPlayersRef.current = waitingForPlayers; }, [waitingForPlayers]);
 
   const setDiceValueImmediate = useCallback((value: number) => {
     setDiceValue(value);
@@ -249,7 +254,12 @@ const LudoGameSVG = () => {
   }, [selectedPlayerCount, selectedConnects, myProfile]);
 
   useEffect(() => {
-    if (!gameStartedRef.current) {
+    // Online seats come from the host's snapshots; rebuilding them locally
+    // would wipe the lobby when a snapshot changes the player count.
+    const onlineSeatsManaged =
+      onlineModeRef.current &&
+      (myPlayerIndexRef.current !== 0 || waitingForPlayersRef.current);
+    if (!gameStartedRef.current && !onlineSeatsManaged) {
       initializeGame(selectedPlayerCount, selectedConnects);
     }
     // Only rebuild seats when the player count changes. Connect assigns update seats directly.
@@ -318,6 +328,15 @@ const LudoGameSVG = () => {
   }, []);
 
   const advanceTurnForPlayer = useCallback((fromPlayer: number) => {
+    if (onlineModeRef.current && myPlayerIndexRef.current !== 0) {
+      // Only the host decides turn order online; wait for its snapshot.
+      setCanRollDice(false);
+      return;
+    }
+    if (consecutiveSixesRef.current[fromPlayer]) {
+      consecutiveSixesRef.current = { ...consecutiveSixesRef.current, [fromPlayer]: 0 };
+      setConsecutiveSixes(consecutiveSixesRef.current);
+    }
     const nextPlayer = nextActivePlayer(
       fromPlayer,
       selectedPlayerCountRef.current,
@@ -333,7 +352,7 @@ const LudoGameSVG = () => {
     }
     setTimeout(() => {
       if (
-        !onlineModeRef.current &&
+        (!onlineModeRef.current || nextPlayer === myPlayerIndexRef.current) &&
         currentPlayerRef.current === nextPlayer &&
         diceValueRef.current === 0
       ) {
@@ -419,9 +438,10 @@ const LudoGameSVG = () => {
           }),
         ]),
       ),
-    ).start(({ finished }) => {
-      if (!finished) return;
-      setTokenAnimation(null);
+    ).start(() => {
+      // Always finish the move, even if the animation was interrupted;
+      // otherwise isMovingRef stays set and the game stalls.
+      setTokenAnimation((current) => (current?.key === animationKey ? null : current));
       onComplete();
     });
   };
@@ -497,8 +517,14 @@ const LudoGameSVG = () => {
     setDiceValueImmediate(0);
     lastLocalDiceRollTimeRef.current = 0;
     const playerCount = selectedPlayerCountRef.current;
+    const moveEpoch = moveEpochRef.current;
+    if (onlineMode && myPlayerIndexRef.current !== 0) {
+      awaitingHostAfterMoveRef.current = true;
+    }
 
     const finishTurn = (movingPlayerIndex: number, keepTurn: boolean, didCapture: boolean) => {
+      // The board was reset (new game / exit) while this move animated.
+      if (moveEpoch !== moveEpochRef.current) return;
       isMovingRef.current = false;
       isAutoMovingRef.current = false;
       moveTimersRef.current = moveTimersRef.current.filter((t) => t !== moveTimerId);
@@ -512,7 +538,7 @@ const LudoGameSVG = () => {
         if (keepTurn) {
           setTimeout(() => {
             if (
-              !onlineModeRef.current &&
+              (!onlineModeRef.current || movingPlayerIndex === myPlayerIndexRef.current) &&
               currentPlayerRef.current === movingPlayerIndex &&
               diceValueRef.current === 0
             ) {
@@ -537,7 +563,7 @@ const LudoGameSVG = () => {
             }
             setTimeout(() => {
               if (
-                !onlineModeRef.current &&
+                (!onlineModeRef.current || nextPlayer === myPlayerIndexRef.current) &&
                 currentPlayerRef.current === nextPlayer &&
                 diceValueRef.current === 0
               ) {
@@ -669,15 +695,14 @@ const LudoGameSVG = () => {
         });
       }
       animateTokenMovement(movingPlayerIndex, pieceId, newSteps, oldSteps, () => {
-        if (newSteps === maxSteps) {
-          setPlayers((prev) => {
-            const updatedPlayers = clonePlayers(prev);
-            resolveWinnerStateForPlayer(updatedPlayers, movingPlayerIndex);
-            playersRef.current = updatedPlayers;
-            return updatedPlayers;
-          });
-        }
-        const keepTurn = rolledDiceValue === 6 || didCapture;
+        if (moveEpoch !== moveEpochRef.current) return;
+        // Resolve the winner synchronously so the host's next broadcast
+        // already carries winners/gameEnded.
+        const finishedAll =
+          newSteps === maxSteps &&
+          resolveWinnerStateForPlayer(playersRef.current, movingPlayerIndex).didFinish;
+        // A player with every token home has nothing left to move.
+        const keepTurn = !finishedAll && (rolledDiceValue === 6 || didCapture);
         finishTurn(movingPlayerIndex, keepTurn, didCapture);
       });
     }
@@ -912,24 +937,72 @@ const LudoGameSVG = () => {
     }
   }, [gameStarted, gameEnded, waitingForPlayers, diceValue, currentPlayer, isMyTurn]);
 
+  const allSeatsFilled = useCallback((seats: Player[]) => {
+    const max = Math.max(2, Math.min(4, Number(selectedPlayerCountRef.current) || 2));
+    return countOccupiedLobbySeats(seats, max) >= max;
+  }, []);
+
+  // Host only: start the match once every seat has a human or a computer.
+  const startOnlineMatchIfReady = useCallback(() => {
+    if (
+      !onlineModeRef.current ||
+      myPlayerIndexRef.current !== 0 ||
+      !gameIdRef.current ||
+      gameStartedRef.current ||
+      !allSeatsFilled(playersRef.current)
+    ) {
+      return;
+    }
+    setGameStarted(true);
+    gameStartedRef.current = true;
+    setWaitingForPlayers(false);
+    waitingForPlayersRef.current = false;
+    setCurrentPlayerImmediate(0);
+    setDiceValueImmediate(0);
+    setCanRollDice(true);
+    persistAndBroadcastGameState('game_auto_start');
+  }, [allSeatsFilled, persistAndBroadcastGameState, setCurrentPlayerImmediate, setDiceValueImmediate]);
+
   const applyRemoteSnapshot = useCallback((payload: GameSnapshot) => {
     if (!payload || String(payload.gameId) !== String(gameIdRef.current)) return;
     const snapshotVersion = Math.max(
       Number(payload.playersSeq || 0),
       Number(payload.stateVersion || 0),
     );
+    // The server keeps versions strictly increasing, so an equal version is
+    // our own echo (host) or a duplicate we already applied.
     if (
       snapshotVersion > 0 &&
-      snapshotVersion < latestSnapshotVersionRef.current
+      snapshotVersion <= latestSnapshotVersionRef.current
     ) {
       return;
     }
+    // A pre-move dice snapshot must not rewind a move we already sent.
+    if (
+      awaitingHostAfterMoveRef.current &&
+      String(payload.lastActionType || '') === 'dice_roll'
+    ) {
+      return;
+    }
+    awaitingHostAfterMoveRef.current = false;
     if (snapshotVersion > 0) {
       latestSnapshotVersionRef.current = snapshotVersion;
     }
     if (Array.isArray(payload.players)) {
       playersRef.current = payload.players;
       setPlayers(payload.players);
+      const myId = String(myProfile?._id || '');
+      const mySeat = myId
+        ? payload.players.findIndex((p) => String(p?.profileId || '') === myId)
+        : -1;
+      if (mySeat >= 0 && mySeat !== myPlayerIndexRef.current) {
+        myPlayerIndexRef.current = mySeat;
+        setMyPlayerIndex(mySeat);
+      }
+    }
+    if (payload.consecutiveSixes && typeof payload.consecutiveSixes === 'object') {
+      consecutiveSixesRef.current = { ...payload.consecutiveSixes };
+      setConsecutiveSixes(consecutiveSixesRef.current);
     }
     if (typeof payload.currentPlayer === 'number') {
       setCurrentPlayerImmediate(payload.currentPlayer);
@@ -950,6 +1023,7 @@ const LudoGameSVG = () => {
       winnersRef.current = payload.winners;
     }
     if (typeof payload.selectedPlayerCount === 'number') {
+      selectedPlayerCountRef.current = payload.selectedPlayerCount;
       setSelectedPlayerCount(payload.selectedPlayerCount);
     }
     isRollingRef.current = false;
@@ -963,8 +1037,25 @@ const LudoGameSVG = () => {
         payload.currentPlayer === myPlayerIndexRef.current,
       ),
     );
-    setWaitingForPlayers(false);
-  }, [setCurrentPlayerImmediate, setDiceValueImmediate]);
+    const stillInLobby = !payload.gameStarted;
+    setWaitingForPlayers(stillInLobby);
+    waitingForPlayersRef.current = stillInLobby;
+    if (stillInLobby) startOnlineMatchIfReady();
+  }, [myProfile?._id, setCurrentPlayerImmediate, setDiceValueImmediate, startOnlineMatchIfReady]);
+
+  // Host only: finish a turn after a remote player's move.
+  const hostResolveRemoteMove = useCallback((playerIndex: number, rolled: number, didCapture: boolean, toSteps: number) => {
+    const finishedAll =
+      toSteps === maxStepsRef.current &&
+      resolveWinnerStateForPlayer(playersRef.current, playerIndex).didFinish;
+    const keepTurn = !finishedAll && (rolled === 6 || didCapture);
+    setDiceValueImmediate(0);
+    if (keepTurn) {
+      persistAndBroadcastGameState('keep_turn_after_remote_move');
+    } else {
+      advanceTurnForPlayer(playerIndex);
+    }
+  }, [advanceTurnForPlayer, persistAndBroadcastGameState, resolveWinnerStateForPlayer, setDiceValueImmediate]);
 
   useEffect(() => {
     const onPlayers = (payload: GameSnapshot) => applyRemoteSnapshot(payload);
@@ -973,22 +1064,31 @@ const LudoGameSVG = () => {
       const connect = payload?.connect;
       const slotIndex = Number(payload?.slotIndex);
       if (!connect?._id || !Number.isInteger(slotIndex) || slotIndex < 1) return;
-      setPlayers((prev) => {
-        const copy = clonePlayers(prev);
-        if (!copy[slotIndex]) return prev;
-        copy[slotIndex] = {
-          ...copy[slotIndex],
-          name: connect.fullName || copy[slotIndex].name,
-          avatar: connect.profilePic || copy[slotIndex].avatar,
-          cover: connect.coverPic || connect.cover || copy[slotIndex].cover,
-          profileId: String(connect._id),
-          isActive: true,
-          isOffline: false,
-        };
-        playersRef.current = copy;
-        return copy;
-      });
-      emit('ludo:players:get', { gameId: gameIdRef.current });
+      if (myPlayerIndexRef.current !== 0 || gameStartedRef.current) {
+        // Guests get the seat change from the host's next snapshot.
+        emit('ludo:players:get', { gameId: gameIdRef.current });
+        return;
+      }
+      const copy = clonePlayers(playersRef.current);
+      if (!copy[slotIndex]) return;
+      copy[slotIndex] = {
+        ...copy[slotIndex],
+        name: connect.fullName || copy[slotIndex].name,
+        avatar: connect.profilePic || copy[slotIndex].avatar,
+        cover: connect.coverPic || connect.cover || copy[slotIndex].cover,
+        profileId: String(connect._id),
+        isBot: false,
+        isActive: true,
+        isOffline: false,
+      };
+      playersRef.current = copy;
+      setPlayers(copy);
+      setInvitedStatusByConnectId((prev) => ({ ...prev, [String(connect._id)]: 'joined' }));
+      if (allSeatsFilled(copy)) {
+        startOnlineMatchIfReady();
+      } else {
+        persistAndBroadcastGameState('player_accept_join');
+      }
     };
     const onGameRemoved = (payload: any) => {
       if (String(payload?.gameId || '') !== String(gameIdRef.current)) return;
@@ -1006,42 +1106,132 @@ const LudoGameSVG = () => {
         from: payload.from || payload.by,
       });
     };
+    const isHostNow = () => onlineModeRef.current && myPlayerIndexRef.current === 0;
     const onRoll = (payload: any) => {
       if (!onlineModeRef.current || String(payload?.gameId) !== String(gameIdRef.current)) return;
       if (String(payload?.by) === String(myProfile?._id)) return;
-      if (typeof payload?.value === 'number') {
-        setDiceValueImmediate(payload.value);
-        setDiceSpin(payload.value);
-        diceResultVisibleUntilRef.current = Date.now() + DICE_RESULT_DISPLAY_MS;
+      const value = Number(payload?.value);
+      if (!Number.isInteger(value) || value < 1 || value > 6) return;
+      setDiceValueImmediate(value);
+      setDiceSpin(value);
+      diceResultVisibleUntilRef.current = Date.now() + DICE_RESULT_DISPLAY_MS;
+      if (!isHostNow()) return;
+
+      // Host is the turn authority for remote players' rolls.
+      const rollingPlayer =
+        typeof payload?.currentPlayer === 'number' ? payload.currentPlayer : currentPlayerRef.current;
+      const prevSixes = consecutiveSixesRef.current[rollingPlayer] || 0;
+      const sixes = value === 6 ? prevSixes + 1 : 0;
+      consecutiveSixesRef.current = { ...consecutiveSixesRef.current, [rollingPlayer]: sixes };
+      setConsecutiveSixes(consecutiveSixesRef.current);
+      const hitSixLimit = value === 6 && (payload?.reachedSixLimit || sixes >= 3);
+      const noMoves = getPlayablePieces(rollingPlayer, value).length === 0;
+      if (hitSixLimit || noMoves) {
+        setTimeout(() => {
+          if (
+            currentPlayerRef.current === rollingPlayer &&
+            diceValueRef.current === value &&
+            gameIdRef.current === payload.gameId
+          ) {
+            advanceTurnForPlayer(rollingPlayer);
+          }
+        }, DICE_RESULT_DISPLAY_MS);
       }
     };
     const onMove = (payload: any) => {
       if (!onlineModeRef.current || String(payload?.gameId) !== String(gameIdRef.current)) return;
       if (String(payload?.by) === String(myProfile?._id)) return;
       if (typeof payload?.toSteps !== 'number') return;
-      setPlayers((prev) => {
-        const copy = clonePlayers(prev);
-        const pIdx = Number(payload.playerIndex);
-        const pcIdx = Number(payload.pieceIndex);
-        if (copy[pIdx]?.pieces?.[pcIdx]) {
-          copy[pIdx].pieces[pcIdx] = applyPieceLifecycle(
-            { ...copy[pIdx].pieces[pcIdx] },
-            payload.toSteps,
+      const pIdx = Number(payload.playerIndex);
+      const pcIdx = Number(payload.pieceIndex);
+      const captures = Array.isArray(payload.captures) ? payload.captures : [];
+      const copy = clonePlayers(playersRef.current);
+      if (copy[pIdx]?.pieces?.[pcIdx]) {
+        copy[pIdx].pieces[pcIdx] = applyPieceLifecycle(
+          { ...copy[pIdx].pieces[pcIdx] },
+          payload.toSteps,
+          maxStepsRef.current,
+        );
+      }
+      captures.forEach((c: any) => {
+        if (copy[c.playerIndex]?.pieces?.[c.pieceIndex]) {
+          copy[c.playerIndex].pieces[c.pieceIndex] = applyPieceLifecycle(
+            { ...copy[c.playerIndex].pieces[c.pieceIndex] },
+            0,
             maxStepsRef.current,
           );
         }
-        (payload.captures || []).forEach((c: any) => {
-          if (copy[c.playerIndex]?.pieces?.[c.pieceIndex]) {
-            copy[c.playerIndex].pieces[c.pieceIndex] = applyPieceLifecycle(
-              { ...copy[c.playerIndex].pieces[c.pieceIndex] },
-              0,
-              maxStepsRef.current,
-            );
-          }
-        });
-        playersRef.current = copy;
-        return copy;
       });
+      playersRef.current = copy;
+      setPlayers(copy);
+      if (captures.length > 0) playSound('capture');
+      if (isHostNow() && pIdx === currentPlayerRef.current) {
+        hostResolveRemoteMove(pIdx, Number(payload.rolled || 0), captures.length > 0, payload.toSteps);
+      }
+    };
+    const updateSeatPresence = (profileId: string, patch: Partial<Player>) => {
+      const next = playersRef.current.map((p) =>
+        p?.profileId && String(p.profileId) === profileId ? { ...p, ...patch } : p,
+      );
+      playersRef.current = next;
+      setPlayers(next);
+      return next.findIndex((p) => p?.profileId && String(p.profileId) === profileId);
+    };
+    const onPlayerOffline = (payload: any) => {
+      if (String(payload?.gameId || '') !== String(gameIdRef.current)) return;
+      const pid = String(payload?.profileId || '');
+      if (!pid || pid === String(myProfile?._id || '')) return;
+      const seat = updateSeatPresence(pid, { isOffline: true });
+      // Skip a disconnected player's turn so the match keeps moving.
+      if (
+        isHostNow() &&
+        seat >= 0 &&
+        seat === currentPlayerRef.current &&
+        gameStartedRef.current &&
+        !gameEndedRef.current &&
+        !isMovingRef.current
+      ) {
+        advanceTurnForPlayer(seat);
+      } else if (isHostNow()) {
+        persistAndBroadcastGameState('player_offline');
+      }
+    };
+    const onPlayerOnline = (payload: any) => {
+      if (String(payload?.gameId || '') !== String(gameIdRef.current)) return;
+      const pid = String(payload?.profileId || '');
+      if (!pid) return;
+      updateSeatPresence(pid, { isOffline: false, isActive: true });
+      if (isHostNow()) persistAndBroadcastGameState('player_online');
+    };
+    const onPlayerLeft = (payload: any) => {
+      if (String(payload?.gameId || '') !== String(gameIdRef.current)) return;
+      const pid = String(payload?.profileId || '');
+      if (!pid || !isHostNow()) return;
+      const seat = playersRef.current.findIndex((p) => p?.profileId && String(p.profileId) === pid);
+      if (seat <= 0) return;
+      if (!gameStartedRef.current) {
+        // Lobby: free the seat so someone else can be invited.
+        const next = playersRef.current.map((p, i) =>
+          i === seat ? { ...p, profileId: undefined, isActive: false, isOffline: false } : p,
+        );
+        playersRef.current = next;
+        setPlayers(next);
+        persistAndBroadcastGameState('player_left_lobby');
+        return;
+      }
+      // Mid-game: a computer takes over the seat so the match can finish.
+      const next = playersRef.current.map((p, i) =>
+        i === seat
+          ? { ...p, name: `Computer ${i}`, avatar: undefined, cover: undefined, profileId: `bot-${i}`, isBot: true, isActive: true, isOffline: false }
+          : p,
+      );
+      playersRef.current = next;
+      setPlayers(next);
+      if (seat === currentPlayerRef.current && diceValueRef.current > 0 && !isMovingRef.current) {
+        advanceTurnForPlayer(seat);
+      } else {
+        persistAndBroadcastGameState('player_left_replaced_by_bot');
+      }
     };
     const onInvites = (data: any) => {
       const list = data?.invites || [];
@@ -1054,7 +1244,13 @@ const LudoGameSVG = () => {
     on('ludo:invites', onInvites);
     on('ludo:roll', onRoll);
     on('ludo:move', onMove);
+    on('ludo:player:offline', onPlayerOffline);
+    on('ludo:player:online', onPlayerOnline);
+    on('ludo:player:left', onPlayerLeft);
     return () => {
+      off('ludo:player:offline', onPlayerOffline);
+      off('ludo:player:online', onPlayerOnline);
+      off('ludo:player:left', onPlayerLeft);
       off('ludo:players', onPlayers);
       off('ludo:accepted', onAccepted);
       off('ludo:game:removed', onGameRemoved);
@@ -1063,7 +1259,22 @@ const LudoGameSVG = () => {
       off('ludo:roll', onRoll);
       off('ludo:move', onMove);
     };
-  }, [on, off, emit, applyRemoteSnapshot, myProfile?._id, setDiceValueImmediate, setLudoGameActive]);
+  }, [
+    on,
+    off,
+    emit,
+    applyRemoteSnapshot,
+    myProfile?._id,
+    setDiceValueImmediate,
+    setLudoGameActive,
+    allSeatsFilled,
+    startOnlineMatchIfReady,
+    persistAndBroadcastGameState,
+    advanceTurnForPlayer,
+    getPlayablePieces,
+    hostResolveRemoteMove,
+    playSound,
+  ]);
 
   useEffect(() => {
     if (!isConnected || !onlineMode || !gameId) return;
@@ -1340,11 +1551,18 @@ const LudoGameSVG = () => {
       playersRef.current = next;
       return next;
     });
-    setGameStarted(true);
-    gameStartedRef.current = true;
-    setCanRollDice(true);
-    if (onlineMode && myProfile?._id && newOnlineGameId) {
+    const startsAsOnlineLobby = Boolean(onlineMode && myProfile?._id && newOnlineGameId);
+    // Online matches stay in the lobby (not started) until every seat is
+    // filled, so the server can merge late joiners into the seat list.
+    setGameStarted(!startsAsOnlineLobby);
+    gameStartedRef.current = !startsAsOnlineLobby;
+    setCanRollDice(!startsAsOnlineLobby);
+    if (startsAsOnlineLobby && myProfile?._id && newOnlineGameId) {
+      myPlayerIndexRef.current = 0;
+      setMyPlayerIndex(0);
+      latestSnapshotVersionRef.current = 0;
       setWaitingForPlayers(true);
+      waitingForPlayersRef.current = true;
       emit('ludo:join', { gameId: newOnlineGameId });
       selectedConnects.forEach((f, idx) => {
         const slot = invitedSlotByConnectId[String(f._id)] ?? idx + 1;
@@ -1359,7 +1577,10 @@ const LudoGameSVG = () => {
           slotIndex: slot,
         });
       });
-      setTimeout(() => persistAndBroadcastGameState('game_create'), 250);
+      setTimeout(() => {
+        persistAndBroadcastGameState('game_create');
+        startOnlineMatchIfReady();
+      }, 250);
     }
   };
 
@@ -1380,9 +1601,12 @@ const LudoGameSVG = () => {
         setMyPlayerIndex(acceptedSlot);
         myPlayerIndexRef.current = acceptedSlot;
         setShowPlayerSelection(false);
-        setGameStarted(true);
-        gameStartedRef.current = true;
+        // The host's snapshot decides when the match starts.
+        setGameStarted(false);
+        gameStartedRef.current = false;
+        latestSnapshotVersionRef.current = 0;
         setWaitingForPlayers(true);
+        waitingForPlayersRef.current = true;
         consumeLudoInvite();
         emit('ludo:join', { gameId: acceptedGameId });
         emit('ludo:accept', {
@@ -1417,6 +1641,9 @@ const LudoGameSVG = () => {
   }, [pendingLudoInvite, selectedConnects, consumeLudoInvite, emit, myProfile?._id, myProfile?.fullName, myProfile?.profilePic, myProfile?.coverPic]);
 
   const resetLocalGameState = useCallback(() => {
+    moveEpochRef.current += 1;
+    awaitingHostAfterMoveRef.current = false;
+    waitingForPlayersRef.current = false;
     moveTimersRef.current.forEach((timer) => clearTimeout(timer));
     moveTimersRef.current = [];
     if (botTurnTimerRef.current) {
@@ -1515,7 +1742,11 @@ const LudoGameSVG = () => {
     setMyPlayerIndex(Number(payload.slotIndex) || 1);
     myPlayerIndexRef.current = Number(payload.slotIndex) || 1;
     setShowPlayerSelection(false);
+    setGameStarted(false);
+    gameStartedRef.current = false;
+    latestSnapshotVersionRef.current = 0;
     setWaitingForPlayers(true);
+    waitingForPlayersRef.current = true;
     emit('ludo:join', { gameId: payload.gameId });
     emit('ludo:accept', {
       gameId: payload.gameId,
@@ -1592,6 +1823,7 @@ const LudoGameSVG = () => {
     const isAnimating = tokenAnimation?.key === animationKey;
     const canMove =
       isCurrent &&
+      isMyTurn &&
       effectiveDiceForUi > 0 &&
       !isMovingRef.current &&
       !isAutoMovingRef.current &&
@@ -1815,32 +2047,47 @@ const LudoGameSVG = () => {
               <View style={styles.overlay}>
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Waiting for players…</Text>
-                  <Text style={styles.cardBody}>The match starts when everyone joins.</Text>
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={() => {
-                      setPlayers((prev) => {
-                        const copy = clonePlayers(prev);
+                  <Text style={styles.cardBody}>
+                    {myPlayerIndex === 0
+                      ? 'The match starts when everyone joins.'
+                      : 'The host will start the match when every seat is filled.'}
+                  </Text>
+                  {myPlayerIndex === 0 && (
+                    <TouchableOpacity
+                      style={styles.primaryBtn}
+                      onPress={() => {
+                        const copy = clonePlayers(playersRef.current);
                         for (let i = 1; i < copy.length; i++) {
-                          if (!isHumanLudoProfileId(copy[i]?.profileId)) {
+                          if (!copy[i]?.isBot && !isHumanLudoProfileId(copy[i]?.profileId)) {
                             copy[i] = {
                               ...copy[i],
                               name: `Computer ${i}`,
+                              avatar: undefined,
+                              cover: undefined,
                               isBot: true,
+                              isActive: true,
+                              isOffline: false,
                               profileId: `bot-${i}`,
                             };
                           }
                         }
                         playersRef.current = copy;
-                        return copy;
-                      });
-                      setPlayWithComputer(true);
-                      setWaitingForPlayers(false);
-                      setCanRollDice(true);
-                    }}
-                  >
-                    <Text style={styles.primaryBtnText}>Replace with computer</Text>
-                  </TouchableOpacity>
+                        setPlayers(copy);
+                        if (onlineModeRef.current && gameIdRef.current) {
+                          startOnlineMatchIfReady();
+                        } else {
+                          setPlayWithComputer(true);
+                          setWaitingForPlayers(false);
+                          waitingForPlayersRef.current = false;
+                          setGameStarted(true);
+                          gameStartedRef.current = true;
+                          setCanRollDice(true);
+                        }
+                      }}
+                    >
+                      <Text style={styles.primaryBtnText}>Fill empty seats with computer</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             )}
