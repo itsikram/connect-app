@@ -673,6 +673,11 @@ const SingleMessage = () => {
     useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const isCameraReadyRef = useRef<boolean>(false);
+  // Smallest supported still size that keeps enough face detail for the
+  // expression server; full-sensor JPEGs dominate per-frame latency.
+  const [detectionPictureSize, setDetectionPictureSize] = useState<
+    string | undefined
+  >(undefined);
 
   // Live voice transfer state (engine lives in the global LiveVoice overlay)
   const [isLiveVoiceActive, setIsLiveVoiceActive] = useState(false);
@@ -8798,10 +8803,36 @@ const SingleMessage = () => {
             // this screen owns it; the interval already pauses
             // when the app is not focused.
             active={isCameraActive || shouldUseCamera}
+            pictureSize={detectionPictureSize}
             onCameraReady={() => {
               isCameraReadyRef.current = true;
               console.log('[SingleMessage] ✅ Expo camera is ready');
               logDetectionProgress('expo_camera_ready');
+              if (!detectionPictureSize) {
+                cameraRef.current
+                  ?.getAvailablePictureSizesAsync()
+                  .then(sizes => {
+                    const candidates = sizes
+                      .map(size => {
+                        const [width, height] = size.split('x').map(Number);
+                        return { size, short: Math.min(width, height) };
+                      })
+                      .filter(item => Number.isFinite(item.short))
+                      .sort((a, b) => a.short - b.short);
+                    const chosen =
+                      candidates.find(item => item.short >= 480) ||
+                      candidates[candidates.length - 1];
+                    if (chosen) {
+                      setDetectionPictureSize(chosen.size);
+                    }
+                  })
+                  .catch(error => {
+                    console.warn(
+                      '[SingleMessage] Could not read camera picture sizes:',
+                      error,
+                    );
+                  });
+              }
             }}
             onMountError={error => {
               isCameraReadyRef.current = false;
