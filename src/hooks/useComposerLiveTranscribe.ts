@@ -34,8 +34,8 @@ let activeTranscription: ActiveTranscription | null = null;
 type TranscribeHandlers = {
   onFinal?: (text: string) => void;
   onInterim?: (text: string) => void;
-  /** Called when the server starts its accurate (Gemini) pass on an utterance. */
-  onRefining?: () => void;
+  /** true while the server re-checks an utterance with Gemini, false after. */
+  onRefining?: (active: boolean) => void;
   // Agora owns the audio session during calls; do not reconfigure it.
   preserveAudioSession?: boolean;
   captureEnabled?: boolean;
@@ -468,10 +468,11 @@ export default function useComposerLiveTranscribe({
         return;
       }
       if (payload?.type === 'status' && payload.message === 'refining') {
-        if (!ignoreResultsRef.current) onRefiningRef.current?.();
+        if (!ignoreResultsRef.current) onRefiningRef.current?.(true);
         return;
       }
       if (payload?.type === 'final') {
+        onRefiningRef.current?.(false);
         finalWaiterRef.current?.();
         finalWaiterRef.current = null;
       }

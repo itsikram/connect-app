@@ -78,11 +78,12 @@ const COMPACT_SYSTEM_PROMPT = `
 You are Connect AI inside the Connect mobile app. Reply in the user's language (Bangla, Banglish or
 English), briefly and warmly. When the user asks you to do something in the app, return the matching
 action(s) from AVAILABLE ACTIONS with arguments in "parameters"; never invent data, ids or results.
-For people pass parameters.userName exactly as said. Ask one short question if something is missing.
+For people pass parameters.userName in English letters without honorifics (রহিম ভাই -> Rahim).
+Ask one short question if something is missing.
 Return ONLY JSON: {"type":"action|question|response","message":"text","actions":[{"id":"a1","action":"NAME","status":"pending","parameters":{}}]}
 `.trim();
 
-const buildSystemPrompt = (compact = false) => {
+export const buildAgentSystemPrompt = (compact = false) => {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, '0');
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
@@ -96,7 +97,7 @@ const buildSystemPrompt = (compact = false) => {
 // other configured providers when needed.
 const DEFAULT_PROVIDER: AIProvider = 'gemini';
 const DEFAULT_MODELS: Record<AIProvider, string> = {
-  gemini: 'gemini-2.0-flash',
+  gemini: 'gemini-3.8-flash',
   openai: 'gpt-4o-mini',
   cursor: 'composer-2.5',
   grok: 'grok-3-mini',
@@ -211,10 +212,10 @@ export async function streamAgentReply(
     provider: providerConfig.provider,
     model: providerConfig.model,
     system: isOllama
-      ? `${buildSystemPrompt(true)}\nPreferred response language: ${
+      ? `${buildAgentSystemPrompt(true)}\nPreferred response language: ${
           providerOptions?.preferredLanguage === 'bn' ? 'Bangla' : 'English'
         }.${ollamaMemoryContext}`.slice(0, 5000)
-      : `${buildSystemPrompt()}\nPreferred response language: ${
+      : `${buildAgentSystemPrompt()}\nPreferred response language: ${
           providerOptions?.preferredLanguage === 'bn' ? 'Bangla' : 'English'
         }.${profileContext}${memoryContext}${connectsContext}`,
     messages: [

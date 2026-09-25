@@ -80,7 +80,7 @@ const welcome = (): AgentMessage => ({
 });
 const AI_PROVIDER_STORAGE_KEY = '@connect/ai-provider';
 const VOICE_INACTIVITY_TIMEOUT_MS = 60_000;
-const VOICE_AUTO_SEND_DELAY_MS = 650;
+const VOICE_AUTO_SEND_DELAY_MS = 300;
 const providerLabels: Record<AIProvider, string> = {
   gemini: 'Gemini',
   openai: 'OpenAI',
@@ -98,6 +98,19 @@ const normalizeConnectName = (value: unknown) =>
     .replace(/[^a-z0-9\u0980-\u09FF]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+// Spoken names often carry a relation/honorific ("রহিম ভাই", "Rina apu").
+const HONORIFICS = new Set([
+  'ভাই', 'ভাইয়া', 'ভাইয়া', 'ভাইজান', 'আপা', 'আপু', 'দা', 'দাদা', 'দিদি',
+  'সাহেব', 'স্যার', 'ম্যাডাম', 'মামা', 'চাচা', 'খালা',
+  'bhai', 'vai', 'bhaiya', 'vaiya', 'apa', 'apu', 'da', 'dada', 'didi',
+  'saheb', 'sir', 'madam', 'mama', 'chacha', 'khala',
+]);
+const stripHonorifics = (value: string) => {
+  const words = value.split(' ').filter(Boolean);
+  const kept = words.filter(word => !HONORIFICS.has(word));
+  return (kept.length ? kept : words).join(' ');
+};
 
 const levenshteinDistance = (left: string, right: string) => {
   if (left === right) return 0;
@@ -618,8 +631,10 @@ const AIAgentModal: React.FC<Props> = ({
         (profile as Record<string, unknown> | null)?._id || '',
       );
       if (!profileId) return null;
-      const normalizedQuery = normalizeConnectName(
-        query.normalize('NFC').replace(/\u200c|\u200d/g, ''),
+      const normalizedQuery = stripHonorifics(
+        normalizeConnectName(
+          query.normalize('NFC').replace(/\u200c|\u200d/g, ''),
+        ),
       );
       const searchQueries = Array.from(
         new Set(
@@ -1255,7 +1270,7 @@ const AIAgentModal: React.FC<Props> = ({
         sendRef.current(voiceInputBaseRef.current || next);
       }, VOICE_AUTO_SEND_DELAY_MS);
     },
-    onRefining: () => setVoiceRefining(true),
+    onRefining: active => setVoiceRefining(active),
     onInterim: text => {
       const next = mergeTranscriptText(voiceInputBaseRef.current, text);
       setInput(next);
