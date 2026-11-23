@@ -74,6 +74,9 @@ const Home = () => {
   const loadLockRef = useRef(false);
   const refreshInFlightRef = useRef(false);
   const hasFocusedOnceRef = useRef(false);
+  // Bumped by every refresh; a "load more" started before it is dropped so it
+  // can't append a later page onto the fresh page 1.
+  const feedGenRef = useRef(0);
 
   const uniquePosts = useMemo(() => dedupePosts(posts), [posts]);
 
@@ -83,6 +86,7 @@ const Home = () => {
       return;
     }
     refreshInFlightRef.current = true;
+    feedGenRef.current += 1;
     try {
       setError(null);
       const previousCachedPosts = (await CacheManager.getCachedPosts()) || [];
@@ -134,6 +138,7 @@ const Home = () => {
     if (!hasMore || loadLockRef.current) return;
 
     const nextPage = page + 1;
+    const gen = feedGenRef.current;
     loadLockRef.current = true;
     setLoadingMore(true);
 
@@ -141,6 +146,7 @@ const Home = () => {
       const nfRes = await api.get('/feed/posts', {
         params: { page: nextPage },
       });
+      if (gen !== feedGenRef.current) return;
       if (nfRes.status === 200) {
         const newPosts = Array.isArray(nfRes.data.posts)
           ? nfRes.data.posts

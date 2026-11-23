@@ -5,6 +5,7 @@ import axios, {
   AxiosRequestConfig,
 } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { DeviceEventEmitter } from 'react-native';
 import config, { API_ENDPOINTS } from './config';
 import {
   canFailover,
@@ -116,6 +117,14 @@ export const getAuthToken = getCachedToken;
 export const clearTokenCache = () => {
   cachedToken = null;
   tokenCacheTime = 0;
+};
+
+// Emitted once when the server rejects the stored token; AuthContext then
+// logs out so the user lands on Login instead of a shell where nothing loads.
+export const SESSION_EXPIRED_EVENT = 'auth:sessionExpired';
+let sessionExpiredNotified = false;
+export const resetSessionExpiredNotice = () => {
+  sessionExpiredNotified = false;
 };
 
 const API_TIMEOUT = config.API_TIMEOUT;
@@ -242,11 +251,19 @@ api.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        // Clear token cache and stored auth data
-        clearTokenCache();
-        await AsyncStorage.multiRemove(['authToken', 'user']);
-        // You can redirect to login screen here if needed
-        console.log('Session expired, please login again');
+        // Only a request that carried the stored token proves the session is
+        // dead; a late 401 for an older token must not end a newer session.
+        const sentToken = (originalRequest.headers as any)?.Authorization;
+        if (sentToken && sentToken === (await AsyncStorage.getItem('authToken'))) {
+          // Clear token cache and stored auth data
+          clearTokenCache();
+          await AsyncStorage.multiRemove(['authToken', 'user']);
+          console.log('Session expired, please login again');
+          if (!sessionExpiredNotified) {
+            sessionExpiredNotified = true;
+            DeviceEventEmitter.emit(SESSION_EXPIRED_EVENT);
+          }
+        }
       } catch (storageError) {
         console.error('Error clearing auth data:', storageError);
       }

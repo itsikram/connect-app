@@ -375,7 +375,8 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     };
 
     const handleOld = (data: any[]) => {
-      const reversedData = data.reverse();
+      // Copy first: every mounted header gets this same array from the socket.
+      const reversedData = Array.isArray(data) ? [...data].reverse() : [];
       setNotifications(reversedData);
       setLudoInvites(
         reversedData

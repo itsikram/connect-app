@@ -88,7 +88,7 @@ import MyProfile from './src/screens/MyProfile';
 import Connects from './src/screens/Connects';
 // Redux Provider and store
 import { Provider, useSelector, useDispatch } from 'react-redux';
-import store, { RootState } from './src/store';
+import store, { RootState, AppDispatch } from './src/store';
 // Profile data hook
 import { useProfileData } from './src/hooks/useProfileData';
 import usePresenceSync from './src/hooks/usePresenceSync';
@@ -146,7 +146,12 @@ import { isAndroidExpoGo } from './src/lib/expoGo';
 import * as Speech from 'expo-speech';
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
-import { addNewMessage, editChatMessage } from './src/reducers/chatReducer';
+import {
+  addNewMessage,
+  editChatMessage,
+  fetchChatList,
+  updateUnreadMessageCount,
+} from './src/reducers/chatReducer';
 import {
   setConnectOnline,
   setConnectOffline,
@@ -849,7 +854,7 @@ function AppContent() {
   const isCallEndingRef = React.useRef<boolean>(false);
   // After a call ends or is accepted, ignore any incoming-call events briefly to avoid ghost navigations
   const ignoreIncomingCallsUntilRef = React.useRef<number>(0);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<AppDispatch>();
   // Realtime online/offline status of connects + this device's foreground state.
   usePresenceSync(myProfile?._id, isConnected);
   const appUpdate = useAutoUpdate();
@@ -944,6 +949,21 @@ function AppContent() {
     }
   }, [myProfile?._id, emit]);
 
+  // The Message tab mounts lazily, so load the chat list here: the tab's
+  // unread badge and live chat-list updates need it before that tab is opened.
+  React.useEffect(() => {
+    const profileId = myProfile?._id;
+    if (!profileId) return;
+    const request = dispatch(fetchChatList(profileId));
+    request.then(action => {
+      if (fetchChatList.fulfilled.match(action)) {
+        dispatch(updateUnreadMessageCount(profileId));
+      }
+    });
+    // A list still loading for the previous account must not land after logout.
+    return () => request.abort();
+  }, [myProfile?._id, dispatch]);
+
   React.useEffect(() => {
     if (!isConnected) return;
 
@@ -1026,11 +1046,19 @@ function AppContent() {
       if (!myProfile?._id || String(data?.profileId) !== String(myProfile._id))
         return;
       const list =
-        data?.list === 'requests' || data?.list === 'suggestions'
+        data?.list === 'requests' ||
+        data?.list === 'suggestions' ||
+        data?.list === 'sentRequests'
           ? data.list
           : null;
       if (!list) return;
-      if (data.action === 'remove' && data.targetProfileId) {
+      // removeProfile on a missing or expired cache would store an empty list
+      // (badge 0), so that case reloads the list instead.
+      if (
+        data.action === 'remove' &&
+        data.targetProfileId &&
+        (await ConnectCacheManager.getCached(myProfile._id, list))
+      ) {
         await ConnectCacheManager.removeProfile(
           myProfile._id,
           list,
@@ -1038,20 +1066,28 @@ function AppContent() {
         );
         return;
       }
-      if (data.action === 'refresh') {
-        const response =
-          list === 'requests'
-            ? await connectAPI.getConnectRequest(myProfile._id)
-            : await connectAPI.getConnectSuggestions(myProfile._id);
-        await ConnectCacheManager.setCached(myProfile._id, list, response.data);
+      if (data.action === 'refresh' || data.action === 'remove') {
+        try {
+          const response =
+            list === 'requests'
+              ? await connectAPI.getConnectRequest(myProfile._id)
+              : list === 'sentRequests'
+              ? await connectAPI.getSentConnectRequest(myProfile._id)
+              : await connectAPI.getConnectSuggestions(myProfile._id);
+          await ConnectCacheManager.setCached(myProfile._id, list, response.data);
+        } catch (error) {
+          console.warn('Failed to refresh connect cache:', error);
+        }
       }
     };
-    on('friendCacheUpdate', handleConnectCacheUpdate);
+    on('connectCacheUpdate', handleConnectCacheUpdate);
 
     let handleNewMessage = (data: any, allowToast = false) => {
-      let { updatedMessage, senderName, senderPP, friendProfile } = data || {};
+      let { updatedMessage, senderName, senderPP } = data || {};
       updatedMessage = updatedMessage || data;
       if (!updatedMessage) return;
+      // newMessageToUser carries the sender's profile as `connectProfile`.
+      const friendProfile = data?.friendProfile || data?.connectProfile || null;
 
       try {
         const myId = String(myProfile?._id || '');
@@ -1064,6 +1100,11 @@ function AppContent() {
           dispatch(
             addNewMessage({
               chatId,
+              // Lets the chat list add a conversation it doesn't have yet.
+              person:
+                friendProfile?._id && String(friendProfile._id) === chatId
+                  ? friendProfile
+                  : undefined,
               message: {
                 _id: updatedMessage._id || String(Date.now()),
                 room: updatedMessage.room || `${myId}_${chatId}`,
@@ -1102,14 +1143,25 @@ function AppContent() {
               (updatedMessage?.message || '').length > 40 ? '...' : ''
             }`;
 
+      const chatConnect = friendProfile?._id
+        ? friendProfile
+        : updatedMessage?.senderId
+        ? {
+            _id: String(updatedMessage.senderId),
+            fullName: senderName,
+            profilePic: senderPP,
+          }
+        : null;
+
       showMessageToast({
         userProfilePic: senderPP,
         fullName: `${senderName || 'Someone'} messaged you`,
         message: preview,
         onPress: () => {
+          if (!chatConnect?._id) return;
           (navigation as any).navigate('Message', {
             screen: 'SingleMessage',
-            params: { connect: friendProfile },
+            params: { connect: chatConnect },
           });
         },
       });
@@ -1178,7 +1230,7 @@ function AppContent() {
       off('friend_offline', handleConnectOffline);
       off('is_active', handleIsActive);
       off('friend_location_update', handleConnectLocationUpdate);
-      off('friendCacheUpdate', handleConnectCacheUpdate);
+      off('connectCacheUpdate', handleConnectCacheUpdate);
     };
   }, [isConnected, on, off, myProfile?._id]);
 

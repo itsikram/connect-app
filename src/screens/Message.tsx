@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
-import { userAPI, debugAuth } from '../lib/api';
+import api, { userAPI, debugAuth } from '../lib/api';
 import { setProfile } from '../reducers/profileReducer';
 import { RootState, AppDispatch } from '../store';
 import UserPP from '../components/UserPP';
@@ -531,7 +531,16 @@ const Message = React.memo(() => {
   }, [profileData, dispatch, fetchProfile]);
 
   const markAllAsRead = useCallback(() => {
-    if (!profileData?._id) return;
+    const myId = profileData?._id;
+    if (!myId) return;
+    // Saved on the server too, or the next chat-list load shows them unread
+    // again; on failure reload the list so the badges match the server.
+    api.post('/message/seen-all').catch(error => {
+      console.error('Error marking all messages as read:', error);
+      dispatch(fetchChatList(myId)).then(() => {
+        dispatch(updateUnreadMessageCount(myId));
+      });
+    });
     (chatList || []).forEach((chat: any) => {
       if (chat?.person?._id) {
         dispatch(

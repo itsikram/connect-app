@@ -96,6 +96,49 @@ const normalizeSettings = (value: Record<string, any>): Record<string, any> => (
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 const SETTINGS_STORAGE_KEY = '@app_settings';
+// Saved per account, so another account's settings (face mode above all)
+// never apply after switching accounts on this device.
+const settingsStorageKey = (profileId?: string | null) =>
+  profileId ? `${SETTINGS_STORAGE_KEY}_${profileId}` : SETTINGS_STORAGE_KEY;
+
+const DEFAULT_SETTINGS: SettingsData = {
+  showTyping: true,
+  showIsTyping: true,
+  isShareEmotion: false,
+  isShareLocation: true,
+  readReceipts: true,
+  typingIndicators: true,
+  messagePreview: true,
+  autoSaveDrafts: true,
+  chatBackground: null,
+  connectChatSettings: {},
+  postVisibility: 'public',
+  connectRequestVisibility: 'public',
+  timelinePostVisibility: 'public',
+  connectRequestReceived: true,
+  connectRequestAccepted: true,
+  newMessageReceived: true,
+  newConnectPost: true,
+  newConnectStory: true,
+  newConnectWatch: true,
+  connectRequestReceivedEmail: false,
+  connectRequestAcceptedEmail: false,
+  newMessageReceivedEmail: false,
+  newConnectPostEmail: false,
+  newConnectStoryEmail: false,
+  newConnectWatchEmail: false,
+  themeMode: 'default',
+  language: 'eng',
+  timezone: 'UTC',
+  dateFormat: 'MM/DD/YYYY',
+  timeFormat: '12h',
+  ringtone: '1',
+  notificationSound: '1',
+  messageSound: '1',
+  vibrationEnabled: true,
+  silentMode: false,
+  volumeLevel: 80,
+};
 
 export const useSettings = (): SettingsContextType => {
   const context = useContext(SettingsContext);
@@ -111,45 +154,7 @@ interface SettingsProviderProps {
 
 export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) => {
   const profile = useSelector((state: RootState) => state.profile);
-  const [settings, setSettings] = useState<SettingsData>({
-    // Default values
-    showTyping: true,
-    showIsTyping: true,
-    isShareEmotion: false,
-    isShareLocation: true,
-    readReceipts: true,
-    typingIndicators: true,
-    messagePreview: true,
-    autoSaveDrafts: true,
-    chatBackground: null,
-    connectChatSettings: {},
-    postVisibility: 'public',
-    connectRequestVisibility: 'public',
-    timelinePostVisibility: 'public',
-    connectRequestReceived: true,
-    connectRequestAccepted: true,
-    newMessageReceived: true,
-    newConnectPost: true,
-    newConnectStory: true,
-    newConnectWatch: true,
-    connectRequestReceivedEmail: false,
-    connectRequestAcceptedEmail: false,
-    newMessageReceivedEmail: false,
-    newConnectPostEmail: false,
-    newConnectStoryEmail: false,
-    newConnectWatchEmail: false,
-    themeMode: 'default',
-    language: 'eng',
-    timezone: 'UTC',
-    dateFormat: 'MM/DD/YYYY',
-    timeFormat: '12h',
-    ringtone: '1',
-    notificationSound: '1',
-    messageSound: '1',
-    vibrationEnabled: true,
-    silentMode: false,
-    volumeLevel: 80,
-  });
+  const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(false);
   const settingsRevisionRef = useRef(0);
   // Latest settings, so back-to-back updates (e.g. several AI agent changes
@@ -164,7 +169,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       setLoading(true);
       
       // Load from local storage first
-      const localSettings = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
+      const localSettings = await AsyncStorage.getItem(settingsStorageKey(profile?._id));
+      if (settingsRevisionRef.current !== loadRevision) return;
       let localNormalizedSettings: Record<string, any> | null = null;
       if (localSettings) {
         const parsedSettings = normalizeSettings(JSON.parse(localSettings));
@@ -206,8 +212,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
           }
           // Update local storage with server data
           await AsyncStorage.setItem(
-            SETTINGS_STORAGE_KEY,
-            JSON.stringify({ ...settings, ...mergedSettings }),
+            settingsStorageKey(profile._id),
+            JSON.stringify({ ...latestSettingsRef.current, ...mergedSettings }),
           );
         }
       }
@@ -229,7 +235,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       setSettings(newSettings);
 
       // Save to local storage immediately
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(newSettings));
+      await AsyncStorage.setItem(settingsStorageKey(profile?._id), JSON.stringify(newSettings));
       if (key === 'ringtone') {
         await persistRingtonePreference(value);
       }
@@ -263,7 +269,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       setSettings(updatedSettings);
 
       // Save to local storage immediately
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(updatedSettings));
+      await AsyncStorage.setItem(settingsStorageKey(profile?._id), JSON.stringify(updatedSettings));
       if (updatedSettings.ringtone != null) {
         await persistRingtonePreference(updatedSettings.ringtone);
       }
@@ -329,7 +335,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       };
       
       setSettings(defaultSettings);
-      await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(defaultSettings));
+      await AsyncStorage.setItem(settingsStorageKey(profile?._id), JSON.stringify(defaultSettings));
       await persistRingtonePreference(defaultSettings.ringtone);
       
       if (profile?._id) {
@@ -342,6 +348,11 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
 
   // Load settings when profile changes
   useEffect(() => {
+    // Each account starts from the defaults; a load still running for the
+    // previous account is dropped by the revision bump.
+    settingsRevisionRef.current += 1;
+    latestSettingsRef.current = DEFAULT_SETTINGS;
+    setSettings(DEFAULT_SETTINGS);
     if (profile?._id) {
       loadSettings();
     }

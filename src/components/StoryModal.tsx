@@ -96,6 +96,8 @@ const StoryModal: React.FC<StoryModalProps> = ({
   const [holding, setHolding] = useState(false);
   const reactLockRef = useRef(false);
   const pressStartedAt = useRef(0);
+  // The story the current progress value belongs to.
+  const progressForRef = useRef<string | undefined>(undefined);
 
   const activeStory = storyData || story;
   const paused = !!panel || inputFocused || holding;
@@ -166,6 +168,9 @@ const StoryModal: React.FC<StoryModalProps> = ({
 
   useEffect(() => {
     if (!visible || paused || progress < 100) return;
+    // Right after advancing, progress is still the previous story's 100 until
+    // the reset below runs; advancing again here skipped a story.
+    if (progressForRef.current !== story?._id) return;
     if (hasNext && onNext) {
       onNext();
     } else {
@@ -174,6 +179,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
   }, [visible, paused, progress, hasNext, onNext, onClose]);
 
   useEffect(() => {
+    progressForRef.current = story?._id;
     setProgress(0);
     setImageLoading(true);
   }, [story?._id]);

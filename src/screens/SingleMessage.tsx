@@ -1932,6 +1932,7 @@ const SingleMessage = () => {
       dispatch(
         addNewMessage({
           chatId: connect?._id,
+          person: connect,
           message: serializableMessage,
           currentUserId: myProfile?._id,
         }),

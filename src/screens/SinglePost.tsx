@@ -17,7 +17,7 @@ import {
   Platform,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
-import { useRoute, useNavigation } from '@react-navigation/native';
+import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import VoiceTextInput from '../components/VoiceTextInput';
@@ -37,7 +37,6 @@ import { useSelector } from 'react-redux';
 import moment from 'moment';
 import api from '../lib/api';
 import { useTheme } from '../contexts/ThemeContext';
-import { useSocket } from '../contexts/SocketContext';
 import UserPP from '../components/UserPP';
 import { RootState } from '../store';
 import { useFeedTokens } from '../theme/feedTokens';
@@ -260,7 +259,6 @@ const SinglePost = () => {
 
   const { colors: themeColors, isDarkMode } = useTheme();
   const feed = useFeedTokens();
-  const { emit, on, off, isConnected } = useSocket();
   const myProfile = useSelector((state: RootState) => state.profile);
   const { showToast } = useModernToast();
   const commentBubbleBg = isDarkMode ? '#2a2a2a' : '#f1f3f4';
@@ -1118,6 +1116,10 @@ const SinglePost = () => {
           if (userReact) {
             setIsReacted(true);
             setReactType(userReact.type);
+          } else {
+            // A reload (on refocus) must also clear a reaction removed elsewhere.
+            setIsReacted(false);
+            setReactType(false);
           }
         }
       }
@@ -1135,9 +1137,13 @@ const SinglePost = () => {
     setRefreshing(false);
   }, [fetchPost]);
 
-  useEffect(() => {
-    fetchPost();
-  }, [fetchPost]);
+  // Loads on open and again on return, so comments and reactions others added
+  // meanwhile show up (the server sends no realtime events for them).
+  useFocusEffect(
+    useCallback(() => {
+      fetchPost();
+    }, [fetchPost]),
+  );
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(
@@ -1153,70 +1159,27 @@ const SinglePost = () => {
     return () => sub.remove();
   }, [postId]);
 
-  // Socket events for real-time updates
-  useEffect(() => {
-    if (!isConnected || !post) return;
-
-    const handleNewComment = (data: any) => {
-      if (data.postId === post._id && isPopulatedComment(data.comment)) {
-        setComments(prev => {
-          if (prev.some(item => sameId(item._id, data.comment._id)))
-            return prev;
-          return [...prev, data.comment];
-        });
-        setTotalComments(prev => prev + 1);
-      }
-    };
-
-    const handleNewReaction = (data: any) => {
-      if (data.postId === post._id) {
-        setTotalReacts(prev => prev + 1);
-        if (data.profileId === myProfile?._id) {
-          setIsReacted(true);
-          setReactType(data.type);
-        }
-      }
-    };
-
-    const handleRemoveReaction = (data: any) => {
-      if (data.postId === post._id) {
-        setTotalReacts(prev => Math.max(0, prev - 1));
-        if (data.profileId === myProfile?._id) {
-          setIsReacted(false);
-          setReactType(false);
-        }
-      }
-    };
-
-    on('newComment', handleNewComment);
-    on('newReaction', handleNewReaction);
-    on('removeReaction', handleRemoveReaction);
-
-    return () => {
-      off('newComment', handleNewComment);
-      off('newReaction', handleNewReaction);
-      off('removeReaction', handleRemoveReaction);
-    };
-  }, [isConnected, post, myProfile?._id, on, off]);
-
   const handleReaction = async (type: string) => {
     if (!post || !myProfile?._id) return;
 
     try {
       if (isReacted && reactType === type) {
         // Remove reaction
-        await api.delete(`/post/${post._id}/react`);
+        await api.post('/react/removeReact', {
+          id: post._id,
+          postType: 'post',
+          reactor: myProfile._id,
+        });
         setTotalReacts(prev => Math.max(0, prev - 1));
         setIsReacted(false);
         setReactType(false);
-        emit('removeReaction', {
-          postId: post._id,
-          profileId: myProfile._id,
-          type,
-        });
       } else {
         // Add or change reaction
-        await api.post(`/post/${post._id}/react`, { type });
+        await api.post('/react/addReact', {
+          id: post._id,
+          postType: 'post',
+          reactType: type,
+        });
         if (!isReacted) {
           setTotalReacts(prev => prev + 1);
         }
@@ -1227,11 +1190,6 @@ const SinglePost = () => {
             ? prev
             : uniquePlacedReacts([...prev.map(k => ({ type: k })), { type }]),
         );
-        emit('newReaction', {
-          postId: post._id,
-          profileId: myProfile._id,
-          type,
-        });
       }
     } catch (err) {
       console.error('Error handling reaction:', err);
@@ -1330,7 +1288,6 @@ const SinglePost = () => {
         setTotalComments(prev => prev + 1);
         setCommentText('');
         setCommentAttachment(null);
-        emit('newComment', { postId: post._id, comment: newComment });
       }
     } catch (err: any) {
       console.error('Error adding comment:', err);

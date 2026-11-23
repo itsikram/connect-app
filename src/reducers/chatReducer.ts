@@ -125,10 +125,15 @@ const chatSlice = createSlice({
       }, 0);
       state.unreadMessageCount = totalUnread;
     },
-    addNewMessage: (state, action: PayloadAction<{chatId: string, message: ChatMessage, currentUserId: string}>) => {
-      const { chatId, message, currentUserId } = action.payload;
-      const chatIndex = state.chats.findIndex(c => String(c.person._id) === String(chatId));
-      if (chatIndex === -1) return;
+    addNewMessage: (state, action: PayloadAction<{chatId: string, message: ChatMessage, currentUserId: string, person?: ChatPerson}>) => {
+      const { chatId, message, currentUserId, person } = action.payload;
+      let chatIndex = state.chats.findIndex(c => String(c.person._id) === String(chatId));
+      if (chatIndex === -1) {
+        // First message of a conversation the list doesn't have yet.
+        if (!person?._id || String(person._id) !== String(chatId)) return;
+        state.chats.unshift({ person, messages: [] });
+        chatIndex = 0;
+      }
       const chat = state.chats[chatIndex];
       if (!Array.isArray(chat.messages)) chat.messages = [];
       if (chat.messages.some(m => String(m._id) === String(message._id))) {

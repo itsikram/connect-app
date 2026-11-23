@@ -1,6 +1,13 @@
 import React, { createContext, useState, useEffect } from 'react';
+import { DeviceEventEmitter } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authAPI, userAPI, clearTokenCache } from '../lib/api';
+import {
+  authAPI,
+  userAPI,
+  clearTokenCache,
+  SESSION_EXPIRED_EVENT,
+  resetSessionExpiredNotice,
+} from '../lib/api';
 import { registerTokenWithServer, unregisterTokenWithServer, listenForegroundMessages, listenTokenRefresh } from '../lib/push';
 import { googleAuthService } from '../services/googleAuth';
 import CacheManager from '../utils/cacheManager';
@@ -228,6 +235,13 @@ export const AuthProvider = ({ children }) => {
       // Clear stored data regardless of API call success
       clearTokenCache(); // Clear token cache
       socketService.disconnect();
+      // Recovery reminders are scheduled on the device for this account.
+      // Not awaited: a slow or failing notifications module must not block logout.
+      import('../screens/recovery/reminders')
+        .then(({ clearRecoveryReminders }) => clearRecoveryReminders())
+        .catch(error => {
+          console.error('Failed to clear recovery reminders during logout:', error);
+        });
       try {
         await CacheManager.clearAllCaches();
       } catch (error) {
@@ -315,6 +329,17 @@ export const AuthProvider = ({ children }) => {
       try { unsubMsg && unsubMsg(); } catch (e) {}
       try { unsubToken && unsubToken(); } catch (e) {}
     };
+  }, []);
+
+  // The server rejected the stored token (expired or revoked): log out fully
+  // so the app shows Login instead of a signed-in shell where nothing loads.
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(SESSION_EXPIRED_EVENT, () => {
+      logout()
+        .catch(error => console.error('Logout after expired session failed:', error))
+        .finally(resetSessionExpiredNotice);
+    });
+    return () => sub.remove();
   }, []);
 
   const value = {

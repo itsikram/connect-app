@@ -31,6 +31,9 @@ const isAppCacheKey = (key: string) =>
   key === 'headerRecentSearches' ||
   key === '@watch_saved_meta' ||
   key === '@pending_incoming_call' ||
+  key === '@app_settings' ||
+  key === '@connect/fitness-dashboard' ||
+  key.startsWith('@connect/recovery-') ||
   key.startsWith('homeStories_') ||
   key.startsWith('@chat_messages_') ||
   key.startsWith('cached_connect_') ||
