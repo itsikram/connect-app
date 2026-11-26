@@ -339,6 +339,20 @@ export const authAPI = {
       skipAuthRefresh: true,
     } as AuthRequestConfig),
   faceRemove: (): Promise<AxiosResponse> => api.post('/auth/face/remove'),
+  faceWarmup: (): Promise<AxiosResponse> =>
+    api.post('/auth/face/warmup', {}, { skipAuthRefresh: true } as AuthRequestConfig),
+  forgotPassword: (email: string): Promise<AxiosResponse<{ message?: string }>> =>
+    api.post('/auth/forgot-password', { email }, { skipAuthRefresh: true } as AuthRequestConfig),
+  resetPassword: (
+    token: string,
+    password: string,
+    confirmPassword: string,
+  ): Promise<AxiosResponse<{ message?: string }>> =>
+    api.post(
+      `/auth/reset-password/${encodeURIComponent(token)}`,
+      { password, confirmPassword },
+      { skipAuthRefresh: true } as AuthRequestConfig,
+    ),
 };
 
 export const userAPI = {

@@ -75,6 +75,10 @@ export type AgentActionName =
   | 'navigate_maps'
   | 'navigate_contacts'
   | 'navigate_notes'
+  | 'navigate_timer'
+  | 'navigate_habits'
+  | 'navigate_flashcards'
+  | 'navigate_my_calendar'
   | 'navigate_fitness'
   | 'navigate_wallet'
   | 'navigate_subscriptions'
@@ -207,6 +211,10 @@ const ACTIONS: readonly [AgentActionName, string, boolean?, boolean?, string?][]
   ['navigate_settings', 'Open Settings'],
   ['navigate_tasks', 'Open Tasks'],
   ['navigate_notes', 'Open Notes'],
+  ['navigate_timer', 'Open Focus Timer'],
+  ['navigate_habits', 'Open Habits'],
+  ['navigate_flashcards', 'Open Flashcards'],
+  ['navigate_my_calendar', 'Open My Calendar (personal events)'],
   ['navigate_fitness', 'Open Fitness'],
   ['navigate_wallet', 'Open Wallet'],
   ['navigate_subscriptions', 'Open Subscriptions'],
@@ -730,6 +738,10 @@ const navigationTargets: Partial<
   navigate_maps: ['Menu', { screen: 'GoogleMaps' }],
   navigate_contacts: ['Menu', { screen: 'GoogleContacts' }],
   navigate_notes: ['Menu', { screen: 'Notes' }],
+  navigate_timer: ['Menu', { screen: 'FocusTimer' }],
+  navigate_habits: ['Menu', { screen: 'Habits' }],
+  navigate_flashcards: ['Menu', { screen: 'Flashcards' }],
+  navigate_my_calendar: ['Menu', { screen: 'MyCalendar' }],
   navigate_fitness: ['Menu', { screen: 'FitnessDashboard' }],
   navigate_wallet: ['Menu', { screen: 'Wallet' }],
   navigate_subscriptions: ['Menu', { screen: 'Subscriptions' }],

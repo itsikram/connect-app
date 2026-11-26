@@ -84,6 +84,10 @@ import Settings from './src/screens/Settings';
 import AboutScreen from './src/screens/AboutScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
+import FocusTimer from './src/screens/tools/FocusTimer';
+import Flashcards from './src/screens/tools/Flashcards';
+import CalendarScreen from './src/screens/tools/CalendarScreen';
+import Habits from './src/screens/tools/Habits';
 import MyProfile from './src/screens/MyProfile';
 import Connects from './src/screens/Connects';
 // Redux Provider and store
@@ -371,6 +375,10 @@ function MenuStack() {
       <Stack.Screen name="About" component={AboutScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
+      <Stack.Screen name="FocusTimer" component={FocusTimer} />
+      <Stack.Screen name="Flashcards" component={Flashcards} />
+      <Stack.Screen name="MyCalendar" component={CalendarScreen} />
+      <Stack.Screen name="Habits" component={Habits} />
       <Stack.Screen name="FitnessOnboarding" component={FitnessOnboarding} />
       <Stack.Screen name="FitnessDashboard" component={FitnessDashboard} />
       <Stack.Screen name="FitnessMeal" component={FitnessMeal} />

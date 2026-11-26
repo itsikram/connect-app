@@ -422,6 +422,10 @@ const Menu = () => {
     { id: 'downloads', label: 'Downloads', hint: 'Saved videos', icon: 'download', color: '#00897B', onPress: () => (navigation as any).navigate('Menu', { screen: 'Downloads' }) },
     { id: 'tasks', label: 'Tasks', hint: 'Keep track of work', icon: 'checklist', color: '#059669', onPress: () => (navigation as any).navigate('Menu', { screen: 'Tasks' }) },
     { id: 'notes', label: 'Notes', hint: 'Capture ideas and thoughts', icon: 'edit-note', color: '#6366F1', onPress: () => (navigation as any).navigate('Menu', { screen: 'Notes' }) },
+    { id: 'timer', label: 'Focus Timer', hint: 'Stay in flow with timed sessions', icon: 'timer', color: '#A855F7', onPress: () => (navigation as any).navigate('Menu', { screen: 'FocusTimer' }) },
+    { id: 'calendar-events', label: 'My Calendar', hint: "See what's ahead at a glance", icon: 'event', color: '#F43F5E', onPress: () => (navigation as any).navigate('Menu', { screen: 'MyCalendar' }) },
+    { id: 'habits', label: 'Habits', hint: 'Build streaks every day', icon: 'trending-up', color: '#65A30D', onPress: () => (navigation as any).navigate('Menu', { screen: 'Habits' }) },
+    { id: 'flashcards', label: 'Flashcards', hint: 'Memorize faster', icon: 'style', color: '#0891B2', onPress: () => (navigation as any).navigate('Menu', { screen: 'Flashcards' }) },
     { id: 'fitness', label: 'Fitness', hint: 'Workouts & nutrition', icon: 'fitness-center', color: '#16A34A', onPress: () => (navigation as any).navigate('Menu', { screen: 'FitnessDashboard' }) },
     ...(recoveryEnabled
       ? [{ id: 'recovery', label: 'Recovery', hint: 'Quit smoking & drugs', icon: 'spa', color: '#0D9488', onPress: () => (navigation as any).navigate('Menu', { screen: 'RecoveryHome' }) }]

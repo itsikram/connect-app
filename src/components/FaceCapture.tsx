@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Speech from 'expo-speech';
 import { Button } from 'react-native-paper';
+import { authAPI } from '../lib/api';
 
 const DEFAULT_FRAME_COUNT = 15;
 const MIN_FRAMES_TO_SEND = 15;
@@ -28,6 +29,12 @@ const FaceCapture = ({
   const [capturing, setCapturing] = useState(false);
   const [status, setStatus] = useState('');
   const [progress, setProgress] = useState(0);
+
+  // Ask the server to load its face models while the user frames their face,
+  // so the scan's answer does not wait on that. Only an optimisation.
+  useEffect(() => {
+    authAPI.faceWarmup().catch(() => {});
+  }, []);
 
   useEffect(() => () => {
     Speech.stop();

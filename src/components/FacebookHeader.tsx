@@ -9,6 +9,7 @@ import {
   Animated,
   Dimensions,
   DeviceEventEmitter,
+  Alert,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
@@ -258,83 +259,137 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     }
   };
 
+  const OBJECT_ID = /([a-f0-9]{24})/i;
+  const extractId = (value: any): string => {
+    if (value == null || value === '') return '';
+    if (typeof value === 'object' && value._id != null) return String(value._id);
+    const match = String(value).match(OBJECT_ID);
+    return match ? match[1] : '';
+  };
+
   const markNotificationAsRead = (notificationId: string) => {
+    const target = notifications.find(notif => notif._id === notificationId);
+    if (!target || target.isSeen) return;
     setNotifications(prev =>
       prev.map(notif =>
         notif._id === notificationId ? { ...notif, isSeen: true } : notif,
       ),
     );
+    if (shouldCountNotification(target)) {
+      setUnreadCount(prev => Math.max(0, prev - 1));
+    }
+    api.post('/notification/view', { notificationId }).catch(err =>
+      console.warn('Failed to mark notification read', err),
+    );
   };
 
+  const markAllNotificationsRead = () => {
+    if (!myProfile?._id) return;
+    setNotifications(prev => prev.map(notif => ({ ...notif, isSeen: true })));
+    setUnreadCount(0);
+    api.post('/notification/viewall', { profile: myProfile._id }).catch(err =>
+      console.warn('Failed to mark all notifications read', err),
+    );
+  };
+
+  const deleteNotification = (notification: any) => {
+    Alert.alert('Delete notification', 'Remove this notification?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          setNotifications(prev => prev.filter(n => n._id !== notification._id));
+          if (!notification.isSeen && shouldCountNotification(notification)) {
+            setUnreadCount(prev => Math.max(0, prev - 1));
+          }
+          api
+            .post('/notification/delete', { notificationId: notification._id })
+            .catch(err => console.warn('Failed to delete notification', err));
+        },
+      },
+    ]);
+  };
+
+  const closeNotifications = () => {
+    setNotifOpen(false);
+    dropdownAnimation.setValue(0);
+  };
+
+  /** Same targets as the web's getNotificationLink, mapped to app screens. */
   const handleNotificationPress = (notification: any) => {
-    // Mark as read in UI
     markNotificationAsRead(notification._id);
 
-    // Try to navigate to the relevant screen based on notification type.
-    // Fallbacks are defensive since payload shape varies.
-    const type = notification.type;
+    const type = String(notification.type || '');
+    const data =
+      notification.data && typeof notification.data === 'object'
+        ? notification.data
+        : {};
+    const link = String(notification.link || '');
+    const postId =
+      extractId(data.postId) ||
+      (link.startsWith('/post/') ? extractId(link) : '');
+    const senderId = data.senderId ? String(data.senderId) : '';
+    const nav = navigation as any;
     try {
-      switch (type) {
-        case 'message': {
-          // Open messages screen / specific thread if available
-          const threadId =
-            notification.threadId ||
-            notification.conversationId ||
-            notification.meta?.threadId;
-          if (threadId) {
-            (navigation as any).navigate('Message', {
-              screen: 'Chat',
-              params: { threadId },
-            });
-          } else {
-            (navigation as any).navigate('Message', { screen: 'MessageList' });
-          }
-          break;
-        }
-        case 'connect_request': {
-          const userId =
-            notification.fromUserId ||
-            notification.userId ||
-            notification.actor?._id ||
-            notification.meta?.userId;
-          if (userId) {
-            (navigation as any).navigate('Profile', { userId });
-          }
-          break;
-        }
-        case 'post':
-        case 'comment':
-        case 'like': {
-          const postId =
-            notification.postId ||
-            notification.entityId ||
-            notification.meta?.postId;
-          if (postId) {
-            (navigation as any).navigate('Post', { postId });
-          }
-          break;
-        }
-        default:
-          // No-op for unknown types — the notification is already marked read.
-          break;
+      if (type === 'message') {
+        closeNotifications();
+        nav.navigate('Message', { screen: 'MessageList' });
+      } else if (type === 'ludo_invite') {
+        closeNotifications();
+        nav.navigate('Menu', {
+          screen: 'LudoGame',
+          params: { gameId: data.gameId || notification.gameId || null },
+        });
+      } else if (type === 'chess_invite') {
+        closeNotifications();
+        nav.navigate('Menu', { screen: 'MenuHome' });
+      } else if (postId && type !== 'storyComment' && type !== 'storyReact') {
+        closeNotifications();
+        nav.navigate('Home', { screen: 'SinglePost', params: { postId } });
+      } else if (
+        (type === 'connectReq' || type === 'connectReqAccept') &&
+        senderId
+      ) {
+        closeNotifications();
+        nav.navigate('Home', {
+          screen: 'ConnectProfile',
+          params: { connectId: senderId },
+        });
+      } else if (type === 'storyComment' || type === 'storyReact') {
+        closeNotifications();
+        nav.navigate('Home', { screen: 'HomeMain' });
       }
     } catch (err) {
-      // Ignore navigation errors — ensure UI still marks notification as read.
       console.warn('Failed to navigate for notification', err);
     }
   };
 
   const clearAllNotifications = () => {
-    setNotifications([]);
-    ludoInvites.forEach((invite) => {
-      emit('ludo:invites:dismiss', {
-        gameId: invite.gameId,
-        by: invite.by || invite.from,
-      });
-      void resolveLudoInviteNotification(invite);
-    });
-    setLudoInvites([]);
-    setUnreadCount(0);
+    Alert.alert('Clear notifications', 'Delete all notifications?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete all',
+        style: 'destructive',
+        onPress: () => {
+          setNotifications([]);
+          ludoInvites.forEach((invite) => {
+            emit('ludo:invites:dismiss', {
+              gameId: invite.gameId,
+              by: invite.by || invite.from,
+            });
+            void resolveLudoInviteNotification(invite);
+          });
+          setLudoInvites([]);
+          setUnreadCount(0);
+          if (myProfile?._id) {
+            api
+              .post('/notification/deleteall', { profile: myProfile._id })
+              .catch(err => console.warn('Failed to delete notifications', err));
+          }
+        },
+      },
+    ]);
   };
 
   const handleSettingsPress = () => {
@@ -586,6 +641,18 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             >
               Notifications
             </Text>
+            {unreadCount > 0 && (
+              <TouchableOpacity
+                onPress={markAllNotificationsRead}
+                style={styles.clearAllButton}
+              >
+                <Text
+                  style={[styles.clearAllText, { color: themeColors.primary }]}
+                >
+                  Mark all read
+                </Text>
+              </TouchableOpacity>
+            )}
             {notifications.length > 0 && (
               <TouchableOpacity
                 onPress={clearAllNotifications}
@@ -690,7 +757,9 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
                           : 'transparent',
                       },
                     ]}
-                    onPress={() => markNotificationAsRead(item._id)}
+                    onPress={() => handleNotificationPress(item)}
+                    onLongPress={() => deleteNotification(item)}
+                    accessibilityHint="Long press to delete"
                     activeOpacity={0.7}
                   >
                     <View

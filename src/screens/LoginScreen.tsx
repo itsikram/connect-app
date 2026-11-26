@@ -23,6 +23,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import Icon from 'react-native-vector-icons/Ionicons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import FaceCapture from '../components/FaceCapture';
+import ForgotPasswordModal from '../components/ForgotPasswordModal';
 
 type RootStackParamList = {
   Home: undefined;
@@ -45,6 +46,7 @@ const LoginScreen = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [faceLoginMode, setFaceLoginMode] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
   const passwordRef = useRef<TextInput>(null);
   const { isDarkMode, colors: themeColors } = useTheme();
@@ -222,6 +224,15 @@ const LoginScreen = () => {
                     <Icon name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={themeColors.text.secondary} />
                   </TouchableOpacity>
                 </View>
+                <TouchableOpacity
+                  onPress={() => setShowForgot(true)}
+                  disabled={isLoading}
+                  style={styles.forgotLink}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                >
+                  <Text style={[styles.linkAction, { color: themeColors.primary }]}>Forgotten password?</Text>
+                </TouchableOpacity>
               </>
             ) : null}
             {error ? (
@@ -310,6 +321,11 @@ const LoginScreen = () => {
               <Text style={[styles.linkText, { color: themeColors.text.secondary }]}>Don’t have an account? </Text>
               <Text style={[styles.linkAction, { color: themeColors.primary }]}>Sign up</Text>
             </TouchableOpacity>
+            <ForgotPasswordModal
+              visible={showForgot}
+              initialEmail={email}
+              onClose={() => setShowForgot(false)}
+            />
             <Toast />
           </View>
         </ScrollView>
@@ -319,6 +335,7 @@ const LoginScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  forgotLink: { alignSelf: 'flex-end', marginTop: 8, paddingVertical: 4 },
   background: {
     flex: 1,
   },
