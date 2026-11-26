@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.3.1",
+    "version": "2.3.2",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -55,7 +55,7 @@
         "backgroundColor": "#FFFFFF"
       },
       "package": "com.connect.app",
-      "versionCode": 231,
+      "versionCode": 232,
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [

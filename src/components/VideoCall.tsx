@@ -10,6 +10,8 @@ import {
   AppState,
   AppStateStatus,
   DeviceEventEmitter,
+  BackHandler,
+  Platform,
 } from 'react-native';
 import Modal from './SystemBarsModal';
 import { Audio } from '../lib/avCompat';
@@ -860,16 +862,114 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   // (rendered by the engine); once connected their video is full screen.
   const remoteVisible = phase === 'connected' && remoteVideoOn;
 
+  // Android places a native Modal in a separate window. Its transparent
+  // background does not reliably composite the hardware WebView underneath,
+  // leaving the call screen transparent with no remote video. Keep both in
+  // one native view hierarchy, while the engine remains mounted on minimize.
+  const androidCallVisible = Platform.OS === 'android' && (showUi || showEndedScreen);
+  useEffect(() => {
+    if (!androidCallVisible) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showEndedScreen) clearEnded();
+      else endCall();
+      return true;
+    });
+    return () => sub.remove();
+  }, [androidCallVisible, showEndedScreen, clearEnded, endCall]);
+
+  const callScreen = (
+    <View style={styles.videoScreen}>
+      {showEndedScreen ? (
+        <View style={styles.endedScreen}>
+          <CallBackdrop uri={endedInfo?.pic} />
+          <View style={styles.endedContent}>
+            <CallHeader isVideo name={endedInfo?.name || ''} status={endedInfo?.label || ''} />
+            <View style={styles.center}>
+              <CallAvatar uri={endedInfo?.pic} />
+            </View>
+          </View>
+        </View>
+      ) : null}
+      {showUi ? (
+        <View style={styles.overlay} pointerEvents="box-none">
+          <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+          {localRect ? (
+            <View
+              accessibilityLabel="Move your camera view"
+              style={[styles.localDragHandle, {
+                left: localRect.x,
+                top: localRect.y,
+                width: localRect.width,
+                height: localRect.height,
+              }]}
+              {...localDrag.panHandlers}
+            />
+          ) : null}
+          <View style={[styles.topShade, remoteVisible && styles.topShadeCompact]} pointerEvents="none" />
+          <View style={styles.bottomShade} pointerEvents="none" />
+          <View style={styles.topRow} pointerEvents="box-none">
+            {callAccepted ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Minimize call"
+                style={styles.iconButton}
+                onPress={minimizeVideoCall}
+              >
+                <Icon name="expand-more" size={26} color="#fff" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          <CallHeader
+            isVideo
+            compact={remoteVisible}
+            name={callerName}
+            status={statusText}
+            reconnecting={isReconnecting || peerReconnecting}
+          />
+          {!remoteVisible && phase !== 'outgoing' && phase !== 'incoming' ? (
+            <View style={styles.center} pointerEvents="none">
+              <CallAvatar uri={callerProfilePic} />
+            </View>
+          ) : (
+            <View style={styles.center} pointerEvents="none">
+              {phase === 'incoming' || phase === 'outgoing' ? (
+                <View style={styles.smallAvatar}>
+                  <CallAvatar uri={callerProfilePic} ringing />
+                </View>
+              ) : null}
+            </View>
+          )}
+          {callAccepted ? <CallTranscript enabled channelName={currentChannel} peerId={caller} myId={myId} /> : null}
+          <View style={styles.bottom} pointerEvents="box-none">
+            {phase === 'incoming' ? (
+              <IncomingCallActions isVideo onAccept={answerCall} onDecline={endCall} />
+            ) : (
+              <CallControlBar>
+                <CallControl icon="flip-camera-ios" label="Switch camera" disabled={!isCameraOn} onPress={switchCamera} />
+                <CallControl
+                  icon={isCameraOn ? 'videocam' : 'videocam-off'}
+                  label={isCameraOn ? 'Turn camera off' : 'Turn camera on'}
+                  active={!isCameraOn}
+                  onPress={toggleCamera}
+                />
+                <CallControl
+                  icon={isMuted ? 'mic-off' : 'mic'}
+                  label={isMuted ? 'Unmute' : 'Mute'}
+                  active={isMuted}
+                  disabled={!callAccepted}
+                  onPress={toggleMute}
+                />
+                <CallControl icon="call-end" label="End call" danger onPress={endCall} />
+              </CallControlBar>
+            )}
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
-    <>
-      {/*
-        The engine (camera + the other person's video) is rendered OUTSIDE
-        the modal. A modal unmounts its content when hidden, so minimizing the
-        call used to destroy the engine and cut the call's audio and video.
-        The modal is transparent, so the video shows through behind the
-        controls. It also stays mounted (and pre-warmed) between calls so
-        calls connect fast.
-      */}
+    <View style={[styles.videoLayer, (showUi || showEndedScreen) && styles.videoLayerActive]} pointerEvents="box-none">
       <AgoraWebEngine
         ref={engineRef}
         visible={Boolean(isVideoCall || mediaActive || engineWarm)}
@@ -879,7 +979,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         onEvent={handleEngineEvent}
         style={showUi ? styles.engineOnTop : styles.engineFill}
       />
-      <Modal
+      {Platform.OS === 'android' ? (androidCallVisible ? callScreen : null) : <Modal
         visible={showUi || showEndedScreen}
         animationType="fade"
         transparent
@@ -887,109 +987,17 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         statusBarTranslucent
         onRequestClose={showEndedScreen ? clearEnded : endCall}
       >
-        <View style={styles.videoScreen}>
-          {showEndedScreen ? (
-            <View style={styles.endedScreen}>
-              <CallBackdrop uri={endedInfo?.pic} />
-              <View style={styles.endedContent}>
-                <CallHeader isVideo name={endedInfo?.name || ''} status={endedInfo?.label || ''} />
-                <View style={styles.center}>
-                  <CallAvatar uri={endedInfo?.pic} />
-                </View>
-              </View>
-            </View>
-          ) : null}
-          {showUi ? (
-            <View style={styles.overlay} pointerEvents="box-none">
-              <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-              {localRect ? (
-                <View
-                  accessibilityLabel="Move your camera view"
-                  style={[styles.localDragHandle, {
-                    left: localRect.x,
-                    top: localRect.y,
-                    width: localRect.width,
-                    height: localRect.height,
-                  }]}
-                  {...localDrag.panHandlers}
-                />
-              ) : null}
-              <View style={[styles.topShade, remoteVisible && styles.topShadeCompact]} pointerEvents="none" />
-              <View style={styles.bottomShade} pointerEvents="none" />
-              <View style={styles.topRow} pointerEvents="box-none">
-                {callAccepted ? (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityLabel="Minimize call"
-                    style={styles.iconButton}
-                    onPress={minimizeVideoCall}
-                  >
-                    <Icon name="expand-more" size={26} color="#fff" />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-              <CallHeader
-                isVideo
-                compact={remoteVisible}
-                name={callerName}
-                status={statusText}
-                reconnecting={isReconnecting || peerReconnecting}
-              />
-              {!remoteVisible && phase !== 'outgoing' && phase !== 'incoming' ? (
-                // Connected with the other camera off (or still connecting):
-                // show their photo like WhatsApp does.
-                <View style={styles.center} pointerEvents="none">
-                  <CallAvatar uri={callerProfilePic} />
-                </View>
-              ) : (
-                <View style={styles.center} pointerEvents="none">
-                  {phase === 'incoming' || phase === 'outgoing' ? (
-                    <View style={styles.smallAvatar}>
-                      <CallAvatar uri={callerProfilePic} ringing />
-                    </View>
-                  ) : null}
-                </View>
-              )}
-              {callAccepted ? <CallTranscript enabled channelName={currentChannel} peerId={caller} myId={myId} /> : null}
-              <View style={styles.bottom} pointerEvents="box-none">
-                {phase === 'incoming' ? (
-                  <IncomingCallActions isVideo onAccept={answerCall} onDecline={endCall} />
-                ) : (
-                  <CallControlBar>
-                    <CallControl
-                      icon="flip-camera-ios"
-                      label="Switch camera"
-                      disabled={!isCameraOn}
-                      onPress={switchCamera}
-                    />
-                    <CallControl
-                      icon={isCameraOn ? 'videocam' : 'videocam-off'}
-                      label={isCameraOn ? 'Turn camera off' : 'Turn camera on'}
-                      active={!isCameraOn}
-                      onPress={toggleCamera}
-                    />
-                    <CallControl
-                      icon={isMuted ? 'mic-off' : 'mic'}
-                      label={isMuted ? 'Unmute' : 'Mute'}
-                      active={isMuted}
-                      disabled={!callAccepted}
-                      onPress={toggleMute}
-                    />
-                    <CallControl icon="call-end" label="End call" danger onPress={endCall} />
-                  </CallControlBar>
-                )}
-              </View>
-            </View>
-          ) : null}
-        </View>
-      </Modal>
-    </>
+        {callScreen}
+      </Modal>}
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  // Transparent: the engine's video, rendered behind the modal, shows through.
-  videoScreen: { flex: 1, backgroundColor: 'transparent' },
+  videoLayer: { ...StyleSheet.absoluteFill },
+  videoLayerActive: { zIndex: 1000, elevation: 1000, backgroundColor: '#0b141a' },
+  // Transparent controls let the engine's video show through in the same view.
+  videoScreen: { flex: 1, backgroundColor: 'transparent', zIndex: 1, elevation: 1 },
   overlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 9999,
@@ -998,8 +1006,8 @@ const styles = StyleSheet.create({
     paddingTop: 44,
   },
   engineFill: { ...StyleSheet.absoluteFill, backgroundColor: '#0b141a' },
-  // On screen: above the app, below the (transparent) call screen.
-  engineOnTop: { ...StyleSheet.absoluteFill, backgroundColor: '#0b141a', zIndex: 1000, elevation: 1000 },
+  // On screen: behind the transparent controls in the video layer.
+  engineOnTop: { ...StyleSheet.absoluteFill, backgroundColor: '#0b141a' },
   localDragHandle: { position: 'absolute', backgroundColor: 'transparent' },
   topShade: {
     position: 'absolute',
