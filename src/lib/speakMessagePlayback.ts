@@ -3,6 +3,7 @@ import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat'
 import * as Speech from 'expo-speech';
 import socketService from '../services/socketService';
 import { isCallBusy } from './callSession';
+import { driveChatFile, loadDriveChatFile } from './privateChatFiles';
 import {
   createPlayableVoiceSound,
   isAudioAttachmentUrl,
@@ -21,6 +22,7 @@ export type SpeakPayload = {
 const BENGALI_CHAR = /[\u0980-\u09FF]/;
 
 let speakSound: Audio.Sound | null = null;
+let disposeSpeakFile: (() => void) | undefined;
 let lastSpeakKey = '';
 let lastSpeakAt = 0;
 let speakGeneration = 0;
@@ -56,7 +58,9 @@ const configurePlayback = async () => {
 const unloadSpeakSound = async () => {
   const current = speakSound;
   speakSound = null;
-  if (!current) return;
+  const dispose = disposeSpeakFile;
+  disposeSpeakFile = undefined;
+  if (!current) return dispose?.();
   try {
     await current.stopAsync();
   } catch {
@@ -66,6 +70,8 @@ const unloadSpeakSound = async () => {
     await current.unloadAsync();
   } catch {
     /* ignore */
+  } finally {
+    dispose?.();
   }
 };
 
@@ -94,21 +100,30 @@ const playSpokenVoiceMessage = async (audioUrl: string) => {
   }
   if (generation !== speakGeneration) return;
 
-  const sound = await createPlayableVoiceSound(audioUrl, {
-    shouldPlay: true,
-    volume: 1,
-    isLooping: false,
-  });
+  const file = driveChatFile(audioUrl) ? await loadDriveChatFile(audioUrl) : null;
+  if (generation !== speakGeneration) return file?.dispose();
+  let sound: Audio.Sound;
+  try {
+    sound = await createPlayableVoiceSound(file?.uri || audioUrl, {
+      shouldPlay: true,
+      volume: 1,
+      isLooping: false,
+    });
+  } catch (error) {
+    file?.dispose();
+    throw error;
+  }
   if (generation !== speakGeneration) {
     try {
       await sound.unloadAsync();
-    } catch {
-      /* ignore */
+    } finally {
+      file?.dispose();
     }
     return;
   }
 
   speakSound = sound;
+  disposeSpeakFile = file?.dispose;
   sound.setOnPlaybackStatusUpdate((status) => {
     if (!status.isLoaded) return;
     if (status.didJustFinish) {

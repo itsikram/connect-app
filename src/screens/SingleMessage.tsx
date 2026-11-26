@@ -1,3 +1,6 @@
+import * as DocumentPicker from 'expo-document-picker';
+import DriveChatAttachment from '../components/DriveChatAttachment';
+import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
 import React, {
   useState,
   useRef,
@@ -369,6 +372,8 @@ const getMessageSnippet = (msg: any) => {
   if (msg?.messageType === 'call') return msg?.message || 'Call';
   if (msg?.messageType === 'audio' || isAudioUrl(msg?.attachment || ''))
     return 'Voice message';
+  const privateFile = driveChatFile(msg?.attachment);
+  if (privateFile) return privateFile[2] === 'image' ? 'Photo' : 'Attachment';
   if (typeof msg?.attachment === 'string' && isValidImageUrl(msg.attachment))
     return 'Photo';
   return 'Message';
@@ -659,10 +664,7 @@ const SingleMessage = () => {
         recordingRef.current.stopAndUnloadAsync();
         recordingRef.current = null;
       }
-      if (voiceSoundRef.current) {
-        voiceSoundRef.current.unloadAsync().catch(() => {});
-        voiceSoundRef.current = null;
-      }
+      void stopVoicePlaybackRef.current();
     };
   }, []);
 
@@ -962,7 +964,8 @@ const SingleMessage = () => {
         type: 'audio/mp4',
       } as any);
 
-      const res = await api.post('/upload/file', formData);
+      if (connect?._id) formData.append('recipient', String(connect._id));
+      const res = await api.post('/upload/chat/voice', formData);
       const voiceUrl = res?.data?.secure_url || res?.data?.url;
       if (voiceUrl) {
         sendVoiceMessageRef.current?.(voiceUrl, duration);
@@ -975,18 +978,25 @@ const SingleMessage = () => {
         e?.response?.status,
         e?.response?.data || e?.message || e,
       );
-      Alert.alert('Upload failed', 'Could not upload voice message.');
+      Alert.alert('Upload failed', e?.response?.data?.error || 'Could not upload voice message.');
     } finally {
       setIsUploadingAudio(false);
     }
   };
 
+  const privateVoiceRef = useRef<Awaited<ReturnType<typeof loadDriveChatFile>> | null>(null);
+  const privateVoiceLoad = useRef<AbortController | null>(null);
+
   const unloadVoiceSound = async () => {
+    privateVoiceLoad.current?.abort();
+    privateVoiceLoad.current = null;
+    const localFile = privateVoiceRef.current;
+    privateVoiceRef.current = null;
     const sound = voiceSoundRef.current;
     voiceSoundRef.current = null;
     playingIdRef.current = null;
     setPlayingId(null);
-    if (!sound) return;
+    if (!sound) return localFile?.dispose();
     try {
       await sound.stopAsync();
     } catch {
@@ -996,6 +1006,8 @@ const SingleMessage = () => {
       await sound.unloadAsync();
     } catch {
       /* ignore */
+    } finally {
+      localFile?.dispose();
     }
   };
 
@@ -1025,12 +1037,19 @@ const SingleMessage = () => {
     }
 
     await unloadVoiceSound();
+    const controller = new AbortController();
+    privateVoiceLoad.current = controller;
+    let localFile: Awaited<ReturnType<typeof loadDriveChatFile>> | undefined;
     try {
       await stopSpokenPlayback();
       await restoreChatPlaybackAudioMode();
       let sound: Audio.Sound | null = null;
+      if (driveChatFile(item.attachment)) {
+        localFile = await loadDriveChatFile(item.attachment, controller.signal);
+        if (controller.signal.aborted) return localFile.dispose();
+      }
       sound = await createPlayableVoiceSound(
-        item.attachment,
+        localFile?.uri || item.attachment,
         {
           shouldPlay: true,
           progressUpdateIntervalMillis: 200,
@@ -1057,10 +1076,18 @@ const SingleMessage = () => {
           }
         },
       );
+      if (controller.signal.aborted) {
+        await sound.unloadAsync();
+        localFile?.dispose();
+        return;
+      }
+      privateVoiceRef.current = localFile || null;
       voiceSoundRef.current = sound;
       playingIdRef.current = item._id;
       setPlayingId(item._id);
     } catch (error) {
+      localFile?.dispose();
+      if (controller.signal.aborted) return;
       console.error('Voice message playback failed:', error);
       Alert.alert('Playback failed', 'Could not play this voice message.');
     }
@@ -3934,6 +3961,10 @@ const SingleMessage = () => {
     // Only composer sends (text / photo) can be secure; voice notes and the
     // quick-reaction emoji always go out as normal messages.
     const isSecure = !overrides && secureModeRef.current;
+    if (isSecure && driveChatFile(attachment)) {
+      Alert.alert('Drive attachment', 'Turn off secure message mode to send a personal Drive attachment.');
+      return;
+    }
     if ((!messageContent && !attachment) || isUploading) return;
     if (isSendingRef.current) return;
     if (!connect?._id || !myProfile?._id) return;
@@ -4727,13 +4758,14 @@ const SingleMessage = () => {
 
     try {
       const formData: any = new FormData();
-      formData.append('image', {
+      formData.append('file', {
         uri: normalizedAsset.uri,
         name: normalizedAsset.fileName,
         type: normalizedAsset.mimeType,
       } as any);
 
-      const uploadRes = await api.post('/upload', formData, {
+      if (connect?._id) formData.append('recipient', String(connect._id));
+      const uploadRes = await api.post('/upload/chat/image', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
         onUploadProgress: (progressEvent: any) => {
           updateUploadProgressState(progressEvent, setUploadProgress);
@@ -4748,7 +4780,7 @@ const SingleMessage = () => {
       setPendingAttachmentLocal(normalizedAsset.uri);
     } catch (err: any) {
       console.error('Attachment upload error:', err?.message || err);
-      Alert.alert('Upload failed', 'Could not upload the image.');
+      Alert.alert('Upload failed', err?.response?.data?.error || 'Could not upload the image.');
       setPendingAttachment(null);
       setPendingAttachmentLocal(null);
     } finally {
@@ -4833,36 +4865,31 @@ const SingleMessage = () => {
     }
   };
 
-  const pickAndUploadFile = async () => {
+  const uploadFileAsset = async (asset: {
+    uri: string;
+    name?: string | null;
+    mimeType?: string | null;
+    file?: globalThis.File;
+  }) => {
     try {
-      const result: any = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.All,
-        ...compatibleImagePickerOptions,
-        selectionLimit: 1,
-      });
-      if (result.canceled) return;
-      const rawAsset = result.assets && result.assets[0];
-      const asset =
-        rawAsset &&
-        (/^image\//i.test(rawAsset.mimeType || '') ||
-          rawAsset.type === 'image' ||
-          /\.(jpe?g|png|heic|heif)$/i.test(rawAsset.fileName || ''))
-          ? normalizeImageAsset(rawAsset)
-          : rawAsset;
-      if (!asset?.uri) return;
-
       setIsUploading(true);
       setUploadProgress(0);
-      setPendingAttachmentLocal(asset.uri);
+      const image = asset.mimeType?.startsWith('image/');
+      setPendingAttachmentLocal(image ? asset.uri : null);
 
       const formData: any = new FormData();
-      formData.append('file', {
-        uri: asset.uri,
-        name: asset.fileName || 'attachment',
-        type: asset.mimeType || asset.type || 'application/octet-stream',
-      } as any);
+      if (Platform.OS === 'web' && asset.file) {
+        formData.append('file', asset.file);
+      } else {
+        formData.append('file', {
+          uri: asset.uri,
+          name: asset.name || 'attachment',
+          type: asset.mimeType || 'application/octet-stream',
+        } as any);
+      }
 
-      const uploadRes = await api.post('/upload/file', formData, {
+      if (connect?._id) formData.append('recipient', String(connect._id));
+      const uploadRes = await api.post('/upload/chat/file', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
         onUploadProgress: (progressEvent: any) => {
           try {
@@ -4879,16 +4906,45 @@ const SingleMessage = () => {
       if (!secureUrl) throw new Error('Upload failed');
       setUploadProgress(100);
       setPendingAttachment(secureUrl);
-      setPendingAttachmentLocal(asset.uri);
+      setPendingAttachmentLocal(image ? asset.uri : null);
       setShowAttachTray(false);
     } catch (err: any) {
       console.error('File upload error:', err?.message || err);
-      Alert.alert('Upload failed', 'Could not upload the file.');
+      Alert.alert('Upload failed', err?.response?.data?.error || 'Could not upload the file.');
       setPendingAttachment(null);
       setPendingAttachmentLocal(null);
     } finally {
       setIsUploading(false);
       setUploadProgress(null);
+    }
+  };
+
+  const pickAndUploadFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync();
+      if (!result.canceled) await uploadFileAsset(result.assets[0]);
+    } catch {
+      Alert.alert('File picker unavailable', 'Could not select a file.');
+    }
+  };
+
+  const pickAndUploadVideo = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        ...compatibleImagePickerOptions,
+        mediaTypes: ['videos'],
+        selectionLimit: 1,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      await uploadFileAsset({
+        uri: asset.uri,
+        name: asset.fileName,
+        mimeType: asset.mimeType,
+        file: asset.file,
+      });
+    } catch {
+      Alert.alert('Video picker unavailable', 'Could not select a video.');
     }
   };
 
@@ -5628,8 +5684,14 @@ const SingleMessage = () => {
                   </View>
                 )}
 
+                {!isSecureMessage(item) && item.messageType !== 'audio' &&
+                  typeof item.attachment === 'string' && driveChatFile(item.attachment) && (
+                    <DriveChatAttachment key={item.attachment} reference={item.attachment}
+                      color={isMyMessage ? chatTheme.colors.sentText : chatTheme.colors.recvText} />
+                  )}
+
                 {/* Images */}
-                {item.attachment &&
+                {item.attachment && !driveChatFile(item.attachment) &&
                   !isSecureMessage(item) &&
                   isValidImageUrl(item.attachment) &&
                   item.messageType !== 'audio' && (
@@ -5637,6 +5699,21 @@ const SingleMessage = () => {
                       uri={item.attachment}
                       onPress={() => openImageModal(item.attachment)}
                     />
+                  )}
+                {!isSecureMessage(item) && item.messageType !== 'audio' &&
+                  typeof item.attachment === 'string' &&
+                  /^https?:\/\//i.test(item.attachment) &&
+                  !isValidImageUrl(item.attachment) && !isAudioUrl(item.attachment) && (
+                    <TouchableOpacity
+                      accessibilityRole="link"
+                      onPress={() => Linking.openURL(String(item.attachment)).catch(() => {
+                        Alert.alert('Attachment unavailable', 'Connect could not open this attachment.');
+                      })}
+                    >
+                      <Text style={{ color: isMyMessage ? chatTheme.colors.sentText : chatTheme.colors.recvText }}>
+                        Open attachment
+                      </Text>
+                    </TouchableOpacity>
                   )}
 
                 <View
@@ -8637,7 +8714,7 @@ const SingleMessage = () => {
                     borderColor: chatTheme.colors.recvBorder,
                   }}
                 >
-                  {pendingAttachmentLocal || pendingAttachment ? (
+                  {pendingAttachmentLocal || (pendingAttachment && !driveChatFile(pendingAttachment)) ? (
                     <Image
                       source={{
                         uri: pendingAttachmentLocal || pendingAttachment || '',
@@ -9284,6 +9361,12 @@ const SingleMessage = () => {
                         label: 'Paste',
                         icon: 'content-paste',
                         onPress: pasteImageFromClipboard,
+                      },
+                      {
+                        key: 'video',
+                        label: 'Video',
+                        icon: 'videocam',
+                        onPress: pickAndUploadVideo,
                       },
                       {
                         key: 'file',

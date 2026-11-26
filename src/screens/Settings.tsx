@@ -44,6 +44,7 @@ const MessageSettings = React.lazy(
 const SoundSettings = React.lazy(
   () => import('../components/settings/SoundSettings'),
 );
+const StorageSettings = React.lazy(() => import('../components/settings/StorageSettings'));
 const CacheSettings = React.lazy(
   () => import('../components/settings/CacheSettings'),
 );
@@ -59,6 +60,7 @@ const TAB_COMPONENTS: Record<
   preference: PreferenceSettings,
   message: MessageSettings,
   sound: SoundSettings,
+  storage: StorageSettings,
   cache: CacheSettings,
 };
 
@@ -70,6 +72,7 @@ const SETTINGS_NAV = [
   { id: 'preference', title: 'Preferences', icon: 'tune' },
   { id: 'message', title: 'Messaging', icon: 'chat' },
   { id: 'sound', title: 'Sounds', icon: 'volume-up' },
+  { id: 'storage', title: 'Storage', icon: 'cloud' },
   { id: 'cache', title: 'Cache', icon: 'storage' },
 ];
 
