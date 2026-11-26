@@ -13,7 +13,6 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 import Modal from './SystemBarsModal';
-import { Audio } from '../lib/avCompat';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSocket } from '../contexts/SocketContext';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
@@ -49,6 +48,7 @@ import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callSta
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
 import CallTranscript from './CallTranscript';
+import { ensureCallMicrophonePermission, showCallMicrophonePermissionAlert } from '../lib/callMicrophonePermission';
 
 interface AudioCallProps {
   myId: string;
@@ -226,9 +226,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       setCurrentChannel(channelName);
       setActiveCallKind('audio');
       stopRingback().catch(() => {});
-      const permission = await Audio.requestPermissionsAsync();
+      const hasMicrophone = await ensureCallMicrophonePermission();
       if (isTerminating.current) return;
-      if (!permission.granted) {
+      if (!hasMicrophone) {
         throw new Error('Microphone permission is required for audio calls.');
       }
       // Keeps the microphone live if the screen is turned off mid-call.
@@ -244,7 +244,11 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     } catch (error: any) {
       console.error('AudioCall: failed to start', error);
       await stopIncomingCallAlert();
-      Alert.alert('Call failed', error?.message || 'Could not start the audio call.');
+      if (error?.message === 'Microphone permission is required for audio calls.') {
+        showCallMicrophonePermissionAlert();
+      } else {
+        Alert.alert('Call failed', error?.message || 'Could not start the audio call.');
+      }
       isJoiningOrJoined.current = false;
       clearActiveCallKind('audio');
       setIsAudioCall(false);
@@ -270,13 +274,27 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     stopIncomingCallAlert().catch(() => {});
     receivingCallRef.current = false;
     setReceivingCall(false);
-    emit('answer-call', {
-      to: String(incoming.from),
-      channelName: incoming.channelName,
-      isAudio: true,
-    });
-    startCall(incoming.channelName);
-  }, [emit, startCall]);
+    try {
+      if (!(await ensureCallMicrophonePermission())) {
+        emit('audio-call-reject', { to: String(incoming.from), channelName: incoming.channelName });
+        showCallMicrophonePermissionAlert();
+        await cleanupAudioCall();
+        return;
+      }
+      if (isTerminating.current || currentChannelRef.current !== incoming.channelName) return;
+      emit('answer-call', {
+        to: String(incoming.from),
+        channelName: incoming.channelName,
+        isAudio: true,
+      });
+      startCall(incoming.channelName);
+    } catch (error) {
+      console.warn('AudioCall: could not request microphone access', error);
+      emit('audio-call-reject', { to: String(incoming.from), channelName: incoming.channelName });
+      showCallMicrophonePermissionAlert();
+      await cleanupAudioCall();
+    }
+  }, [emit, startCall, cleanupAudioCall]);
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 
@@ -508,14 +526,11 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       // audio flows the instant the call is accepted.
       (async () => {
         try {
-          const permission = await Audio.requestPermissionsAsync();
+          const hasMicrophone = await ensureCallMicrophonePermission();
           if (currentChannelRef.current !== detail.channelName) return;
-          if (!permission.granted) {
+          if (!hasMicrophone) {
             emit('audio-call-cancel', { to, channelName: detail.channelName });
-            Alert.alert(
-              'Microphone needed',
-              'Allow microphone access for Expo Go / Connect in Settings to make audio calls.',
-            );
+            showCallMicrophonePermissionAlert();
             cleanupAudioCall();
             return;
           }
@@ -529,6 +544,11 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
           engineRef.current?.preview(true);
         } catch (error) {
           console.warn('AudioCall: microphone warm-up failed', error);
+          if (currentChannelRef.current === detail.channelName) {
+            emit('audio-call-cancel', { to, channelName: detail.channelName });
+            showCallMicrophonePermissionAlert();
+            cleanupAudioCall();
+          }
         }
       })();
     };
