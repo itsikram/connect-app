@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import { useRoute } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
@@ -48,6 +50,9 @@ const StorageSettings = React.lazy(() => import('../components/settings/StorageS
 const CacheSettings = React.lazy(
   () => import('../components/settings/CacheSettings'),
 );
+const PermissionsSettings = React.lazy(
+  () => import('../components/settings/PermissionsSettings'),
+);
 
 const TAB_COMPONENTS: Record<
   string,
@@ -62,12 +67,14 @@ const TAB_COMPONENTS: Record<
   sound: SoundSettings,
   storage: StorageSettings,
   cache: CacheSettings,
+  permissions: PermissionsSettings,
 };
 
 const SETTINGS_NAV = [
   { id: 'profile', title: 'Profile', icon: 'person' },
   { id: 'privacy', title: 'Privacy', icon: 'security' },
   { id: 'notification', title: 'Notifications', icon: 'notifications' },
+  { id: 'permissions', title: 'Permissions', icon: 'verified-user' },
   { id: 'account', title: 'Account', icon: 'account-box' },
   { id: 'preference', title: 'Preferences', icon: 'tune' },
   { id: 'message', title: 'Messaging', icon: 'chat' },
@@ -78,7 +85,15 @@ const SETTINGS_NAV = [
 
 const Settings = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
-  const [activeTab, setActiveTab] = useState('profile');
+  // navigate('Settings', { tab: 'permissions' }) opens a section directly.
+  const route = useRoute<any>();
+  const requestedTab = route?.params?.tab;
+  const [activeTab, setActiveTab] = useState(
+    requestedTab && TAB_COMPONENTS[requestedTab] ? requestedTab : 'profile',
+  );
+  useEffect(() => {
+    if (requestedTab && TAB_COMPONENTS[requestedTab]) setActiveTab(requestedTab);
+  }, [requestedTab]);
   const [isPending, startTransition] = useTransition();
   const pageScrollRef = useRef<ScrollView>(null);
 

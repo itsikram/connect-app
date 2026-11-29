@@ -417,6 +417,7 @@ const Menu = () => {
 
   const shortcuts: ShortcutItem[] = [
     { id: 'settings', label: 'Settings', hint: 'Privacy & account', icon: 'settings', color: '#607D8B', onPress: goToSettings },
+    { id: 'permissions', label: 'Permissions', hint: 'Microphone, camera, calls', icon: 'verified-user', color: '#0EA5E9', onPress: () => (navigation as any).navigate('Settings', { tab: 'permissions' }) },
     { id: 'connects', label: 'Connects', hint: 'People you know', icon: 'people', color: '#1E88E5', onPress: () => (navigation as any).navigate('Connects') },
     { id: 'messages', label: 'Messages', hint: 'Chats & calls', icon: 'chat', color: '#8E24AA', onPress: () => (navigation as any).navigate('Message') },
     { id: 'downloads', label: 'Downloads', hint: 'Saved videos', icon: 'download', color: '#00897B', onPress: () => (navigation as any).navigate('Menu', { screen: 'Downloads' }) },
