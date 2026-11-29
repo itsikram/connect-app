@@ -25,6 +25,7 @@
         "NSPhotoLibraryAddUsageDescription": "This app saves downloaded YouTube videos to your Photos library.",
         "NSCameraUsageDescription": "This app uses the camera to take photos and videos.",
         "NSMicrophoneUsageDescription": "This app uses the microphone to record audio.",
+        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock secure messages.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true,
@@ -64,6 +65,7 @@
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.CAMERA",
+        "android.permission.USE_BIOMETRIC",
         "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
@@ -106,6 +108,12 @@
       ],
       "expo-camera",
       "expo-location",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock secure messages."
+        }
+      ],
       "expo-file-system",
       "expo-image-picker",
       [

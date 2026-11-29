@@ -19,6 +19,7 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import Modal from './SystemBarsModal';
 import api from '../lib/api';
+import { requireDeviceUnlock } from '../lib/deviceUnlock';
 
 export const SECURE_MESSAGE_TYPE = 'secure';
 export const SECURE_PLACEHOLDER = '🔒 Secure message';
@@ -221,6 +222,20 @@ export function SecureMessageBubble({
   const open = async () => {
     if (!canOpen || opening) return;
     setOpening(true);
+    try {
+      // The phone's own lock (Face ID, fingerprint, PIN) comes first, so a
+      // borrowed or unattended phone can't open it.
+      await requireDeviceUnlock('Unlock to view secure message');
+    } catch (error: any) {
+      if (error?.code !== 'cancelled') {
+        Alert.alert(
+          'Secure message',
+          error?.message || "Couldn't verify it's you on this phone.",
+        );
+      }
+      setOpening(false);
+      return;
+    }
     try {
       const { data } = await api.post('/message/secure/open', {
         messageId: msg._id,
