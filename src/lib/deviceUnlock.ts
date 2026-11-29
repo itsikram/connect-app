@@ -117,3 +117,23 @@ export const requireDeviceUnlock = (
   });
   return pending;
 };
+
+/**
+ * For sensitive actions: asks for the phone's lock and resolves whether the
+ * action may go ahead. A cancelled prompt resolves false quietly; any other
+ * failure is passed to onError so the screen can show it.
+ */
+export const confirmWithDeviceLock = async (
+  promptMessage: string,
+  onError?: (message: string) => void,
+): Promise<boolean> => {
+  try {
+    await requireDeviceUnlock(promptMessage);
+    return true;
+  } catch (error: any) {
+    if (error?.code !== 'cancelled') {
+      onError?.(error?.message || "Couldn't verify it's you on this phone.");
+    }
+    return false;
+  }
+};

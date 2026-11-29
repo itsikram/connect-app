@@ -50,6 +50,7 @@ import { colors } from './src/theme/colors';
 import { AuthProvider, AuthContext } from './src/contexts/AuthContext';
 import { ThemeProvider, ThemeContext } from './src/contexts/ThemeContext';
 import LoginScreen from './src/screens/LoginScreen';
+import AppLock from './src/components/AppLock';
 import RegisterScreen from './src/screens/RegisterScreen';
 import { Provider as PaperProvider } from 'react-native-paper';
 // Firebase removed for Expo compatibility
@@ -756,6 +757,7 @@ function AppWithTopProgress() {
       <View style={{ flex: 1 }}>
         <TopNavigationProgress ref={progressRef} />
         <AppContent />
+        <AppLock />
         {/* <SwipeTabsOverlay navigationRef={navigationRef} />
         <FloatingButton
           onPress={() => {

@@ -20,10 +20,13 @@ import {
   SettingsField,
   SettingsInput,
   SettingsPrimaryButton,
+  SettingsSwitchRow,
   SettingsDangerButton,
   SettingsSecondaryButton,
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
+import { confirmWithDeviceLock, isDeviceUnlockAvailable } from '../../lib/deviceUnlock';
+import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
 const getProfileEmail = (profile: any) => {
   const user = profile?.user;
@@ -151,6 +154,38 @@ const AccountSettings = () => {
     }
   };
 
+  const [appLockOn, setAppLockOn] = useState(false);
+  const [appLockBusy, setAppLockBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getAppLockEnabled().then((value) => alive && setAppLockOn(value));
+    const unsubscribe = subscribeAppLock(setAppLockOn);
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleAppLockToggle = async (value: boolean) => {
+    if (appLockBusy) return;
+    setAppLockBusy(true);
+    try {
+      if (value && !(await isDeviceUnlockAvailable())) {
+        showError('Set up a screen lock (fingerprint, face or PIN) on this phone first.');
+        return;
+      }
+      const ok = await confirmWithDeviceLock(
+        value ? 'Unlock to turn on app lock' : 'Unlock to turn off app lock',
+        showError,
+      );
+      if (!ok) return;
+      await setAppLockEnabled(value);
+      showSuccess(value ? 'App lock is on' : 'App lock is off');
+    } finally {
+      setAppLockBusy(false);
+    }
+  };
+
   const handleFaceCapture = async (frames: string[]) => {
     setIsRegisteringFace(true);
     try {
@@ -184,6 +219,7 @@ const AccountSettings = () => {
         text: 'Remove',
         style: 'destructive',
         onPress: async () => {
+          if (!(await confirmWithDeviceLock('Unlock to remove face login', showError))) return;
           setIsRemovingFace(true);
           try {
             await authAPI.faceRemove();
@@ -262,6 +298,16 @@ const AccountSettings = () => {
     setIsSaving(true);
     try {
       const nextEmail = String(data.userEmail || '').trim().toLowerCase();
+      const changesEmail = Boolean(nextEmail && nextEmail !== currentEmail.toLowerCase());
+      const changesPassword = Boolean(
+        data.currentPassword || data.newPassword || data.confirmPassword,
+      );
+      if (
+        (changesEmail || changesPassword) &&
+        !(await confirmWithDeviceLock('Unlock to change your account', showError))
+      ) {
+        return;
+      }
       if (nextEmail && nextEmail !== currentEmail.toLowerCase()) {
         if (!isValidEmail(nextEmail)) {
           showError('Please enter a valid email address');
@@ -330,6 +376,7 @@ const AccountSettings = () => {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
+            if (!(await confirmWithDeviceLock('Unlock to delete your account', showError))) return;
             setIsDeleting(true);
             try {
               const deletedAccountRes = await api.post('auth/delete');
@@ -355,6 +402,14 @@ const AccountSettings = () => {
         description="Manage your email, password, and Bengali name."
       />
 
+      <SettingsSwitchRow
+        label="Lock Connect with this phone's lock"
+        help="Ask for Face ID, fingerprint or your phone's PIN when Connect opens. Changing your email, password or face login always asks for it."
+        value={appLockOn}
+        onValueChange={handleAppLockToggle}
+        disabled={appLockBusy}
+      />
+
       <View style={[styles.banglaBlock, { borderBottomColor: themeColors.border.primary }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
@@ -365,7 +420,15 @@ const AccountSettings = () => {
         <View style={styles.faceActions}>
           <SettingsPrimaryButton
             title={showFaceCapture ? 'Close face camera' : isFaceRegistered ? 'Improve face login' : 'Register face login'}
-            onPress={() => setShowFaceCapture((value) => !value)}
+            onPress={async () => {
+              if (showFaceCapture) {
+                setShowFaceCapture(false);
+                return;
+              }
+              if (await confirmWithDeviceLock('Unlock to change face login', showError)) {
+                setShowFaceCapture(true);
+              }
+            }}
             disabled={isRegisteringFace || isRemovingFace}
           />
           {isFaceRegistered ? (
