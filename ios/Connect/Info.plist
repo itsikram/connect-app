@@ -53,6 +53,8 @@
 	<!-- Permissions for Agora Video/Audio Calling -->
 	<key>NSCameraUsageDescription</key>
 	<string>This app needs access to camera to make video calls</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Connect uses Face ID to unlock secure messages.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app needs access to microphone to make voice and video calls</string>
 	<key>NSPhotoLibraryUsageDescription</key>
