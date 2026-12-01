@@ -3130,7 +3130,9 @@ const AIAgentModal: React.FC<Props> = ({
           >
             <KeyboardAvoidingView
               style={styles.flex}
-              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              // Android: the Modal wrapper reserves the keyboard area.
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              enabled={Platform.OS === 'ios'}
               keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
             >
               <View

@@ -34,6 +34,8 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   PaddedEdgesInsetsProvider,
   RealSafeAreaInsetsProvider,
+  useAndroidKeyboardHeight,
+  useAndroidKeyboardSpace,
   useRealSafeAreaInsets,
 } from './src/components/SystemBarsModal';
 import * as Location from 'expo-location';
@@ -501,6 +503,9 @@ function TabBarWithLudoCheck(props: any) {
   const myProfile = useSelector((state: RootState) => state.profile);
   const [connectRequestCount, setConnectRequestCount] = React.useState(0);
   const chatScreenActive = useChatScreenChrome();
+  // The shell lifts everything above the Android keyboard; keep the tab bar
+  // out of that space so it doesn't ride on top of the keyboard.
+  const androidKeyboardOpen = useAndroidKeyboardHeight() > 0;
 
   React.useEffect(() => {
     let mounted = true;
@@ -577,7 +582,7 @@ function TabBarWithLudoCheck(props: any) {
   }, [props.user, isLudoGameActive]);
 
   // Hide tab bar if Ludo or Chess game is active
-  if (isLudoGameActive || isChessGameActive) {
+  if (isLudoGameActive || isChessGameActive || androidKeyboardOpen) {
     return null;
   }
 
@@ -1418,6 +1423,9 @@ function AppContentInner({
   // same layout; the screens below see 0 insets for these edges. The chat
   // thread and edit-post screens pad themselves.
   const realInsets = useRealSafeAreaInsets();
+  // Edge-to-edge stops adjustResize from shrinking the window, so reserve
+  // the keyboard area here: every screen's inputs stay above the keyboard.
+  const androidKeyboard = useAndroidKeyboardSpace(androidNavBarSpace);
   const androidNavBarSpace =
     Platform.OS === 'android' && appSafeAreaEdges.length > 0
       ? realInsets.bottom
@@ -1433,6 +1441,7 @@ function AppContentInner({
         if (!themeContext) return null;
         const { colors: themeColors, isDarkMode: themeIsDarkMode } =
           themeContext;
+              onLayout={androidKeyboard.onLayout}
         return (
           <>
             <SafeAreaView
@@ -1625,10 +1634,10 @@ function AppContentInner({
               )}
               <WatchPipPlayer />
               </PaddedEdgesInsetsProvider>
-              {androidNavBarSpace > 0 ? (
+              {androidKeyboard.bottomSpace > 0 ? (
                 <View
                   style={{
-                    height: androidNavBarSpace,
+                    height: androidKeyboard.bottomSpace,
                     backgroundColor: themeColors.surface.header,
                   }}
                 />

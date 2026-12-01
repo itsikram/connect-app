@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,6 +13,7 @@ import {
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../contexts/ThemeContext';
 import { authAPI } from '../lib/api';
+import Modal from './SystemBarsModal';
 
 type Step = 'request' | 'reset' | 'done';
 
@@ -107,7 +107,7 @@ const ForgotPasswordModal = ({
   const inputStyle = [styles.input, { color: colors.text.primary, borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }];
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.sheet, { backgroundColor: colors.background.primary }]}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>

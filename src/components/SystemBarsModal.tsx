@@ -1,5 +1,18 @@
-import React, { createContext, useContext } from 'react';
-import { Modal as RNModal, ModalProps, Platform, View } from 'react-native';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+import {
+  Keyboard,
+  LayoutChangeEvent,
+  Modal as RNModal,
+  ModalProps,
+  Platform,
+  View,
+} from 'react-native';
 import {
   EdgeInsets,
   SafeAreaInsetsContext,
@@ -69,6 +82,57 @@ export function PaddedEdgesInsetsProvider({
 }
 
 /**
+ * Android keyboard height as React Native reports it (the part above the
+ * navigation bar). Always 0 on iOS, where KeyboardAvoidingView handles it.
+ */
+export function useAndroidKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    // RN re-emits keyboardDidShow whenever the IME height changes.
+    const show = Keyboard.addListener('keyboardDidShow', e =>
+      setHeight(Math.max(0, e.endCoordinates?.height ?? 0)),
+    );
+    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height;
+}
+
+/**
+ * Edge-to-edge makes Android ignore adjustResize: the window keeps its full
+ * height and the keyboard draws over the bottom of the app. This puts the
+ * resize back. Attach onLayout to a full-window container and reserve
+ * `bottomSpace` at its bottom (padding or a spacer): it is `restingBottom`
+ * while the keyboard is closed and the whole keyboard area while it is open.
+ * If a device does still shrink the window, only the uncovered rest is added.
+ */
+export function useAndroidKeyboardSpace(restingBottom: number) {
+  const keyboardHeight = useAndroidKeyboardHeight();
+  const insets = useRealSafeAreaInsets();
+  const [restHeight, setRestHeight] = useState(0);
+  const [height, setLayoutHeight] = useState(0);
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    setLayoutHeight(h);
+    // The app is portrait-locked: the tallest layout is the keyboard-free one.
+    setRestHeight(prev => Math.max(prev, h));
+  }, []);
+
+  let bottomSpace = restingBottom;
+  if (keyboardHeight > 0) {
+    const shrink =
+      restHeight > 0 && height > 0 ? Math.max(0, restHeight - height) : 0;
+    const keyboardArea = keyboardHeight + insets.bottom - shrink;
+    bottomSpace = Math.max(restingBottom, keyboardArea);
+  }
+  return { bottomSpace, keyboardOpen: keyboardHeight > 0, onLayout };
+}
+
+/**
  * Drop-in replacement for React Native's Modal that keeps content clear of
  * the Android status and navigation bars (statusBarTranslucent /
  * navigationBarTranslucent still opt a modal into drawing under them).
@@ -77,23 +141,26 @@ export default function Modal({ children, ...props }: ModalProps) {
   const insets = useRealSafeAreaInsets();
   const theme = useContext(ThemeContext);
 
-  if (Platform.OS !== 'android') {
-    return <RNModal {...props}>{children}</RNModal>;
-  }
-
   const edges: Edge[] = ['left', 'right'];
   if (!props.statusBarTranslucent) edges.push('top');
   if (!props.navigationBarTranslucent) edges.push('bottom');
   const padded = (edge: Edge) =>
     edges.includes(edge) ? insets[edge] : 0;
+  // Keep modal inputs (comment boxes, edit sheets, search) above the keyboard.
+  const keyboard = useAndroidKeyboardSpace(padded('bottom'));
+
+  if (Platform.OS !== 'android') {
+    return <RNModal {...props}>{children}</RNModal>;
+  }
 
   return (
     <RNModal {...props}>
       <View
+        onLayout={keyboard.onLayout}
         style={{
           flex: 1,
           paddingTop: padded('top'),
-          paddingBottom: padded('bottom'),
+          paddingBottom: keyboard.bottomSpace,
           paddingLeft: padded('left'),
           paddingRight: padded('right'),
           // Full-screen modals: fill the bar strips with the app background

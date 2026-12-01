@@ -1293,6 +1293,8 @@ const SingleMessage = () => {
     setSecureMode(false);
   }, [connect?._id]);
   const [lockVisibleOnPrepend, setLockVisibleOnPrepend] = useState(false);
+  // Android: the app shell reserves the keyboard area below this screen
+  // (useAndroidKeyboardSpace in App.tsx), so only iOS lifts the composer.
   const [composerHeight, setComposerHeight] = useState(72);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const insets = useSafeAreaInsets();
