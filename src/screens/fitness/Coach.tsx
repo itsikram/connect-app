@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CoachTurn, fitnessApi } from '../../services/fitnessApi';
 import { Button, Card, Chip, FIT, FitnessPage, HeaderIconButton, Icon, Muted, SectionHeader, errorMessage, fmt } from './ui';
@@ -20,7 +20,7 @@ export const FitnessCoach = ({ navigation }: Props) => {
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<CoachTurn[]>([]);
   const [thinking, setThinking] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const ask = async (text = question) => {
     const trimmed = text.trim();

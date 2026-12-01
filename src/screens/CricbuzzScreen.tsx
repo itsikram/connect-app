@@ -12,8 +12,6 @@ const CricbuzzScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background.primary }]}>
       <StatusBar 
         barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-        backgroundColor={themeColors.background.primary}
-        translucent={false}
       />
       <WebView
         source={{ uri: 'https://www.cricbuzz.com/' }}

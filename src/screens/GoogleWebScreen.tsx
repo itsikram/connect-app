@@ -11,7 +11,7 @@ export type GoogleWebScreenProps = {
 
 const GoogleWebScreen = ({ uri }: GoogleWebScreenProps) => {
   const { colors: themeColors } = useTheme();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
 
@@ -35,8 +35,6 @@ const GoogleWebScreen = ({ uri }: GoogleWebScreenProps) => {
     >
       <StatusBar
         barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-        backgroundColor={themeColors.background.primary}
-        translucent={false}
       />
       <WebView
         ref={webViewRef}

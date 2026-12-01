@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Platform,
   DeviceEventEmitter,
+  type ScrollViewInstance,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSelector } from 'react-redux';
@@ -69,7 +70,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
   const storyFallback = isDarkMode
     ? ['#242526', '#1a1c1e']
     : [themeColors.surface.secondary, themeColors.background.tertiary];
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
 

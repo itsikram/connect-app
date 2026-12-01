@@ -444,9 +444,9 @@ async function ensureBackgroundSocketConnected(): Promise<void> {
       // Speak message handler (server-driven TTS) - re-enabled for socket 'speak_message' events
       const handleSpeakMessage = async (payload: any) => {
         try {
-          const { playSpeakPayload } = await import('./speakMessagePlayback');
-          console.log('🔊 Speaking message from socket speak_message event:', payload);
-          await playSpeakPayload(payload);
+          // The push copy is played natively while the app is not on screen.
+          const { playSocketSpeakPayload } = await import('./speakMessagePlayback');
+          await playSocketSpeakPayload(payload);
         } catch (error) {
           console.error('❌ Error speaking message from socket:', error);
         }

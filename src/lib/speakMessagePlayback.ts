@@ -1,4 +1,4 @@
-import { DeviceEventEmitter, Platform } from 'react-native';
+import { AppState, DeviceEventEmitter, Platform } from 'react-native';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat';
 import * as Speech from 'expo-speech';
 import socketService from '../services/socketService';
@@ -271,8 +271,20 @@ export const playSpeakPayload = async (payload: SpeakPayload | string = {}) => {
   await speakText(text, interrupt);
 };
 
+/**
+ * A speak_message socket event. The server also sends it as a push, which
+ * Android plays natively (SpokenMessageService) whenever the app is not on
+ * screen. So on Android the app plays the socket copy only while it is in the
+ * foreground; in the background its socket events are delivered late (when
+ * the push wakes the frozen app) and would play the message a second time.
+ */
+export const playSocketSpeakPayload = async (payload: SpeakPayload | string = {}) => {
+  if (Platform.OS === 'android' && AppState.currentState !== 'active') return;
+  await playSpeakPayload(payload);
+};
+
 const onSpeakMessage = (payload: any) => {
-  playSpeakPayload(payload).catch((error) => {
+  playSocketSpeakPayload(payload).catch((error) => {
     console.error('speak_message playback failed:', error);
   });
 };

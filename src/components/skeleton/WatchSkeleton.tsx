@@ -17,7 +17,7 @@ const WatchPageSkeleton: React.FC<{ showBack?: boolean }> = ({ showBack }) => {
 
   return (
     <View style={[pageStyles.page, { backgroundColor: t.pageBg }]}>
-      <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+      <StatusBar barStyle={t.statusBar} />
       {showBack ? (
         <View style={[pageStyles.header, { borderBottomColor: t.border }]}>
           <SkeletonBlock width={36} height={36} borderRadius={18} />
@@ -76,7 +76,7 @@ const WatchSkeleton: React.FC<WatchSkeletonProps> = ({ showBack = false, height,
 
   return (
     <View style={[styles.item, fillStyle, { backgroundColor: t.pageBg }]}>
-      <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+      <StatusBar barStyle={t.statusBar} />
 
       <View style={[styles.videoWell, fillStyle, { backgroundColor: t.pageBg }]}>
         <SkeletonBlock

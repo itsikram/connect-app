@@ -31,10 +31,11 @@ import {
   Easing,
   DeviceEventEmitter,
   type KeyboardEvent,
+  type TextInputInstance,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import { WebView } from 'react-native-webview';
-import { Swipeable } from 'react-native-gesture-handler';
+import Swipeable from '../components/LegacySwipeable';
 import {
   useRoute,
   useNavigation,
@@ -88,6 +89,9 @@ import {
 import { io, Socket } from 'socket.io-client';
 import { getExplicitFaceServiceUrl } from '../lib/config';
 import { getSocket } from '../socket/socket';
+import ExpressionDetector, {
+  type DetectedExpression,
+} from '../components/ExpressionDetector';
 import {
   emitStartAudioCall,
   emitStartVideoCall,
@@ -117,7 +121,7 @@ import {
 } from '../utils/optimisticMessage';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import {
-  playSpeakPayload,
+  playSocketSpeakPayload,
   stopSpokenPlayback,
 } from '../lib/speakMessagePlayback';
 import {
@@ -235,6 +239,9 @@ const isAudioUrl = (url: string): boolean => isAudioAttachmentUrl(url);
 // expo-camera selects the physical camera through `facing`; it does not expose
 // the device object used by the old camera implementation.
 const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
+// Friends get at most one expression update per this interval; the latest
+// one is always sent.
+const DEVICE_EMIT_MIN_INTERVAL_MS = 200;
 
 const messageTokenPattern = /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})/giu;
 
@@ -595,10 +602,6 @@ const SingleMessage = () => {
     React.useCallback(() => {
       try {
         StatusBar.setBarStyle('light-content');
-        if (Platform.OS === 'android') {
-          StatusBar.setTranslucent(true);
-          StatusBar.setBackgroundColor('transparent');
-        }
       } catch (e) {}
       return () => {};
     }, [chatTheme.colors.headerBg]),
@@ -619,7 +622,7 @@ const SingleMessage = () => {
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const editInputRef = useRef<TextInput | null>(null);
+  const editInputRef = useRef<TextInputInstance | null>(null);
 
   // Add state for image modal
   const [imageModalVisible, setImageModalVisible] = useState(false);
@@ -644,7 +647,7 @@ const SingleMessage = () => {
   const [hashtagSearchQuery, setHashtagSearchQuery] = useState<string | null>(
     null,
   );
-  const searchInputRef = useRef<TextInput | null>(null);
+  const searchInputRef = useRef<TextInputInstance | null>(null);
   const swipeableRefs = useRef<Map<string, any>>(new Map());
   const [activeSwipeId, setActiveSwipeId] = useState<string | null>(null);
 
@@ -702,6 +705,11 @@ const SingleMessage = () => {
   const [isCameraPermissionGranted, setIsCameraPermissionGranted] =
     useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
+  // 'device': ExpressionDetector on the phone; 'server': still photos sent to
+  // the face service, only when the phone's WebView cannot run the model.
+  const [expressionDetectorMode, setExpressionDetectorMode] = useState<
+    'device' | 'server'
+  >('device');
   const isCameraReadyRef = useRef<boolean>(false);
   // Smallest supported still size that keeps enough face detail for the
   // expression server; full-sensor JPEGs dominate per-frame latency.
@@ -1262,7 +1270,7 @@ const SingleMessage = () => {
   const [micMenuView, setMicMenuView] = useState<'main' | 'transcribe'>('main');
   const [editReactionOpen, setEditReactionOpen] = useState(false);
   const flatListRef = useRef<FlatList>(null);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const scrollOffsetRef = useRef<number>(0);
   const contentSizeRef = useRef<number>(0);
   const viewportHeightRef = useRef<number>(0);
@@ -1293,11 +1301,11 @@ const SingleMessage = () => {
     setSecureMode(false);
   }, [connect?._id]);
   const [lockVisibleOnPrepend, setLockVisibleOnPrepend] = useState(false);
-  // Android: the app shell reserves the keyboard area below this screen
-  // (useAndroidKeyboardSpace in App.tsx), so only iOS lifts the composer.
   const [composerHeight, setComposerHeight] = useState(72);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const insets = useSafeAreaInsets();
+  // Android: the app shell reserves the keyboard area below this screen
+  // (useAndroidKeyboardSpace in App.tsx), so only iOS lifts the composer.
   const composerBottomOffset = Platform.OS === 'ios' ? keyboardHeight : 0;
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -2183,7 +2191,7 @@ const SingleMessage = () => {
       ) {
         return;
       }
-      playSpeakPayload(payload).catch(error => {
+      playSocketSpeakPayload(payload).catch(error => {
         console.error('speak_message playback failed:', error);
       });
     };
@@ -2215,9 +2223,136 @@ const SingleMessage = () => {
     };
   }, [isConnected, myProfile?._id, connect?._id, on, off]);
 
-  // Emotion detection integration with Python server
+  // On-device expression detection (ExpressionDetector, ~15 frames a second
+  // on the phone). Only label changes go to the friend, straight over the
+  // signed-in socket. The face-service pipeline below is the fallback for
+  // phones whose WebView cannot run the model.
+  const deviceDetectorTargetRef = useRef({
+    profileId: myProfile?._id as string | undefined,
+    connectId: connect?._id as string | undefined,
+  });
+  deviceDetectorTargetRef.current = {
+    profileId: myProfile?._id,
+    connectId: connect?._id,
+  };
+  const deviceEmitRef = useRef<{
+    lastKey: string | null;
+    lastSentAt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    latest: DetectedExpression | null;
+  }>({ lastKey: null, lastSentAt: 0, timer: null, latest: null });
+
+  const sendDeviceExpression = useCallback(() => {
+    const state = deviceEmitRef.current;
+    const item = state.latest;
+    const { profileId, connectId } = deviceDetectorTargetRef.current;
+    if (!item || !profileId || !connectId || !shareFaceModeEnabledRef.current) {
+      return;
+    }
+    const key = `${item.label}|${item.expression}`;
+    if (key === state.lastKey) return;
+    // Sent when the socket is back (see the effect below), never queued:
+    // a backlog of old expressions is worth nothing to the friend.
+    if (!isConnectedRef.current) return;
+    state.lastKey = key;
+    state.lastSentAt = Date.now();
+    const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
+    emit(
+      'emotion_change',
+      {
+        profileId,
+        connectId,
+        emotion: `${emoji} ${item.label}`,
+        emotionText: item.label,
+        emoji,
+        confidence: item.confidence,
+        quality: item.confidence,
+        expression: item.expression || 'none',
+        source: 'device',
+      },
+      (ack: any) => {
+        if (!ack?.ok) {
+          console.warn(
+            '[SingleMessage] ⚠️ Expression delivery was not acknowledged:',
+            ack,
+          );
+        }
+      },
+    );
+  }, [emit]);
+
+  const handleDeviceExpression = useCallback(
+    (item: DetectedExpression) => {
+      const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
+      setMyEmotion(`${emoji} ${item.label}`);
+      const state = deviceEmitRef.current;
+      state.latest = item;
+      if (state.timer) return;
+      // At most one update per DEVICE_EMIT_MIN_INTERVAL_MS; the latest wins.
+      const wait = DEVICE_EMIT_MIN_INTERVAL_MS - (Date.now() - state.lastSentAt);
+      if (wait <= 0) {
+        sendDeviceExpression();
+        return;
+      }
+      state.timer = setTimeout(() => {
+        state.timer = null;
+        sendDeviceExpression();
+      }, wait);
+    },
+    [sendDeviceExpression],
+  );
+
+  // Catch the friend up on the current expression after a reconnect.
+  useEffect(() => {
+    if (isConnected) sendDeviceExpression();
+  }, [isConnected, sendDeviceExpression]);
+
+  const deviceDetectorWanted =
+    expressionDetectorMode === 'device' &&
+    shareFaceModeEnabled &&
+    !!myProfile?._id &&
+    !!connect?._id;
+
+  // The WebView needs the app's camera permission before getUserMedia works.
+  const deviceCameraPermissionAskedRef = useRef(false);
+  useEffect(() => {
+    if (!deviceDetectorWanted || !shouldUseCamera || isCameraPermissionGranted) {
+      return;
+    }
+    if (deviceCameraPermissionAskedRef.current) return;
+    deviceCameraPermissionAskedRef.current = true;
+    void ensureCameraPermission();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceDetectorWanted, shouldUseCamera, isCameraPermissionGranted]);
+
+  // Forget what was sent when detection stops, so the friend gets the current
+  // expression again as soon as it restarts.
+  useEffect(() => {
+    if (deviceDetectorWanted && shouldUseCamera) return;
+    const state = deviceEmitRef.current;
+    if (state.timer) clearTimeout(state.timer);
+    deviceEmitRef.current = {
+      lastKey: null,
+      lastSentAt: 0,
+      timer: null,
+      latest: null,
+    };
+  }, [deviceDetectorWanted, shouldUseCamera, connect?._id]);
+
+  const handleDeviceDetectorUnavailable = useCallback((reason: string) => {
+    console.warn(
+      '[SingleMessage] On-device expression detection unavailable; using the face service:',
+      reason,
+    );
+    setExpressionDetectorMode('server');
+  }, []);
+
+  // Emotion detection integration with Python server (fallback)
   useEffect(() => {
     let cancelled = false;
+    if (expressionDetectorMode === 'device') {
+      return;
+    }
     console.log('[SingleMessage] 🔍 Emotion detection useEffect triggered');
     console.log('[SingleMessage] 📊 Current state:', {
       isShareEmotion: shareFaceModeEnabled,
@@ -3564,6 +3699,7 @@ const SingleMessage = () => {
     isCallActive,
     shouldUseCamera,
     isCameraPermissionGranted,
+    expressionDetectorMode,
   ]);
 
   // Stable camera ref callback to prevent repeated attach/detach
@@ -7018,7 +7154,9 @@ const SingleMessage = () => {
           transparent={true}
           animationType="fade"
           onRequestClose={closeEditModal}
-          onShow={() => setTimeout(() => editInputRef.current?.focus(), 50)}
+          onShow={() => {
+            setTimeout(() => editInputRef.current?.focus(), 50);
+          }}
         >
           <KeyboardSafeView force>
             <Pressable
@@ -9523,8 +9661,21 @@ const SingleMessage = () => {
         onClose={() => setHashtagSearchQuery(null)}
       />
 
-      {/* Hidden camera for emotion detection - keep mounted and active while on page */}
-      {cameraDevice && shouldUseCamera && isCameraPermissionGranted && (
+      {/* On-device expression detection; loaded once per chat, camera only
+          while the chat is in front and no call is running. */}
+      {deviceDetectorWanted && isCameraPermissionGranted && (
+        <ExpressionDetector
+          active={shouldUseCamera}
+          onExpression={handleDeviceExpression}
+          onUnavailable={handleDeviceDetectorUnavailable}
+        />
+      )}
+
+      {/* Fallback: hidden camera for face-service detection */}
+      {expressionDetectorMode === 'server' &&
+        cameraDevice &&
+        shouldUseCamera &&
+        isCameraPermissionGranted && (
         <View
           style={{
             position: 'absolute',

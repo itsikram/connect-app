@@ -89,7 +89,7 @@ export const downloadAndInstall = (
 ): Promise<boolean> => AppUpdate.downloadAndInstall(apkUrl, version);
 
 export function addProgressListener(cb: (progress: number) => void) {
-  const sub = emitter?.addListener('AppUpdateProgress', e =>
+  const sub = emitter?.addListener('AppUpdateProgress', (e: { progress?: unknown }) =>
     cb(Number(e?.progress) || 0),
   );
   return () => sub?.remove();
@@ -98,8 +98,10 @@ export function addProgressListener(cb: (progress: number) => void) {
 export function addStatusListener(
   cb: (status: InstallStatus, message?: string, code?: number) => void,
 ) {
-  const sub = emitter?.addListener('AppUpdateStatus', e =>
-    cb(e?.status, e?.message, typeof e?.code === 'number' ? e.code : undefined),
+  const sub = emitter?.addListener(
+    'AppUpdateStatus',
+    (e: { status?: InstallStatus; message?: string; code?: unknown }) =>
+      cb(e?.status, e?.message, typeof e?.code === 'number' ? e.code : undefined),
   );
   return () => sub?.remove();
 }

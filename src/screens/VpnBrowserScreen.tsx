@@ -10,7 +10,7 @@ const DEFAULT_URL = 'https://www.google.com';
 
 const VpnBrowserScreen = () => {
   const { colors: themeColors } = useTheme();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [url, setUrl] = useState<string>(DEFAULT_URL);
   const [inputUrl, setInputUrl] = useState<string>(DEFAULT_URL);
@@ -48,8 +48,6 @@ const VpnBrowserScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background.primary }]}>
       <StatusBar
         barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-        backgroundColor={themeColors.background.primary}
-        translucent={false}
       />
 
       <View style={[styles.controlsContainer, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}>

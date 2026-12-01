@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
   ViewStyle,
+  type ScrollViewInstance,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
@@ -93,7 +94,7 @@ type PageProps = {
   refreshing?: boolean;
   onRefresh?: () => void;
   footer?: React.ReactNode;
-  scrollRef?: React.RefObject<ScrollView | null>;
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
 };
 
 export const FitnessPage = ({ title, subtitle, navigation, right, children, refreshing, onRefresh, footer, scrollRef }: PageProps) => {

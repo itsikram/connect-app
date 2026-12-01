@@ -173,6 +173,14 @@
         android:exported="false"
         android:foregroundServiceType="microphone|mediaPlayback" />
 
+      <!-- Reads a "speak message" aloud / plays the voice message when its push
+           arrives while the app is in the background or closed
+           (see SpokenMessageService.kt). -->
+      <service
+        android:name="com.connect.app.SpokenMessageService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
+
       <receiver
         android:name="com.connect.app.CallActionReceiver"
         android:exported="false">

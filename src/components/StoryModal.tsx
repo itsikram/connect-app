@@ -338,7 +338,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
         onClose();
       }}
     >
-      <StatusBar barStyle="light-content" backgroundColor="rgba(0,0,0,0.9)" />
+      <StatusBar barStyle="light-content" />
       <KeyboardSafeView force nested>
         <View style={[styles.container, { paddingTop: insets.top || StatusBar.currentHeight || 0 }]}>
           <View style={styles.header}>

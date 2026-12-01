@@ -13,6 +13,7 @@ import { RootState } from '../store';
 import api from '../lib/api';
 import { hashProfileUid } from '../lib/agoraUid';
 import { configureLiveVoiceAudio } from '../lib/callRingtone';
+import { startOngoingCallService } from '../lib/ongoingCall';
 import {
   clearActiveCallKind,
   getActiveCallKind,
@@ -359,6 +360,16 @@ const LiveVoice: React.FC<LiveVoiceProps> = ({ myId }) => {
         if (!permission.granted && sessionRole === 'sender') {
           throw new Error('Microphone permission is required for live voice.');
         }
+        // Keeps live voice going with the screen off or the app in the
+        // background: without this foreground service Android silences the
+        // microphone and freezes the app as soon as it leaves the screen.
+        // Started after the permission check (a microphone service needs it);
+        // it stops with the session (callSession.clearActiveCallKind).
+        startOngoingCallService({
+          isVideo: false,
+          liveVoice: true,
+          peerName: resolveConnectName(to, name),
+        });
         await configureLiveVoiceAudio();
 
         const { data } = await api.post('/agora/token', {
@@ -538,6 +549,10 @@ const LiveVoice: React.FC<LiveVoiceProps> = ({ myId }) => {
       await configureLiveVoiceAudio();
       // The session ended while waiting on permission: nothing to enable.
       if (sessionId !== sessionIdRef.current) return;
+      // Restart the foreground service now that the microphone is allowed, so
+      // it covers the microphone too (a receiver's started as playback only
+      // when the permission was missing).
+      startOngoingCallService({ isVideo: false, liveVoice: true, peerName: connectName });
       engineRef.current?.enableAudio();
     } catch (error: any) {
       if (sessionId !== sessionIdRef.current) return;
@@ -547,7 +562,7 @@ const LiveVoice: React.FC<LiveVoiceProps> = ({ myId }) => {
         error?.message || 'Unable to turn on microphone',
       );
     }
-  }, [microphoneEnabled, microphonePending]);
+  }, [connectName, microphoneEnabled, microphonePending]);
 
   const toggleAutoMicrophone = useCallback(
     (enabled: boolean) => {

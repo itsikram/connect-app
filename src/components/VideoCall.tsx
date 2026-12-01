@@ -892,7 +892,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       ) : null}
       {showUi ? (
         <View style={styles.overlay} pointerEvents="box-none">
-          <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+          <StatusBar barStyle="light-content" />
           {localRect ? (
             <View
               accessibilityLabel="Move your camera view"

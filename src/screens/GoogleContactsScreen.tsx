@@ -7,7 +7,7 @@ import FloatingBackButton from '../components/FloatingBackButton';
 
 const GoogleContactsScreen = () => {
   const { colors: themeColors } = useTheme();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
 
@@ -31,8 +31,6 @@ const GoogleContactsScreen = () => {
     >
       <StatusBar 
         barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-        backgroundColor={themeColors.background.primary}
-        translucent={false}
       />
       <WebView
         ref={webViewRef}

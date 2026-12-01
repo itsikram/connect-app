@@ -12,6 +12,7 @@ import {
   Alert,
   ScrollView,
   DeviceEventEmitter,
+  type TextInputInstance,
 } from 'react-native';
 import Modal from './SystemBarsModal';
 import { useSelector } from 'react-redux';
@@ -297,7 +298,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
 
   const reactLockRef = useRef(false);
   const commentsFetchedRef = useRef<string | null>(null);
-  const commentInputRef = useRef<TextInput>(null);
+  const commentInputRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     setImageLoading(true);

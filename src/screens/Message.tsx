@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Alert,
   Keyboard,
+  type TextInputInstance,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
@@ -367,7 +368,7 @@ const Message = React.memo(() => {
   const chatList = Array.isArray(rawChatList) ? rawChatList : [];
 
   const { isConnected, checkUserActive } = useSocket();
-  const searchInputRef = useRef<TextInput>(null);
+  const searchInputRef = useRef<TextInputInstance>(null);
   const navigation = useNavigation();
 
   const sortedConnects = useMemo(() => {

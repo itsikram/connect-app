@@ -47,7 +47,8 @@ export async function loadDriveChatFile(reference: string, signal?: AbortSignal)
   try {
     const file = new File(directory, name);
     file.create();
-    file.write(new Uint8Array(data));
+    // SDK 58: File.write() returns a Promise.
+    await file.write(new Uint8Array(data));
     return { uri: file.uri, name, dispose };
   } catch (error) {
     dispose();

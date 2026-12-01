@@ -324,7 +324,7 @@ const RegisterScreen = () => {
 
   return (
     <KeyboardSafeView>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} translucent backgroundColor="transparent" />
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ImageBackground
         source={isDarkMode ? require('../assets/images/login-registrasion-bg-dark.png') : require('../assets/images/login-registrasion-bg.png')}
         style={[

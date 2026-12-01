@@ -129,10 +129,17 @@ export const AuthProvider = ({ children }) => {
       if (profileId) await fetchProfileData(profileId);
       return { success: true, user: userData };
     } catch (error) {
-      console.error('Face login failed:', error);
+      console.warn('Face login failed:', error?.response?.status, error?.response?.data?.code || error?.message);
+      // Say what actually went wrong instead of blaming the capture.
+      const status = error?.response?.status;
       return {
         success: false,
-        error: error.response?.data?.message || error.message || 'Face login failed. Please try again.',
+        code: error?.response?.data?.code,
+        error:
+          error?.response?.data?.message ||
+          (!error?.response
+            ? "Couldn't reach the server. Check your internet connection and try again."
+            : `Face login failed on the server (error ${status}). Please try again in a moment.`),
       };
     } finally {
       setIsLoading(false);

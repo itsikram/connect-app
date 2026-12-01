@@ -9,6 +9,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -16,7 +17,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../VoiceTextInput';
 
 export const SettingsScrollContext =
-  createContext<React.RefObject<ScrollView | null> | null>(null);
+  createContext<React.RefObject<ScrollViewInstance | null> | null>(null);
 
 export const SettingsSectionHeader = ({
   title,
@@ -106,7 +107,7 @@ export const SettingsInput = ({
 
     setTimeout(() => {
       const activeScrollView = settingsScrollRef?.current as
-        | (ScrollView & {
+        | (ScrollViewInstance & {
             scrollResponderScrollNativeHandleToKeyboard?: (
               nodeHandle: number,
               additionalOffset: number,

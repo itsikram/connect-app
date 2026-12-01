@@ -17,6 +17,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
@@ -95,7 +96,7 @@ const Settings = () => {
     if (requestedTab && TAB_COMPONENTS[requestedTab]) setActiveTab(requestedTab);
   }, [requestedTab]);
   const [isPending, startTransition] = useTransition();
-  const pageScrollRef = useRef<ScrollView>(null);
+  const pageScrollRef = useRef<ScrollViewInstance>(null);
 
   const activeLabel = useMemo(
     () => SETTINGS_NAV.find(tab => tab.id === activeTab)?.title || 'Settings',

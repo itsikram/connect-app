@@ -8,6 +8,7 @@ import {
   ViewStyle,
   TextStyle,
   TouchableOpacity,
+  type TextInputInstance,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -28,7 +29,7 @@ interface ModernInputProps extends TextInputProps {
   labelStyle?: TextStyle;
 }
 
-const ModernInput = forwardRef<TextInput, ModernInputProps>(({
+const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
   label,
   error,
   helperText,

@@ -39,6 +39,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     if (expoData != null) {
       when (expoData["type"]) {
         "incoming_call" -> if (ringIncomingCall(expoData)) return
+        "speak_message", "speak-message" -> if (speakMessage(expoData, remoteMessage.sentTime)) return
         "missed_call" -> IncomingCallNotifier.cancelIfRingingFor(
           applicationContext, expoData["callerId"] ?: expoData["senderId"]
         )
@@ -49,6 +50,14 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
 
     if (data["type"] == "incoming_call") {
       if (!ringIncomingCall(data)) super.onMessageReceived(remoteMessage)
+      return
+    }
+
+    // "Speak message": a friend asked this phone to read a message aloud.
+    // It is data-only, so before this it fell through to showDataNotification
+    // below and showed up as a plain "Connect" notification, unspoken.
+    if (data["type"] == "speak_message" || data["type"] == "speak-message") {
+      if (!speakMessage(data, remoteMessage.sentTime)) showDataNotification(data)
       return
     }
 
@@ -96,6 +105,16 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       CallNotificationModule.emitIncomingCallRinging(data)
     }
     return true
+  }
+
+  /**
+   * On screen, the app reads it out from the socket event (same as the web);
+   * otherwise play it natively, since the JS runtime is frozen or gone.
+   * @return true when handled (played, skipped as stale, or left to the app).
+   */
+  private fun speakMessage(data: Map<String, String>, sentAtMs: Long): Boolean {
+    if (IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    return SpokenMessageService.start(applicationContext, data, sentAtMs)
   }
 
   /** Our data from an Expo push, which carries it as JSON in `body`; null for other pushes. */

@@ -107,7 +107,7 @@ const YouTubeScreen = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [currentUrl, setCurrentUrl] = useState('https://m.youtube.com');
@@ -230,8 +230,6 @@ const YouTubeScreen = () => {
     <View style={styles.container}>
       <StatusBar
         barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        backgroundColor={background}
-        translucent={false}
       />
 
       <View style={styles.navigationBar}>

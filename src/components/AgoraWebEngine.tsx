@@ -74,7 +74,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   { visible, isAudio, foreground = false, prewarm = false, onEvent, style },
   ref,
 ) {
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const readyRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const onEventRef = useRef(onEvent);

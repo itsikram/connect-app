@@ -350,7 +350,8 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
     public void startOngoingCall(ReadableMap params, Promise promise) {
         boolean isVideo = params.hasKey("isVideo") && !params.isNull("isVideo") && params.getBoolean("isVideo");
         String peerName = params.hasKey("peerName") && !params.isNull("peerName") ? params.getString("peerName") : null;
-        promise.resolve(OngoingCallService.Companion.start(getReactApplicationContext(), peerName, isVideo));
+        boolean liveVoice = params.hasKey("liveVoice") && !params.isNull("liveVoice") && params.getBoolean("liveVoice");
+        promise.resolve(OngoingCallService.Companion.start(getReactApplicationContext(), peerName, isVideo, liveVoice));
     }
 
     @ReactMethod

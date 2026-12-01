@@ -784,7 +784,7 @@ const Videos = () => {
         backgroundColor: t.pageBg,
       }}
     >
-      <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+      <StatusBar barStyle={t.statusBar} />
       <FlatList
         style={{ flex: 1 }}
         data={videos}

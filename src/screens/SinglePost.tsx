@@ -15,6 +15,8 @@ import {
   Pressable,
   DeviceEventEmitter,
   Platform,
+  type TextInputInstance,
+  type ScrollViewInstance,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -283,8 +285,8 @@ const SinglePost = () => {
   const [comments, setComments] = useState<Comment[]>([]);
   const [replyingTo, setReplyingTo] = useState<Comment | null>(null);
   const [replyText, setReplyText] = useState('');
-  const commentInputRef = useRef<TextInput>(null);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const commentInputRef = useRef<TextInputInstance>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [isPostingReply, setIsPostingReply] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -1747,7 +1749,6 @@ const SinglePost = () => {
       <SafeAreaView style={styles.container} edges={['left', 'right']}>
         <StatusBar
           barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-          backgroundColor={themeColors.surface.header}
         />
         <View style={styles.header}>
           <TouchableOpacity
@@ -1775,7 +1776,6 @@ const SinglePost = () => {
       >
         <StatusBar
           barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-          backgroundColor={themeColors.surface.header}
         />
         <View style={styles.errorContainer}>
           <Icon
@@ -1796,7 +1796,6 @@ const SinglePost = () => {
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <StatusBar
         barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        backgroundColor={themeColors.surface.header}
       />
       <KeyboardSafeView nested extraOffset={Platform.OS === 'ios' ? 8 : 0}>
         {/* Header */}

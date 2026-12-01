@@ -624,7 +624,6 @@ const EditPost = () => {
             <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
                 <StatusBar 
                     barStyle={isDarkMode ? 'light-content' : 'dark-content'} 
-                    backgroundColor={themeColors.surface.header} 
                 />
                 <View style={styles.loadingContainer}>
                     <ActivityIndicator size="large" color={themeColors.primary} />
@@ -639,7 +638,6 @@ const EditPost = () => {
             <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
                 <StatusBar 
                     barStyle={isDarkMode ? 'light-content' : 'dark-content'} 
-                    backgroundColor={themeColors.surface.header} 
                 />
                 <View style={styles.errorContainer}>
                     <Icon name="error-outline" size={64} color={themeColors.status.error} />
@@ -663,7 +661,6 @@ const EditPost = () => {
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
             <StatusBar 
                 barStyle={isDarkMode ? 'light-content' : 'dark-content'} 
-                backgroundColor={themeColors.surface.header} 
             />
             
             {/* Header */}

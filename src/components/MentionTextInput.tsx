@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View, ViewStyle, TextInputProps } from 'react-native';
+import { Text, TextInput, TouchableOpacity, View, ViewStyle, TextInputProps, type TextInputInstance } from 'react-native';
 import api from '../lib/api';
 import { useTheme } from '../contexts/ThemeContext';
 import VoiceTextInput from './VoiceTextInput';
@@ -46,7 +46,7 @@ const toStoredValue = (value: string, sourceValue: string) => {
   return storedValue;
 };
 
-const MentionTextInput = forwardRef<TextInput, Props>(({
+const MentionTextInput = forwardRef<TextInputInstance, Props>(({
   value = '',
   onChangeText,
   myProfileId,
@@ -58,7 +58,7 @@ const MentionTextInput = forwardRef<TextInput, Props>(({
   const { colors, isDarkMode } = useTheme();
   const [connects, setConnects] = useState<Profile[]>([]);
   const [activeQuery, setActiveQuery] = useState<string | null>(null);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const query = getMentionQuery(String(value));
   const mentionActive = query !== null;
 

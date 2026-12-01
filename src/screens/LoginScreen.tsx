@@ -11,6 +11,7 @@ import {
   TextInput,
   StatusBar,
   Platform,
+  type TextInputInstance,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,7 +49,7 @@ const LoginScreen = () => {
   const [faceLoginMode, setFaceLoginMode] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
   const { isDarkMode, colors: themeColors } = useTheme();
   const { login, faceLogin, googleSignIn, isLoading } = useContext(AuthContext);
 
@@ -58,10 +59,12 @@ const LoginScreen = () => {
     if (result.success) {
       Toast.show({ type: 'success', text1: 'Face login successful!' });
       setFaceLoginMode(false);
-    } else {
+    } else if (result.code !== 'liveness_failed' && result.code !== 'no_face') {
+      // Blink / framing problems are shown (and retried) in the camera panel.
       setError(result.error || 'Could not verify your face. Please try again.');
-      Toast.show({ type: 'error', text1: result.error || 'Face login failed.' });
     }
+    // Lets the camera panel show "Verified" or a retry in place.
+    return result;
   };
 
   const validate = () => {
@@ -137,8 +140,6 @@ const LoginScreen = () => {
     <KeyboardSafeView>
       <StatusBar
         barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        translucent
-        backgroundColor="transparent"
       />
       <ImageBackground
         source={
@@ -261,10 +262,10 @@ const LoginScreen = () => {
               </TouchableOpacity>
             ) : (
               <FaceCapture
+                mode="login"
                 onCapture={handleFaceLogin}
                 disabled={isLoading}
-                frameCount={15}
-                captureIntervalMs={50}
+                actionLabel="Log in with my face"
               />
             )}
             <View style={styles.divider}>

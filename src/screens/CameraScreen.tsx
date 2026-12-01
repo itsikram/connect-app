@@ -270,7 +270,7 @@ const CameraScreen = () => {
   if (hasPermission === null) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#000" />
+        <StatusBar barStyle="light-content" />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#fff" />
           <Text style={styles.loadingText}>Loading camera...</Text>
@@ -282,7 +282,7 @@ const CameraScreen = () => {
   if (hasPermission === false) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#000" />
+        <StatusBar barStyle="light-content" />
         <View style={styles.permissionContainer}>
           <TouchableOpacity style={styles.closeAbsoluteButton} onPress={() => navigation.goBack()}>
             <Icon name="close" size={26} color="#fff" />
@@ -306,7 +306,7 @@ const CameraScreen = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#000" />
+      <StatusBar barStyle="light-content" />
 
       <View style={styles.cameraStage}>
         <CameraView

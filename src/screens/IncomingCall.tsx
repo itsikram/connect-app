@@ -137,10 +137,6 @@ const IncomingCall: React.FC = () => {
   useEffect(() => {
     return () => {
       try {
-        if (Platform.OS === 'android') {
-          StatusBar.setTranslucent(false);
-          StatusBar.setBackgroundColor(themeColors.background.primary);
-        }
         StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
       } catch (e) { }
     };
@@ -181,10 +177,6 @@ const IncomingCall: React.FC = () => {
   useEffect(() => {
     if (!callerId || !channelName) {
       try {
-        if (Platform.OS === 'android') {
-          StatusBar.setTranslucent(false);
-          StatusBar.setBackgroundColor(themeColors.background.primary);
-        }
         StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
       } catch (e) { }
       navigation.navigate('Message', { screen: 'Home' });
@@ -233,10 +225,6 @@ const IncomingCall: React.FC = () => {
           console.log('IncomingCall: Call ended before user could respond, exiting');
           // Ensure StatusBar is restored before leaving this screen
           try {
-            if (Platform.OS === 'android') {
-              StatusBar.setTranslucent(false);
-              StatusBar.setBackgroundColor(themeColors.background.primary);
-            }
             StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
           } catch (e) { }
           safeGoBack();
@@ -270,10 +258,6 @@ const IncomingCall: React.FC = () => {
           console.log('IncomingCall: Call ended before user could respond, exiting');
           // Ensure StatusBar is restored before leaving this screen
           try {
-            if (Platform.OS === 'android') {
-              StatusBar.setTranslucent(false);
-              StatusBar.setBackgroundColor(themeColors.background.primary);
-            }
             StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
           } catch (e) { }
           safeGoBack();
@@ -313,10 +297,6 @@ const IncomingCall: React.FC = () => {
           setPlayRingtone(false);
           // Ensure StatusBar is restored before leaving this screen
           try {
-            if (Platform.OS === 'android') {
-              StatusBar.setTranslucent(false);
-              StatusBar.setBackgroundColor(themeColors.background.primary);
-            }
             StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
           } catch (e) { }
           safeGoBack();
@@ -380,10 +360,6 @@ const IncomingCall: React.FC = () => {
     setCallAcceptedState(true); // Hide the incoming call UI
     // Ensure StatusBar is restored before leaving this screen
     try {
-      if (Platform.OS === 'android') {
-        StatusBar.setTranslucent(false);
-        StatusBar.setBackgroundColor(themeColors.background.primary);
-      }
       StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
     } catch (e) { }
     
@@ -406,10 +382,6 @@ const IncomingCall: React.FC = () => {
     setPlayRingtone(false);
     // Ensure StatusBar is restored before leaving this screen
     try {
-      if (Platform.OS === 'android') {
-        StatusBar.setTranslucent(false);
-        StatusBar.setBackgroundColor(themeColors.background.primary);
-      }
       StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
     } catch (e) { }
     if (isAudio) {

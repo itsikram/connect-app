@@ -166,11 +166,21 @@ const AccountSettings = () => {
         },
       }));
       showSuccess('Face login registered successfully');
+      return { success: true };
     } catch (error: any) {
-      showError(
+      // Say what actually went wrong instead of blaming the capture.
+      const status = error?.response?.status;
+      const message =
         error?.response?.data?.message ||
-          'Could not register your face. Please blink naturally and try again.'
-      );
+        (!error?.response
+          ? "Couldn't reach the server. Check your internet connection and try again."
+          : `Face registration failed on the server (error ${status}). Please try again in a moment.`);
+      const code = error?.response?.data?.code;
+      // The camera panel shows blink / framing problems and retries them
+      // itself; a toast on top of that is noise.
+      if (code !== 'liveness_failed' && code !== 'no_face') showError(message);
+      // Lets the camera panel show the reason and a retry in place.
+      return { success: false, error: message, code };
     } finally {
       setIsRegisteringFace(false);
     }
@@ -378,7 +388,12 @@ const AccountSettings = () => {
           ) : null}
         </View>
         {showFaceCapture ? (
-          <FaceCapture onCapture={handleFaceCapture} disabled={isRegisteringFace || isRemovingFace} />
+          <FaceCapture
+            mode="register"
+            onCapture={handleFaceCapture}
+            disabled={isRegisteringFace || isRemovingFace}
+            actionLabel={isFaceRegistered ? 'Update my face' : 'Register my face'}
+          />
         ) : null}
       </View>
 

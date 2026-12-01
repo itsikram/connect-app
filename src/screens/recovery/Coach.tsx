@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import * as Speech from 'expo-speech';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -43,7 +43,7 @@ export const RecoveryCoach = ({ navigation, route }: Props) => {
   const [thinking, setThinking] = useState(false);
   const [aiOff, setAiOff] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const sentInitial = useRef(false);
 
   const scrollToEnd = () => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
