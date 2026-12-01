@@ -2647,6 +2647,12 @@ const SingleMessage = () => {
         return;
       }
 
+      // Nobody in view is not a "Neutral" face: keep the last real emotion
+      // and send the friend nothing.
+      if (data.label === 'no_face') {
+        return;
+      }
+
       if (typeof data.label === 'string') {
         const actionLabels: Record<string, string> = {
           laughing: 'Laughing',
