@@ -59,7 +59,7 @@ android {
         multiDexEnabled true
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         ndk {
-            abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+            abiFilters "armeabi-v7a", "arm64-v8a"
         }
     }
 
@@ -90,7 +90,7 @@ android {
             def enablePngCrunchInRelease = (findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true').toBoolean()
             crunchPngs enablePngCrunchInRelease
             ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                abiFilters "armeabi-v7a", "arm64-v8a"
             }
         }
     }
