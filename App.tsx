@@ -84,6 +84,7 @@ import {
 } from './src/screens/RecoveryScreens';
 import Settings from './src/screens/Settings';
 import AboutScreen from './src/screens/AboutScreen';
+import ExpressionTestScreen from './src/screens/ExpressionTestScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
 import FocusTimer from './src/screens/tools/FocusTimer';
@@ -106,6 +107,7 @@ import SingleWatch from './src/screens/SingleWatch';
 import EditPost from './src/screens/EditPost';
 import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
+import ScreenShareRequests from './src/components/ScreenShareRequests';
 import LiveVoice from './src/components/LiveVoice';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
@@ -148,6 +150,7 @@ import SwipeTabsOverlay from './src/components/SwipeTabsOverlay';
 import PermissionsInitializer from './src/components/PermissionsInitializer';
 import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
+import { isCallBusy } from './src/lib/callSession';
 
 import * as Speech from 'expo-speech';
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
@@ -170,6 +173,7 @@ import ConnectCacheManager, {
 import FloatingButton from './src/components/FloatingButton';
 // Background services removed for Expo compatibility
 import UpdateModal from './src/components/UpdateModal';
+import ShareTargetSheet from './src/components/ShareTargetSheet';
 import { useAutoUpdate } from './src/hooks/useAutoUpdate';
 import { initServerUrl } from './src/lib/serverUrl';
 import { usesLiveServer } from './src/lib/config';
@@ -375,6 +379,7 @@ function MenuStack() {
       <Stack.Screen name="SingleWatch" component={SingleWatch} />
       <Stack.Screen name="Settings" component={Settings} />
       <Stack.Screen name="About" component={AboutScreen} />
+      <Stack.Screen name="ExpressionTest" component={ExpressionTestScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
       <Stack.Screen name="FocusTimer" component={FocusTimer} />
@@ -1281,6 +1286,7 @@ function AppContent() {
               <>
                 <VideoCall myId={myProfile._id} />
                 <AudioCall myId={myProfile._id} />
+                <ScreenShareRequests myId={myProfile._id} />
                 <LiveVoice myId={myProfile._id} />
               </>
             ) : null}
@@ -1317,13 +1323,51 @@ function AppContentInner({
   const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] =
     React.useState<AgentSpeechLanguage | null>(null);
   const [aiVoiceStartRequest, setAiVoiceStartRequest] = React.useState(0);
+  // Bumped by a plain open so a minimized agent expands again.
+  const [aiRestoreRequest, setAiRestoreRequest] = React.useState(0);
+  // The agent is mounted on first open and then kept (so its conversation
+  // survives closing it): people who never open it pay nothing for it.
+  const [aiAgentMounted, setAiAgentMounted] = React.useState(false);
+  React.useEffect(() => {
+    if (aiAgentVisible) setAiAgentMounted(true);
+  }, [aiAgentVisible]);
   const previousUserRef = React.useRef(user);
+
+  // Shake-to-talk only listens while it can act: app in the foreground, no
+  // call / live voice holding the microphone, agent not already open. The
+  // accelerometer otherwise ran at 50 Hz for the whole session, and a shake
+  // mid-call opened hands-free voice and took the call's microphone.
+  const [appInForeground, setAppInForeground] = React.useState(
+    AppState.currentState !== 'background',
+  );
+  const [callBusy, setCallBusy] = React.useState(isCallBusy);
+  React.useEffect(() => {
+    const appStateSub = AppState.addEventListener('change', state => {
+      setAppInForeground(state === 'active');
+    });
+    const callSub = DeviceEventEmitter.addListener(
+      'communication-session-active',
+      (active: unknown) => setCallBusy(Boolean(active)),
+    );
+    return () => {
+      appStateSub.remove();
+      callSub.remove();
+    };
+  }, []);
+  const shakeToTalkEnabled =
+    Boolean(user) &&
+    !isInitializing &&
+    Platform.OS !== 'web' &&
+    appInForeground &&
+    !callBusy &&
+    !aiAgentVisible;
 
   React.useEffect(() => {
     // Shake detection needs the native accelerometer (not available on web).
-    if (!user || isInitializing || Platform.OS === 'web') return undefined;
+    if (!shakeToTalkEnabled) return undefined;
 
-    Accelerometer.setUpdateInterval(20);
+    // 25 Hz is plenty to see the six distinct jolts of a deliberate shake.
+    Accelerometer.setUpdateInterval(40);
     let previous: { x: number; y: number; z: number } | null = null;
     let lastShakeAt = 0;
     let shakeHits: number[] = [];
@@ -1350,13 +1394,15 @@ function AppContentInner({
 
       lastShakeAt = now;
       shakeHits = [];
+      // A call can start between the state update and this sample.
+      if (isCallBusy()) return;
       setPendingAiVoiceLanguage('auto');
       setAiVoiceStartRequest(request => request + 1);
       setAiAgentVisible(true);
     });
 
     return () => subscription.remove();
-  }, [isInitializing, user]);
+  }, [shakeToTalkEnabled]);
 
   // Debug user state changes
   React.useEffect(() => {
@@ -1489,6 +1535,7 @@ function AppContentInner({
                             <FacebookHeader
                               onOpenAIAgent={() => {
                                 setPendingAiVoiceLanguage(null);
+                                setAiRestoreRequest(request => request + 1);
                                 setAiAgentVisible(true);
                               }}
                               onLongPressAIAgent={() => {
@@ -1580,6 +1627,7 @@ function AppContentInner({
                                   <FacebookHeader
                                     onOpenAIAgent={() => {
                                       setPendingAiVoiceLanguage(null);
+                                      setAiRestoreRequest(request => request + 1);
                                       setAiAgentVisible(true);
                                     }}
                                     onLongPressAIAgent={() => {
@@ -1636,15 +1684,19 @@ function AppContentInner({
               ) : null}
             </SafeAreaView>
             <MinimizedCallBar />
-            <AIAgentModal
-              visible={aiAgentVisible}
-              autoStartVoiceLanguage={pendingAiVoiceLanguage}
-              voiceStartRequest={aiVoiceStartRequest}
-              onClose={() => {
-                setAiAgentVisible(false);
-                setPendingAiVoiceLanguage(null);
-              }}
-            />
+            <ShareTargetSheet user={user} />
+            {aiAgentMounted || aiAgentVisible ? (
+              <AIAgentModal
+                visible={aiAgentVisible}
+                autoStartVoiceLanguage={pendingAiVoiceLanguage}
+                voiceStartRequest={aiVoiceStartRequest}
+                restoreRequest={aiRestoreRequest}
+                onClose={() => {
+                  setAiAgentVisible(false);
+                  setPendingAiVoiceLanguage(null);
+                }}
+              />
+            ) : null}
           </>
         );
       }}

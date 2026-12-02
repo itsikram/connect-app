@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import com.connect.app.share.ShareIntentModule
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -29,6 +30,7 @@ class MainActivity : ReactActivity() {
     setTheme(R.style.AppTheme)
     super.onCreate(null)
     LockScreenCallMode.attach(this)
+    ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
   }
 
@@ -77,6 +79,7 @@ class MainActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
   }
 

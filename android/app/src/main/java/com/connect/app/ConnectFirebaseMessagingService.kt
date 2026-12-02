@@ -40,6 +40,11 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       when (expoData["type"]) {
         "incoming_call" -> if (ringIncomingCall(expoData)) return
         "speak_message", "speak-message" -> if (speakMessage(expoData, remoteMessage.sentTime)) return
+        "live_voice_start" -> if (LiveVoicePush.start(applicationContext, expoData)) return
+        "live_voice_stop" -> {
+          LiveVoicePush.stop(applicationContext, expoData)
+          return
+        }
         "missed_call" -> IncomingCallNotifier.cancelIfRingingFor(
           applicationContext, expoData["callerId"] ?: expoData["senderId"]
         )
@@ -58,6 +63,17 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     // below and showed up as a plain "Connect" notification, unspoken.
     if (data["type"] == "speak_message" || data["type"] == "speak-message") {
       if (!speakMessage(data, remoteMessage.sentTime)) showDataNotification(data)
+      return
+    }
+
+    // Live voice from a friend while the app is not on screen: start it in
+    // the background like a spoken message (see LiveVoicePush).
+    if (data["type"] == "live_voice_start") {
+      if (!LiveVoicePush.start(applicationContext, data)) super.onMessageReceived(remoteMessage)
+      return
+    }
+    if (data["type"] == "live_voice_stop") {
+      LiveVoicePush.stop(applicationContext, data)
       return
     }
 

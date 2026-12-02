@@ -11,6 +11,10 @@
         "buildType": "apk",
         "image": "sdk-58",
         "resourceClass": "medium"
+      },
+      "ios": {
+        "simulator": false,
+        "resourceClass": "medium"
       }
     },
     "preview": {
@@ -20,6 +24,9 @@
         "gradleCommand": ":app:assembleRelease",
         "image": "sdk-58",
         "resourceClass": "medium"
+      },
+      "ios": {
+        "resourceClass": "medium"
       }
     },
     "production": {
@@ -28,11 +35,28 @@
         "buildType": "apk",
         "image": "sdk-58",
         "resourceClass": "medium"
+      },
+      "ios": {
+        "resourceClass": "medium"
+      }
+    },
+    "playstore": {
+      "extends": "production",
+      "android": {
+        "buildType": "app-bundle",
+        "image": "sdk-58",
+        "resourceClass": "medium"
       }
     }
   },
   "submit": {
     "production": {
+      "android": {
+        "track": "internal"
+      },
+      "ios": {}
+    },
+    "playstore": {
       "android": {
         "track": "internal"
       }

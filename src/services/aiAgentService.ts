@@ -181,6 +181,46 @@ const parseEvent = (value: string): AgentStreamEvent | null => {
   }
 };
 
+/**
+ * No byte from the server for this long ends the request. A stalled stream
+ * (server restart, mobile network switching) otherwise left the agent on
+ * "Thinking…" forever with the microphone closed.
+ */
+export const AGENT_STREAM_IDLE_TIMEOUT_MS = 30_000;
+
+/** The user-facing reason for a failed (non-2xx) agent request. */
+export const describeAgentHttpError = (status: number, body: string) => {
+  let message = '';
+  try {
+    const parsed = JSON.parse(String(body || '').trim()) as Record<string, unknown>;
+    const candidate = parsed?.message ?? parsed?.error;
+    if (typeof candidate === 'string') message = candidate.trim();
+  } catch {
+    // HTML error pages (proxy timeouts) carry no useful text.
+  }
+  if (message) return message;
+  if (status === 401 || status === 403)
+    return 'Your session has expired. Please sign in again.';
+  if (status === 429) return 'The AI Agent is busy right now. Please try again in a moment.';
+  if (status >= 500) return 'The AI Agent is unavailable right now. Please try again shortly.';
+  return `AI Agent request failed (${status})`;
+};
+
+const abortError = () =>
+  Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
+
+let providerStatusCache: { at: number; data: any } | null = null;
+const PROVIDER_STATUS_TTL_MS = 60_000;
+
+const loadProviderStatus = async () => {
+  if (providerStatusCache && Date.now() - providerStatusCache.at < PROVIDER_STATUS_TTL_MS) {
+    return providerStatusCache.data;
+  }
+  const data = (await api.get('/ai-chat/providers')).data || {};
+  providerStatusCache = { at: Date.now(), data };
+  return data;
+};
+
 export async function streamAgentReply(
   message: string,
   history: AgentMessage[],
@@ -200,13 +240,27 @@ export async function streamAgentReply(
   },
   imageDataUrl?: string,
 ): Promise<string> {
+  if (signal?.aborted) throw abortError();
   let providerConfig = providerOptions;
   if (!providerConfig) {
-    const providers = (await api.get('/ai-chat/providers')).data;
+    const providers = await loadProviderStatus();
     const provider = (providers.defaultProvider || DEFAULT_PROVIDER) as AIProvider;
     const model = providers.models?.[provider] || DEFAULT_MODELS[provider];
     providerConfig = { provider, model };
+  } else if (!providerConfig.model) {
+    // The provider list may not have loaded yet (shake-to-talk sends within a
+    // second of opening) or failed; the server rejects a request without a
+    // model, so use the server's model for that provider, else the default.
+    const providers = await loadProviderStatus().catch(() => null);
+    providerConfig = {
+      ...providerConfig,
+      model:
+        providers?.models?.[providerConfig.provider] ||
+        DEFAULT_MODELS[providerConfig.provider] ||
+        DEFAULT_MODELS[DEFAULT_PROVIDER],
+    };
   }
+  if (signal?.aborted) throw abortError();
   const profileContext = profile
     ? `\n\nThe following is the authenticated user's own Connect profile. Treat it as the source of truth for questions about the user. Never reveal private credentials or claim fields that are not present:\n${JSON.stringify(
         sanitizeProfile(profile),
@@ -266,63 +320,101 @@ export async function streamAgentReply(
     useTools: false,
   };
   const token = await getAuthToken();
+  if (signal?.aborted) throw abortError();
   const baseUrl = String(config.API_BASE_URL).replace(/\/+$/, '');
   let accumulated = '';
   let processed = 0;
   let buffer = '';
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const abort = () => xhr.abort();
+    let settled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = null;
+      signal?.removeEventListener('abort', abort);
+    };
+    const succeed = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const fail = (error: Error, abortRequest = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (abortRequest) {
+        try {
+          xhr.abort();
+        } catch {
+          // Already finished.
+        }
+      }
+      reject(error);
+    };
+    const abort = () => fail(abortError(), true);
+    const armIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(
+        () =>
+          fail(
+            Object.assign(
+              new Error('The AI Agent took too long to answer. Please try again.'),
+              { name: 'TimeoutError' },
+            ),
+            true,
+          ),
+        AGENT_STREAM_IDLE_TIMEOUT_MS,
+      );
+    };
     signal?.addEventListener('abort', abort, { once: true });
     xhr.open('POST', `${baseUrl}/ai-chat/complete-stream`);
     xhr.setRequestHeader('Content-Type', 'application/json');
     if (token) xhr.setRequestHeader('Authorization', token);
+    const applyEvent = (event: AgentStreamEvent | null) => {
+      if (event?.error) {
+        fail(new Error(event.error), true);
+        return false;
+      }
+      if (typeof event?.text === 'string') {
+        accumulated = event.text.startsWith(accumulated)
+          ? event.text
+          : accumulated + event.text;
+        onDelta(accumulated);
+      }
+      return true;
+    };
     const consume = (raw: string) => {
       buffer += raw.slice(processed);
       processed = raw.length;
       const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() || '';
       for (const chunk of events) {
-        const event = parseEvent(chunk);
-        if (event?.error) {
-          reject(new Error(event.error));
-          return;
-        }
-
-        if (typeof event?.text === 'string') {
-          accumulated = event.text.startsWith(accumulated)
-            ? event.text
-            : accumulated + event.text;
-          onDelta(accumulated);
-        }
+        if (settled || !applyEvent(parseEvent(chunk))) return;
       }
     };
-    xhr.onprogress = () => consume(xhr.responseText);
+    // An error status carries a JSON (or HTML) body, never stream events:
+    // it must not be shown as the agent's reply while it arrives.
+    const isErrorStatus = () => xhr.status >= 400;
+    xhr.onprogress = () => {
+      if (settled) return;
+      armIdleTimer();
+      if (!isErrorStatus()) consume(xhr.responseText);
+    };
     xhr.onload = () => {
-      consume(xhr.responseText);
-      if (buffer.trim()) {
-        const event = parseEvent(buffer);
-        if (event?.error) {
-          reject(new Error(event.error));
-          return;
-        }
-        if (typeof event?.text === 'string') {
-          accumulated = event.text.startsWith(accumulated)
-            ? event.text
-            : accumulated + event.text;
-          onDelta(accumulated);
-        }
+      if (settled) return;
+      if (isErrorStatus()) {
+        fail(new Error(describeAgentHttpError(xhr.status, xhr.responseText)));
+        return;
       }
-      signal?.removeEventListener('abort', abort);
-      if (xhr.status >= 400)
-        reject(new Error(`AI Agent request failed (${xhr.status})`));
-      else resolve();
+      consume(xhr.responseText);
+      if (!settled && buffer.trim() && !applyEvent(parseEvent(buffer))) return;
+      succeed();
     };
-    xhr.onerror = () => reject(new Error('Unable to connect to the AI Agent.'));
-    xhr.onabort = () =>
-      reject(
-        Object.assign(new Error('Request cancelled'), { name: 'AbortError' }),
-      );
+    xhr.onerror = () => fail(new Error('Unable to connect to the AI Agent.'));
+    xhr.onabort = () => fail(abortError());
+    armIdleTimer();
     xhr.send(JSON.stringify(payload));
   });
   if (!accumulated.trim())
@@ -333,6 +425,7 @@ export async function streamAgentReply(
 export const fetchAIProviderStatus = async (): Promise<AIProviderStatus> => {
   const response = await api.get('/ai-chat/providers');
   const data = response.data || {};
+  providerStatusCache = { at: Date.now(), data };
   return {
     defaultProvider: (data.defaultProvider || DEFAULT_PROVIDER) as AIProvider,
     enabled: data.enabled || {},
@@ -432,18 +525,26 @@ export const generatePostCaption = async (
       ? `Write one original social-media caption for Connect. Use the user's preferred language: ${preferredLanguage === 'bn' ? 'Bangla' : 'English'}. If the user explicitly writes in another language, follow that language. Treat the following request as the user's current caption context: preserve its meaning, tone, and important details, then improve or complete it. Use the attached image as additional context when provided. Current caption context: ${request}. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`
       : `Write one original social-media caption for Connect. Use the user's preferred language: ${preferredLanguage === 'bn' ? 'Bangla' : 'English'}. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`;
 
+    const usable = (provider: AIProvider) =>
+      providerStatus.enabled[provider] !== false &&
+      Boolean(providerStatus.configured[provider]);
+    const provider = usable(providerStatus.defaultProvider)
+      ? providerStatus.defaultProvider
+      : (Object.keys(DEFAULT_MODELS) as AIProvider[]).find(usable) ||
+        providerStatus.defaultProvider;
+    // The prompt is the user turn itself (not also history), and the
+    // language goes in the provider options, not in place of the profile.
     const response = await streamAgentReply(
       prompt,
-      [{
-        id: `caption-${Date.now()}`,
-        type: 'user',
-        content: prompt,
-        timestamp: new Date().toISOString(),
-      }],
+      [],
       () => undefined,
       signal,
-      { preferredLanguage },
       undefined,
+      {
+        provider,
+        model: providerStatus.models[provider],
+        preferredLanguage,
+      },
       imageDataUrl,
     );
 
@@ -511,12 +612,86 @@ export const helpMeWritePost = (
     complete: request => completeText(request, signal),
   });
 
+/** Saved conversations keep (and restore) at most this many messages. */
+export const AGENT_HISTORY_LIMIT = 200;
+
+/**
+ * Messages safe to restore or save: no half-streamed placeholders (they
+ * showed "typing" dots forever after a reload), unique ids for the list keys,
+ * and a bounded length so a long-running chat stays fast.
+ */
+export const sanitizeAgentHistory = (value: unknown): AgentMessage[] => {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: AgentMessage[] = [];
+  value.forEach((raw, index) => {
+    if (!raw || typeof raw !== 'object') return;
+    const item = raw as AgentMessage;
+    if (item.type !== 'user' && item.type !== 'agent' && item.type !== 'action-result')
+      return;
+    const content = typeof item.content === 'string' ? item.content : '';
+    if (!content.trim() && !item.actionResults?.length) return;
+    let messageId = String(item.id || '') || `restored-${index}`;
+    while (seen.has(messageId)) messageId = `${messageId}-${index}`;
+    seen.add(messageId);
+    result.push({
+      ...item,
+      id: messageId,
+      content,
+      timestamp: item.timestamp ? String(item.timestamp) : new Date(0).toISOString(),
+      streaming: false,
+    });
+  });
+  return result.slice(-AGENT_HISTORY_LIMIT);
+};
+
+/**
+ * Puts the saved conversation before anything said since the agent opened
+ * (shake-to-talk can send before the history has loaded), dropping the
+ * placeholder welcome message.
+ */
+export const mergeRestoredAgentHistory = (
+  history: AgentMessage[],
+  current: AgentMessage[],
+  welcomeId: string,
+): AgentMessage[] => {
+  if (!history.length) return current;
+  const restored = new Set(history.map(item => item.id));
+  const fresh = current.filter(
+    item => item.id !== welcomeId && !restored.has(item.id),
+  );
+  return [...history, ...fresh].slice(-AGENT_HISTORY_LIMIT);
+};
+
+/**
+ * Decides whether an incoming chat message gets the automatic reply. The
+ * server delivers one message as both "newMessage" (chat room) and
+ * "newMessageToUser", so each message is answered once; and one sender gets
+ * at most one automatic reply per cooldown, so two accounts with rules for
+ * each other cannot reply to each other forever.
+ */
+export const createAutoReplyGate = (cooldownMs = 30_000, dedupeMs = 10 * 60_000) => {
+  const handled = new Map<string, number>();
+  const lastReplyTo = new Map<string, number>();
+  return (messageKey: string, senderId: string, now = Date.now()) => {
+    handled.forEach((at, key) => {
+      if (now - at > dedupeMs) handled.delete(key);
+    });
+    if (handled.has(messageKey)) return false;
+    handled.set(messageKey, now);
+    const last = lastReplyTo.get(senderId);
+    if (last != null && now - last < cooldownMs) return false;
+    lastReplyTo.set(senderId, now);
+    return true;
+  };
+};
+
 export const fetchLatestAgentChat = async () =>
   (await api.get('/ai-chat/latest')).data;
 export const saveAgentChat = async (messages: AgentMessage[]) =>
   (
     await api.post('/ai-chat/save', {
-      messages,
+      messages: sanitizeAgentHistory(messages),
       timestamp: new Date().toISOString(),
     })
   ).data;

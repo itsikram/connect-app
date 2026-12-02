@@ -19,6 +19,9 @@ import { EXPRESSION_CLASSIFIER_JS } from './expressionClassifierSource';
  *
  * Commands arrive through window.__exprHandle({ type }):
  *   start | stop
+ * The camera is video only (audio: false): the microphone is never asked
+ * for, so voice notes, voice typing and calls keep it. While the page is
+ * hidden no frames are analysed.
  * Events go to React Native as JSON through window.ReactNativeWebView:
  *   loaded | loading | ready { delegate, width, height }
  *   expression { label, expression, emoji, confidence }
@@ -52,11 +55,14 @@ ${EXPRESSION_CLASSIFIER_JS}
   var BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + VERSION;
   var MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
   var FRAME_INTERVAL_MS = 66;
+  var HIDDEN_POLL_MS = 1000;
   var MAX_CONSECUTIVE_ERRORS = 5;
   var STATS_EVERY_MS = 10000;
 
   var video = document.getElementById('video');
   var stream = null;
+  var cameraRequest = null;
+  var cameraGen = 0;
   var landmarker = null;
   var loading = null;
   var delegate = null;
@@ -117,7 +123,14 @@ ${EXPRESSION_CLASSIFIER_JS}
     return loading;
   }
 
+  function closeLandmarker(instance) {
+    try { if (instance && instance.close) instance.close(); } catch (e) {}
+  }
+
   function stopCamera() {
+    // A getUserMedia still pending is dropped when it resolves.
+    cameraGen += 1;
+    cameraRequest = null;
     if (stream) {
       stream.getTracks().forEach(function (track) {
         try { track.stop(); } catch (e) {}
@@ -129,10 +142,13 @@ ${EXPRESSION_CLASSIFIER_JS}
 
   function startCamera() {
     if (stream) return Promise.resolve();
+    // One request at a time: a second one would leave the first stream open.
+    if (cameraRequest) return cameraRequest;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject({ name: 'NotSupportedError', message: 'getUserMedia is not available' });
     }
-    return navigator.mediaDevices.getUserMedia({
+    var gen = cameraGen;
+    var request = navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: 'user',
         width: { ideal: 640 },
@@ -141,7 +157,8 @@ ${EXPRESSION_CLASSIFIER_JS}
       },
       audio: false
     }).then(function (granted) {
-      if (!wanted) {
+      if (cameraRequest === request) cameraRequest = null;
+      if (!wanted || gen !== cameraGen || stream) {
         granted.getTracks().forEach(function (track) { track.stop(); });
         return;
       }
@@ -155,7 +172,12 @@ ${EXPRESSION_CLASSIFIER_JS}
         });
       });
       return video.play().catch(function () {});
+    }, function (error) {
+      if (cameraRequest === request) cameraRequest = null;
+      throw error;
     });
+    cameraRequest = request;
+    return request;
   }
 
   function loop(id) {
@@ -168,6 +190,11 @@ ${EXPRESSION_CLASSIFIER_JS}
     function tick() {
       timer = null;
       if (id !== runId || !wanted) return;
+      // App in the background or the view hidden: no inference.
+      if (document.hidden) {
+        timer = setTimeout(tick, HIDDEN_POLL_MS);
+        return;
+      }
       var startedAt = performance.now();
       if (landmarker && video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
@@ -198,15 +225,16 @@ ${EXPRESSION_CLASSIFIER_JS}
             if (!useCpu) {
               // A lost GPU context: try once more on the CPU.
               useCpu = true;
+              closeLandmarker(landmarker);
               landmarker = null;
               loadLandmarker().then(function () {
                 if (id === runId && wanted) { errors = 0; timer = setTimeout(tick, 0); }
               }, function (loadError) {
-                post({ type: 'unsupported', message: errorText(loadError) });
+                if (id === runId) giveUp(loadError);
               });
               return;
             }
-            post({ type: 'unsupported', message: errorText(error) });
+            giveUp(error);
             return;
           }
         }
@@ -225,6 +253,12 @@ ${EXPRESSION_CLASSIFIER_JS}
     tick();
   }
 
+  // The model cannot run here: release the camera and tell the app.
+  function giveUp(error) {
+    stop();
+    post({ type: 'unsupported', message: errorText(error) });
+  }
+
   function start() {
     wanted = true;
     var id = ++runId;
@@ -234,7 +268,7 @@ ${EXPRESSION_CLASSIFIER_JS}
       post({ type: 'camera-error', name: (error && error.name) || 'Error', message: errorText(error) });
     });
     var model = loadLandmarker().catch(function (error) {
-      if (id === runId) post({ type: 'unsupported', message: errorText(error) });
+      if (id === runId) giveUp(error);
       throw error;
     });
     Promise.all([camera, model]).then(function () {

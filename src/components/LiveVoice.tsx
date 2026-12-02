@@ -5,7 +5,13 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Alert, DeviceEventEmitter } from 'react-native';
+import {
+  Alert,
+  AppState,
+  DeviceEventEmitter,
+  NativeModules,
+  Platform,
+} from 'react-native';
 import { Audio } from '../lib/avCompat';
 import { useSelector } from 'react-redux';
 import { useSocket } from '../contexts/SocketContext';
@@ -654,12 +660,52 @@ const LiveVoice: React.FC<LiveVoiceProps> = ({ myId }) => {
       void stopSessionRef.current(false);
     };
 
+    // Android, app in the background or closed: the same start / stop arrives
+    // by push (LiveVoicePush.kt), like a spoken message, because the socket
+    // is usually gone by then.
+    const onNativeStart = (payload: any) => {
+      onIncoming(payload);
+      // The push lets the app start the live voice foreground service from
+      // the background, which keeps the voice playing; restart it in case
+      // the socket event already began this session without it.
+      const { callerName } = normalizeLiveVoicePayload(payload);
+      startOngoingCallService({
+        isVideo: false,
+        liveVoice: true,
+        peerName: callerName || undefined,
+      });
+    };
+    const consumePendingStart = () => {
+      if (Platform.OS !== 'android') return;
+      NativeModules.CallNotificationModule?.consumePendingLiveVoice?.()
+        ?.then?.((pending: any) => {
+          if (pending?.from && pending?.channelName) onIncoming(pending);
+        })
+        ?.catch?.(() => {});
+    };
+
     on('live-voice-start', onIncoming);
     on('live-voice-stop', onPeerStop);
+    const nativeStartSub = DeviceEventEmitter.addListener(
+      'nativeLiveVoiceStart',
+      onNativeStart,
+    );
+    const nativeStopSub = DeviceEventEmitter.addListener(
+      'nativeLiveVoiceStop',
+      onPeerStop,
+    );
+    // Started while the app was closed: join now that it is open.
+    consumePendingStart();
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') consumePendingStart();
+    });
 
     return () => {
       off('live-voice-start', onIncoming);
       off('live-voice-stop', onPeerStop);
+      nativeStartSub.remove();
+      nativeStopSub.remove();
+      appStateSub.remove();
     };
   }, [myId, on, off]);
 

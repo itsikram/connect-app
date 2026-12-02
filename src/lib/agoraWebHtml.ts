@@ -35,6 +35,18 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
     #remote.audio-only { width: 1px; height: 1px; opacity: 0.01; pointer-events: none; }
     #audio-host { position: absolute; width: 1px; height: 1px; opacity: 0.01; overflow: hidden; pointer-events: none; }
     video { object-fit: cover; width: 100%; height: 100%; }
+    /*
+     * The other side's shared screen: the big picture, whole screen visible.
+     * Their camera shrinks to a small tile while it is on.
+     */
+    #screen { position: absolute; inset: 0; background: #000; z-index: 1; display: none; }
+    #screen.on { display: block; }
+    #screen video { object-fit: contain !important; }
+    body.has-screen #remote:not(.audio-only) {
+      inset: auto; top: 96px; left: 12px; width: 28%; height: 22%; min-width: 96px; min-height: 128px;
+      max-width: 148px; max-height: 198px; border-radius: 12px; overflow: hidden; z-index: 2;
+      border: 1.5px solid rgba(255,255,255,0.28); box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    }
   </style>
   <script>
     /*
@@ -70,6 +82,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   </script>
 </head>
 <body>
+  <div id="screen"></div>
   <div id="remote"></div>
   <div id="audio-host"></div>
   <div id="local"></div>
@@ -86,6 +99,62 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       var facingMode = 'user';
       var joinedChannel = '';
       var joinedUid = null;
+      /*
+       * Screen sharing: a shared screen is a second Agora user whose uid is
+       * 2^31 + (camera uid mod 2^31) (camera uids are 31-bit hashes; see the
+       * web app's rtc/screenShare.js). It is never "the other person": its
+       * joining or leaving must not touch the call, so it is not reported as
+       * user-joined / user-left, only as screen-share on/off.
+       */
+      var SCREEN_UID_BASE = 2147483648;
+      var myScreenUid = -1;
+      var screenUser = null;
+      function isScreenUid(uid) {
+        return typeof uid === 'number' && uid >= SCREEN_UID_BASE;
+      }
+      function screenUidFor(uid) {
+        return SCREEN_UID_BASE + (Math.abs(Number(uid) || 0) % SCREEN_UID_BASE);
+      }
+      function showScreen(user) {
+        var el = document.getElementById('screen');
+        if (!el || !user || !user.videoTrack) return;
+        try {
+          el.innerHTML = '';
+          user.videoTrack.play('screen', { fit: 'contain' });
+          el.classList.add('on');
+          document.body.classList.add('has-screen');
+          var changed = !screenUser || screenUser.uid !== user.uid;
+          screenUser = user;
+          if (changed) post({ type: 'screen-share', on: true, uid: user.uid });
+          postLocalRect();
+        } catch (e) {
+          post({ type: 'log', message: 'screen play failed: ' + (e && e.message) });
+        }
+      }
+      function hideScreen(uid) {
+        if (!screenUser) return;
+        if (uid !== undefined && screenUser.uid !== uid) return;
+        screenUser = null;
+        var el = document.getElementById('screen');
+        if (el) {
+          el.classList.remove('on');
+          el.innerHTML = '';
+        }
+        document.body.classList.remove('has-screen');
+        post({ type: 'screen-share', on: false });
+        postLocalRect();
+      }
+      async function handleScreenPublished(c, user, mediaType) {
+        // My own screen (sent by the app's native engine) seen from here.
+        if (user.uid === myScreenUid) return;
+        try {
+          await c.subscribe(user, mediaType);
+          if (mediaType === 'video') showScreen(user);
+          if (mediaType === 'audio' && user.audioTrack) playRemoteAudioTrack(user.audioTrack);
+        } catch (e) {
+          post({ type: 'log', message: 'screen subscribe failed: ' + (e && e.message) });
+        }
+      }
       // Call state the health check below needs.
       var currentIsAudio = true;
       var micMuted = false;
@@ -273,6 +342,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         resetLocalPosition();
         var remote = document.getElementById('remote');
         if (remote) remote.innerHTML = '';
+        hideScreen();
+        myScreenUid = -1;
         var run = (async function () {
           if (client) {
             try { await client.unpublish(tracks); } catch (e) {}
@@ -468,6 +539,16 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         var remotes = client.remoteUsers || [];
         for (var i = 0; i < remotes.length; i++) {
           var user = remotes[i];
+          if (isScreenUid(user.uid)) {
+            try {
+              if (user.uid !== myScreenUid && user.hasVideo && !user.videoTrack) {
+                await handleScreenPublished(client, user, 'video');
+              } else if (screenUser && screenUser.uid === user.uid && user.videoTrack && !user.videoTrack.isPlaying) {
+                showScreen(user);
+              }
+            } catch (e) {}
+            continue;
+          }
           try {
             if (user.hasAudio && !user.audioTrack) {
               await client.subscribe(user, 'audio');
@@ -524,6 +605,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
 
       function bindClientEvents(c) {
         c.on('user-published', async function (user, mediaType) {
+          if (isScreenUid(user.uid)) {
+            await handleScreenPublished(c, user, mediaType);
+            return;
+          }
           try {
             await c.subscribe(user, mediaType);
             if (mediaType === 'audio' && user.audioTrack) {
@@ -547,14 +632,23 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         // Lets the app tell when the other device is actually in the channel
         // (a listen-only peer never publishes).
         c.on('user-joined', function (user) {
+          if (isScreenUid(user.uid)) return;
           post({ type: 'user-joined', uid: user.uid });
         });
         c.on('user-unpublished', function (user, mediaType) {
+          if (isScreenUid(user.uid)) {
+            if (mediaType === 'video') hideScreen(user.uid);
+            return;
+          }
           post({ type: 'user-unpublished', uid: user.uid, mediaType: mediaType });
         });
         // reason: "Quit" (left on purpose) or "ServerTimeOut" (connection
         // dropped; they may come back).
         c.on('user-left', function (user, reason) {
+          if (isScreenUid(user.uid)) {
+            hideScreen(user.uid);
+            return;
+          }
           post({ type: 'user-left', uid: user.uid, reason: reason || '' });
         });
         // Lets the call screen show "Reconnecting…" while the link recovers.
@@ -620,6 +714,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         var uid = payload.uid;
         var isAudio = !!payload.isAudio;
         var publishAudio = payload.publishAudio !== false;
+        myScreenUid = screenUidFor(uid);
         setAudioOnlyUi(isAudio);
         currentIsAudio = isAudio;
         wantAudio = publishAudio;
@@ -680,10 +775,15 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           startHealthCheck();
           var remotes = client.remoteUsers || [];
           for (var r = 0; r < remotes.length; r++) {
+            if (isScreenUid(remotes[r].uid)) continue;
             post({ type: 'user-joined', uid: remotes[r].uid });
           }
           for (var i = 0; i < remotes.length; i++) {
             var user = remotes[i];
+            if (isScreenUid(user.uid)) {
+              if (user.hasVideo) await handleScreenPublished(client, user, 'video');
+              continue;
+            }
             try {
               if (user.hasAudio) {
                 await client.subscribe(user, 'audio');

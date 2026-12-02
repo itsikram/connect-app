@@ -340,6 +340,47 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
     }
 
     /**
+     * A live voice push arrived while the app runs in the background
+     * (LiveVoicePush): LiveVoice.tsx starts or stops the session.
+     * @return false when JS is not running, so the caller falls back.
+     */
+    public static boolean emitLiveVoice(String event, String from, String channelName, String callerName) {
+        try {
+            if (staticContext == null || !staticContext.hasActiveReactInstance()) return false;
+            WritableMap map = Arguments.createMap();
+            map.putString("from", from);
+            map.putString("channelName", channelName);
+            if (callerName != null) map.putString("callerName", callerName);
+            staticContext
+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                .emit(event, map);
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to emit " + event, e);
+            return false;
+        }
+    }
+
+    /** Live voice a friend started while the app was closed (LiveVoicePush), or null. */
+    @ReactMethod
+    public void consumePendingLiveVoice(Promise promise) {
+        try {
+            JSONObject pending = LiveVoicePush.INSTANCE.consumePending(getReactApplicationContext());
+            if (pending == null) {
+                promise.resolve(null);
+                return;
+            }
+            WritableMap map = Arguments.createMap();
+            map.putString("from", pending.optString("from"));
+            map.putString("channelName", pending.optString("channelName"));
+            map.putString("callerName", pending.optString("callerName"));
+            promise.resolve(map);
+        } catch (Exception e) {
+            promise.resolve(null);
+        }
+    }
+
+    /**
      * Keep the call's microphone and audio running while the screen is off or
      * the app is in the background. Android 11+ silences the microphone for an
      * app that is not visible unless a microphone foreground service runs, so
