@@ -32,6 +32,8 @@ import AppTileIcon from '../components/AppTileIcon';
 import { FontAwesome5 } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 const WORKING_APP_IDS = new Set([
   'Ludu',
@@ -149,8 +151,8 @@ const ShortcutCard = ({
       styles.shortcutCard,
       styles.shortcutCardContent,
       {
-        backgroundColor: themeColors.surface.primary,
-        borderColor: themeColors.border.primary,
+        backgroundColor: glassFill(themeColors.surface.primary),
+        borderColor: glassHairline(themeColors),
         opacity: pressed ? 0.88 : 1,
       },
     ]}
@@ -469,7 +471,8 @@ const Menu = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.background.primary }]} edges={[]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]} edges={[]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         style={styles.container}
@@ -494,7 +497,7 @@ const Menu = () => {
             style={({ pressed }) => [
               styles.headerButton,
               {
-                backgroundColor: themeColors.surface.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
                 opacity: pressed ? 0.72 : 1,
               },
             ]}
@@ -507,8 +510,8 @@ const Menu = () => {
           style={[
             styles.searchBar,
             {
-              backgroundColor: themeColors.surface.primary,
-              borderColor: themeColors.border.primary,
+              backgroundColor: glassFill(themeColors.surface.primary),
+              borderColor: glassHairline(themeColors),
             },
           ]}
         >
@@ -536,8 +539,8 @@ const Menu = () => {
             style={[
               styles.welcomeCard,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -559,7 +562,7 @@ const Menu = () => {
                 <Text style={styles.primaryBtnText}>Log in</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { backgroundColor: themeColors.surface.secondary }]}
+                style={[styles.secondaryBtn, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
                 onPress={() => (navigation as any).navigate('Register')}
                 accessibilityRole="button"
               >
@@ -580,8 +583,8 @@ const Menu = () => {
               style={({ pressed }) => [
                 styles.profileCard,
                 {
-                  backgroundColor: themeColors.surface.primary,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
+                  borderColor: glassHairline(themeColors),
                   opacity: pressed ? 0.88 : 1,
                 },
               ]}
@@ -590,7 +593,7 @@ const Menu = () => {
                 {myProfile?.profilePic ? (
                   <ProfileImage uri={myProfile.profilePic} pixelSize={112} style={styles.avatar} />
                 ) : (
-                  <View style={[styles.avatarPlaceholder, { backgroundColor: themeColors.surface.secondary }]}>
+                  <View style={[styles.avatarPlaceholder, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
                     <Icon name="person" size={28} color={themeColors.text.secondary} />
                   </View>
                 )}
@@ -629,8 +632,8 @@ const Menu = () => {
             style={[
               styles.emptySearch,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -696,8 +699,8 @@ const Menu = () => {
             style={({ pressed }) => [
               styles.logoutRow,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
                 opacity: pressed ? 0.88 : 1,
               },
             ]}
@@ -719,6 +722,7 @@ const Menu = () => {
         }}
       />
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

@@ -14,6 +14,8 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import { useTheme } from '../contexts/ThemeContext';
 import { authAPI } from '../lib/api';
 import Modal from './SystemBarsModal';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
 
 type Step = 'request' | 'reset' | 'done';
 
@@ -104,12 +106,14 @@ const ForgotPasswordModal = ({
     }
   };
 
-  const inputStyle = [styles.input, { color: colors.text.primary, borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }];
+  const sheetBg = useGlassFillColor(colors.background.primary);
+  const inputStyle = [styles.input, { color: colors.text.primary, borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }];
 
   return (
     <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={[styles.sheet, { backgroundColor: colors.background.primary }]}>
+        <View style={[styles.sheet, { backgroundColor: sheetBg }]}>
+          <GlassSheetFill />
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
             <View style={styles.titleRow}>
               <Text style={[styles.title, { color: colors.text.primary }]}>
@@ -226,7 +230,7 @@ const PrimaryButton = ({ label, onPress, loading }: { label: string; onPress: ()
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '90%' },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '90%' },
   body: { padding: 20, paddingBottom: 36, gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontSize: 22, fontWeight: '700' },

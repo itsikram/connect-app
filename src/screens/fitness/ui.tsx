@@ -19,6 +19,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
+import GlassBackground from '../../components/glass/GlassBackground';
+import GlassSurface from '../../components/glass/GlassSurface';
+import { GLASS_RADIUS, glassFill, glassHairline, glassPalette } from '../../theme/glass';
 
 export const Icon = MaterialCommunityIcons;
 export type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -98,20 +101,22 @@ type PageProps = {
 };
 
 export const FitnessPage = ({ title, subtitle, navigation, right, children, refreshing, onRefresh, footer, scrollRef }: PageProps) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   const insets = useSafeAreaInsets();
   return (
+    <GlassBackground>
     <KeyboardAvoidingView
-      style={[styles.page, { backgroundColor: colors.background.primary }]}
+      style={styles.page}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={[styles.header, { paddingTop: 8, borderBottomColor: colors.border.primary, backgroundColor: colors.background.primary }]}>
+      <GlassSurface variant="bar" fallbackColor={colors.background.primary} style={[styles.header, { paddingTop: 8, borderBottomColor: glass.hairline }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Go back"
           hitSlop={10}
           onPress={() => navigation?.goBack()}
-          style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.surface.secondary, opacity: pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [styles.iconButton, { backgroundColor: glass.fallback.chip, borderColor: glass.hairline, opacity: pressed ? 0.7 : 1 }]}
         >
           <Icon name="chevron-left" size={24} color={colors.text.primary} />
         </Pressable>
@@ -120,33 +125,37 @@ export const FitnessPage = ({ title, subtitle, navigation, right, children, refr
           {subtitle ? <Text numberOfLines={1} style={[styles.subtitle, { color: colors.text.secondary }]}>{subtitle}</Text> : null}
         </View>
         {right}
-      </View>
+      </GlassSurface>
       <ScrollView
         ref={scrollRef as any}
-        style={{ backgroundColor: colors.background.primary }}
+        style={styles.transparent}
         contentContainerStyle={[styles.content, { paddingBottom: 210 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
         refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
       >
         {children}
       </ScrollView>
-      {footer ? <View style={[styles.footer, { paddingBottom: insets.bottom + 12, backgroundColor: colors.background.primary, borderTopColor: colors.border.primary }]}>{footer}</View> : null}
+      {footer ? <GlassSurface variant="bar" fallbackColor={colors.background.primary} style={[styles.footer, { paddingBottom: insets.bottom + 12, borderTopColor: glass.hairline }]}>{footer}</GlassSurface> : null}
     </KeyboardAvoidingView>
+    </GlassBackground>
   );
 };
 
 export const HeaderIconButton = ({ icon, onPress, label }: { icon: IconName; onPress: () => void; label: string }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress} style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.surface.secondary, opacity: pressed ? 0.7 : 1 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress} style={({ pressed }) => [styles.iconButton, { backgroundColor: glass.fallback.chip, borderColor: glass.hairline, opacity: pressed ? 0.7 : 1 }]}>
       <Icon name={icon} size={20} color={colors.text.primary} />
     </Pressable>
   );
 };
 
 export const Card = ({ children, style, onPress }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) => {
-  const { colors } = useTheme();
-  const cardStyle = [styles.card, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }, style];
+  const { isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  // Cards repeat down the page: tinted "lite" glass, no blur.
+  const cardStyle = [styles.card, { backgroundColor: glass.fallback.listCell, borderColor: glass.hairline }, style];
   if (!onPress) return <View style={cardStyle}>{children}</View>;
   return <Pressable onPress={onPress} style={({ pressed }) => [cardStyle, { opacity: pressed ? 0.85 : 1 }]}>{children}</Pressable>;
 };
@@ -201,7 +210,8 @@ export const ProgressBar = ({ value, target, color, height = 8 }: { value?: numb
 };
 
 export const Chip = ({ label, selected, onPress, icon }: { label: string; selected?: boolean; onPress: () => void; icon?: IconName }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   return (
     <Pressable
       accessibilityRole="button"
@@ -209,7 +219,7 @@ export const Chip = ({ label, selected, onPress, icon }: { label: string; select
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
-        { backgroundColor: selected ? colors.primary : colors.surface.secondary, borderColor: selected ? colors.primary : colors.border.primary, opacity: pressed ? 0.8 : 1 },
+        { backgroundColor: selected ? colors.primary : glass.fallback.chip, borderColor: selected ? colors.primary : glass.hairline, opacity: pressed ? 0.8 : 1 },
       ]}
     >
       {icon ? <Icon name={icon} size={16} color={selected ? colors.onPrimary : colors.text.secondary} /> : null}
@@ -241,11 +251,11 @@ export const OptionCards = ({ options, value, onChange }: { options: Option[]; v
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
               styles.optionCard,
-              { backgroundColor: colors.surface.primary, borderColor: selected ? colors.primary : colors.border.primary, opacity: pressed ? 0.85 : 1 },
+              { backgroundColor: glassFill(colors.surface.primary), borderColor: selected ? colors.primary : glassHairline(colors), opacity: pressed ? 0.85 : 1 },
             ]}
           >
             {option.icon ? (
-              <View style={[styles.optionIcon, { backgroundColor: selected ? colors.primary : colors.surface.secondary }]}>
+              <View style={[styles.optionIcon, { backgroundColor: selected ? colors.primary : glassFill(colors.surface.secondary) }]}>
                 <Icon name={option.icon} size={22} color={selected ? colors.onPrimary : colors.text.secondary} />
               </View>
             ) : null}
@@ -264,7 +274,7 @@ export const OptionCards = ({ options, value, onChange }: { options: Option[]; v
 export const Segmented = ({ options, value, onChange }: { options: Option[]; value: string; onChange: (value: string) => void }) => {
   const { colors } = useTheme();
   return (
-    <View style={[styles.segmented, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}>
+    <View style={[styles.segmented, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -334,7 +344,7 @@ export const Field = ({ label, value, onChangeText, keyboardType = 'default', pl
   return (
     <View style={[styles.field, style]}>
       <Text style={[styles.label, { color: colors.text.secondary }]}>{label}</Text>
-      <View style={[styles.inputWrap, { borderColor: focused ? colors.primary : colors.border.primary, backgroundColor: colors.surface.primary }]}>
+      <View style={[styles.inputWrap, { borderColor: focused ? colors.primary : glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
         <TextInput
           value={value === undefined || value === null ? '' : String(value)}
           onChangeText={onChangeText}
@@ -358,14 +368,14 @@ export const Stepper = ({ value, onChange, step = 1, min = 0, max = 9999, decima
   const update = (delta: number) => onChange(Math.min(max, Math.max(min, Math.round((value + delta) * factor) / factor)));
   return (
     <View style={styles.stepper}>
-      <Pressable accessibilityLabel="Decrease" onPress={() => update(-step)} style={[styles.stepButton, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}>
+      <Pressable accessibilityLabel="Decrease" onPress={() => update(-step)} style={[styles.stepButton, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
         <Icon name="minus" size={22} color={colors.text.primary} />
       </Pressable>
       <View style={styles.stepValue}>
         <Text style={[styles.stepNumber, { color: colors.text.primary }]}>{value.toFixed(decimals)}</Text>
         {suffix ? <Text style={[styles.stepSuffix, { color: colors.text.secondary }]}>{suffix}</Text> : null}
       </View>
-      <Pressable accessibilityLabel="Increase" onPress={() => update(step)} style={[styles.stepButton, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}>
+      <Pressable accessibilityLabel="Increase" onPress={() => update(step)} style={[styles.stepButton, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
         <Icon name="plus" size={22} color={colors.text.primary} />
       </Pressable>
     </View>
@@ -375,7 +385,7 @@ export const Stepper = ({ value, onChange, step = 1, min = 0, max = 9999, decima
 export const StatTile = ({ icon, label, value, unit, color, style }: { icon?: IconName; label: string; value: string; unit?: string; color?: string; style?: StyleProp<ViewStyle> }) => {
   const { colors } = useTheme();
   return (
-    <View style={[styles.statTile, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }, style]}>
+    <View style={[styles.statTile, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }, style]}>
       {icon ? <Icon name={icon} size={18} color={color || colors.primary} /> : null}
       <Text style={[styles.statValue, { color: colors.text.primary }]}>
         {value}{unit ? <Text style={[styles.statUnit, { color: colors.text.secondary }]}> {unit}</Text> : null}
@@ -389,7 +399,7 @@ export const EmptyState = ({ icon, title, message, action, onAction }: { icon: I
   const { colors } = useTheme();
   return (
     <View style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: colors.surface.secondary }]}><Icon name={icon} size={28} color={colors.text.tertiary} /></View>
+      <View style={[styles.emptyIcon, { backgroundColor: glassFill(colors.surface.secondary) }]}><Icon name={icon} size={28} color={colors.text.tertiary} /></View>
       <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>{title}</Text>
       {message ? <Text style={[styles.emptyMessage, { color: colors.text.secondary }]}>{message}</Text> : null}
       {action && onAction ? <Button label={action} onPress={onAction} variant="secondary" style={{ marginTop: 12, alignSelf: 'stretch' }} /> : null}
@@ -448,7 +458,7 @@ export const BarChart = ({ data, target, color, height = 140, unit = '', emptyLa
           );
         })}
       </View>
-      <View style={[styles.axis, { borderTopColor: colors.border.primary, gap: barGap }]}>
+      <View style={[styles.axis, { borderTopColor: glassHairline(colors), gap: barGap }]}>
         {data.map((item, index) => (
           <Text key={`${item.label}-axis-${index}`} style={[styles.axisLabel, { width: barWidth, color: colors.text.tertiary }]} numberOfLines={1}>
             {index % labelEvery === 0 ? item.label : ''}
@@ -526,10 +536,11 @@ export const styles = StyleSheet.create({
   headerText: { flex: 1 },
   title: { fontSize: 20, fontWeight: '800' },
   subtitle: { fontSize: 13, marginTop: 1 },
-  iconButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   content: { padding: 16 },
   footer: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  card: { borderWidth: 1, borderRadius: 18, padding: 16, marginBottom: 12 },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: GLASS_RADIUS.card, padding: 16, marginBottom: 12 },
+  transparent: { backgroundColor: 'transparent' },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, marginBottom: 10 },
   sectionTitle: { fontSize: 17, fontWeight: '800' },
   sectionAction: { fontSize: 14, fontWeight: '700' },

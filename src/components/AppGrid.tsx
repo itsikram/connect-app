@@ -4,6 +4,7 @@ import AppTileIcon from './AppTileIcon';
 import { useTheme } from '../contexts/ThemeContext';
 import { AppItem } from '../data/appData';
 import SortableGrid from './SortableGrid';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface AppGridProps {
   apps?: AppItem[];
@@ -77,8 +78,8 @@ const AppGrid: React.FC<AppGridProps> = ({
               style={({ pressed }) => [
                 styles.card,
                 {
-                  backgroundColor: themeColors.surface.primary,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
+                  borderColor: glassHairline(themeColors),
                   opacity: pressed ? 0.88 : 1,
                 },
               ]}

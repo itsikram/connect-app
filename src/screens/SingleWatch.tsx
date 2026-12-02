@@ -36,6 +36,7 @@ import { useToast } from '../contexts/ToastContext';
 import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
+import { BelowGlassHeader } from '../components/glass';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const PLAYER_MAX_H = Math.min(420, Math.round(SCREEN_WIDTH * 0.72));
@@ -368,14 +369,17 @@ const SingleWatch = () => {
 
   if (loading || !myProfile) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
         <WatchSkeleton variant="page" showBack />
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   if (error || !watch) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
         <StatusBar barStyle={t.statusBar} />
         <View style={[styles.header, { borderBottomColor: t.border }]}>
@@ -395,10 +399,12 @@ const SingleWatch = () => {
           </TouchableOpacity>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
     <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
       <StatusBar barStyle={t.statusBar} />
       <KeyboardSafeView nested>
@@ -713,6 +719,7 @@ const SingleWatch = () => {
         </KeyboardSafeView>
       </Modal>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

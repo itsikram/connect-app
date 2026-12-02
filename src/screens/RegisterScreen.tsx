@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import { AuthContext } from '../contexts/AuthContext';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { glassHairline } from '../theme/glass';
 import {
   authenticateWithDevice,
   explainDeviceAuthFailure,
@@ -464,7 +465,7 @@ const RegisterScreen = () => {
                 </View>
                 <Text style={[styles.fieldError, { color: themeColors.status.error }]}>{fieldErrors.gender || ' '}</Text>
                 <Text style={[styles.label, { color: themeColors.text.secondary }]}>Language</Text>
-                <View style={[styles.input, styles.select, { borderColor: themeColors.border.secondary, backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.42)' }]}>
+                <View style={[styles.input, styles.select, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.42)' }]}>
                   <Picker
                     selectedValue={formData.language}
                     onValueChange={(value) => handleFieldChange('language', value)}
@@ -492,7 +493,7 @@ const RegisterScreen = () => {
                       styles.deviceRow,
                       {
                         backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.72)',
-                        borderColor: useDeviceLock ? themeColors.primary : themeColors.border.secondary,
+                        borderColor: useDeviceLock ? themeColors.primary : glassHairline(themeColors),
                       },
                     ]}
                   >
@@ -520,7 +521,7 @@ const RegisterScreen = () => {
             )}
 
             <View style={styles.divider}><View style={[styles.dividerLine, { backgroundColor: themeColors.border.secondary }]} /><Text style={[styles.dividerText, { color: themeColors.text.secondary }]}>OR</Text><View style={[styles.dividerLine, { backgroundColor: themeColors.border.secondary }]} /></View>
-            <TouchableOpacity onPress={handleGoogleSignIn} disabled={isLoading} style={[styles.googleButton, { borderColor: themeColors.border.secondary, backgroundColor: isDarkMode ? 'rgba(30,31,32,0.75)' : 'rgba(255,255,255,0.56)' }]}>
+            <TouchableOpacity onPress={handleGoogleSignIn} disabled={isLoading} style={[styles.googleButton, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(30,31,32,0.75)' : 'rgba(255,255,255,0.56)' }]}>
               <Image
                 source={require('../assets/icons/google-logo.png')}
                 style={styles.googleLogo}

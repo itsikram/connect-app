@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { fitnessApi } from '../../services/fitnessApi';
 import { Button, Card, ChipGroup, FIT, Field, FitnessPage, Muted, OptionCards, ProgressBar, errorMessage, fmt, timezone } from './ui';
+import { glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -248,7 +249,7 @@ const MacroTile = ({ label, value, color }: { label: string; value: number; colo
 const PlanLine = ({ label, value, last }: { label: string; value: string; last?: boolean }) => {
   const { colors } = useTheme();
   return (
-    <View style={[s.planLine, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border.primary }]}>
+    <View style={[s.planLine, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: glassHairline(colors) }]}>
       <Text style={{ color: colors.text.secondary, fontSize: 14 }}>{label}</Text>
       <Text style={{ color: colors.text.primary, fontSize: 15, fontWeight: '700' }}>{value}</Text>
     </View>

@@ -121,8 +121,8 @@ const styles = StyleSheet.create({
   },
   card: {
     position: 'relative',
-    borderWidth: 1,
-    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 20,
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 14,

@@ -26,6 +26,7 @@ import {
   callPhone,
   sendSms,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 type Phase = 'rate' | 'tools' | 'tool' | 'outcome' | 'done';
@@ -147,7 +148,7 @@ export const RecoverySos = ({ navigation, route }: Props) => {
             {profile?.reasons ? <Text style={[styles.quote, { color: colors.text.primary }]}>{profile.reasons}</Text> : null}
             {!reasonLabels.length && !profile?.reasons ? <Muted style={styles.body}>{s.sos.noReasons}</Muted> : null}
             {profile?.letter ? (
-              <View style={[styles.letter, { backgroundColor: colors.surface.secondary }]}>
+              <View style={[styles.letter, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                 <Text style={[styles.letterTitle, { color: colors.text.secondary }]}>{s.sos.letterTitle}</Text>
                 <Text style={[styles.quote, { color: colors.text.primary }]}>{profile.letter}</Text>
               </View>
@@ -260,9 +261,9 @@ export const RecoverySos = ({ navigation, route }: Props) => {
               key={key}
               accessibilityRole="button"
               onPress={() => openTool(key)}
-              style={({ pressed }) => [styles.tool, { backgroundColor: colors.surface.primary, borderColor: index === 0 && personal ? colors.primary : colors.border.primary, opacity: pressed ? 0.8 : 1 }]}
+              style={({ pressed }) => [styles.tool, { backgroundColor: glassFill(colors.surface.primary), borderColor: index === 0 && personal ? colors.primary : glassHairline(colors), opacity: pressed ? 0.8 : 1 }]}
             >
-              <View style={[styles.toolIcon, { backgroundColor: colors.surface.secondary }]}>
+              <View style={[styles.toolIcon, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                 <Icon name={TOOL_ICONS[key]} size={24} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>

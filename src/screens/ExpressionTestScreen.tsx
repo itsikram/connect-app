@@ -19,6 +19,8 @@ import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { EXPRESSION_LAB_HTML } from '../lib/expressionLabHtml';
 import { isCallBusy } from '../lib/callSession';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 /**
  * Menu → Expression test: runs the on-device expression detection a chat
@@ -331,10 +333,11 @@ const ExpressionTestScreen = () => {
             : ''
         } (${frame.pendingMs} ms)`
       : null;
-  const panel = { backgroundColor: colors.surface.primary, borderColor: colors.border.primary };
+  const panel = { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Expression test" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -343,7 +346,7 @@ const ExpressionTestScreen = () => {
           phone only; nothing is sent from this screen.
         </Text>
 
-        <View style={[styles.preview, { borderColor: live ? colors.primary : colors.border.primary }]}>
+        <View style={[styles.preview, { borderColor: live ? colors.primary : glassHairline(colors) }]}>
           <WebView
             ref={webViewRef}
             source={{ html: EXPRESSION_LAB_HTML, baseUrl: 'https://localhost/' }}
@@ -375,7 +378,7 @@ const ExpressionTestScreen = () => {
         <View style={styles.actions}>
           {wantRunning ? (
             <TouchableOpacity
-              style={[styles.button, { borderColor: colors.border.primary }]}
+              style={[styles.button, { borderColor: glassHairline(colors) }]}
               onPress={stopTest}
               accessibilityRole="button"
             >
@@ -399,7 +402,7 @@ const ExpressionTestScreen = () => {
           )}
           {problem && permission && !permission.granted && !permission.canAskAgain ? (
             <TouchableOpacity
-              style={[styles.button, { borderColor: colors.border.primary }]}
+              style={[styles.button, { borderColor: glassHairline(colors) }]}
               onPress={() => Linking.openSettings()}
               accessibilityRole="button"
             >
@@ -484,7 +487,7 @@ const ExpressionTestScreen = () => {
                 style={[
                   styles.flag,
                   {
-                    borderColor: on ? colors.primary : colors.border.primary,
+                    borderColor: on ? colors.primary : glassHairline(colors),
                     color: on ? colors.text.primary : colors.text.secondary,
                   },
                   on ? styles.bold : null,
@@ -515,7 +518,7 @@ const ExpressionTestScreen = () => {
           <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Label changes</Text>
           {history.length ? (
             history.map((item) => (
-              <View key={item.at} style={[styles.historyRow, { borderColor: colors.border.primary }]}>
+              <View key={item.at} style={[styles.historyRow, { borderColor: glassHairline(colors) }]}>
                 <Text style={[styles.historyTime, { color: colors.text.secondary }]}>{clockText(item.at)}</Text>
                 <Text style={[styles.historyLabel, { color: colors.text.primary }]} numberOfLines={1}>
                   {item.emoji} {item.label}
@@ -534,6 +537,7 @@ const ExpressionTestScreen = () => {
         </View>
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

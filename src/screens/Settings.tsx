@@ -25,6 +25,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
 import { SettingsScrollContext } from '../components/settings/settingsUi';
+import { BelowGlassHeader } from '../components/glass';
+import { glassFill, glassHairline } from '../theme/glass';
 
 const ProfileSettings = React.lazy(
   () => import('../components/settings/ProfileSettings'),
@@ -134,6 +136,7 @@ const Settings = () => {
   const ActiveComponent = TAB_COMPONENTS[activeTab] || ProfileSettings;
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: themeColors.background.primary }}>
     <SafeAreaView
       style={[
         styles.container,
@@ -149,8 +152,8 @@ const Settings = () => {
             style={[
               styles.navPanel,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -229,8 +232,8 @@ const Settings = () => {
               style={[
                 styles.contentPanel,
                 {
-                  backgroundColor: themeColors.surface.primary,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
+                  borderColor: glassHairline(themeColors),
                   opacity: isPending ? 0.85 : 1,
                 },
               ]}
@@ -263,6 +266,7 @@ const Settings = () => {
         </View>
       </KeyboardSafeView>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

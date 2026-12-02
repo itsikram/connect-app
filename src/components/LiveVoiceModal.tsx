@@ -11,6 +11,7 @@ import {
 import Modal from './SystemBarsModal';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface LiveVoiceModalProps {
     isOpen: boolean;
@@ -117,9 +118,9 @@ const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
             onRequestClose={onClose}
         >
             <View style={styles.overlay}>
-                <View style={[styles.modal, { backgroundColor: themeColors.surface.primary || (isDarkMode ? '#1a1a1a' : '#FFFFFF') }]}>
+                <View style={[styles.modal, { backgroundColor: glassFill(themeColors.surface.primary) || (isDarkMode ? '#1a1a1a' : '#FFFFFF') }]}>
                     {/* Header */}
-                    <View style={[styles.header, { borderBottomColor: themeColors.border.primary || 'rgba(255,255,255,0.1)' }]}>
+                    <View style={[styles.header, { borderBottomColor: glassHairline(themeColors) || 'rgba(255,255,255,0.1)' }]}>
                         <Text style={[styles.title, { color: themeColors.text.primary }]}>
                             Live Voice Transfer
                         </Text>
@@ -131,7 +132,7 @@ const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                     {/* Content */}
                     <View style={styles.content}>
                         {/* Status Container */}
-                        <View style={[styles.statusContainer, { backgroundColor: themeColors.surface.secondary || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
+                        <View style={[styles.statusContainer, { backgroundColor: glassFill(themeColors.surface.secondary) || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
                             {/* Icon Container */}
                             <View style={styles.iconContainer}>
                                 {isConnecting || waiting ? (
@@ -200,7 +201,7 @@ const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
 
                         {role === 'receiver' && onToggleAutoMicrophone ? (
                             <TouchableOpacity
-                                style={[styles.autoMicRow, { backgroundColor: themeColors.surface.secondary || (isDarkMode ? '#252525' : '#F5F5F5') }]}
+                                style={[styles.autoMicRow, { backgroundColor: glassFill(themeColors.surface.secondary) || (isDarkMode ? '#252525' : '#F5F5F5') }]}
                                 onPress={() => onToggleAutoMicrophone(!autoMicrophone)}
                                 activeOpacity={0.7}
                                 accessibilityRole="checkbox"
@@ -221,7 +222,7 @@ const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                         ) : null}
 
                         {isActive ? (
-                            <View style={[styles.qualityWrap, { backgroundColor: themeColors.surface.secondary || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
+                            <View style={[styles.qualityWrap, { backgroundColor: glassFill(themeColors.surface.secondary) || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
                                 <View style={styles.qualityHeader}>
                                     <Icon name="signal-cellular-alt" size={18} color={qualityColor} />
                                     <Text style={[styles.qualityTitle, { color: themeColors.text.secondary }]}>Connection Quality</Text>
@@ -234,7 +235,7 @@ const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
                         ) : null}
 
                         {/* Details */}
-                        <View style={[styles.details, { backgroundColor: themeColors.surface.secondary || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
+                        <View style={[styles.details, { backgroundColor: glassFill(themeColors.surface.secondary) || (isDarkMode ? '#252525' : '#F5F5F5') }]}>
                             <View style={styles.detailItem}>
                                 <Icon name="info" size={20} color="#1DB954" />
                                 <Text style={[styles.detailText, { color: themeColors.text.secondary }]}>

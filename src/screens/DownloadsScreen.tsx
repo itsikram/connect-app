@@ -14,6 +14,7 @@ import {
   cancelBackgroundDownload,
   subscribeBackgroundDownloads,
 } from '../lib/ytDownloadManager';
+import { glassFill } from '../theme/glass';
 
 const humanSize = (bytes: number) => {
   if (!bytes && bytes !== 0) return '';
@@ -248,7 +249,7 @@ const DownloadsScreen = () => {
 
   const renderItem = ({ item }: { item: DownloadItem }) => (
     <TouchableOpacity
-      style={[styles.row, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}
+      style={[styles.row, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}
       onPress={() => handlePlay(item)}
       activeOpacity={0.85}
     >
@@ -308,7 +309,7 @@ const DownloadsScreen = () => {
           return (
             <View
               key={stableKey}
-              style={[styles.row, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}
+              style={[styles.row, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}
             >
               <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
                 {thumb ? (
@@ -373,7 +374,7 @@ const DownloadsScreen = () => {
                 {activeWatchJobs.map((job) => (
                   <View
                     key={`watch-${job.id}`}
-                    style={[styles.row, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}
+                    style={[styles.row, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}
                   >
                     <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
                       {job.status === 'failed' ? (
@@ -397,7 +398,7 @@ const DownloadsScreen = () => {
                 {activeJobs.map((job) => (
                   <View
                     key={job.id}
-                    style={[styles.row, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}
+                    style={[styles.row, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}
                   >
                     <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
                       <ActivityIndicator size="small" color={themeColors.primary} />

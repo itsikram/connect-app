@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SkeletonBlock } from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 interface ConnectCardSkeletonProps {
     count?: number;
@@ -18,8 +19,8 @@ const ConnectCardSkeleton: React.FC<ConnectCardSkeletonProps> = ({ count = 6 }) 
                     style={[
                         styles.card,
                         {
-                            backgroundColor: themeColors.surface.primary,
-                            borderColor: themeColors.border.primary,
+                            backgroundColor: glassFill(themeColors.surface.primary),
+                            borderColor: glassHairline(themeColors),
                         },
                     ]}
                 >

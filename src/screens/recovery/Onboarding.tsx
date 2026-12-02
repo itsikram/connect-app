@@ -28,6 +28,7 @@ import {
   timezone,
   toggleIn,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -319,7 +320,7 @@ export const RecoveryOnboarding = ({ navigation, route }: Props) => {
             accessibilityRole="checkbox"
             accessibilityState={{ checked: on }}
             onPress={() => toggleSubstance(item.key)}
-            style={({ pressed }) => [styles.substance, { borderColor: on ? colors.primary : colors.border.primary, backgroundColor: colors.surface.primary, opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [styles.substance, { borderColor: on ? colors.primary : glassHairline(colors), backgroundColor: glassFill(colors.surface.primary), opacity: pressed ? 0.85 : 1 }]}
           >
             <Icon name={(item.icon || 'circle-outline') as IconName} size={24} color={on ? colors.primary : colors.text.secondary} />
             <Text style={[styles.substanceName, { color: colors.text.primary }]}>{item.name}</Text>

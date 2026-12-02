@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { colors } from '../theme/colors';
+import { GLASS_RADIUS } from '../theme/glass';
 
 export interface UserToastProps {
   visible: boolean;
@@ -229,19 +230,19 @@ const styles = StyleSheet.create({
     right: 16,
     width: Platform.OS === 'web' ? 380 : undefined,
     zIndex: 9999,
-    borderRadius: 16,
+    borderRadius: GLASS_RADIUS.toast,
     borderWidth: 1,
     shadowColor: colors.black,
     shadowOffset: {
       width: 0,
-      height: 6,
+      height: 8,
     },
     shadowOpacity: 0.2,
-    shadowRadius: 12,
+    shadowRadius: 24,
     elevation: 10,
   },
   touchableContainer: {
-    borderRadius: 16,
+    borderRadius: GLASS_RADIUS.toast,
   },
   content: {
     flexDirection: 'row',

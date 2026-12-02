@@ -24,6 +24,7 @@ import type { SkImage } from '@shopify/react-native-skia';
 import { savePhotoToMedia, saveVideoToMedia } from '../lib/mediaLibrary';
 import { applyFilterToPhoto, CAMERA_FILTERS, getCameraFilter, matrixForIntensity } from '../lib/cameraFilters';
 import { isCallBusy } from '../lib/callSession';
+import { BelowGlassHeader } from '../components/glass';
 
 const MODE_OPTIONS = [
   { id: 'pano', label: 'Pano' },
@@ -269,6 +270,7 @@ const CameraScreen = () => {
 
   if (hasPermission === null) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: '#000' }}>
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" />
         <View style={styles.loadingContainer}>
@@ -276,11 +278,13 @@ const CameraScreen = () => {
           <Text style={styles.loadingText}>Loading camera...</Text>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   if (hasPermission === false) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: '#000' }}>
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" />
         <View style={styles.permissionContainer}>
@@ -301,10 +305,12 @@ const CameraScreen = () => {
           </TouchableOpacity>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: '#000' }}>
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" />
 
@@ -493,6 +499,7 @@ const CameraScreen = () => {
         </View>
       </View>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

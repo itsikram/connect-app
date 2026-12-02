@@ -5,6 +5,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { fitnessApi } from '../../services/fitnessApi';
 import { compatibleImagePickerOptions } from '../../utils/imageUpload';
 import { Button, Card, ChipGroup, FIT, Field, FitnessPage, HeaderIconButton, Icon, MEAL_TYPES, Muted, SectionHeader, Stepper, errorMessage, fmt, num } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -194,7 +195,7 @@ export const FitnessMeal = ({ navigation, route }: Props) => {
           <SectionHeader title="Recent" />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
             {recent.map((meal) => (
-              <Pressable key={meal.name} onPress={() => { fill(perServing({ ...meal, servings: 1 })); if (meal.mealType) setMealType(meal.mealType); }} style={[s.recent, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }]}>
+              <Pressable key={meal.name} onPress={() => { fill(perServing({ ...meal, servings: 1 })); if (meal.mealType) setMealType(meal.mealType); }} style={[s.recent, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}>
                 <Text numberOfLines={1} style={[s.recentName, { color: colors.text.primary }]}>{meal.name}</Text>
                 <Text style={[s.recentKcal, { color: colors.text.secondary }]}>{fmt(meal.calories)} kcal{meal.count > 1 ? ` · ${meal.count}x` : ''}</Text>
               </Pressable>
@@ -208,7 +209,7 @@ export const FitnessMeal = ({ navigation, route }: Props) => {
           <SectionHeader title="Common foods" action={showAllFoods ? 'Show less' : 'Show all'} onAction={() => setShowAllFoods((value) => !value)} />
           <Card style={{ paddingVertical: 4 }}>
             {foods.map((food, index) => (
-              <Pressable key={food.name} onPress={() => fill(food)} style={[s.foodRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary }]}>
+              <Pressable key={food.name} onPress={() => fill(food)} style={[s.foodRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: glassHairline(colors) }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={[s.foodName, { color: colors.text.primary }]}>{food.name}</Text>
                   <Text style={[s.recentKcal, { color: colors.text.tertiary }]}>{food.serving} · P {food.proteinG}g · C {food.carbsG}g · F {food.fatG}g</Text>
@@ -232,7 +233,7 @@ export const FitnessMeal = ({ navigation, route }: Props) => {
         <Text style={[s.servingLabel, { color: colors.text.secondary }]}>Servings</Text>
         <Stepper value={servings} onChange={setServings} step={0.5} min={0.5} max={20} decimals={1} suffix="x" />
         {mismatch ? (
-          <View style={[s.warning, { backgroundColor: colors.surface.secondary }]}>
+          <View style={[s.warning, { backgroundColor: glassFill(colors.surface.secondary) }]}>
             <Icon name="alert-circle-outline" size={18} color={colors.status.warning} />
             <Muted style={{ flex: 1, fontSize: 12 }}>Macros add up to about {fmt(macroCalories)} kcal (4/4/9 rule). Double-check the values.</Muted>
           </View>
@@ -258,7 +259,7 @@ export const FitnessConfirmation = ({ navigation, route }: Props) => (
 const PhotoButton = ({ icon, label, onPress }: { icon: any; label: string; onPress: () => void }) => {
   const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.photoButton, { borderColor: colors.border.secondary, backgroundColor: colors.surface.secondary, opacity: pressed ? 0.8 : 1 }]}>
+    <Pressable onPress={onPress} style={({ pressed }) => [s.photoButton, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary), opacity: pressed ? 0.8 : 1 }]}>
       <Icon name={icon} size={26} color={colors.primary} />
       <Text style={{ color: colors.text.primary, fontWeight: '700', marginTop: 4 }}>{label}</Text>
     </Pressable>

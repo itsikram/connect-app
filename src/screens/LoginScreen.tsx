@@ -25,6 +25,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import FaceCapture from '../components/FaceCapture';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
+import { glassHairline } from '../theme/glass';
 import {
   explainDeviceAuthFailure,
   getDeviceSecurityStatus,
@@ -368,7 +369,7 @@ const LoginScreen = () => {
             </View>
             {!faceLoginMode ? (
               <TouchableOpacity
-                style={[styles.altButton, { borderColor: themeColors.border.secondary, backgroundColor: altBg }]}
+                style={[styles.altButton, { borderColor: glassHairline(themeColors), backgroundColor: altBg }]}
                 onPress={handleGoogleSignIn}
                 disabled={isLoading}
                 activeOpacity={0.8}
@@ -391,7 +392,7 @@ const LoginScreen = () => {
               disabled={isLoading}
               activeOpacity={0.8}
               accessibilityRole="button"
-              style={[styles.altButton, { borderColor: themeColors.border.secondary, backgroundColor: altBg }]}
+              style={[styles.altButton, { borderColor: glassHairline(themeColors), backgroundColor: altBg }]}
             >
               <Icon
                 name={faceLoginMode ? 'key-outline' : 'scan-outline'}

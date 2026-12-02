@@ -1,6 +1,9 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Modal from './SystemBarsModal';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
+import { useSheetSpring } from './glass/motion';
 
 const RELATIONSHIP_OPTIONS = [
     'Friend', 'Best Friend', 'Family', 'Parent', 'Child', 'Sibling', 'Relative',
@@ -36,6 +39,8 @@ export default function EditConnectionModal({
     onSave,
 }: EditConnectionModalProps) {
     const [selected, setSelected] = React.useState<string[]>(initialRelationshipTypes);
+    const cardBg = useGlassFillColor(glassFill(colors.surface.primary));
+    const spring = useSheetSpring(visible, 24);
 
     React.useEffect(() => {
         if (visible) setSelected(initialRelationshipTypes);
@@ -50,7 +55,8 @@ export default function EditConnectionModal({
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
             <View style={styles.backdrop}>
-                <View style={[styles.card, { backgroundColor: colors.surface.primary }]}>
+                <Animated.View style={[styles.card, { backgroundColor: cardBg }, spring]}>
+                    <GlassSheetFill placement="center" />
                     <View style={styles.header}>
                         <View style={styles.headerCopy}>
                             <Text style={[styles.title, { color: colors.text.primary }]}>Edit connection</Text>
@@ -79,7 +85,7 @@ export default function EditConnectionModal({
                                 >
                                     <View style={[
                                         styles.checkbox,
-                                        { borderColor: colors.border.secondary },
+                                        { borderColor: glassHairline(colors) },
                                         selected.includes(option) && { backgroundColor: colors.primary, borderColor: colors.primary },
                                     ]}>
                                         {selected.includes(option) && <Text style={styles.checkmark}>x</Text>}
@@ -89,7 +95,7 @@ export default function EditConnectionModal({
                             ))}
                         </View>
 
-                        <View style={[styles.futureSetting, { borderColor: colors.border.secondary }]}>
+                        <View style={[styles.futureSetting, { borderColor: glassHairline(colors) }]}>
                             <Text style={[styles.futureSettingTitle, { color: colors.text.primary }]}>Connection settings</Text>
                             <Text style={[styles.futureSettingText, { color: colors.text.secondary }]}>
                                 Share expression, share typing, and live transcription settings will be available here.
@@ -97,7 +103,7 @@ export default function EditConnectionModal({
                         </View>
                     </ScrollView>
 
-                    <View style={[styles.actions, { borderTopColor: colors.border.secondary }]}>
+                    <View style={[styles.actions, { borderTopColor: glassHairline(colors) }]}>
                         <Pressable onPress={onCancel} disabled={loading} style={styles.cancelButton}>
                             <Text style={{ color: colors.text.secondary }}>Cancel</Text>
                         </Pressable>
@@ -111,7 +117,7 @@ export default function EditConnectionModal({
                                 : <Text style={[styles.saveText, { color: colors.text.inverse }]}>Save changes</Text>}
                         </Pressable>
                     </View>
-                </View>
+                </Animated.View>
             </View>
         </Modal>
     );
@@ -119,7 +125,7 @@ export default function EditConnectionModal({
 
 const styles = StyleSheet.create({
     backdrop: { flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 20 },
-    card: { borderRadius: 16, maxHeight: '90%', overflow: 'hidden' },
+    card: { borderRadius: 28, maxHeight: '90%', overflow: 'hidden' },
     header: { flexDirection: 'row', alignItems: 'flex-start', padding: 22, paddingBottom: 12 },
     headerCopy: { flex: 1 },
     title: { fontSize: 20, fontWeight: '700' },

@@ -34,6 +34,7 @@ import {
     compatibleImagePickerOptions,
     normalizeImageAsset,
 } from '../utils/imageUpload';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface Post {
     _id: string;
@@ -112,8 +113,8 @@ const EditPost = () => {
             paddingHorizontal: 20,
             paddingVertical: 16,
             borderBottomWidth: 1,
-            borderBottomColor: themeColors.border.primary,
-            backgroundColor: themeColors.surface.header,
+            borderBottomColor: glassHairline(themeColors),
+            backgroundColor: glassFill(themeColors.surface.header),
             elevation: 2,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 2 },
@@ -196,14 +197,14 @@ const EditPost = () => {
             marginBottom: 8,
         },
         textInput: {
-            backgroundColor: themeColors.surface.secondary,
+            backgroundColor: glassFill(themeColors.surface.secondary),
             borderRadius: 12,
             paddingHorizontal: 16,
             paddingVertical: 12,
             fontSize: 16,
             color: themeColors.text.primary,
             borderWidth: 1,
-            borderColor: themeColors.border.primary,
+            borderColor: glassHairline(themeColors),
         },
         multilineInput: {
             minHeight: 100,
@@ -252,7 +253,7 @@ const EditPost = () => {
             justifyContent: 'center',
             alignItems: 'center',
             borderWidth: 2,
-            borderColor: themeColors.border.primary,
+            borderColor: glassHairline(themeColors),
             borderStyle: 'dashed',
         },
         placeholderText: {
@@ -271,7 +272,7 @@ const EditPost = () => {
             borderRadius: 16,
             backgroundColor: themeColors.gray[100],
             borderWidth: 1,
-            borderColor: themeColors.border.primary,
+            borderColor: glassHairline(themeColors),
         },
         feelingChipSelected: {
             backgroundColor: themeColors.primary + '20',
@@ -332,9 +333,9 @@ const EditPost = () => {
             paddingHorizontal: 16,
             paddingVertical: 8,
             borderRadius: 20,
-            backgroundColor: themeColors.surface.secondary,
+            backgroundColor: glassFill(themeColors.surface.secondary),
             borderWidth: 1,
-            borderColor: themeColors.border.primary,
+            borderColor: glassHairline(themeColors),
         },
         imageActionButtonText: {
             color: themeColors.text.primary,
@@ -370,9 +371,9 @@ const EditPost = () => {
             paddingHorizontal: 12,
             paddingVertical: 8,
             borderRadius: 20,
-            backgroundColor: themeColors.surface.secondary,
+            backgroundColor: glassFill(themeColors.surface.secondary),
             borderWidth: 1,
-            borderColor: themeColors.border.primary,
+            borderColor: glassHairline(themeColors),
             marginTop: 8,
         },
         audienceButtonText: {
@@ -918,7 +919,7 @@ const EditPost = () => {
                     activeOpacity={1}
                     onPress={() => setIsAudiencePickerVisible(false)}
                 >
-                    <View style={[styles.modalContent, { backgroundColor: themeColors.surface.primary }]}>
+                    <View style={[styles.modalContent, { backgroundColor: glassFill(themeColors.surface.primary) }]}>
                         <Text style={[styles.modalTitle, { color: themeColors.text.primary }]}>Select Audience</Text>
                         {AUDIENCE_OPTIONS.map((option) => {
                             const active = audience === option.value;

@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useTheme } from '../../contexts/ThemeContext';
 import { CoachTurn, fitnessApi } from '../../services/fitnessApi';
 import { Button, Card, Chip, FIT, FitnessPage, HeaderIconButton, Icon, Muted, SectionHeader, errorMessage, fmt } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 
@@ -49,7 +50,7 @@ export const FitnessCoach = ({ navigation }: Props) => {
       scrollRef={scrollRef}
       right={turns.length ? <HeaderIconButton icon="broom" label="Clear conversation" onPress={() => setTurns([])} /> : undefined}
       footer={
-        <View style={[s.composer, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary }]}>
+        <View style={[s.composer, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
           <TextInput
             value={question}
             onChangeText={setQuestion}
@@ -81,16 +82,16 @@ export const FitnessCoach = ({ navigation }: Props) => {
 
       {turns.map((turn, index) => (
         <View key={index} style={[s.bubbleRow, turn.role === 'user' ? s.right : s.left]}>
-          {turn.role === 'coach' ? <View style={[s.miniAvatar, { backgroundColor: colors.surface.secondary }]}><Icon name="robot-happy-outline" size={16} color={colors.primary} /></View> : null}
-          <View style={[s.bubble, turn.role === 'user' ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 } : { backgroundColor: colors.surface.primary, borderColor: colors.border.primary, borderWidth: 1, borderBottomLeftRadius: 4 }]}>
+          {turn.role === 'coach' ? <View style={[s.miniAvatar, { backgroundColor: glassFill(colors.surface.secondary) }]}><Icon name="robot-happy-outline" size={16} color={colors.primary} /></View> : null}
+          <View style={[s.bubble, turn.role === 'user' ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 } : { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors), borderWidth: 1, borderBottomLeftRadius: 4 }]}>
             <Text selectable style={[s.bubbleText, { color: turn.role === 'user' ? colors.onPrimary : colors.text.primary }]}>{turn.text}</Text>
           </View>
         </View>
       ))}
       {thinking ? (
         <View style={[s.bubbleRow, s.left]}>
-          <View style={[s.miniAvatar, { backgroundColor: colors.surface.secondary }]}><Icon name="robot-happy-outline" size={16} color={colors.primary} /></View>
-          <View style={[s.bubble, s.typing, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary, borderWidth: 1 }]}>
+          <View style={[s.miniAvatar, { backgroundColor: glassFill(colors.surface.secondary) }]}><Icon name="robot-happy-outline" size={16} color={colors.primary} /></View>
+          <View style={[s.bubble, s.typing, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors), borderWidth: 1 }]}>
             <ActivityIndicator size="small" color={colors.primary} />
             <Text style={{ color: colors.text.secondary }}>Thinking...</Text>
           </View>

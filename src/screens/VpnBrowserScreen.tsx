@@ -5,6 +5,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import VoiceTextInput from '../components/VoiceTextInput';
 import FloatingBackButton from '../components/FloatingBackButton';
 import WebView from 'react-native-webview';
+import { glassFill } from '../theme/glass';
 
 const DEFAULT_URL = 'https://www.google.com';
 
@@ -50,7 +51,7 @@ const VpnBrowserScreen = () => {
         barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
       />
 
-      <View style={[styles.controlsContainer, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.surface.secondary }]}>
+      <View style={[styles.controlsContainer, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}>
         <View style={styles.row}>
           <Text style={[styles.label, { color: themeColors.text.secondary }]}>URL</Text>
           <VoiceTextInput

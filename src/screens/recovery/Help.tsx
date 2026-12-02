@@ -6,6 +6,7 @@ import { OFFLINE_HELPLINES } from './content';
 import { useCachedDashboard, useRecoveryContent } from './hooks';
 import { useRecoveryI18n } from './i18n';
 import { Button, Card, Icon, InfoCard, Muted, REC, RecoveryPage, SectionHeader, callPhone, openLink, sendSms } from './ui';
+import { glassFill } from '../../theme/glass';
 
 type Props = { navigation?: any };
 
@@ -40,7 +41,7 @@ export const RecoveryHelp = ({ navigation }: Props) => {
 
   return (
     <RecoveryPage title={s.help.title} subtitle={s.help.subtitle} navigation={navigation} showSos={false}>
-      <View style={[styles.emergency, { backgroundColor: colors.surface.primary }]}>
+      <View style={[styles.emergency, { backgroundColor: glassFill(colors.surface.primary) }]}>
         <View style={styles.lineHead}>
           <Icon name="alarm-light-outline" size={24} color={REC.sos} />
           <Text style={[styles.emergencyTitle, { color: colors.text.primary }]}>{s.help.emergencyTitle}</Text>

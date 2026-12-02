@@ -20,6 +20,7 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
+import { glassHairline } from '../theme/glass';
 
 type CreatePostProps = {
   onPostCreated?: (post: any) => void;
@@ -568,7 +569,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   const textColor = themeColors.text.primary;
   const inputBg = themeColors.surface.secondary;
   const inputText = themeColors.text.primary;
-  const borderColor = themeColors.border.primary;
+  const borderColor = glassHairline(themeColors);
 
   return (
     <View style={[styles.composerCard, { backgroundColor: feed.composerBg, borderColor: feed.cardBorder }]}>
@@ -1034,10 +1035,10 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
 const styles = StyleSheet.create({
   composerCard: {
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 20,
     marginTop: 12,
-    marginBottom: 10,
-    borderWidth: 1,
+    marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   container: {
     backgroundColor: '#fff',
