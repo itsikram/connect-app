@@ -12,6 +12,7 @@ import {
   DeviceEventEmitter,
   BackHandler,
   Platform,
+  ScrollView,
 } from 'react-native';
 import Modal from './SystemBarsModal';
 import { Audio } from '../lib/avCompat';
@@ -86,6 +87,17 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const peerGoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Where the engine draws my small camera view (for the drag handle).
   const [localRect, setLocalRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  // Hidden call diagnostics (press and hold the minimize arrow): the engine
+  // page's own report, recent engine events, and live switches to try.
+  const [diagOn, setDiagOn] = useState(false);
+  const diagOnRef = useRef(false);
+  const [diagText, setDiagText] = useState('');
+  const diagEventsRef = useRef<string[]>([]);
+  const [layerOverride, setLayerOverride] = useState<'none' | 'hardware' | 'software'>('none');
+  const [renderMode, setRenderMode] = useState<'video' | 'canvas'>('video');
+  const renderModeRef = useRef<'video' | 'canvas'>('video');
+  const [controlsHidden, setControlsHidden] = useState(false);
+  const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Outcome shown briefly after the call closes ("Call ended", "Declined"…).
   const [endedInfo, setEndedInfo] = useState<{ label: string; name: string; pic: string } | null>(null);
   const endedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -213,6 +225,21 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setRemoteVideoOn(false);
     setEngineJoined(false);
     setIsReconnecting(false);
+    // Diagnostics are per call.
+    if (diagOnRef.current || renderModeRef.current !== 'video') {
+      try {
+        engineRef.current?.send({ type: 'diag', on: false });
+        engineRef.current?.send({ type: 'renderMode', mode: 'video' });
+      } catch (_) {}
+    }
+    diagOnRef.current = false;
+    renderModeRef.current = 'video';
+    setDiagOn(false);
+    setRenderMode('video');
+    setLayerOverride('none');
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    controlsTimerRef.current = null;
+    setControlsHidden(false);
     receivingCallRef.current = false;
     callAcceptedRef.current = false;
     currentChannelRef.current = null;
@@ -765,6 +792,24 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   }, [callAccepted, currentChannel, callerName, callerProfilePic, caller, callDuration, isMuted, isCameraOn, minimizeCall, endCall, toggleMute, toggleCamera]);
 
   const handleEngineEvent = useCallback((event: any) => {
+    if (event.type === 'diag') {
+      if (diagOnRef.current) setDiagText(String(event.text || ''));
+      return;
+    }
+    // Recent engine events for the diagnostics panel (always kept, cheap).
+    if (event.type !== 'local-rect' && event.type !== 'network-quality') {
+      const t = new Date();
+      const stamp = `${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+      const detail = [event.uid, event.mediaType, event.state, event.reason, event.message]
+        .filter((v) => v !== undefined && v !== null && v !== '')
+        .join(' ');
+      diagEventsRef.current = [...diagEventsRef.current, `${stamp} ${event.type}${detail ? ` ${detail}` : ''}`].slice(-14);
+    }
+    if (event.type === 'ready' && diagOnRef.current) {
+      // The page was reloaded: turn its diagnostics back on.
+      engineRef.current?.send({ type: 'diag', on: true });
+      if (renderModeRef.current !== 'video') engineRef.current?.send({ type: 'renderMode', mode: renderModeRef.current });
+    }
     screenShareEventRef.current(event);
     if (event.type === 'joined') setEngineJoined(true);
     if (event.type === 'engine-reset') setEngineJoined(false);
@@ -859,6 +904,39 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
   }, [cleanupVideoCall, clearPeerGone, endCallForPeer, numericUid, previewWhileRinging, showEnded]);
 
+  const toggleDiag = useCallback(() => {
+    const next = !diagOnRef.current;
+    diagOnRef.current = next;
+    setDiagOn(next);
+    if (!next) setDiagText('');
+    engineRef.current?.send({ type: 'diag', on: next });
+  }, []);
+
+  const cycleLayer = useCallback(() => {
+    setLayerOverride((cur) => (cur === 'none' ? 'hardware' : cur === 'hardware' ? 'software' : 'none'));
+  }, []);
+
+  const toggleRenderMode = useCallback(() => {
+    const next = renderModeRef.current === 'video' ? 'canvas' : 'video';
+    renderModeRef.current = next;
+    setRenderMode(next);
+    engineRef.current?.send({ type: 'renderMode', mode: next });
+  }, []);
+
+  // Removes the whole call screen for a few seconds, leaving only the engine.
+  const hideControlsBriefly = useCallback(() => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    setControlsHidden(true);
+    controlsTimerRef.current = setTimeout(() => {
+      controlsTimerRef.current = null;
+      setControlsHidden(false);
+    }, 6000);
+  }, []);
+
+  useEffect(() => () => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+  }, []);
+
   // The engine sits under the call screen, so the screen carries a drag
   // handle over my small camera view and moves it in the engine.
   const localDrag = useMemo(() => PanResponder.create({
@@ -941,6 +1019,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
                 accessibilityLabel="Minimize call"
                 style={styles.iconButton}
                 onPress={minimizeVideoCall}
+                onLongPress={toggleDiag}
+                delayLongPress={700}
               >
                 <Icon name="expand-more" size={26} color="#fff" />
               </TouchableOpacity>
@@ -1011,6 +1091,31 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
               </CallControlBar>
             )}
           </View>
+          {diagOn ? (
+            <View style={styles.diagPanel}>
+              <View style={styles.diagButtons}>
+                <TouchableOpacity style={styles.diagButton} onPress={cycleLayer}>
+                  <Text style={styles.diagButtonText}>Layer: {layerOverride}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.diagButton} onPress={toggleRenderMode}>
+                  <Text style={styles.diagButtonText}>Draw: {renderMode}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.diagButton} onPress={hideControlsBriefly}>
+                  <Text style={styles.diagButtonText}>Hide 6s</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.diagButton} onPress={toggleDiag}>
+                  <Text style={styles.diagButtonText}>Close</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView style={styles.diagScroll}>
+                <Text style={styles.diagText} selectable>
+                  {`phase ${phase} remoteVideoOn ${remoteVideoOn ? 1 : 0} layer ${layerOverride} draw ${renderMode}\n`}
+                  {diagText || 'waiting for the call page…'}
+                  {`\n--- events ---\n${diagEventsRef.current.join('\n')}`}
+                </Text>
+              </ScrollView>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -1024,10 +1129,11 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         isAudio={false}
         prewarm
         foreground={showUi}
+        layerOverride={layerOverride === 'none' ? undefined : layerOverride}
         onEvent={handleEngineEvent}
         style={showUi ? styles.engineOnTop : styles.engineFill}
       />
-      {Platform.OS === 'android' ? (androidCallVisible ? callScreen : null) : <Modal
+      {Platform.OS === 'android' ? (androidCallVisible && !controlsHidden ? callScreen : null) : <Modal
         visible={showUi || showEndedScreen}
         animationType="fade"
         transparent
@@ -1088,6 +1194,23 @@ const styles = StyleSheet.create({
   bottom: { paddingHorizontal: 16, paddingBottom: 40, paddingTop: 12 },
   endedScreen: { ...StyleSheet.absoluteFill, zIndex: 10000, elevation: 10000, backgroundColor: '#0b141a' },
   endedContent: { flex: 1, paddingTop: 72 },
+  diagPanel: {
+    position: 'absolute',
+    top: 96,
+    left: 6,
+    right: 6,
+    maxHeight: '55%',
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    zIndex: 10001,
+    elevation: 10001,
+  },
+  diagButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  diagButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: '#168f88' },
+  diagButtonText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  diagScroll: { flexGrow: 0 },
+  diagText: { color: '#b6ffb0', fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 });
 
 export default VideoCall;

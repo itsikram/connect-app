@@ -1,5 +1,5 @@
-import React, { useState, useContext } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Image, TextInput, StatusBar, Platform } from 'react-native';
+import React, { useState, useContext, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Image, TextInput, StatusBar, Platform, Switch } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -13,6 +13,13 @@ import { AuthContext } from '../contexts/AuthContext';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { glassHairline } from '../theme/glass';
+import {
+  authenticateWithDevice,
+  explainDeviceAuthFailure,
+  getDeviceSecurityStatus,
+  offerDeviceLogin,
+  type DeviceSecurityStatus,
+} from '../lib/deviceSecurity';
 
 const TABS = [
   { key: 'personal', label: 'Personal' },
@@ -54,7 +61,21 @@ const RegisterScreen = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const { colors: themeColors, isDarkMode } = useTheme();
-  const { googleSignIn, register } = useContext(AuthContext);
+  const { googleSignIn, register, enableDeviceLogin } = useContext(AuthContext);
+  // "Secure this account with fingerprint / screen lock": confirms the phone's
+  // lock before the account is created, then turns on device sign-in for it.
+  const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
+  const [useDeviceLock, setUseDeviceLock] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    getDeviceSecurityStatus().then(status => {
+      if (alive) setDeviceStatus(status);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const deviceLockOffered = Boolean(deviceStatus?.hasLock);
 
   // Individual field validation
   const validateField = (fieldName: string, value: any) => {
@@ -240,6 +261,23 @@ const RegisterScreen = () => {
     
     setError('');
     setFieldErrors({});
+
+    const secureWithDevice = deviceLockOffered && useDeviceLock;
+    if (secureWithDevice) {
+      const unlock = await authenticateWithDevice(
+        `Confirm it's you to secure your new account with ${deviceStatus?.label?.toLowerCase()}`,
+      );
+      if (!unlock.ok) {
+        explainDeviceAuthFailure('Device security', unlock);
+        setError(
+          unlock.reason === 'cancelled'
+            ? `Confirm with your ${deviceStatus?.label?.toLowerCase()} to continue, or turn off device security below.`
+            : unlock.message,
+        );
+        setIsLoading(false);
+        return;
+      }
+    }
     
     try {
       const body = {
@@ -255,10 +293,21 @@ const RegisterScreen = () => {
       const result = await register(body);
 
       if (result.success) {
+        let secured = false;
+        if (secureWithDevice) {
+          // The user confirmed the phone's lock a moment ago.
+          const enabled = await enableDeviceLogin({ alreadyUnlocked: true });
+          secured = enabled.success;
+          if (!enabled.success) {
+            console.warn('Device sign-in after registration failed:', enabled.error);
+          }
+        }
         Toast.show({
           type: 'success',
           text1: 'Account created successfully!',
-          text2: 'Welcome to Connect',
+          text2: secured
+            ? `Welcome to Connect · sign in with your ${deviceStatus?.label?.toLowerCase()} next time`
+            : 'Welcome to Connect',
         });
       } else {
         const errorMsg = result.error || 'Registration failed. Please try again.';
@@ -295,6 +344,8 @@ const RegisterScreen = () => {
           type: 'success',
           text1: 'Google sign-in successful!'
         });
+        const userId = (result.user as any)?.user_id;
+        if (userId) offerDeviceLogin(String(userId), enableDeviceLogin).catch(() => {});
       } else {
         Toast.show({
           type: 'error',
@@ -436,6 +487,35 @@ const RegisterScreen = () => {
                     <Text style={[styles.fieldError, { color: themeColors.status.error }]}>{fieldErrors[field] || ' '}</Text>
                   </React.Fragment>
                 ))}
+                {deviceLockOffered ? (
+                  <View
+                    style={[
+                      styles.deviceRow,
+                      {
+                        backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.72)',
+                        borderColor: useDeviceLock ? themeColors.primary : glassHairline(themeColors),
+                      },
+                    ]}
+                  >
+                    <Icon name={deviceStatus?.icon || 'finger-print'} size={24} color={themeColors.primary} />
+                    <View style={styles.deviceCopy}>
+                      <Text style={[styles.deviceTitle, { color: themeColors.text.primary }]}>
+                        Secure with {deviceStatus?.label}
+                      </Text>
+                      <Text style={[styles.deviceDetail, { color: themeColors.text.secondary }]}>
+                        Sign in on this phone with your {deviceStatus?.label?.toLowerCase()} instead of your password
+                      </Text>
+                    </View>
+                    <Switch
+                      value={useDeviceLock}
+                      onValueChange={setUseDeviceLock}
+                      disabled={isLoading}
+                      trackColor={{ true: themeColors.primary, false: themeColors.border.secondary }}
+                      thumbColor="#ffffff"
+                      accessibilityLabel={`Secure this account with ${deviceStatus?.label}`}
+                    />
+                  </View>
+                ) : null}
                 <View style={styles.actionRow}><TouchableOpacity onPress={handleBack} disabled={isLoading}><Text style={[styles.secondaryAction, { color: themeColors.primary }]}>Back</Text></TouchableOpacity><TouchableOpacity onPress={handleRegister} disabled={isLoading} style={[styles.actionButton, styles.nextButton, { backgroundColor: themeColors.primary, opacity: isLoading ? 0.7 : 1 }]}>{isLoading ? <View style={styles.loadingContent}><ActivityIndicator size="small" color={themeColors.onPrimary} /><Text style={[styles.actionText, { color: themeColors.onPrimary }]}>Creating account…</Text></View> : <Text style={[styles.actionText, { color: themeColors.onPrimary }]}>Create account</Text>}</TouchableOpacity></View>
               </View>
             )}
@@ -460,6 +540,21 @@ const RegisterScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  deviceRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1.5,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  deviceCopy: { flex: 1 },
+  deviceTitle: { fontSize: 15, fontWeight: '700' },
+  deviceDetail: { fontSize: 12, lineHeight: 16, marginTop: 2 },
   background: { flex: 1 },
   container: {
     flexGrow: 1,

@@ -345,6 +345,24 @@ export const authAPI = {
       timeout: FACE_REQUEST_TIMEOUT_MS,
     } as AuthRequestConfig),
   faceRemove: (): Promise<AxiosResponse> => api.post('/auth/face/remove'),
+  // Device sign-in (fingerprint / face / screen lock). The secret comes back
+  // once from enroll and is kept in secure storage (lib/deviceSecurity.ts).
+  deviceEnroll: (data: {
+    deviceId: string;
+    deviceName?: string;
+    platform?: string;
+  }): Promise<AxiosResponse<{ success: boolean; credentialId: string; secret: string }>> =>
+    api.post('/auth/device/enroll', data),
+  deviceLogin: (data: {
+    credentialId: string;
+    secret: string;
+  }): Promise<AxiosResponse<AuthResponse>> =>
+    api.post('/auth/device/login', data, { skipAuthRefresh: true } as AuthRequestConfig),
+  deviceRemove: (data: {
+    credentialId?: string;
+    deviceId?: string;
+  }): Promise<AxiosResponse<{ success: boolean; removed: number }>> =>
+    api.post('/auth/device/remove', data),
   faceWarmup: (): Promise<AxiosResponse> =>
     api.post('/auth/face/warmup', {}, { skipAuthRefresh: true } as AuthRequestConfig),
   forgotPassword: (email: string): Promise<AxiosResponse<{ message?: string }>> =>

@@ -25,6 +25,11 @@ import {
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
 import { glassHairline } from '../../theme/glass';
+import {
+  explainDeviceAuthFailure,
+  getDeviceSecurityStatus,
+  type DeviceSecurityStatus,
+} from '../../lib/deviceSecurity';
 
 const getProfileEmail = (profile: any) => {
   const user = profile?.user;
@@ -39,7 +44,52 @@ const AccountSettings = () => {
   const { colors: themeColors } = useTheme();
   const { showSuccess, showError } = useToast();
   const dispatch = useDispatch();
-  const { logout, user, updateUser } = useContext(AuthContext);
+  const {
+    logout,
+    user,
+    updateUser,
+    deviceLoginAccount,
+    enableDeviceLogin,
+    disableDeviceLogin,
+  } = useContext(AuthContext);
+  const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
+  const [isTogglingDevice, setIsTogglingDevice] = useState(false);
+  const myUserId = String((user as any)?.user_id || (user as any)?._id || '');
+  const deviceLoginOn = Boolean(
+    deviceLoginAccount && myUserId && deviceLoginAccount.userId === myUserId,
+  );
+
+  useEffect(() => {
+    let alive = true;
+    getDeviceSecurityStatus().then((status) => {
+      if (alive) setDeviceStatus(status);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleToggleDeviceLogin = async () => {
+    if (isTogglingDevice) return;
+    setIsTogglingDevice(true);
+    try {
+      if (deviceLoginOn) {
+        await disableDeviceLogin();
+        showSuccess('Device sign-in turned off on this phone');
+        return;
+      }
+      const result = await enableDeviceLogin();
+      if (result.success) {
+        showSuccess(`You can now sign in with your ${(deviceStatus?.label || 'screen lock').toLowerCase()}`);
+      } else if (result.unlock && !result.unlock.ok) {
+        explainDeviceAuthFailure('Device sign-in', result.unlock);
+      } else {
+        showError(result.error || "Couldn't turn on device sign-in");
+      }
+    } finally {
+      setIsTogglingDevice(false);
+    }
+  };
   const currentProfile = useSelector((state: RootState) => state.profile);
   const currentEmail = getProfileEmail(currentProfile);
   const emailFetchAttempted = useRef(false);
@@ -316,6 +366,11 @@ const AccountSettings = () => {
       }
       if (res.status === 200 || res.status === 202) {
         await persistAuthPayload(res.data);
+        // The server ends device sign-in on every phone when the password
+        // changes; set it up again on this one, which the user is holding.
+        if (deviceLoginOn) {
+          enableDeviceLogin({ alreadyUnlocked: true }).catch(() => {});
+        }
         showSuccess('Password updated successfully');
         setData((prev) => ({
           ...prev,
@@ -346,6 +401,7 @@ const AccountSettings = () => {
               const deletedAccountRes = await api.post('auth/delete');
               if (deletedAccountRes.status === 200) {
                 showSuccess(deletedAccountRes.data?.message || 'Account deleted');
+                if (deviceLoginOn) await disableDeviceLogin();
                 await logout();
               }
             } catch (error: any) {
@@ -357,7 +413,7 @@ const AccountSettings = () => {
         },
       ]
     );
-  }, [logout, showError, showSuccess]);
+  }, [deviceLoginOn, disableDeviceLogin, logout, showError, showSuccess]);
 
   return (
     <View style={styles.container}>
@@ -365,6 +421,38 @@ const AccountSettings = () => {
         title="Account Settings"
         description="Manage your email, password, and Bengali name."
       />
+
+      {deviceStatus?.supported ? (
+        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
+          <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>
+            Device sign-in ({deviceStatus.label})
+          </Text>
+          <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
+            {!deviceStatus.hasLock
+              ? 'Set up a screen lock (fingerprint, face, PIN, pattern or password) on this phone to sign in with it. Secure messages also need a screen lock to open.'
+              : deviceLoginOn
+                ? `On. You can sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of your password. Changing your password turns it off on other phones.`
+                : `Sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of typing your password. Secure messages always ask for it before they open.`}
+          </Text>
+          {deviceStatus.hasLock ? (
+            deviceLoginOn ? (
+              <SettingsDangerButton
+                title={isTogglingDevice ? 'Turning off…' : 'Turn off device sign-in'}
+                onPress={handleToggleDeviceLogin}
+                disabled={isTogglingDevice}
+                loading={isTogglingDevice}
+              />
+            ) : (
+              <SettingsPrimaryButton
+                title={`Turn on ${deviceStatus.label} sign-in`}
+                loadingTitle="Turning on…"
+                onPress={handleToggleDeviceLogin}
+                loading={isTogglingDevice}
+              />
+            )
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
