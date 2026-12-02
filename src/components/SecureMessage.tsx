@@ -2,7 +2,9 @@
 // A secure message arrives as a placeholder (messageType "secure"); its
 // content is fetched once, by the receiver, from POST /message/secure/open
 // and only ever lives in the viewer's state — never in the message list,
-// Redux or AsyncStorage.
+// Redux or AsyncStorage. Opening one first asks for the phone's own lock
+// (fingerprint, face, PIN...), so someone holding an unlocked phone with the
+// chat open still can't read it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,6 +21,13 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import Modal from './SystemBarsModal';
 import api from '../lib/api';
+import {
+  authenticateWithDevice,
+  explainDeviceAuthFailure,
+} from '../lib/deviceSecurity';
+
+// Reading two secure messages back to back needs one unlock.
+const UNLOCK_REUSE_MS = 30 * 1000;
 
 export const SECURE_MESSAGE_TYPE = 'secure';
 export const SECURE_PLACEHOLDER = '🔒 Secure message';
@@ -222,6 +231,16 @@ export function SecureMessageBubble({
     if (!canOpen || opening) return;
     setOpening(true);
     try {
+      // The content is handed out once; unlock before asking for it so a
+      // cancelled prompt doesn't use the message up.
+      const unlock = await authenticateWithDevice(
+        'Unlock to view secure message',
+        { reuseWithinMs: UNLOCK_REUSE_MS },
+      );
+      if (!unlock.ok) {
+        explainDeviceAuthFailure('Secure message', unlock);
+        return;
+      }
       const { data } = await api.post('/message/secure/open', {
         messageId: msg._id,
       });
@@ -266,7 +285,7 @@ export function SecureMessageBubble({
     }`;
   } else {
     const left = timeLeftLabel(msg.secure?.expiresAt);
-    detail = `Tap to view · vanishes after reading${left ? ` · ${left}` : ''}`;
+    detail = `Unlock to view · vanishes after reading${left ? ` · ${left}` : ''}`;
   }
 
   const dim = state !== 'sealed';
@@ -278,7 +297,9 @@ export function SecureMessageBubble({
         disabled={!canOpen || opening}
         accessibilityRole={canOpen ? 'button' : 'text'}
         accessibilityLabel={
-          canOpen ? 'Open secure message' : `Secure message, ${detail}`
+          canOpen
+            ? 'Unlock and open secure message'
+            : `Secure message, ${detail}`
         }
         style={styles.bubble}
       >
@@ -308,6 +329,7 @@ export function SecureMessageBubble({
         </View>
         {canOpen ? (
           <View style={[styles.cta, { backgroundColor: accentColor }]}>
+            <Icon name="fingerprint" size={14} color="#0b1220" />
             <Text style={styles.ctaText}>View</Text>
           </View>
         ) : null}
@@ -342,6 +364,9 @@ const styles = StyleSheet.create({
   bubbleTitle: { fontSize: 14, fontWeight: '700' },
   bubbleDetail: { fontSize: 12, marginTop: 1 },
   cta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginLeft: 10,
     paddingHorizontal: 12,
     paddingVertical: 5,

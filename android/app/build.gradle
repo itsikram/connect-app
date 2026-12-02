@@ -55,7 +55,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 252
-        versionName "2.3.4"
+        versionName "2.3.6"
         multiDexEnabled true
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         ndk {
@@ -108,6 +108,14 @@ android {
 
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+
+    // React Native's default app CMake with a cap on parallel compiler jobs, so the
+    // release native build fits an EAS medium builder (see src/main/jni/CMakeLists.txt).
+    externalNativeBuild {
+        cmake {
+            path "src/main/jni/CMakeLists.txt"
+        }
     }
 }
 

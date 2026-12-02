@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.3.4",
+    "version": "2.3.6",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -20,6 +20,7 @@
         "NSPhotoLibraryAddUsageDescription": "Connect saves photos and videos you download to your Photos library.",
         "NSCameraUsageDescription": "Connect uses the camera for video calls, photos and videos you share, face sign-in, and showing your expressions in chats when you turn that on.",
         "NSMicrophoneUsageDescription": "Connect uses the microphone for audio and video calls, voice messages, and talking to the AI assistant.",
+        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock secure messages and to sign you in on this device.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true,
@@ -192,7 +193,19 @@
           "supportsBackgroundPlayback": true
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock secure messages and to sign you in on this device."
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock secure messages and to sign you in on this device."
+        }
+      ]
     ],
     "sdkVersion": "58.0.0",
     "extra": {

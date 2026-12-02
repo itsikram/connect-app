@@ -18,6 +18,16 @@ import { clearChatList } from '../reducers/chatReducer';
 import { clearNotifications } from '../reducers/notificationReducer';
 import { clearPresence } from '../reducers/presenceReducer';
 import socketService from '../services/socketService';
+import {
+  authenticateWithDevice,
+  clearDeviceLogin,
+  forgetRecentUnlock,
+  getDeviceId,
+  getDeviceName,
+  getSavedDeviceLogin,
+  saveDeviceLogin,
+} from '../lib/deviceSecurity';
+import { Platform } from 'react-native';
 
 export const AuthContext = createContext();
 
@@ -25,6 +35,17 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isInitializing, setIsInitializing] = useState(true);
+  // Account this phone can sign in to with its lock: { userId, firstName, surname }.
+  const [deviceLoginAccount, setDeviceLoginAccount] = useState(null);
+
+  const refreshDeviceLogin = async () => {
+    const saved = await getSavedDeviceLogin();
+    const account = saved
+      ? { userId: saved.userId, firstName: saved.firstName || '', surname: saved.surname || '' }
+      : null;
+    setDeviceLoginAccount(account);
+    return account;
+  };
 
   const persistAuthResponse = async (responseData) => {
     const token = responseData?.accessToken;
@@ -171,6 +192,110 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Sign in with the phone's lock (fingerprint, face, PIN...) using the
+  // credential saved by enableDeviceLogin.
+  const deviceLogin = async () => {
+    const saved = await getSavedDeviceLogin();
+    if (!saved) {
+      setDeviceLoginAccount(null);
+      return { success: false, error: 'Device sign-in is not set up on this phone.' };
+    }
+    const unlock = await authenticateWithDevice(
+      `Sign in to Connect${saved.firstName ? ` as ${saved.firstName}` : ''}`,
+    );
+    if (!unlock.ok) return { success: false, code: unlock.reason, error: unlock.message, unlock };
+
+    try {
+      setIsLoading(true);
+      const response = await authAPI.deviceLogin({
+        credentialId: saved.credentialId,
+        secret: saved.secret,
+      });
+      const userData = await persistAuthResponse(response.data);
+      const { profile, user_id } = userData;
+      try {
+        await registerTokenWithServer();
+      } catch (error) {
+        console.warn('Push token registration after device login failed:', error?.message);
+      }
+      const profileId = typeof profile === 'string' ? profile : profile?._id || user_id;
+      if (profileId) await fetchProfileData(profileId);
+      return { success: true, user: userData };
+    } catch (error) {
+      const status = error?.response?.status;
+      if (status === 401) {
+        // Revoked on the server (password changed, turned off elsewhere).
+        await clearDeviceLogin();
+        setDeviceLoginAccount(null);
+      }
+      return {
+        success: false,
+        code: error?.response?.data?.code,
+        error:
+          error?.response?.data?.message ||
+          (!error?.response
+            ? "Couldn't reach the server. Check your internet connection and try again."
+            : `Sign-in failed on the server (error ${status}). Please try again.`),
+      };
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Turns on device sign-in for the signed-in account. Asks for the phone's
+  // lock first unless the caller just did (`alreadyUnlocked`).
+  const enableDeviceLogin = async ({ alreadyUnlocked = false } = {}) => {
+    try {
+      if (!alreadyUnlocked) {
+        const unlock = await authenticateWithDevice('Confirm to turn on device sign-in');
+        if (!unlock.ok) return { success: false, code: unlock.reason, error: unlock.message, unlock };
+      }
+      const stored = await AsyncStorage.getItem('user');
+      const current = stored ? JSON.parse(stored) : user;
+      const userId = current?.user_id || current?._id;
+      if (!userId) return { success: false, error: 'Log in first.' };
+
+      const deviceId = await getDeviceId();
+      const { data } = await authAPI.deviceEnroll({
+        deviceId,
+        deviceName: getDeviceName(),
+        platform: Platform.OS,
+      });
+      if (!data?.credentialId || !data?.secret) throw new Error('Invalid response from the server.');
+      await saveDeviceLogin({
+        credentialId: data.credentialId,
+        secret: data.secret,
+        userId: String(userId),
+        firstName: current?.firstName || '',
+        surname: current?.surname || '',
+      });
+      await refreshDeviceLogin();
+      return { success: true };
+    } catch (error) {
+      console.warn('Turning on device sign-in failed:', error?.response?.status || error?.message);
+      return {
+        success: false,
+        error: error?.response?.data?.message || "Couldn't turn on device sign-in. Please try again.",
+      };
+    }
+  };
+
+  // Forgets this phone's device sign-in, here and (when signed in) on the server.
+  const disableDeviceLogin = async () => {
+    const saved = await getSavedDeviceLogin();
+    await clearDeviceLogin();
+    setDeviceLoginAccount(null);
+    if (saved) {
+      try {
+        const token = await AsyncStorage.getItem('authToken');
+        if (token) await authAPI.deviceRemove({ credentialId: saved.credentialId });
+      } catch (error) {
+        console.warn('Removing device sign-in on the server failed:', error?.message);
+      }
+    }
+    return { success: true };
+  };
+
   const googleSignIn = async () => {
     try {
       setIsLoading(true);
@@ -241,6 +366,7 @@ export const AuthProvider = ({ children }) => {
       } catch (e) {}
       // Clear stored data regardless of API call success
       clearTokenCache(); // Clear token cache
+      forgetRecentUnlock();
       socketService.disconnect();
       // Recovery reminders are scheduled on the device for this account.
       // Not awaited: a slow or failing notifications module must not block logout.
@@ -329,6 +455,7 @@ export const AuthProvider = ({ children }) => {
     console.log('🚀 AuthContext useEffect - Starting initialization...');
     console.log('🚀 AuthContext useEffect - Current isLoading state:', isLoading);
     checkUser();
+    refreshDeviceLogin().catch(() => {});
     // push listeners
     const unsubMsg = listenForegroundMessages();
     const unsubToken = listenTokenRefresh();
@@ -358,6 +485,11 @@ export const AuthProvider = ({ children }) => {
     register,
     googleSignIn,
     logout,
+    deviceLoginAccount,
+    deviceLogin,
+    enableDeviceLogin,
+    disableDeviceLogin,
+    refreshDeviceLogin,
     updateUser,
     fetchProfileData,
   };

@@ -41,6 +41,45 @@ allprojects {
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
+// EAS builds only: every 60 s, log free memory and the largest processes (with the
+// file a compiler or linker is writing), so a build the builder kills for memory
+// ("Gradle build daemon disappeared unexpectedly") shows what was using it.
+// Turn off with -Pconnect.memoryMonitor=false.
+if (System.getenv("EAS_BUILD") == "true" && (findProperty("connect.memoryMonitor") ?: "true").toString().toBoolean()) {
+    def memoryReport = '''
+        free -m | awk -v t="$(date -u +%H:%M:%S)" '/^Mem:/ { printf "[mem] %s used=%dMB avail=%dMB\\n", t, $3, $7 }'
+        echo "[mem]   procs: $(ps -eo comm= | sort | uniq -c | sort -rn | head -n 5 | awk '{ printf "%s %s, ", $1, $2 }')"
+        ps -eo rss=,etime=,comm=,args= --sort=-rss | head -n 6 | awk '{
+            what = ""
+            if ($0 ~ /GradleDaemon/) what = "gradle-daemon"
+            else if ($0 ~ /KotlinCompileDaemon/) what = "kotlin-daemon"
+            else if ($0 ~ /GradleWorkerMain/) what = "gradle-worker"
+            else for (i = 5; i < NF; i++) if ($i == "-o") { what = $(i + 1); break }
+            if (what == "") what = substr($0, index($0, $4), 100)
+            printf "[mem]   %5dMB %11s %-10s %s\\n", $1 / 1024, $2, $3, what
+        }'
+    '''
+    def memoryMonitor = new Thread({
+        while (true) {
+            try {
+                def proc = ["sh", "-c", memoryReport + " 2>&1"].execute()
+                def text = proc.text
+                proc.waitFor()
+                System.out.print(text)
+                System.out.flush()
+            } catch (Throwable ignored) {
+            }
+            try {
+                Thread.sleep(60_000)
+            } catch (InterruptedException ignored) {
+                return
+            }
+        }
+    } as Runnable, "connect-memory-monitor")
+    memoryMonitor.daemon = true
+    memoryMonitor.start()
+}
+
 // Enforce a single NDK version and keep third-party lint from failing the build.
 subprojects { project ->
     plugins.withId("com.android.library") {
