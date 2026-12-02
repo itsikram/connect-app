@@ -1,0 +1,199 @@
+import React from 'react';
+import {
+  AccessibilityInfo,
+  Platform,
+  StyleSheet,
+  View,
+  type ColorValue,
+  type StyleProp,
+  type ViewProps,
+  type ViewStyle,
+} from 'react-native';
+import { useTheme } from '../../contexts/ThemeContext';
+import { GLASS, GLASS_BLUR_INTENSITY, type GlassVariant } from '../../theme/glass';
+
+/**
+ * A surface that renders as iOS 26 Liquid Glass where the system supports it,
+ * as a system material blur on older iOS, and as a solid themed colour on
+ * Android, web and when the user turned on "Reduce Transparency".
+ *
+ * The native modules are required lazily inside try/catch: expo-glass-effect
+ * resolves its native view when the module is first evaluated, so a client
+ * without it (an old dev client, a store build made before the module was
+ * added) falls back instead of crashing.
+ */
+
+type GlassMode = 'liquid' | 'blur' | 'solid';
+
+let resolvedMode: GlassMode | undefined;
+let LiquidGlassView: React.ComponentType<any> | null = null;
+let BlurView: React.ComponentType<any> | null = null;
+
+export function getGlassMode(): GlassMode {
+  if (resolvedMode) return resolvedMode;
+  resolvedMode = 'solid';
+  if (Platform.OS !== 'ios') return resolvedMode;
+
+  try {
+    const glass = require('expo-glass-effect');
+    // isGlassEffectAPIAvailable guards the iOS 26 betas that crash on the API.
+    if (glass.isGlassEffectAPIAvailable() && glass.isLiquidGlassAvailable()) {
+      LiquidGlassView = glass.GlassView;
+      resolvedMode = 'liquid';
+      return resolvedMode;
+    }
+  } catch (_) {
+    // Fall through to the blur fallback.
+  }
+
+  try {
+    BlurView = require('expo-blur').BlurView;
+    resolvedMode = 'blur';
+  } catch (_) {
+    resolvedMode = 'solid';
+  }
+  return resolvedMode;
+}
+
+// One shared "Reduce Transparency" subscription for every glass surface.
+let reduceTransparency = false;
+let reduceTransparencyLoaded = false;
+const reduceTransparencyListeners = new Set<(value: boolean) => void>();
+
+function subscribeReduceTransparency(listener: (value: boolean) => void) {
+  reduceTransparencyListeners.add(listener);
+  if (!reduceTransparencyLoaded && Platform.OS === 'ios') {
+    reduceTransparencyLoaded = true;
+    AccessibilityInfo.isReduceTransparencyEnabled()
+      .then(value => {
+        reduceTransparency = value;
+        reduceTransparencyListeners.forEach(fn => fn(value));
+      })
+      .catch(() => {});
+    AccessibilityInfo.addEventListener('reduceTransparencyChanged', value => {
+      reduceTransparency = value;
+      reduceTransparencyListeners.forEach(fn => fn(value));
+    });
+  }
+  return () => {
+    reduceTransparencyListeners.delete(listener);
+  };
+}
+
+export function useReduceTransparency(): boolean {
+  const [value, setValue] = React.useState(reduceTransparency);
+  React.useEffect(() => subscribeReduceTransparency(setValue), []);
+  return value;
+}
+
+/** Which look the current device gets: 'liquid', 'blur' or 'solid'. */
+export function useGlassMode(): GlassMode {
+  const reduce = useReduceTransparency();
+  const mode = getGlassMode();
+  return reduce ? 'solid' : mode;
+}
+
+export type GlassSurfaceProps = ViewProps & {
+  variant?: GlassVariant;
+  /** iOS 26: the glass reacts to touches (buttons, chips). */
+  interactive?: boolean;
+  /** iOS 26: 'clear' is more see-through, for media backgrounds. */
+  glassStyle?: 'regular' | 'clear';
+  /** Optional tint for the glass; also used as the solid fallback colour. */
+  tintColor?: ColorValue;
+  /** Overrides the solid fallback colour (Android, web, Reduce Transparency). */
+  fallbackColor?: ColorValue;
+  /** Draw a hairline border on the blur / solid fallbacks. */
+  bordered?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children?: React.ReactNode;
+};
+
+const GlassSurface = React.forwardRef<
+  React.ComponentRef<typeof View>,
+  GlassSurfaceProps
+>(
+  (
+    {
+      variant = 'bar',
+      interactive = false,
+      glassStyle = 'regular',
+      tintColor,
+      fallbackColor,
+      bordered = false,
+      style,
+      children,
+      ...rest
+    },
+    ref,
+  ) => {
+    const { isDarkMode } = useTheme();
+    const mode = useGlassMode();
+    const palette = isDarkMode ? GLASS.dark : GLASS.light;
+
+    if (mode === 'liquid' && LiquidGlassView) {
+      return (
+        <LiquidGlassView
+          ref={ref}
+          glassEffectStyle={glassStyle}
+          isInteractive={interactive}
+          tintColor={tintColor}
+          colorScheme={isDarkMode ? 'dark' : 'light'}
+          style={style}
+          {...rest}
+        >
+          {children}
+        </LiquidGlassView>
+      );
+    }
+
+    const border = bordered
+      ? { borderWidth: StyleSheet.hairlineWidth, borderColor: palette.hairline }
+      : null;
+
+    if (mode === 'blur' && BlurView) {
+      return (
+        <View ref={ref} style={[styles.clip, border, style]} {...rest}>
+          <BlurView
+            pointerEvents="none"
+            tint={palette.blurTint}
+            intensity={GLASS_BLUR_INTENSITY[variant]}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: tintColor ?? palette.overlay[variant] },
+            ]}
+          />
+          {children}
+        </View>
+      );
+    }
+
+    return (
+      <View
+        ref={ref}
+        style={[
+          { backgroundColor: fallbackColor ?? tintColor ?? palette.fallback[variant] },
+          border,
+          style,
+        ]}
+        {...rest}
+      >
+        {children}
+      </View>
+    );
+  },
+);
+
+GlassSurface.displayName = 'GlassSurface';
+
+const styles = StyleSheet.create({
+  clip: {
+    overflow: 'hidden',
+  },
+});
+
+export default GlassSurface;

@@ -1,11 +1,20 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet, Animated } from 'react-native';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Animated,
+  Platform,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
 import { TAB_BAR_BOTTOM_OFFSET } from './tabBarLayout';
 import { PRO_TAB_ICONS, ProTabIconName } from './tabBarIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import GlassSurface from './glass/GlassSurface';
+import { GLASS } from '../theme/glass';
 
 interface TabItem {
   name: string;
@@ -47,6 +56,10 @@ const PALETTE = {
 };
 const ACTIVE_PILL = 'rgba(0, 212, 255, 0.14)';
 const BADGE_BG = '#ff4444';
+// iOS gets a floating Liquid Glass capsule (iOS 26 tab bar style); Android
+// keeps the full-width bar that matches the mobile web bar.
+const IS_IOS = Platform.OS === 'ios';
+const IOS_CAPSULE_HEIGHT = 64;
 
 const ProTabIcon = ({
   name,
@@ -77,6 +90,9 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
 }) => {
   const { isDarkMode } = useTheme();
   const palette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const activeLens = IS_IOS
+    ? (isDarkMode ? GLASS.dark : GLASS.light).activeLens
+    : ACTIVE_PILL;
   const insets = useSafeAreaInsets();
   const activeAnims = useRef(tabs.map(() => new Animated.Value(0))).current;
 
@@ -144,7 +160,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             pointerEvents="none"
             style={[
               styles.activePill,
-              { backgroundColor: ACTIVE_PILL, opacity: activeAnims[index] },
+              { backgroundColor: activeLens, opacity: activeAnims[index] },
             ]}
           />
           {tab.iconSet === 'material' ? (
@@ -171,8 +187,40 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
     );
   };
 
-  return descriptors[state.routes[state.index].key]?.options?.tabBarStyle
-    ?.display === 'none' ? null : (
+  if (
+    descriptors[state.routes[state.index].key]?.options?.tabBarStyle
+      ?.display === 'none'
+  ) {
+    return null;
+  }
+
+  if (IS_IOS) {
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.iosWrap,
+          // Sit just above the home indicator; devices without one get a
+          // small gap. The capsule's top stays below TAB_BAR_HEIGHT, so
+          // screens padded for the old bar keep their content clear of it.
+          { bottom: Math.max(insets.bottom - 8, 10) },
+        ]}
+      >
+        <GlassSurface
+          variant="bar"
+          interactive
+          bordered
+          style={styles.iosCapsule}
+        >
+          <View style={[styles.tabsContainer, styles.iosTabs]}>
+            {tabs.map((tab, index) => renderTab(tab, index))}
+          </View>
+        </GlassSurface>
+      </View>
+    );
+  }
+
+  return (
     <View
       style={[
         styles.container,
@@ -194,6 +242,19 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
 };
 
 const styles = StyleSheet.create({
+  iosWrap: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+  },
+  iosCapsule: {
+    height: IOS_CAPSULE_HEIGHT,
+    borderRadius: IOS_CAPSULE_HEIGHT / 2,
+  },
+  iosTabs: {
+    height: IOS_CAPSULE_HEIGHT,
+    paddingHorizontal: 6,
+  },
   container: {
     position: 'absolute',
     bottom: TAB_BAR_BOTTOM_OFFSET - 50,

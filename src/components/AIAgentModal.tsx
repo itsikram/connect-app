@@ -19,6 +19,7 @@ import {
   DeviceEventEmitter,
 } from 'react-native';
 import Modal, { useRealSafeAreaInsets } from './SystemBarsModal';
+import GlassSurface from './glass/GlassSurface';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -4000,11 +4001,20 @@ const AIAgentModal: React.FC<Props> = ({
             styles.agentMini,
             {
               transform: miniPosition.getTranslateTransform(),
-              backgroundColor: colors.surface.primary,
+              // iOS: Liquid Glass pill over the app (see GlassSurface).
+              backgroundColor:
+                Platform.OS === 'ios' ? 'transparent' : colors.surface.primary,
               borderColor: colors.border.primary,
             },
           ]}
         >
+          {Platform.OS === 'ios' ? (
+            <GlassSurface
+              variant="chip"
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, styles.agentMiniGlass]}
+            />
+          ) : null}
           <Pressable
             style={styles.agentMiniContent}
             onPress={restoreAndListen}
@@ -4593,6 +4603,9 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  agentMiniGlass: {
+    borderRadius: 28,
   },
   agentMini: {
     position: 'absolute',

@@ -10,9 +10,11 @@ import {
   Dimensions,
   DeviceEventEmitter,
   Alert,
+  Platform,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import GlassSurface from './glass/GlassSurface';
 import Logo from './Logo';
 import { useNavigation } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -32,6 +34,7 @@ interface FacebookHeaderProps {
 }
 
 const { width: screenWidth } = Dimensions.get('window');
+const IS_IOS = Platform.OS === 'ios';
 
 const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   title = 'Connect',
@@ -529,87 +532,160 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
         ) : null}
       </TouchableOpacity>
 
-      <View style={styles.rightSection}>
-        <Pressable
-          onPress={handleSearchPress}
-          style={({ pressed }) => [
-            styles.actionButton,
-            styles.searchButton,
-            {
-              backgroundColor: isDarkMode
-                ? 'rgba(36, 37, 38, 0.55)'
-                : 'rgba(248, 249, 250, 0.9)',
-              borderColor: pressed
-                ? themeColors.primary + '66'
-                : isDarkMode
-                ? 'rgba(255, 255, 255, 0.08)'
-                : 'rgba(0, 0, 0, 0.06)',
-            },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Search"
+      {IS_IOS ? (
+        // iOS 26 style: the header actions share one Liquid Glass capsule.
+        <GlassSurface
+          variant="chip"
+          interactive
+          bordered
+          style={styles.iosActionCapsule}
         >
-          {({ pressed }) => (
-            <>
-              <View style={styles.searchButtonHighlight} />
+          <Pressable
+            onPress={handleSearchPress}
+            style={styles.iosActionButton}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+          >
+            {({ pressed }) => (
               <Icon
                 name="search"
-                size={20}
-                color={
-                  pressed ? themeColors.primary : themeColors.text.secondary
-                }
+                size={21}
+                color={pressed ? themeColors.primary : iconColor}
               />
-            </>
-          )}
-        </Pressable>
-        <TouchableOpacity
-          onPress={onOpenAIAgent}
-          onLongPress={onLongPressAIAgent}
-          accessibilityRole="button"
-          accessibilityLabel="Open AI Agent"
-          style={[
-            styles.actionButton,
-            { backgroundColor: themeColors.surface.secondary },
-          ]}
-        >
-          <Icon name="psychology" size={22} color={iconColor} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={handleNotificationsPress}
-          style={[
-            styles.actionButton,
-            { backgroundColor: themeColors.surface.secondary },
-          ]}
-        >
-          <View style={styles.notificationButtonContainer}>
-            <Icon name="notifications" size={20} color={iconColor} />
-            {notificationUnreadCount > 0 && (
-              <Animated.View
-                style={[
-                  styles.notificationBadge,
-                  {
-                    backgroundColor: themeColors.status.error,
-                    transform: [{ scale: badgeAnimation }],
-                  },
-                ]}
-              >
-                <Text style={styles.badgeText}>
-                  {notificationUnreadCount > 99 ? '99+' : notificationUnreadCount}
-                </Text>
-              </Animated.View>
             )}
-          </View>
-        </TouchableOpacity>
-        {/* <TouchableOpacity onPress={handleSettingsPress} style={[styles.actionButton, { backgroundColor: themeColors.surface.secondary }]}>
-          <Icon name="settings" size={20} color={iconColor} />
-        </TouchableOpacity> */}
-      </View>
+          </Pressable>
+          <Pressable
+            onPress={onOpenAIAgent}
+            onLongPress={onLongPressAIAgent}
+            style={styles.iosActionButton}
+            accessibilityRole="button"
+            accessibilityLabel="Open AI Agent"
+          >
+            {({ pressed }) => (
+              <Icon
+                name="psychology"
+                size={22}
+                color={pressed ? themeColors.primary : iconColor}
+              />
+            )}
+          </Pressable>
+          <Pressable
+            onPress={handleNotificationsPress}
+            style={styles.iosActionButton}
+            accessibilityRole="button"
+            accessibilityLabel={
+              notificationUnreadCount > 0
+                ? `Notifications, ${notificationUnreadCount} unread`
+                : 'Notifications'
+            }
+          >
+            <View style={styles.notificationButtonContainer}>
+              <Icon name="notifications" size={21} color={iconColor} />
+              {notificationUnreadCount > 0 && (
+                <Animated.View
+                  style={[
+                    styles.notificationBadge,
+                    {
+                      backgroundColor: themeColors.status.error,
+                      transform: [{ scale: badgeAnimation }],
+                    },
+                  ]}
+                >
+                  <Text style={styles.badgeText}>
+                    {notificationUnreadCount > 99
+                      ? '99+'
+                      : notificationUnreadCount}
+                  </Text>
+                </Animated.View>
+              )}
+            </View>
+          </Pressable>
+        </GlassSurface>
+      ) : (
+        <View style={styles.rightSection}>
+          <Pressable
+            onPress={handleSearchPress}
+            style={({ pressed }) => [
+              styles.actionButton,
+              styles.searchButton,
+              {
+                backgroundColor: isDarkMode
+                  ? 'rgba(36, 37, 38, 0.55)'
+                  : 'rgba(248, 249, 250, 0.9)',
+                borderColor: pressed
+                  ? themeColors.primary + '66'
+                  : isDarkMode
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'rgba(0, 0, 0, 0.06)',
+              },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+          >
+            {({ pressed }) => (
+              <>
+                <View style={styles.searchButtonHighlight} />
+                <Icon
+                  name="search"
+                  size={20}
+                  color={
+                    pressed ? themeColors.primary : themeColors.text.secondary
+                  }
+                />
+              </>
+            )}
+          </Pressable>
+          <TouchableOpacity
+            onPress={onOpenAIAgent}
+            onLongPress={onLongPressAIAgent}
+            accessibilityRole="button"
+            accessibilityLabel="Open AI Agent"
+            style={[
+              styles.actionButton,
+              { backgroundColor: themeColors.surface.secondary },
+            ]}
+          >
+            <Icon name="psychology" size={22} color={iconColor} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleNotificationsPress}
+            style={[
+              styles.actionButton,
+              { backgroundColor: themeColors.surface.secondary },
+            ]}
+          >
+            <View style={styles.notificationButtonContainer}>
+              <Icon name="notifications" size={20} color={iconColor} />
+              {notificationUnreadCount > 0 && (
+                <Animated.View
+                  style={[
+                    styles.notificationBadge,
+                    {
+                      backgroundColor: themeColors.status.error,
+                      transform: [{ scale: badgeAnimation }],
+                    },
+                  ]}
+                >
+                  <Text style={styles.badgeText}>
+                    {notificationUnreadCount > 99 ? '99+' : notificationUnreadCount}
+                  </Text>
+                </Animated.View>
+              )}
+            </View>
+          </TouchableOpacity>
+          {/* <TouchableOpacity onPress={handleSettingsPress} style={[styles.actionButton, { backgroundColor: themeColors.surface.secondary }]}>
+            <Icon name="settings" size={20} color={iconColor} />
+          </TouchableOpacity> */}
+        </View>
+      )}
       {notifOpen && (
         <Animated.View
           style={[
             styles.notificationsMenu,
             {
-              backgroundColor: themeColors.surface.elevated,
+              backgroundColor: IS_IOS
+                ? 'transparent'
+                : themeColors.surface.elevated,
               borderColor: themeColors.border.primary,
               top: 60 + topInset,
               transform: [
@@ -630,6 +706,13 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             },
           ]}
         >
+          {IS_IOS ? (
+            <GlassSurface
+              variant="sheet"
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
           <View
             style={[
               styles.notificationHeader,
@@ -830,6 +913,19 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
 };
 
 const styles = StyleSheet.create({
+  iosActionCapsule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 4,
+  },
+  iosActionButton: {
+    width: 40,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: {
     height: 56,
     flexDirection: 'row',
