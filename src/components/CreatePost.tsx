@@ -1,4 +1,4 @@
-import React, { useState, useContext, useCallback, useEffect } from 'react';
+import React, { useState, useContext, useCallback, useEffect, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, Pressable, Image, StyleSheet, ActivityIndicator, FlatList, ScrollView } from 'react-native';
 import Modal from './SystemBarsModal';
 import { AuthContext } from '../contexts/AuthContext';
@@ -13,7 +13,8 @@ import { useFeedTokens } from '../theme/feedTokens';
 import KeyboardSafeView from './KeyboardSafeView';
 import VoiceTextInput from './VoiceTextInput';
 import MentionTextInput from './MentionTextInput';
-import { generatePostCaption } from '../services/aiAgentService';
+import { generatePostCaption, helpMeWritePost } from '../services/aiAgentService';
+import { WRITE_MODES } from '../services/postWriter';
 import { useSettings } from '../contexts/SettingsContext';
 import {
   compatibleImagePickerOptions,
@@ -62,6 +63,13 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   const [isModalVisible, setModalVisible] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isWritingCaption, setIsWritingCaption] = useState(false);
+  // "Help me write": rewrite the draft in a chosen style, with one-step undo.
+  const [showWriteModes, setShowWriteModes] = useState(false);
+  const [writingMode, setWritingMode] = useState<string | null>(null);
+  const [captionBeforeRewrite, setCaptionBeforeRewrite] = useState<string | null>(null);
+  const writeAbortRef = useRef<AbortController | null>(null);
+  const latestCaptionRef = useRef('');
+  const isRewriting = writingMode !== null;
   // uploadProgress is a number between 0 and 1 while uploading, null otherwise
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isFeelingsPickerVisible, setIsFeelingsPickerVisible] = useState(false);
@@ -138,7 +146,85 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
     });
   };
 
-  const handleCaptionChange = (text: string) => setPostData((prev) => ({ ...prev, caption: text }));
+  const handleCaptionChange = (text: string) => {
+    setCaptionBeforeRewrite(null);
+    setPostData((prev) => ({ ...prev, caption: text }));
+  };
+  latestCaptionRef.current = postData.caption;
+
+  const resetHelpMeWrite = useCallback(() => {
+    writeAbortRef.current?.abort();
+    writeAbortRef.current = null;
+    setShowWriteModes(false);
+    setWritingMode(null);
+    setCaptionBeforeRewrite(null);
+  }, []);
+
+  // Every way the composer closes (cancel or a successful post) starts the
+  // next draft clean and cancels a rewrite still in flight.
+  useEffect(() => {
+    if (!isModalVisible) resetHelpMeWrite();
+  }, [isModalVisible, resetHelpMeWrite]);
+  useEffect(() => () => writeAbortRef.current?.abort(), []);
+
+  const handleHelpMeWrite = useCallback(async (modeId: string) => {
+    if (isRewriting || isWritingCaption) return;
+    const draft = postData.caption;
+    if (!draft.trim()) {
+      showToast({
+        type: 'info',
+        title: 'Write a few words first',
+        message: 'Then pick a style and AI will polish your draft.',
+      });
+      return;
+    }
+    const controller = new AbortController();
+    writeAbortRef.current = controller;
+    setWritingMode(modeId);
+    try {
+      const rewritten = await helpMeWritePost(
+        draft,
+        modeId,
+        settings.language === 'bn' ? 'bn' : 'eng',
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      // Never overwrite words typed (or dictated) while AI was working.
+      if (latestCaptionRef.current !== draft) {
+        showToast({
+          type: 'info',
+          title: 'Draft kept',
+          message: 'Your draft changed while AI was writing. Try again.',
+        });
+        return;
+      }
+      if (rewritten !== draft) {
+        setCaptionBeforeRewrite(draft);
+        setPostData((prev) => ({ ...prev, caption: rewritten }));
+      }
+      setShowWriteModes(false);
+    } catch (error: any) {
+      if (controller.signal.aborted) return;
+      console.warn('Help me write failed:', error);
+      showToast({
+        type: 'error',
+        title: 'Could not rewrite',
+        message: error?.message || 'AI could not rewrite your post right now.',
+      });
+    } finally {
+      if (writeAbortRef.current === controller) {
+        writeAbortRef.current = null;
+        setWritingMode(null);
+      }
+    }
+  }, [isRewriting, isWritingCaption, postData.caption, settings.language, showToast]);
+
+  const undoHelpMeWrite = () => {
+    if (captionBeforeRewrite === null) return;
+    const previous = captionBeforeRewrite;
+    setPostData((prev) => ({ ...prev, caption: previous }));
+    setCaptionBeforeRewrite(null);
+  };
   const handleLocationChange = (text: string) => setPostData((prev) => ({ ...prev, location: text }));
   const handleFeelingsChange = (value: string) => setPostData((prev) => ({ ...prev, feelings: value }));
   const handleAudienceChange = (value: number) => setPostData((prev) => ({ ...prev, audience: value }));
@@ -157,7 +243,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   };
 
   const handleWriteCaption = useCallback(async () => {
-    if (isWritingCaption || isUploading) return;
+    if (isWritingCaption || isUploading || isRewriting) return;
 
     setIsWritingCaption(true);
     try {
@@ -177,6 +263,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           settings.language === 'bn' ? 'bn' : 'eng',
         );
       if (caption) {
+        setCaptionBeforeRewrite(null);
         setPostData((prev) => ({ ...prev, caption }));
       }
     } catch (error) {
@@ -189,7 +276,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
     } finally {
       setIsWritingCaption(false);
     }
-  }, [isUploading, isWritingCaption, postData.caption, postData.imageDataUrl, postData.type, settings.language, showToast]);
+  }, [isRewriting, isUploading, isWritingCaption, postData.caption, postData.imageDataUrl, postData.type, settings.language, showToast]);
   const openFeelingsPicker = () => setIsFeelingsPickerVisible(true);
   const closeFeelingsPicker = () => setIsFeelingsPickerVisible(false);
   const openAudiencePicker = () => setIsAudiencePickerVisible(true);
@@ -631,7 +718,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
                 rightAccessory={
                   <TouchableOpacity
                     onPress={handleWriteCaption}
-                    disabled={isWritingCaption || isUploading}
+                    disabled={isWritingCaption || isUploading || isRewriting}
                     accessibilityRole="button"
                     accessibilityLabel={isWritingCaption ? 'Writing caption with AI' : 'Write caption with AI'}
                     hitSlop={8}
@@ -645,6 +732,73 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
                   </TouchableOpacity>
                 }
               />
+              <View style={styles.writeAssistRow}>
+                <TouchableOpacity
+                  onPress={() => setShowWriteModes((open) => !open)}
+                  disabled={isRewriting || isWritingCaption}
+                  accessibilityRole="button"
+                  accessibilityLabel="Help me write"
+                  accessibilityState={{ expanded: showWriteModes, busy: isRewriting }}
+                  style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
+                >
+                  {isRewriting ? (
+                    <ActivityIndicator size="small" color={themeColors.primary} />
+                  ) : (
+                    <Icon name="edit-note" size={18} color={themeColors.primary} />
+                  )}
+                  <Text style={[styles.writeChipText, { color: inputText }]}>
+                    {isRewriting ? 'Rewriting…' : 'Help me write'}
+                  </Text>
+                </TouchableOpacity>
+                {captionBeforeRewrite !== null && !isRewriting && (
+                  <TouchableOpacity
+                    onPress={undoHelpMeWrite}
+                    accessibilityRole="button"
+                    accessibilityLabel="Undo AI rewrite"
+                    style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
+                  >
+                    <Icon name="undo" size={18} color={themeColors.primary} />
+                    <Text style={[styles.writeChipText, { color: inputText }]}>Undo</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              {showWriteModes && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.writeModesRow}
+                >
+                  {WRITE_MODES.map((mode) => {
+                    const disabled = isRewriting || !postData.caption.trim();
+                    return (
+                      <TouchableOpacity
+                        key={mode.id}
+                        onPress={() => handleHelpMeWrite(mode.id)}
+                        disabled={disabled}
+                        accessibilityRole="button"
+                        accessibilityLabel={mode.label}
+                        style={[
+                          styles.writeChip,
+                          { borderColor, backgroundColor: inputBg, opacity: disabled && writingMode !== mode.id ? 0.5 : 1 },
+                        ]}
+                      >
+                        {writingMode === mode.id ? (
+                          <ActivityIndicator size="small" color={themeColors.primary} />
+                        ) : (
+                          <Icon name={mode.icon} size={16} color={themeColors.primary} />
+                        )}
+                        <Text style={[styles.writeChipText, { color: inputText }]}>{mode.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              {showWriteModes && !postData.caption.trim() && (
+                <Text style={[styles.writeHint, { color: themeColors.text.secondary }]}>
+                  Write a few words first, then pick a style.
+                </Text>
+              )}
               {postData.type === 'image' && postData.urls && (
                 <View style={styles.attachmentGalleryPreview}>
                   {(postData.imageAssets?.length
@@ -1066,6 +1220,33 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     flexShrink: 1,
     fontSize: 14,
+  },
+  writeAssistRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
+  writeModesRow: {
+    gap: 8,
+    paddingVertical: 8,
+  },
+  writeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  writeChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  writeHint: {
+    fontSize: 12,
+    marginTop: 2,
   },
   captionActionRow: {
     flexDirection: 'row',
