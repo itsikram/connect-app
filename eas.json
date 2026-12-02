@@ -20,7 +20,8 @@
         "gradleCommand": ":app:assembleRelease",
         "image": "sdk-58",
         "resourceClass": "medium"
-      }
+      },
+      "autoIncrement": true
     },
     "production": {
       "autoIncrement": true,
