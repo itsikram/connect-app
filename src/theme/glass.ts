@@ -1,3 +1,5 @@
+import { Platform, StyleSheet, type ViewStyle } from 'react-native';
+
 /**
  * iOS "Liquid Glass" tokens.
  *
@@ -5,8 +7,21 @@
  * only tint it. Older iOS gets a system material blur (expo-blur) with the
  * `overlay` layered on top, and Android / web / "Reduce Transparency" get the
  * solid `fallback` colours, which match the bars the app used before.
+ *
+ * Every variant also carries the same shape language on every platform:
+ * radius (GLASS_RADIUS), hairline, top specular highlight and soft shadow
+ * (glassShadow), so Android reads as the same design without blur.
  */
-export type GlassVariant = 'bar' | 'chip' | 'sheet' | 'card';
+export type GlassVariant =
+  | 'bar'
+  | 'chip'
+  | 'sheet'
+  | 'card'
+  | 'input'
+  | 'button'
+  | 'toast'
+  | 'fab'
+  | 'listCell';
 
 type GlassPalette = {
   /** Solid colour used when no blur is available. */
@@ -21,8 +36,18 @@ type GlassPalette = {
     | 'systemThinMaterialLight';
   /** Hairline drawn around blurred / solid surfaces (glass draws its own). */
   hairline: string;
+  /** Top specular highlight line on blurred / solid surfaces. */
+  highlight: string;
   /** Selected-tab "lens" behind the active icon. */
   activeLens: string;
+  /** Pressed-state wash laid over a surface while it is held. */
+  pressedWash: string;
+  /** Shadow colour for the soft, wide glass shadow. */
+  shadow: string;
+  /** Screen backdrop gradient (top → bottom) that glass sits on. */
+  backdrop: readonly [string, string, string];
+  /** Dimmed scrim behind sheets and modals. */
+  scrim: string;
 };
 
 export const GLASS: Record<'dark' | 'light', GlassPalette> = {
@@ -32,16 +57,32 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
       chip: 'rgba(44, 45, 48, 0.96)',
       sheet: 'rgba(28, 29, 31, 0.98)',
       card: 'rgba(30, 31, 32, 0.96)',
+      input: 'rgba(44, 45, 48, 0.92)',
+      button: 'rgba(48, 49, 52, 0.94)',
+      toast: 'rgba(34, 35, 38, 0.97)',
+      fab: 'rgba(40, 41, 44, 0.96)',
+      // Repeated list rows never blur: a light tint + hairline only.
+      listCell: 'rgba(30, 31, 32, 0.92)',
     },
     overlay: {
       bar: 'rgba(12, 12, 14, 0.38)',
       chip: 'rgba(40, 41, 44, 0.35)',
       sheet: 'rgba(18, 18, 20, 0.55)',
       card: 'rgba(24, 25, 26, 0.45)',
+      input: 'rgba(40, 41, 44, 0.40)',
+      button: 'rgba(48, 49, 52, 0.35)',
+      toast: 'rgba(24, 25, 27, 0.55)',
+      fab: 'rgba(40, 41, 44, 0.35)',
+      listCell: 'rgba(30, 31, 32, 0.92)',
     },
     blurTint: 'systemChromeMaterialDark',
-    hairline: 'rgba(255, 255, 255, 0.10)',
+    hairline: 'rgba(255, 255, 255, 0.12)',
+    highlight: 'rgba(255, 255, 255, 0.18)',
     activeLens: 'rgba(0, 212, 255, 0.16)',
+    pressedWash: 'rgba(255, 255, 255, 0.06)',
+    shadow: '#000000',
+    backdrop: ['#0D1117', '#0A0B0E', '#0A0A0B'],
+    scrim: 'rgba(0, 0, 0, 0.55)',
   },
   light: {
     fallback: {
@@ -49,16 +90,31 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
       chip: 'rgba(242, 243, 245, 0.98)',
       sheet: 'rgba(255, 255, 255, 0.98)',
       card: 'rgba(255, 255, 255, 0.97)',
+      input: 'rgba(241, 243, 246, 0.97)',
+      button: 'rgba(255, 255, 255, 0.97)',
+      toast: 'rgba(255, 255, 255, 0.98)',
+      fab: 'rgba(255, 255, 255, 0.97)',
+      listCell: 'rgba(255, 255, 255, 0.94)',
     },
     overlay: {
       bar: 'rgba(255, 255, 255, 0.45)',
       chip: 'rgba(255, 255, 255, 0.40)',
       sheet: 'rgba(255, 255, 255, 0.62)',
       card: 'rgba(255, 255, 255, 0.50)',
+      input: 'rgba(255, 255, 255, 0.55)',
+      button: 'rgba(255, 255, 255, 0.50)',
+      toast: 'rgba(255, 255, 255, 0.65)',
+      fab: 'rgba(255, 255, 255, 0.50)',
+      listCell: 'rgba(255, 255, 255, 0.94)',
     },
     blurTint: 'systemChromeMaterialLight',
     hairline: 'rgba(0, 0, 0, 0.08)',
+    highlight: 'rgba(255, 255, 255, 0.70)',
     activeLens: 'rgba(0, 119, 168, 0.12)',
+    pressedWash: 'rgba(0, 0, 0, 0.04)',
+    shadow: '#1B2433',
+    backdrop: ['#F4F7FB', '#F7F8FA', '#F1F3F6'],
+    scrim: 'rgba(15, 18, 24, 0.35)',
   },
 };
 
@@ -68,4 +124,65 @@ export const GLASS_BLUR_INTENSITY: Record<GlassVariant, number> = {
   chip: 60,
   sheet: 90,
   card: 70,
+  input: 60,
+  button: 60,
+  toast: 85,
+  fab: 70,
+  listCell: 0,
 };
+
+/** Corner radii: pills/chips fully rounded, cards ~20, sheets ~28. */
+export const GLASS_RADIUS = {
+  pill: 999,
+  chip: 999,
+  button: 14,
+  input: 14,
+  listCell: 16,
+  card: 20,
+  toast: 18,
+  sheet: 28,
+} as const;
+
+/** Pressed-state feedback shared by every glass control. */
+export const GLASS_PRESS = {
+  scale: 0.97,
+  opacity: 0.9,
+  spring: { speed: 40, bounciness: 6 },
+} as const;
+
+export const glassPalette = (isDarkMode: boolean): GlassPalette =>
+  isDarkMode ? GLASS.dark : GLASS.light;
+
+/**
+ * Soft, wide glass shadow. iOS uses a real shadow; Android uses a low
+ * elevation (large elevations draw a hard, dark edge on translucent fills).
+ */
+export function glassShadow(
+  isDarkMode: boolean,
+  level: 'low' | 'high' = 'low',
+): ViewStyle {
+  const high = level === 'high';
+  if (Platform.OS === 'android') {
+    return { elevation: high ? 6 : 2, shadowColor: GLASS.dark.shadow };
+  }
+  return {
+    shadowColor: glassPalette(isDarkMode).shadow,
+    shadowOffset: { width: 0, height: high ? 12 : 8 },
+    shadowOpacity: isDarkMode ? (high ? 0.35 : 0.25) : high ? 0.14 : 0.08,
+    shadowRadius: high ? 32 : 24,
+  };
+}
+
+/** Tinted, no-blur look for repeated rows (feed posts, list items). */
+export function glassLite(
+  isDarkMode: boolean,
+  radius: number = GLASS_RADIUS.listCell,
+): ViewStyle {
+  const palette = glassPalette(isDarkMode);
+  return {
+    backgroundColor: palette.fallback.listCell,
+    borderRadius: radius,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.hairline,
+  };
+}

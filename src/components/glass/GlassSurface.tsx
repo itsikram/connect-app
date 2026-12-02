@@ -105,6 +105,8 @@ export type GlassSurfaceProps = ViewProps & {
   fallbackColor?: ColorValue;
   /** Draw a hairline border on the blur / solid fallbacks. */
   bordered?: boolean;
+  /** Draw the top specular highlight on the blur / solid fallbacks. */
+  highlight?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 };
@@ -121,6 +123,7 @@ const GlassSurface = React.forwardRef<
       tintColor,
       fallbackColor,
       bordered = false,
+      highlight = false,
       style,
       children,
       ...rest
@@ -131,7 +134,8 @@ const GlassSurface = React.forwardRef<
     const mode = useGlassMode();
     const palette = isDarkMode ? GLASS.dark : GLASS.light;
 
-    if (mode === 'liquid' && LiquidGlassView) {
+    // Repeated rows never get a real blur or glass view (too costly in lists).
+    if (mode === 'liquid' && LiquidGlassView && variant !== 'listCell') {
       return (
         <LiquidGlassView
           ref={ref}
@@ -151,7 +155,11 @@ const GlassSurface = React.forwardRef<
       ? { borderWidth: StyleSheet.hairlineWidth, borderColor: palette.hairline }
       : null;
 
-    if (mode === 'blur' && BlurView) {
+    const highlightLine = highlight ? (
+      <GlassHighlight color={palette.highlight} style={style} />
+    ) : null;
+
+    if (mode === 'blur' && BlurView && variant !== 'listCell') {
       return (
         <View ref={ref} style={[styles.clip, border, style]} {...rest}>
           <BlurView
@@ -167,6 +175,7 @@ const GlassSurface = React.forwardRef<
               { backgroundColor: tintColor ?? palette.overlay[variant] },
             ]}
           />
+          {highlightLine}
           {children}
         </View>
       );
@@ -182,17 +191,54 @@ const GlassSurface = React.forwardRef<
         ]}
         {...rest}
       >
+        {highlightLine}
         {children}
       </View>
     );
   },
 );
 
+/**
+ * The thin bright line along a glass surface's top edge. Inset by the corner
+ * radius so it never pokes out of rounded corners.
+ */
+function GlassHighlight({
+  color,
+  style,
+}: {
+  color: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const flat = StyleSheet.flatten(style) || {};
+  const radius =
+    typeof flat.borderTopLeftRadius === 'number'
+      ? flat.borderTopLeftRadius
+      : typeof flat.borderRadius === 'number'
+      ? flat.borderRadius
+      : 0;
+  // A 999 "pill" radius is clamped to something sensible for the inset.
+  const inset = Math.min(radius, 28) * 0.7;
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.highlight,
+        { backgroundColor: color, left: inset, right: inset },
+      ]}
+    />
+  );
+}
+
 GlassSurface.displayName = 'GlassSurface';
 
 const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
+  },
+  highlight: {
+    position: 'absolute',
+    top: 0,
+    height: StyleSheet.hairlineWidth,
   },
 });
 
