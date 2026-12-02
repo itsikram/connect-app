@@ -9862,6 +9862,13 @@ const SingleMessage = () => {
             facing="front"
             mode="picture"
             mute
+            // No flash of any kind for detection frames. On Android each
+            // takePictureAsync otherwise paints the whole app window white
+            // for a moment (expo-camera's shutter animation), and a "screen"
+            // flash would light the display for the front camera.
+            animateShutter={false}
+            flash="off"
+            enableTorch={false}
             // Keep the native camera active for the detector while
             // this screen owns it; the interval already pauses
             // when the app is not focused.
