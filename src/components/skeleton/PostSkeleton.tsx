@@ -77,15 +77,15 @@ const PostSkeleton: React.FC<PostSkeletonProps> = ({ count = 3 }) => {
 
 const styles = StyleSheet.create({
     card: {
-        borderRadius: 12,
+        borderRadius: 20,
         marginHorizontal: 0,
-        marginBottom: 10,
-        borderWidth: 1,
+        marginBottom: 12,
+        borderWidth: StyleSheet.hairlineWidth,
         overflow: 'hidden',
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowRadius: 12,
-        elevation: 4,
+        shadowOffset: { width: 0, height: 8 },
+        shadowRadius: 24,
+        elevation: 2,
     },
     header: {
         paddingTop: 10,

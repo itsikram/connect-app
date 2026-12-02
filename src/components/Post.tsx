@@ -44,6 +44,7 @@ import { emitPostUpdated } from '../utils/postEvents';
 import { getAudienceOption } from '../constants/audience';
 import { useModernToast } from '../contexts/ModernToastContext';
 import { SkeletonBlock } from './skeleton/Skeleton';
+import { GLASS_RADIUS } from '../theme/glass';
 import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
@@ -2511,15 +2512,15 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
 const styles = StyleSheet.create({
   postContainer: {
     marginHorizontal: 0,
-    marginBottom: 10,
-    borderRadius: 12,
+    marginBottom: 12,
+    borderRadius: GLASS_RADIUS.card,
     padding: 0,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'visible',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 24,
+    elevation: 2,
   },
   header: {
     paddingTop: 10,

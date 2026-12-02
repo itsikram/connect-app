@@ -1,19 +1,22 @@
 import { useMemo } from 'react';
 import { useTheme } from '../contexts/ThemeContext';
+import { GLASS } from './glass';
 
 export const getFeedTokens = (colors: any, isDarkMode: boolean) => {
   const primary = String(colors.primary || '').toLowerCase();
   const isCyanAccent = primary === '#00d4ff';
+  // Posts are repeated list rows: tinted "lite" glass (no blur) + hairline.
+  const glass = isDarkMode ? GLASS.dark : GLASS.light;
   return {
-    postBg: colors.surface.primary,
-    postBorder: colors.border.primary,
+    postBg: glass.fallback.listCell,
+    postBorder: glass.hairline,
     postText: colors.text.primary,
     postTextMuted: colors.text.secondary,
     postAccent: colors.primary,
     postAccentSoft: `${colors.primary}24`,
     postDivider: colors.border.subtle || colors.border.primary,
     postHover: isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
-    composerBg: colors.surface.secondary,
+    composerBg: glass.fallback.listCell,
     composerField: isDarkMode ? colors.surface.elevated : colors.background.tertiary,
     cardBorder: colors.border.primary,
     ctaText: isDarkMode || isCyanAccent ? '#04222a' : '#FFFFFF',

@@ -1034,10 +1034,10 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
 const styles = StyleSheet.create({
   composerCard: {
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 20,
     marginTop: 12,
-    marginBottom: 10,
-    borderWidth: 1,
+    marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   container: {
     backgroundColor: '#fff',

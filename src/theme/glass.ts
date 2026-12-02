@@ -60,7 +60,9 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
       toast: 'rgba(34, 35, 38, 0.97)',
       fab: 'rgba(40, 41, 44, 0.96)',
       // Repeated list rows never blur: a light tint + hairline only.
-      listCell: 'rgba(30, 31, 32, 0.92)',
+      // Opaque on Android, where elevation shadows show through a
+      // translucent fill.
+      listCell: Platform.OS === 'android' ? 'rgb(30, 31, 32)' : 'rgba(30, 31, 32, 0.92)',
     },
     overlay: {
       bar: 'rgba(12, 12, 14, 0.38)',
@@ -91,7 +93,7 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
       button: 'rgba(255, 255, 255, 0.97)',
       toast: 'rgba(255, 255, 255, 0.98)',
       fab: 'rgba(255, 255, 255, 0.97)',
-      listCell: 'rgba(255, 255, 255, 0.94)',
+      listCell: Platform.OS === 'android' ? 'rgb(255, 255, 255)' : 'rgba(255, 255, 255, 0.94)',
     },
     overlay: {
       bar: 'rgba(255, 255, 255, 0.45)',
