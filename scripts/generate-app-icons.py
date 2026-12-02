@@ -1,143 +1,185 @@
-"""Generate every Android / iOS app-icon size from one master logo.
+"""Generate every Android / iOS app-icon size from a crisp redraw of the Connect logo.
 
-Usage:  python scripts/generate-app-icons.py assets/icon-source.png
+Usage:  python scripts/generate-app-icons.py [assets/icon-source.png]
 
-Source: a square image of the Connect logo (cyan ring + nodes + wordmark) on a
-white background. The script finds the ring, crops tightly around it, and builds:
+The original logo file (assets/icon-source.png, 1024 px) has soft, JPEG-like
+edges, so scaling it directly gives blurry / noisy icons. Instead this script
+rebuilds the logo at 4096 px:
 
-  assets/icon.png               1024 full-bleed, opaque  (Expo "icon", iOS)
+  * ring, the two nodes and the two connector lines are drawn as exact shapes
+    (geometry measured from the original, in 1024-px units below);
+  * the "Connect" wordmark is traced from the original: its coverage is
+    upscaled 4x, smoothed and thresholded, which gives clean edges while keeping
+    the original letter shapes.
+
+The result is a coverage mask; every icon is the brand cyan composited through
+that mask, so edges are clean anti-aliasing with no background noise.
+
+Outputs:
+  assets/logo-master.png        4096 cyan logo on transparent (for future use)
+  assets/icon.png               1024 opaque, logo fills the square (Expo icon, iOS)
   assets/adaptive-icon.png      1024 transparent foreground, logo in safe zone
   assets/favicon.png            48
   assets/generated/connect-*.png  common sizes for store listings / web
-  android/app/src/main/res/mipmap-*/ic_launcher(.png|_round.png)   legacy launchers
-  android/app/src/main/res/mipmap-*/ic_launcher_foreground.png     adaptive fg per density
-  ios/Connect/Images.xcassets/AppIcon.appiconset/*.png             all iPhone/iPad sizes
+  android/app/src/main/res/mipmap-*/ic_launcher.png, ic_launcher_round.png
+  android/app/src/main/res/mipmap-*/ic_launcher_foreground.png (adaptive)
+  ios/Connect/Images.xcassets/AppIcon.appiconset/*.png   all iPhone/iPad sizes
 """
 import os
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WHITE = (255, 255, 255, 255)
+CYAN = (0, 209, 255)
+WHITE = (255, 255, 255)
+M = 4096            # master size
+K = M / 1024        # master px per source px
+
+# Geometry measured from the original 1024-px logo.
+RING_CENTER = (511.5, 511.5)
+RING_OUTER_R = 479.5
+RING_STROKE = 31.0
+NODE_R = 82.0
+NODE_LEFT = (390.0, 435.0)
+NODE_TOP = (626.0, 250.0)
+LINE_W = 36.5
+LOWER_LINE_END = (560.0, 553.0)       # centre of the rounded end cap
+TEXT_BOX = (130, 590, 890, 770)        # region holding the wordmark
 
 
-def load_logo(path):
-    """Return the logo cropped to the ring's bounding box, on white, RGBA."""
-    im = Image.open(path).convert("RGBA")
-    bg = Image.new("RGBA", im.size, WHITE)
-    im = Image.alpha_composite(bg, im)
-    # Bounding box of "ink": anything clearly not white.
-    gray = im.convert("L").point(lambda v: 255 if v < 235 else 0)
-    box = gray.getbbox()
-    if not box:
-        sys.exit("source image looks blank")
-    x0, y0, x1, y1 = box
-    side = max(x1 - x0, y1 - y0)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    half = side / 2
-    crop = im.crop((round(cx - half), round(cy - half), round(cx + half), round(cy + half)))
-    return crop
+def disc(draw, c, r):
+    draw.ellipse((K * (c[0] - r), K * (c[1] - r), K * (c[0] + r), K * (c[1] + r)), fill=255)
 
 
-def place(logo, canvas, fraction, background):
-    """Center the logo on a square canvas, logo width = fraction * canvas."""
-    out = Image.new("RGBA", (canvas, canvas), background)
-    size = round(canvas * fraction)
-    scaled = logo.resize((size, size), Image.LANCZOS)
-    off = (canvas - size) // 2
-    if background[3] == 0:
-        # Transparent canvas: knock the white out of the logo so only the cyan
-        # artwork remains (the adaptive background colour supplies the white).
-        scaled = white_to_alpha(scaled)
-    out.alpha_composite(scaled, (off, off))
+def thick_line(draw, a, b, w):
+    draw.line((K * a[0], K * a[1], K * b[0], K * b[1]), fill=255, width=round(K * w))
+    disc(draw, a, w / 2)
+    disc(draw, b, w / 2)
+
+
+def wordmark_mask(source_path):
+    """Trace the 'Connect' lettering from the original at master resolution."""
+    src = Image.open(source_path).convert("RGB")
+    # Cyan is (0, 209, 255) and the background white, so 255 - red is coverage.
+    r = src.getchannel("R")
+    cov = r.point(lambda v: 255 - v)
+    x0, y0, x1, y1 = TEXT_BOX
+    crop = cov.crop(TEXT_BOX)
+    big = crop.resize((round((x1 - x0) * K), round((y1 - y0) * K)), Image.BICUBIC)
+    big = big.filter(ImageFilter.GaussianBlur(K * 1.2))
+    big = big.point(lambda v: 255 if v >= 128 else 0)
+    # A light open/close removes leftover specks without moving edges.
+    big = big.filter(ImageFilter.MedianFilter(5))
+    out = Image.new("L", (M, M), 0)
+    out.paste(big, (round(x0 * K), round(y0 * K)))
     return out
 
 
-def white_to_alpha(img):
-    """Turn white into transparency, keeping anti-aliased edges smooth."""
-    px = img.load()
-    w, h = img.size
-    for y in range(h):
-        for x in range(w):
-            r, g, b, a = px[x, y]
-            # how far from white (0 = white, 1 = full colour)
-            m = 255 - min(r, g, b)
-            if m == 0:
-                px[x, y] = (0, 0, 0, 0)
-                continue
-            alpha = m / 255
-            # un-premultiply against white
-            nr = round((r - 255 * (1 - alpha)) / alpha)
-            ng = round((g - 255 * (1 - alpha)) / alpha)
-            nb = round((b - 255 * (1 - alpha)) / alpha)
-            px[x, y] = (max(0, min(255, nr)), max(0, min(255, ng)), max(0, min(255, nb)), round(a * alpha))
-    return img
+def master_mask(source_path):
+    mask = Image.new("L", (M, M), 0)
+    d = ImageDraw.Draw(mask)
+    # Ring: outer disc minus inner disc.
+    disc(d, RING_CENTER, RING_OUTER_R)
+    hole = Image.new("L", (M, M), 0)
+    disc(ImageDraw.Draw(hole), RING_CENTER, RING_OUTER_R - RING_STROKE)
+    mask = ImageChops.subtract(mask, hole)
+    d = ImageDraw.Draw(mask)
+    thick_line(d, NODE_LEFT, NODE_TOP, LINE_W)
+    thick_line(d, NODE_LEFT, LOWER_LINE_END, LINE_W)
+    disc(d, NODE_LEFT, NODE_R)
+    disc(d, NODE_TOP, NODE_R)
+    return ImageChops.lighter(mask, wordmark_mask(source_path))
 
 
-def circle_mask(img):
-    size = img.size[0]
-    scale = 4
-    mask = Image.new("L", (size * scale, size * scale), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size * scale - 1, size * scale - 1), fill=255)
-    mask = mask.resize((size, size), Image.LANCZOS)
-    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    out.paste(img, (0, 0), mask)
+def crop_to_ring(mask):
+    """Square crop tightly around the ring (the logo's full extent)."""
+    cx, cy = RING_CENTER
+    r = RING_OUTER_R
+    return mask.crop((round(K * (cx - r)), round(K * (cy - r)), round(K * (cx + r)), round(K * (cy + r))))
+
+
+def render(logo_mask, canvas, fraction, bg):
+    """Logo (cyan) centred on a square canvas; logo diameter = fraction * canvas.
+
+    bg is an RGB tuple for an opaque icon, or None for transparent.
+    Rendering at 4x and box-reducing keeps small sizes crisp without ringing.
+    """
+    ss = 4 if canvas <= 1024 else 1
+    big = canvas * ss
+    size = round(big * fraction)
+    m = logo_mask.resize((size, size), Image.LANCZOS)
+    full = Image.new("L", (big, big), 0)
+    off = (big - size) // 2
+    full.paste(m, (off, off))
+    if ss > 1:
+        full = full.resize((canvas, canvas), Image.BOX)
+    if bg is None:
+        out = Image.new("RGBA", (canvas, canvas), CYAN + (0,))
+        out.putalpha(full)
+        return out
+    color = Image.new("RGB", (canvas, canvas), CYAN)
+    out = Image.new("RGB", (canvas, canvas), bg)
+    out.paste(color, (0, 0), full)
     return out
 
 
-def save(img, rel, rgb=False):
+def circle_crop(img):
+    n = img.size[0]
+    m = Image.new("L", (n * 4, n * 4), 0)
+    ImageDraw.Draw(m).ellipse((0, 0, n * 4 - 1, n * 4 - 1), fill=255)
+    m = m.resize((n, n), Image.BOX)
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    out.paste(img.convert("RGBA"), (0, 0), m)
+    return out
+
+
+def save(img, rel):
     path = os.path.join(ROOT, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if rgb:
-        img = img.convert("RGB")  # App Store rejects icons with alpha
     img.save(path, optimize=True)
-    return path
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    logo = load_logo(sys.argv[1])
+    source = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "assets", "icon-source.png")
+    logo = crop_to_ring(master_mask(source))
 
-    # Full-bleed square: ring fills ~92% so the OS corner mask never clips it.
-    full = place(logo, 1024, 0.92, WHITE)
-    save(full, "assets/icon.png", rgb=True)
-    # Adaptive foreground: 108dp canvas, launcher masks show the centre 72dp
-    # circle (66.7%). Keep the ring at 64% so it's fully visible in every mask.
-    fg = place(logo, 1024, 0.64, (255, 255, 255, 0))
-    save(fg, "assets/adaptive-icon.png")
-    save(place(logo, 48, 0.92, WHITE), "assets/favicon.png", rgb=True)
+    master = Image.new("RGBA", logo.size, CYAN + (0,))
+    master.putalpha(logo)
+    save(master, "assets/logo-master.png")
 
+    # Opaque square icon (iOS, Expo "icon"): ring fills 92% so the OS corner
+    # mask never clips it. Opaque RGB because the App Store rejects alpha.
+    def full(n):
+        return render(logo, n, 0.92, WHITE)
+
+    save(full(1024), "assets/icon.png")
+    save(full(48), "assets/favicon.png")
     for s in (16, 20, 29, 32, 40, 48, 58, 60, 64, 72, 76, 80, 87, 96, 120, 128,
               144, 152, 167, 180, 192, 256, 384, 512, 1024):
-        save(full.resize((s, s), Image.LANCZOS), f"assets/generated/connect-{s}.png", rgb=True)
+        save(full(s), f"assets/generated/connect-{s}.png")
 
-    # ---- Android ----
+    # Android adaptive foreground: 108dp canvas; launchers show at least the
+    # centre 72dp (66.7%). Ring at 64% keeps it whole in every mask shape.
+    save(render(logo, 1024, 0.64, None), "assets/adaptive-icon.png")
+
     res = "android/app/src/main/res"
-    densities = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
-    # Legacy launcher (API < 26): logo fills a white circle / square.
-    legacy = place(logo, 1024, 0.92, WHITE)
-    for d, f in densities.items():
+    for d, f in {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}.items():
         n = round(48 * f)
-        sq = legacy.resize((n, n), Image.LANCZOS)
-        save(sq, f"{res}/mipmap-{d}/ic_launcher.png")
-        save(circle_mask(sq), f"{res}/mipmap-{d}/ic_launcher_round.png")
-        fgn = round(108 * f)
-        save(fg.resize((fgn, fgn), Image.LANCZOS), f"{res}/mipmap-{d}/ic_launcher_foreground.png")
+        save(full(n), f"{res}/mipmap-{d}/ic_launcher.png")
+        save(circle_crop(full(n)), f"{res}/mipmap-{d}/ic_launcher_round.png")
+        save(render(logo, round(108 * f), 0.64, None), f"{res}/mipmap-{d}/ic_launcher_foreground.png")
 
-    # ---- iOS ----
     ios = "ios/Connect/Images.xcassets/AppIcon.appiconset"
-    ios_sizes = {
+    for name, s in {
         "icon-20.png": 20, "icon-20@2x.png": 40, "icon-20@2x-ipad.png": 40, "icon-20@3x.png": 60,
         "icon-29.png": 29, "icon-29@2x.png": 58, "icon-29@2x-ipad.png": 58, "icon-29@3x.png": 87,
         "icon-40.png": 40, "icon-40@2x.png": 80, "icon-40@2x-ipad.png": 80, "icon-40@3x.png": 120,
         "icon-60@2x.png": 120, "icon-60@3x.png": 180,
         "icon-76.png": 76, "icon-76@2x.png": 152, "icon-83.5@2x.png": 167,
         "icon-1024.png": 1024,
-    }
-    for name, s in ios_sizes.items():
-        save(full.resize((s, s), Image.LANCZOS), f"{ios}/{name}", rgb=True)
+    }.items():
+        save(full(s), f"{ios}/{name}")
 
     print("done")
 
