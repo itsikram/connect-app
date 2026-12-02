@@ -183,7 +183,13 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
         mediaCapturePermissionGrantType="grant"
         allowsFullscreenVideo
         mixedContentMode="always"
-        androidLayerType={isAudio ? 'software' : 'hardware'}
+        // Video calls: Android's normal WebView drawing ('none'), not an
+        // offscreen hardware layer. In a hardware layer the whole page went
+        // black as soon as the other side's (hardware-decoded) video started,
+        // although my camera drew fine while ringing and the call kept its
+        // sound (Android 2.3.4, call from iPhone web). A software layer
+        // cannot draw video at all, so it is only for audio sessions.
+        androidLayerType={isAudio ? 'software' : 'none'}
         style={styles.webview}
         onMessage={onMessage}
         onContentProcessDidTerminate={onPageGone}
