@@ -84,6 +84,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Background TTS service removed for Expo compatibility
 import { CameraView, Camera } from 'expo-camera';
 import { useSettings } from '../contexts/SettingsContext';
+import { translateMessageText } from '../services/messageTranslation';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import {
   MINIMIZED_CALL_BAR_HEIGHT,
@@ -648,6 +649,16 @@ const SingleMessage = () => {
   const [contextMenuUseBottom, setContextMenuUseBottom] = useState(false);
   const [contextMenuBottom, setContextMenuBottom] = useState(20);
   const [isReactedByMe, setIsReactedByMe] = useState<boolean>(false);
+
+  // AI translation of one message (opened from the long-press menu).
+  const [translation, setTranslation] = useState<{
+    original: string;
+    text: string;
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  const translationAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => translationAbortRef.current?.abort(), []);
 
   // Editing one of my messages (opened from the long-press menu).
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
@@ -4386,7 +4397,7 @@ const SingleMessage = () => {
 
     const { pageY } = event.nativeEvent;
     const screenHeight = Dimensions.get('window').height;
-    const CONTEXT_MENU_HEIGHT = 420; // approximate tallest menu (own photo with caption)
+    const CONTEXT_MENU_HEIGHT = 470; // approximate tallest menu (own photo with caption)
     const TOP_MARGIN = 20;
     // If opening near bottom, anchor using bottom so it stays fully visible
     if (pageY + 20 + CONTEXT_MENU_HEIGHT > screenHeight) {
@@ -4474,6 +4485,56 @@ const SingleMessage = () => {
       },
       { text: 'Cancel', style: 'cancel' as const },
     ]);
+  };
+
+  const closeTranslation = () => {
+    translationAbortRef.current?.abort();
+    translationAbortRef.current = null;
+    setTranslation(null);
+  };
+
+  const translateMessage = async () => {
+    const msg = selectedMessage;
+    setContextMenuVisible(false);
+    if (!msg || isSecureMessage(msg)) return;
+    const original = String(msg.message || '').trim();
+    if (!original) return;
+
+    translationAbortRef.current?.abort();
+    const controller = new AbortController();
+    translationAbortRef.current = controller;
+    setTranslation({ original, text: '', loading: true, error: '' });
+    try {
+      const text = await translateMessageText(
+        original,
+        settings?.language === 'bn' ? 'bn' : 'eng',
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setTranslation({ original, text, loading: false, error: '' });
+    } catch (error: any) {
+      if (controller.signal.aborted) return;
+      const reason =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not translate this message.';
+      setTranslation({ original, text: '', loading: false, error: reason });
+    } finally {
+      if (translationAbortRef.current === controller) {
+        translationAbortRef.current = null;
+      }
+    }
+  };
+
+  const copyTranslation = async () => {
+    if (!translation?.text) return;
+    try {
+      await Clipboard.setStringAsync(translation.text);
+      closeTranslation();
+    } catch (error) {
+      console.error('Copy failed:', error);
+      Alert.alert('Copy failed', 'Could not copy the translation.');
+    }
   };
 
   // Add function to reply to message
@@ -7172,6 +7233,35 @@ const SingleMessage = () => {
                 </Text>
               </TouchableOpacity>
               )}
+              {!isSecureMessage(selectedMessage) &&
+                !!String(selectedMessage?.message || '').trim() && (
+                  <TouchableOpacity
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                    }}
+                    onPress={translateMessage}
+                    accessibilityRole="button"
+                    accessibilityLabel="Translate message"
+                  >
+                    <Icon
+                      name="translate"
+                      size={20}
+                      color={themeColors.text.primary}
+                    />
+                    <Text
+                      style={{
+                        marginLeft: 12,
+                        fontSize: 16,
+                        color: themeColors.text.primary,
+                      }}
+                    >
+                      Translate
+                    </Text>
+                  </TouchableOpacity>
+                )}
               {selectedMessage?.attachment &&
                 isValidImageUrl(selectedMessage.attachment) && (
                   <TouchableOpacity
@@ -7304,6 +7394,163 @@ const SingleMessage = () => {
                 </TouchableOpacity>
               )}
             </View>
+          </Pressable>
+        </Modal>
+
+        <Modal
+          visible={Boolean(translation)}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={closeTranslation}
+        >
+          <Pressable
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 20,
+              backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            }}
+            onPress={closeTranslation}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{
+                backgroundColor: themeColors.surface.primary,
+                borderRadius: 16,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: themeColors.border.primary,
+                maxHeight: Dimensions.get('window').height * 0.7,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  marginBottom: 10,
+                }}
+              >
+                <Icon
+                  name="translate"
+                  size={20}
+                  color={chatTheme.colors.accent}
+                />
+                <Text
+                  style={{
+                    marginLeft: 8,
+                    color: themeColors.text.primary,
+                    fontSize: 17,
+                    fontWeight: '700',
+                  }}
+                >
+                  Translation
+                </Text>
+              </View>
+              <ScrollView style={{ flexGrow: 0 }}>
+                <Text
+                  numberOfLines={3}
+                  style={{
+                    color: themeColors.text.secondary,
+                    fontSize: 13,
+                    marginBottom: 10,
+                  }}
+                >
+                  {translation?.original}
+                </Text>
+                {translation?.loading ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    }}
+                  >
+                    <ActivityIndicator
+                      size="small"
+                      color={chatTheme.colors.accent}
+                    />
+                    <Text
+                      style={{
+                        marginLeft: 10,
+                        color: themeColors.text.secondary,
+                        fontSize: 15,
+                      }}
+                    >
+                      Translating...
+                    </Text>
+                  </View>
+                ) : translation?.error ? (
+                  <Text
+                    style={{ color: themeColors.status.error, fontSize: 15 }}
+                  >
+                    {translation.error}
+                  </Text>
+                ) : (
+                  <Text
+                    selectable
+                    style={{
+                      color: themeColors.text.primary,
+                      fontSize: 16,
+                      lineHeight: 22,
+                    }}
+                  >
+                    {translation?.text}
+                  </Text>
+                )}
+              </ScrollView>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'flex-end',
+                  marginTop: 14,
+                }}
+              >
+                <TouchableOpacity
+                  onPress={closeTranslation}
+                  accessibilityRole="button"
+                  style={{
+                    paddingVertical: 9,
+                    paddingHorizontal: 18,
+                    borderRadius: 18,
+                    marginRight: translation?.text ? 10 : 0,
+                    backgroundColor: themeColors.surface.secondary,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: themeColors.text.primary,
+                      fontSize: 15,
+                      fontWeight: '600',
+                    }}
+                  >
+                    Close
+                  </Text>
+                </TouchableOpacity>
+                {!!translation?.text && (
+                  <TouchableOpacity
+                    onPress={copyTranslation}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy translation"
+                    style={{
+                      paddingVertical: 9,
+                      paddingHorizontal: 18,
+                      borderRadius: 18,
+                      backgroundColor: chatTheme.colors.accent,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: '#041018',
+                        fontSize: 15,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Copy
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </Pressable>
           </Pressable>
         </Modal>
 
