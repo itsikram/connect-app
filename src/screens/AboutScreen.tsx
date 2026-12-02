@@ -38,6 +38,7 @@ import {
 import { config } from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 // Version on platforms without the native update module (iOS, web).
 const BUNDLED_VERSION: string = require('../../app.json').expo.version;
@@ -281,7 +282,8 @@ const AboutScreen = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="About Connect" style={styles.header} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -388,6 +390,7 @@ const AboutScreen = () => {
         <SettingsSecondaryButton title="Copy details" onPress={copyDetails} />
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

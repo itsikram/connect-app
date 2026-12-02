@@ -8,6 +8,7 @@ import { ModernCard } from '../components/modern';
 import api from '../lib/api';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type Wallet = {
   walletBalanceCoins: number;
@@ -101,7 +102,8 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}
@@ -266,6 +268,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
         </ModernCard>
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

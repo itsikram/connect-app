@@ -23,6 +23,7 @@ import VoiceTextInput from '../components/VoiceTextInput';
 import { RootState } from '../store';
 import { useSelector } from 'react-redux';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type Task = {
   _id: string;
@@ -223,9 +224,10 @@ const Tasks = () => {
   const title = filter === 'completed' ? 'No completed tasks' : filter === 'active' ? 'No active tasks' : 'No tasks yet';
 
   return (
+    <GlassBackground>
     <SafeAreaView
       edges={['left', 'right', 'bottom']}
-      style={[styles.safe, { backgroundColor: themeColors.background.primary }]}
+      style={[styles.safe, { backgroundColor: 'transparent' }]}
     >
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -400,6 +402,7 @@ const Tasks = () => {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

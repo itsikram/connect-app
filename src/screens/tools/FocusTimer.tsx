@@ -8,6 +8,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import api from '../../lib/api';
 import { ToolHeader, openComposer } from './toolShared';
 import { glassFill, glassHairline } from '../../theme/glass';
+import GlassBackground from '../../components/glass/GlassBackground';
 
 type SessionType = 'focus' | 'short' | 'long';
 
@@ -172,7 +173,8 @@ const FocusTimer = () => {
   const label = PRESETS[sessionType].label;
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <ToolHeader title="Focus Timer" onBack={() => navigation.goBack()} />
 
@@ -245,6 +247,7 @@ const FocusTimer = () => {
         </View>
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

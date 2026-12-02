@@ -7,6 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, openComposer, useStoredList } from './toolShared';
 import { glassFill, glassHairline } from '../../theme/glass';
+import GlassBackground from '../../components/glass/GlassBackground';
 
 type Habit = {
   id: number;
@@ -87,7 +88,8 @@ const Habits = () => {
   };
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader
@@ -205,6 +207,7 @@ const Habits = () => {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

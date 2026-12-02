@@ -33,6 +33,7 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 const WORKING_APP_IDS = new Set([
   'Ludu',
@@ -470,7 +471,8 @@ const Menu = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.background.primary }]} edges={[]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]} edges={[]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         style={styles.container}
@@ -720,6 +722,7 @@ const Menu = () => {
         }}
       />
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

@@ -7,6 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
 import { glassFill, glassHairline } from '../../theme/glass';
+import GlassBackground from '../../components/glass/GlassBackground';
 
 type CalendarEvent = { id: number; title: string; time: string; date: string; createdAt: string };
 
@@ -69,7 +70,8 @@ const CalendarScreen = () => {
   const inputStyle = [styles.input, { color: colors.text.primary, backgroundColor: colors.background.primary, borderColor: glassHairline(colors) }];
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader title="Calendar" onBack={() => navigation.goBack()} />
@@ -203,6 +205,7 @@ const CalendarScreen = () => {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

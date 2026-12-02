@@ -6,6 +6,7 @@ import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard } from '../components/modern';
 import api from '../lib/api';
 import ScreenHeader from '../components/ScreenHeader';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type Tier = { priceBDT: number; durationDays: number; enabled: boolean };
 
@@ -40,7 +41,8 @@ const SubscriptionScreen = ({ navigation }: { navigation: any }) => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
         <ScreenHeader title="Connect+ subscriptions" />
         <Text style={[typography.body, { color: colors.text.secondary }]}>Choose a plan, send the exact amount by bKash or Nagad, and submit the TrxID for admin review.</Text>
@@ -65,6 +67,7 @@ const SubscriptionScreen = ({ navigation }: { navigation: any }) => {
         ))}
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

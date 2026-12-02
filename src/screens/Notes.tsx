@@ -18,6 +18,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type Note = {
   _id: string;
@@ -203,9 +204,10 @@ const Notes = () => {
   };
 
   return (
+    <GlassBackground>
     <SafeAreaView
       edges={['left', 'right', 'bottom']}
-      style={[styles.safe, { backgroundColor: themeColors.background.primary }]}
+      style={[styles.safe, { backgroundColor: 'transparent' }]}
     >
       <KeyboardAvoidingView
         style={styles.flex}
@@ -370,6 +372,7 @@ const Notes = () => {
         </TouchableOpacity>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

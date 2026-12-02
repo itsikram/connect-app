@@ -47,6 +47,7 @@ import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
 import config from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 function formatMonthYear(dateInput: any): string {
   try {
@@ -1077,10 +1078,11 @@ const MyProfile = () => {
   }
 
   return (
+    <GlassBackground>
     <ScrollView
       style={[
         styles.container,
-        { backgroundColor: themeColors.background.primary },
+        { backgroundColor: 'transparent' },
       ]}
       contentContainerStyle={{ paddingBottom: 80 }}
       showsVerticalScrollIndicator={false}
@@ -1558,6 +1560,7 @@ const MyProfile = () => {
         profileData={myProfile}
       />
     </ScrollView>
+    </GlassBackground>
   );
 };
 

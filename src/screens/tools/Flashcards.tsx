@@ -6,6 +6,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
 import { glassFill, glassHairline } from '../../theme/glass';
+import GlassBackground from '../../components/glass/GlassBackground';
 
 type Card = { id: number; front: string; back: string; createdAt: string };
 type Deck = { id: number; name: string; cards: Card[]; createdAt: string };
@@ -96,7 +97,8 @@ const Flashcards = () => {
   );
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader
@@ -188,6 +190,7 @@ const Flashcards = () => {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

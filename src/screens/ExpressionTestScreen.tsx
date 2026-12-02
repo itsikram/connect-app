@@ -20,6 +20,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import { EXPRESSION_LAB_HTML } from '../lib/expressionLabHtml';
 import { isCallBusy } from '../lib/callSession';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 /**
  * Menu → Expression test: runs the on-device expression detection a chat
@@ -335,7 +336,8 @@ const ExpressionTestScreen = () => {
   const panel = { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Expression test" />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -535,6 +537,7 @@ const ExpressionTestScreen = () => {
         </View>
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

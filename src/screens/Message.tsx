@@ -35,6 +35,7 @@ import ListItemSkeleton from '../components/skeleton/ListItemSkeleton';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { getColorWithOpacity } from '../theme/colors';
 import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 const idsMatch = (a?: string | number | null, b?: string | number | null) =>
   a != null && b != null && String(a) === String(b);
@@ -870,10 +871,11 @@ const Message = React.memo(() => {
   ]);
 
   return (
+    <GlassBackground>
     <View
       style={[
         styles.screen,
-        { backgroundColor: themeColors.background.primary },
+        { backgroundColor: 'transparent' },
       ]}
     >
       <View style={styles.header}>
@@ -1019,6 +1021,7 @@ const Message = React.memo(() => {
         }}
       />
     </View>
+    </GlassBackground>
   );
 });
 
