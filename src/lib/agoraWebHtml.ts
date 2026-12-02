@@ -52,10 +52,16 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       position: absolute; left: 8px; top: 42%; z-index: 50; display: none; padding: 4px 8px;
       border-radius: 4px; background: #c00; color: #ff0; font: bold 14px monospace; pointer-events: none;
     }
-    /* "canvas" render mode: the other side's video is drawn onto this canvas. */
-    #remote-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; display: none; background: #000; }
-    body.canvas-mode #remote-canvas { display: block; }
-    body.canvas-mode #remote video { opacity: 0 !important; }
+    /*
+     * "canvas" render mode (the Android default): the other side's video and
+     * shared screen are drawn onto a canvas inside their box, and the video
+     * element itself stays invisible. On Android the WebView stopped drawing
+     * altogether (my camera too) once their hardware-decoded video was shown
+     * by a video element; a canvas is ordinary page content.
+     */
+    canvas.frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 5; display: none; pointer-events: none; }
+    body.canvas-mode canvas.frame { display: block; }
+    body.canvas-mode #remote video, body.canvas-mode #screen video { opacity: 0 !important; }
   </style>
   <script>
     /*
@@ -94,7 +100,6 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   <div id="screen"></div>
   <div id="remote"></div>
   <div id="audio-host"></div>
-  <canvas id="remote-canvas"></canvas>
   <div id="local"></div>
   <div id="diag-marker"></div>
   <script>
@@ -920,7 +925,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
        */
       var diagTimer = null;
       var pageStart = Date.now();
-      var renderMode = 'video';
+      var DEFAULT_RENDER_MODE = /Android/i.test(navigator.userAgent || '') ? 'canvas' : 'video';
+      var renderMode = DEFAULT_RENDER_MODE;
       var canvasTimer = null;
       var NL = String.fromCharCode(10);
 
@@ -1000,30 +1006,68 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         }
       }
 
-      // Timer-driven (not requestAnimationFrame) so it keeps drawing even if
-      // the page's own frames stall.
-      function drawRemoteCanvas() {
+      /*
+       * Canvas drawing of the other side's video (see canvas.frame in the
+       * styles). Timer-driven, not requestAnimationFrame, so it keeps drawing
+       * even if the page's own frames stall. Each box (#remote, #screen) gets
+       * its own canvas, so the shared-screen layout (camera as a small tile)
+       * applies to it unchanged.
+       */
+      var FRAME_HOSTS = [{ id: 'remote', fit: 'cover' }, { id: 'screen', fit: 'contain' }];
+
+      function frameCanvas(host) {
+        var canvas = null;
+        for (var i = 0; i < host.children.length; i++) {
+          if (host.children[i].tagName === 'CANVAS') { canvas = host.children[i]; break; }
+        }
+        if (!canvas) {
+          // Agora's player and "innerHTML = ''" both touch the box, so the
+          // canvas is put back whenever it is missing.
+          canvas = document.createElement('canvas');
+          canvas.className = 'frame';
+          host.appendChild(canvas);
+        }
+        return canvas;
+      }
+
+      function drawFrame(host, fit) {
+        var canvas = frameCanvas(host);
+        var v = host.querySelector('video');
+        var dpr = window.devicePixelRatio || 1;
+        var cw = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        var ch = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
+        }
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        if (!v || !v.videoWidth || !v.videoHeight) {
+          // Nothing to show: let the box's own background through.
+          ctx.clearRect(0, 0, cw, ch);
+          return false;
+        }
+        var scale = fit === 'contain'
+          ? Math.min(cw / v.videoWidth, ch / v.videoHeight)
+          : Math.max(cw / v.videoWidth, ch / v.videoHeight);
+        var dw = v.videoWidth * scale;
+        var dh = v.videoHeight * scale;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, cw, ch);
+        try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); } catch (e) {}
+        return true;
+      }
+
+      function drawFrames() {
         canvasTimer = null;
         if (renderMode !== 'canvas') return;
-        var canvas = document.getElementById('remote-canvas');
-        var v = document.querySelector('#remote video');
-        if (canvas && v && v.videoWidth && v.videoHeight) {
-          var dpr = window.devicePixelRatio || 1;
-          var cw = Math.round(canvas.clientWidth * dpr);
-          var ch = Math.round(canvas.clientHeight * dpr);
-          if (canvas.width !== cw || canvas.height !== ch) {
-            canvas.width = cw;
-            canvas.height = ch;
-          }
-          var ctx = canvas.getContext('2d');
-          var scale = Math.min(cw / v.videoWidth, ch / v.videoHeight);
-          var dw = v.videoWidth * scale;
-          var dh = v.videoHeight * scale;
-          ctx.fillStyle = '#000';
-          ctx.fillRect(0, 0, cw, ch);
-          try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); } catch (e) {}
+        var drew = false;
+        for (var i = 0; i < FRAME_HOSTS.length; i++) {
+          var host = document.getElementById(FRAME_HOSTS[i].id);
+          if (host && drawFrame(host, FRAME_HOSTS[i].fit)) drew = true;
         }
-        canvasTimer = setTimeout(drawRemoteCanvas, 33);
+        // Full rate only while a picture is on screen.
+        canvasTimer = setTimeout(drawFrames, drew ? 33 : 250);
       }
 
       function setRenderMode(mode) {
@@ -1032,8 +1076,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         else document.body.classList.remove('canvas-mode');
         if (canvasTimer) clearTimeout(canvasTimer);
         canvasTimer = null;
-        if (renderMode === 'canvas') drawRemoteCanvas();
+        if (renderMode === 'canvas') drawFrames();
       }
+
+      setRenderMode(DEFAULT_RENDER_MODE);
 
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;

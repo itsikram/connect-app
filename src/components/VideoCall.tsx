@@ -59,6 +59,12 @@ interface VideoCallProps {
   myId: string;
 }
 
+// How the call page shows the other side's video (lib/agoraWebHtml): on
+// Android it draws it on a canvas, because a WebView showing their
+// hardware-decoded video in a video element stopped drawing (black call
+// screen, my camera gone too). The page picks the same default itself.
+const DEFAULT_RENDER_MODE: 'video' | 'canvas' = Platform.OS === 'android' ? 'canvas' : 'video';
+
 const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const { on, off, emit } = useSocket();
   const { minimizeCall, endMinimizedCall, updateMinimizedCall } = useCallMinimize();
@@ -94,8 +100,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const [diagText, setDiagText] = useState('');
   const diagEventsRef = useRef<string[]>([]);
   const [layerOverride, setLayerOverride] = useState<'none' | 'hardware' | 'software'>('none');
-  const [renderMode, setRenderMode] = useState<'video' | 'canvas'>('video');
-  const renderModeRef = useRef<'video' | 'canvas'>('video');
+  const [renderMode, setRenderMode] = useState<'video' | 'canvas'>(DEFAULT_RENDER_MODE);
+  const renderModeRef = useRef<'video' | 'canvas'>(DEFAULT_RENDER_MODE);
   const [controlsHidden, setControlsHidden] = useState(false);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Outcome shown briefly after the call closes ("Call ended", "Declined"…).
@@ -226,16 +232,16 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setEngineJoined(false);
     setIsReconnecting(false);
     // Diagnostics are per call.
-    if (diagOnRef.current || renderModeRef.current !== 'video') {
+    if (diagOnRef.current || renderModeRef.current !== DEFAULT_RENDER_MODE) {
       try {
         engineRef.current?.send({ type: 'diag', on: false });
-        engineRef.current?.send({ type: 'renderMode', mode: 'video' });
+        engineRef.current?.send({ type: 'renderMode', mode: DEFAULT_RENDER_MODE });
       } catch (_) {}
     }
     diagOnRef.current = false;
-    renderModeRef.current = 'video';
+    renderModeRef.current = DEFAULT_RENDER_MODE;
     setDiagOn(false);
-    setRenderMode('video');
+    setRenderMode(DEFAULT_RENDER_MODE);
     setLayerOverride('none');
     if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
     controlsTimerRef.current = null;
@@ -808,7 +814,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     if (event.type === 'ready' && diagOnRef.current) {
       // The page was reloaded: turn its diagnostics back on.
       engineRef.current?.send({ type: 'diag', on: true });
-      if (renderModeRef.current !== 'video') engineRef.current?.send({ type: 'renderMode', mode: renderModeRef.current });
+      if (renderModeRef.current !== DEFAULT_RENDER_MODE) engineRef.current?.send({ type: 'renderMode', mode: renderModeRef.current });
     }
     screenShareEventRef.current(event);
     if (event.type === 'joined') setEngineJoined(true);
