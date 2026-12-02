@@ -1,6 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
+import type { SharedContent, SharedFile } from '../lib/shareIntent';
 import React, {
   useState,
   useRef,
@@ -5091,6 +5092,50 @@ const SingleMessage = () => {
       Alert.alert('Video picker unavailable', 'Could not select a video.');
     }
   };
+
+  // Content shared to Connect from another app (components/ShareTargetSheet).
+  // Text goes into the composer; files are attached one at a time, since a
+  // chat message carries one attachment. The next file is attached after the
+  // previous one is sent or removed.
+  const sharedContent: SharedContent | undefined = route?.params?.sharedContent;
+  const appliedShareIdRef = useRef<string | null>(null);
+  const sharedFileQueueRef = useRef<SharedFile[]>([]);
+  const [sharedQueueTick, setSharedQueueTick] = useState(0);
+
+  const attachSharedFile = (file: SharedFile) => {
+    if (file.mimeType?.startsWith('image/')) {
+      return uploadImageAsset({
+        uri: file.uri,
+        fileName: file.name,
+        mimeType: file.mimeType,
+      });
+    }
+    return uploadFileAsset({
+      uri: file.uri,
+      name: file.name,
+      mimeType: file.mimeType,
+    });
+  };
+
+  useEffect(() => {
+    if (!sharedContent?.id || appliedShareIdRef.current === sharedContent.id) {
+      return;
+    }
+    appliedShareIdRef.current = sharedContent.id;
+    if (sharedContent.text) setInputText(sharedContent.text);
+    sharedFileQueueRef.current = [...(sharedContent.files || [])];
+    setSharedQueueTick(tick => tick + 1);
+    navigation.setParams?.({ sharedContent: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedContent?.id]);
+
+  useEffect(() => {
+    if (isUploading || pendingAttachment) return;
+    const next = sharedFileQueueRef.current.shift();
+    if (!next) return;
+    attachSharedFile(next).finally(() => setSharedQueueTick(tick => tick + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedQueueTick, isUploading, pendingAttachment]);
 
   const toggleAttachTray = () => {
     if (isUploading || !isConnected) return;

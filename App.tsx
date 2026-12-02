@@ -170,6 +170,7 @@ import ConnectCacheManager, {
 import FloatingButton from './src/components/FloatingButton';
 // Background services removed for Expo compatibility
 import UpdateModal from './src/components/UpdateModal';
+import ShareTargetSheet from './src/components/ShareTargetSheet';
 import { useAutoUpdate } from './src/hooks/useAutoUpdate';
 import { initServerUrl } from './src/lib/serverUrl';
 import { usesLiveServer } from './src/lib/config';
@@ -1636,6 +1637,7 @@ function AppContentInner({
               ) : null}
             </SafeAreaView>
             <MinimizedCallBar />
+            <ShareTargetSheet user={user} />
             <AIAgentModal
               visible={aiAgentVisible}
               autoStartVoiceLanguage={pendingAiVoiceLanguage}
