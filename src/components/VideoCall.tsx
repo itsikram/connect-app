@@ -50,6 +50,9 @@ import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callSta
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
 import CallTranscript from './CallTranscript';
+import useCallScreenShare from '../hooks/useCallScreenShare';
+import { consumeExpectedScreenShareCall } from '../lib/screenShare';
+import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
 
 interface VideoCallProps {
   myId: string;
@@ -115,6 +118,20 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const micAlertShownRef = useRef(false);
 
   const numericUid = hashProfileUid(myId);
+
+  // The engine reported "joined" for this call (screen sharing waits for it).
+  const [engineJoined, setEngineJoined] = useState(false);
+  const screenShare = useCallScreenShare({
+    kind: 'video',
+    myUid: numericUid,
+    peerId: caller || null,
+    peerName: callerName,
+    peerPic: callerProfilePic,
+    channelName: currentChannel,
+    joined: engineJoined,
+  });
+  const screenShareEventRef = useRef(screenShare.onEngineEvent);
+  screenShareEventRef.current = screenShare.onEngineEvent;
 
   useEffect(() => { receivingCallRef.current = receivingCall; }, [receivingCall]);
   useEffect(() => { callAcceptedRef.current = callAccepted; }, [callAccepted]);
@@ -194,6 +211,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setIsCameraOn(true);
     setMediaConnected(false);
     setRemoteVideoOn(false);
+    setEngineJoined(false);
     setIsReconnecting(false);
     receivingCallRef.current = false;
     callAcceptedRef.current = false;
@@ -394,6 +412,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     clearEnded();
     setActiveCallKind('video');
     const callerId = String(from);
+    // I asked this person to share their screen and they are calling to do
+    // it: answer straight away.
+    if (consumeExpectedScreenShareCall(callerId)) pendingAutoAcceptRef.current = String(channelName);
     emit('update-call-status', { to: callerId, status: 'Ringing...' });
     if (!isAppFocused()) {
       notifyCallerRinging(callerId);
@@ -744,6 +765,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   }, [callAccepted, currentChannel, callerName, callerProfilePic, caller, callDuration, isMuted, isCameraOn, minimizeCall, endCall, toggleMute, toggleCamera]);
 
   const handleEngineEvent = useCallback((event: any) => {
+    screenShareEventRef.current(event);
+    if (event.type === 'joined') setEngineJoined(true);
+    if (event.type === 'engine-reset') setEngineJoined(false);
     if (event.type === 'ready') {
       if (receivingCallRef.current && !callAcceptedRef.current && currentChannelRef.current) {
         previewWhileRinging(currentChannelRef.current);
@@ -861,6 +885,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   // Before the other side's picture arrives my own camera fills the screen
   // (rendered by the engine); once connected their video is full screen.
   const remoteVisible = phase === 'connected' && remoteVideoOn;
+  // Their shared screen is on stage (drawn by the engine, camera as a tile).
+  const remoteScreenVisible = callAccepted && screenShare.remoteScreenOn;
+  const compactHeader = remoteVisible || remoteScreenVisible;
 
   // Android places a native Modal in a separate window. Its transparent
   // background does not reliably composite the hardware WebView underneath,
@@ -905,7 +932,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
               {...localDrag.panHandlers}
             />
           ) : null}
-          <View style={[styles.topShade, remoteVisible && styles.topShadeCompact]} pointerEvents="none" />
+          <View style={[styles.topShade, compactHeader && styles.topShadeCompact]} pointerEvents="none" />
           <View style={styles.bottomShade} pointerEvents="none" />
           <View style={styles.topRow} pointerEvents="box-none">
             {callAccepted ? (
@@ -921,12 +948,20 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
           </View>
           <CallHeader
             isVideo
-            compact={remoteVisible}
+            compact={compactHeader}
             name={callerName}
-            status={statusText}
+            status={remoteScreenVisible ? `${statusText} · Sharing screen` : statusText}
             reconnecting={isReconnecting || peerReconnecting}
           />
-          {!remoteVisible && phase !== 'outgoing' && phase !== 'incoming' ? (
+          <ScreenShareBanner
+            sharing={screenShare.sharing}
+            starting={screenShare.starting}
+            connected={callAccepted}
+            onStop={screenShare.stop}
+          />
+          {remoteScreenVisible ? (
+            <View style={styles.center} pointerEvents="none" />
+          ) : !remoteVisible && phase !== 'outgoing' && phase !== 'incoming' ? (
             <View style={styles.center} pointerEvents="none">
               <CallAvatar uri={callerProfilePic} />
             </View>
@@ -951,6 +986,19 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
                   label={isCameraOn ? 'Turn camera off' : 'Turn camera on'}
                   active={!isCameraOn}
                   onPress={toggleCamera}
+                />
+                <CallControl
+                  icon="screen-share"
+                  label="Screen sharing"
+                  active={screenShare.sharing || screenShare.starting}
+                  onPress={() => openScreenShareMenu({
+                    name: callerName,
+                    supported: screenShare.supported,
+                    active: screenShare.sharing || screenShare.starting,
+                    canRequest: callAccepted && !!caller,
+                    onToggle: screenShare.toggle,
+                    onRequest: screenShare.request,
+                  })}
                 />
                 <CallControl
                   icon={isMuted ? 'mic-off' : 'mic'}

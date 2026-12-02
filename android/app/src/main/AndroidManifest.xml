@@ -18,6 +18,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
+         io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Overlay and foreground service for system-wide floating button (Android) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     

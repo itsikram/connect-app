@@ -63,6 +63,7 @@ import {
   ChatPageSkeleton,
 } from '../components/skeleton/ChatSkeleton';
 import { SkeletonBlock } from '../components/skeleton/Skeleton';
+import ScreenShareMenuItems from '../components/chat/ScreenShareMenuItems';
 import UserPP from '../components/UserPP';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
@@ -7987,6 +7988,17 @@ const SingleMessage = () => {
                     </Text>
                   </View>
                 </TouchableOpacity>
+
+                {!isBlocked ? (
+                  <ScreenShareMenuItems
+                    key="screen-share"
+                    peerId={connect?._id ? String(connect._id) : null}
+                    peerName={connect?.fullName}
+                    peerPic={connect?.profilePic}
+                    themeColors={themeColors}
+                    onClose={() => setOptionMenuVisible(false)}
+                  />
+                ) : null}
 
                 <TouchableOpacity
                   key="mute-notifications"

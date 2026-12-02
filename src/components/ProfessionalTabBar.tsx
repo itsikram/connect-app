@@ -60,6 +60,22 @@ const BADGE_BG = '#ff4444';
 // keeps the full-width bar that matches the mobile web bar.
 const IS_IOS = Platform.OS === 'ios';
 const IOS_CAPSULE_HEIGHT = 64;
+// The glass capsule floats over feed photos, so it gets a stronger tint and
+// higher-contrast items than the opaque Android bar to stay legible.
+const IOS_GLASS = {
+  dark: {
+    tint: 'rgba(14, 15, 17, 0.62)',
+    inactive: '#e4e6eb',
+    active: '#33ddff',
+    labelShadow: 'rgba(0, 0, 0, 0.75)',
+  },
+  light: {
+    tint: 'rgba(255, 255, 255, 0.66)',
+    inactive: '#2d2e30',
+    active: '#0077a8',
+    labelShadow: 'rgba(255, 255, 255, 0.85)',
+  },
+};
 
 const ProTabIcon = ({
   name,
@@ -89,7 +105,15 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   tabs,
 }) => {
   const { isDarkMode } = useTheme();
-  const palette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const basePalette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const iosGlass = isDarkMode ? IOS_GLASS.dark : IOS_GLASS.light;
+  const palette = IS_IOS
+    ? {
+        ...basePalette,
+        inactive: iosGlass.inactive,
+        active: iosGlass.active,
+      }
+    : basePalette;
   const activeLens = IS_IOS
     ? (isDarkMode ? GLASS.dark : GLASS.light).activeLens
     : ACTIVE_PILL;
@@ -180,7 +204,19 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             </View>
           )}
         </View>
-        <Text numberOfLines={1} style={[styles.tabLabel, { color }]}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.tabLabel,
+            { color },
+            IS_IOS && {
+              fontWeight: '700',
+              textShadowColor: iosGlass.labelShadow,
+              textShadowOffset: { width: 0, height: 0.5 },
+              textShadowRadius: 3,
+            },
+          ]}
+        >
           {label}
         </Text>
       </Pressable>
@@ -210,6 +246,8 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
           variant="bar"
           interactive
           bordered
+          tintColor={iosGlass.tint}
+          fallbackColor={(isDarkMode ? GLASS.dark : GLASS.light).fallback.bar}
           style={styles.iosCapsule}
         >
           <View style={[styles.tabsContainer, styles.iosTabs]}>

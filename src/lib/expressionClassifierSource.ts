@@ -106,6 +106,8 @@ const ENTER = {
   Disgust: 0.42,
 };
 const EXIT_RATIO = 0.7;
+// For test and debug views: the score each emotion needs to appear.
+const ENTER_THRESHOLDS = ENTER;
 
 const SPEECH_WINDOW_MS = 1500;
 const SPEECH_MIN_AMPLITUDE = 0.08;
@@ -286,6 +288,8 @@ function createExpressionClassifier() {
   let emotion = "Neutral";
   let shown = null; // { label, expression, confidence }
   let pending = null; // { key, since, value }
+  // What the last frame looked like inside (see inspect()).
+  let last = { face: false, reliable: false };
 
   // After the face was gone for a while. The emotion still shown stays the
   // reference for hysteresis, so a face that comes back unchanged keeps it.
@@ -317,11 +321,13 @@ function createExpressionClassifier() {
         lastFaceAt = null;
       }
       lastFrameAt = null;
+      last = { face: false, reliable: false };
       return result(false, false);
     }
     lastFaceAt = t;
     if (frame.pose && frame.pose.reliable === false) {
       lastFrameAt = null;
+      last = { face: true, reliable: false, pose: frame.pose };
       return result(false, true);
     }
 
@@ -376,7 +382,8 @@ function createExpressionClassifier() {
       adjusted[key] = clamp01((smoothed[key] - base) / (1 - base));
     }
 
-    const picked = pickEmotion(emotionScores(adjusted, speaking), emotion);
+    const scores = emotionScores(adjusted, speaking);
+    const picked = pickEmotion(scores, emotion);
     emotion = picked.label;
 
     const wasLaughing = shown && shown.label === "Laughing";
@@ -400,19 +407,35 @@ function createExpressionClassifier() {
 
     const key = candidate.label + "|" + candidate.expression;
     const shownKey = shown ? shown.label + "|" + shown.expression : null;
+    let changed = false;
     if (key === shownKey) {
       pending = null;
       shown.confidence = candidate.confidence;
-      return result(false, true);
+    } else {
+      if (!pending || pending.key !== key) pending = { key, since: t };
+      const hold = HOLD_MS[candidate.label] ?? DEFAULT_HOLD_MS;
+      if (t - pending.since >= hold) {
+        shown = candidate;
+        pending = null;
+        changed = true;
+      }
     }
-    if (!pending || pending.key !== key) pending = { key, since: t };
-    const hold = HOLD_MS[candidate.label] ?? DEFAULT_HOLD_MS;
-    if (t - pending.since >= hold) {
-      shown = candidate;
-      pending = null;
-      return result(true, true);
-    }
-    return result(false, true);
+    last = {
+      face: true,
+      reliable: true,
+      pose: frame.pose || null,
+      features: adjusted,
+      scores,
+      emotion,
+      speaking,
+      laughing,
+      jawTransitions: transitions,
+      jawAmplitude: amplitude,
+      candidate: candidate.label,
+      candidateExpression: candidate.expression,
+      pendingMs: pending ? t - pending.since : 0,
+    };
+    return result(changed, true);
   }
 
   function reset() {
@@ -422,8 +445,17 @@ function createExpressionClassifier() {
     lastFrameAt = null;
     lastFaceAt = null;
     shown = null;
+    last = { face: false, reliable: false };
   }
 
-  return { update, reset };
+  /**
+   * The last frame's internals, for test and debug views: baseline-adjusted
+   * features, emotion scores, speech state and the label waiting to be shown.
+   */
+  function inspect() {
+    return last;
+  }
+
+  return { update, reset, inspect };
 }
 `;
