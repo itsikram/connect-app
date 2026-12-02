@@ -27,7 +27,8 @@
       },
       "ios": {
         "resourceClass": "medium"
-      }
+      },
+      "autoIncrement": true
     },
     "production": {
       "autoIncrement": true,
