@@ -146,6 +146,11 @@ import {
   SecureInfo,
   SecureState,
 } from '../components/SecureMessage';
+import CatchUpBanner from '../components/CatchUpBanner';
+import {
+  CATCH_UP_MIN_UNREAD,
+  selectUnreadForCatchUp,
+} from '../services/chatCatchUpService';
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -1255,6 +1260,9 @@ const SingleMessage = () => {
 
   // Message-related state - MUST be before early returns to follow React hooks rules
   const [messages, setMessages] = useState<Message[]>([]);
+  // Messages that were unread when this chat was opened, for "Catch me up".
+  const [catchUpMessages, setCatchUpMessages] = useState<Message[]>([]);
+  const dismissCatchUp = useCallback(() => setCatchUpMessages([]), []);
   const [inputText, setInputText] = useState('');
   // The message box grows with its text up to COMPOSER_MAX_LINES lines, then
   // scrolls. Once the text wraps, the buttons move to the bottom line.
@@ -1773,6 +1781,7 @@ const SingleMessage = () => {
       let cancelled = false;
       clearPendingMessageSave();
       setMessages([]);
+      setCatchUpMessages([]);
       setHasMoreMessages(true);
       hasMoreMessagesRef.current = true;
       setIsInitialLoading(true);
@@ -1837,6 +1846,11 @@ const SingleMessage = () => {
           setHasMoreMessages(response.hasMore);
           hasMoreMessagesRef.current = response.hasMore;
           hasLoadedFreshMessagesRef.current = true;
+          // Snapshot before the messages get marked as seen on screen.
+          const unread = selectUnreadForCatchUp(response.messages, connect._id);
+          if (unread.length >= CATCH_UP_MIN_UNREAD) {
+            setCatchUpMessages(unread as Message[]);
+          }
         } catch (error: any) {
           if (cancelled) return;
           console.error('Error fetching initial messages from HTTP:', error);
@@ -6781,6 +6795,15 @@ const SingleMessage = () => {
                   />
                 </TouchableOpacity>
               </View>
+            ) : null}
+            {!isSearchMode && catchUpMessages.length >= CATCH_UP_MIN_UNREAD ? (
+              <CatchUpBanner
+                messages={catchUpMessages}
+                connectName={connect?.fullName || 'Your connect'}
+                isDarkMode={isDarkMode}
+                colors={themeColors}
+                onDismiss={dismissCatchUp}
+              />
             ) : null}
             <FlatList
               ref={flatListRef}
