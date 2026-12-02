@@ -3,8 +3,9 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'rea
 import Modal from '../SystemBarsModal';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
+import GlassSheetFill, { useGlassFillColor } from '../glass/GlassSheetFill';
 import { AUDIENCE_OPTIONS } from '../../constants/audience';
-import { glassFill, glassHairline } from '../../theme/glass';
+import { GLASS_RADIUS, glassFill, glassHairline } from '../../theme/glass';
 
 type EditAudienceModalProps = {
   visible: boolean;
@@ -24,6 +25,7 @@ const EditAudienceModal: React.FC<EditAudienceModalProps> = ({
   onSave,
 }) => {
   const { colors } = useTheme();
+  const sheetBg = useGlassFillColor(glassFill(colors.surface.primary));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -31,8 +33,9 @@ const EditAudienceModal: React.FC<EditAudienceModalProps> = ({
         <TouchableOpacity
           activeOpacity={1}
           onPress={() => {}}
-          style={[styles.sheet, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}
+          style={[styles.sheet, { backgroundColor: sheetBg, borderColor: glassHairline(colors) }]}
         >
+          <GlassSheetFill />
           <View style={styles.handleWrap}>
             <View style={[styles.handle, { backgroundColor: colors.border.primary }]} />
           </View>
@@ -99,8 +102,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: GLASS_RADIUS.sheet,
+    borderTopRightRadius: GLASS_RADIUS.sheet,
     paddingHorizontal: 20,
     paddingBottom: 34,
     borderWidth: 1,

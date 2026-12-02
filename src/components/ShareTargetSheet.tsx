@@ -14,6 +14,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import type { RootState } from '../store';
 import UserPP from './UserPP';
 import { useTheme } from '../contexts/ThemeContext';
+import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
+import { GLASS_RADIUS } from '../theme/glass';
 import { navigate } from '../lib/navigationService';
 import { subscribeToShares, type SharedContent } from '../lib/shareIntent';
 
@@ -92,6 +94,7 @@ export default function ShareTargetSheet({ user }: { user: any }) {
   const bg = colors?.background?.primary || (isDarkMode ? '#111' : '#fff');
   const border = colors?.border?.primary || '#8884';
   const firstImage = share.files.find(f => f.mimeType?.startsWith('image/'));
+  const sheetBg = useGlassFillColor(bg);
 
   return (
     <Modal
@@ -102,7 +105,8 @@ export default function ShareTargetSheet({ user }: { user: any }) {
       statusBarTranslucent
     >
       <Pressable style={styles.backdrop} onPress={close} />
-      <View style={[styles.sheet, { backgroundColor: bg }]}>
+      <View style={[styles.sheet, { backgroundColor: sheetBg }]}>
+        <GlassSheetFill />
         <View style={styles.header}>
           <Text style={[styles.title, { color: textColor }]}>Send to…</Text>
           <Pressable onPress={close} hitSlop={12} accessibilityLabel="Cancel">
@@ -172,8 +176,8 @@ const styles = StyleSheet.create({
   sheet: {
     maxHeight: '75%',
     minHeight: '50%',
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+    borderTopLeftRadius: GLASS_RADIUS.sheet,
+    borderTopRightRadius: GLASS_RADIUS.sheet,
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 24,

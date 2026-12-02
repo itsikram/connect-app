@@ -26,3 +26,4 @@ export {
 export type { GlassVariant } from '../../theme/glass';
 export { default as useGlassHeaderInset } from './useGlassHeaderInset';
 export { default as BelowGlassHeader } from './BelowGlassHeader';
+export { default as GlassSheetFill, useGlassFillColor } from './GlassSheetFill';

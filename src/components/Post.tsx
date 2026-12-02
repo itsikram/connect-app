@@ -45,6 +45,7 @@ import { getAudienceOption } from '../constants/audience';
 import { useModernToast } from '../contexts/ModernToastContext';
 import { SkeletonBlock } from './skeleton/Skeleton';
 import { GLASS_RADIUS } from '../theme/glass';
+import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
 import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
@@ -313,6 +314,8 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const feed = useFeedTokens();
   const cardBg = feed.postBg;
+  // Sheets opened from a post turn into glass where blur is available.
+  const sheetBg = useGlassFillColor(cardBg);
   const textColor = feed.postText;
   const subTextColor = feed.postTextMuted;
   const borderColor = feed.postBorder;
@@ -1566,9 +1569,10 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             <View
               style={[
                 styles.optionMenu,
-                { backgroundColor: cardBg, borderColor },
+                { backgroundColor: sheetBg, borderColor },
               ]}
             >
+              <GlassSheetFill />
               <View style={styles.optionMenuHeader}>
                 <View
                   style={[
@@ -2427,11 +2431,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             <TouchableOpacity
               style={[
                 styles.shareModal,
-                { backgroundColor: cardBg, borderColor },
+                { backgroundColor: sheetBg, borderColor },
               ]}
               activeOpacity={1}
               onPress={event => event.stopPropagation()}
             >
+              <GlassSheetFill />
               <View style={styles.shareHandleWrap}>
                 <View
                   style={[styles.shareHandle, { backgroundColor: borderColor }]}
@@ -2866,8 +2871,8 @@ const styles = StyleSheet.create({
   },
   optionMenu: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: GLASS_RADIUS.sheet,
+    borderTopRightRadius: GLASS_RADIUS.sheet,
     paddingTop: 8,
     paddingBottom: 34,
     paddingHorizontal: 0,
@@ -2936,8 +2941,8 @@ const styles = StyleSheet.create({
     maxHeight: '90%',
     paddingHorizontal: 20,
     paddingBottom: 28,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: GLASS_RADIUS.sheet,
+    borderTopRightRadius: GLASS_RADIUS.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
   },
