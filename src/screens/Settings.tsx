@@ -25,6 +25,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
 import { SettingsScrollContext } from '../components/settings/settingsUi';
+import { BelowGlassHeader } from '../components/glass';
 
 const ProfileSettings = React.lazy(
   () => import('../components/settings/ProfileSettings'),
@@ -134,6 +135,7 @@ const Settings = () => {
   const ActiveComponent = TAB_COMPONENTS[activeTab] || ProfileSettings;
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: themeColors.background.primary }}>
     <SafeAreaView
       style={[
         styles.container,
@@ -263,6 +265,7 @@ const Settings = () => {
         </View>
       </KeyboardSafeView>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

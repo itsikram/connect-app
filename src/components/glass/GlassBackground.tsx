@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { glassPalette } from '../../theme/glass';
+import { glassBackdrop } from '../../theme/glass';
 
 let LinearGradient: React.ComponentType<any> | null | undefined;
 function getLinearGradient() {
@@ -17,22 +17,36 @@ function getLinearGradient() {
 type Props = {
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
-  /** Override the themed gradient (e.g. a chat theme). */
+  /** Override the gradient wash (e.g. for a chat theme). */
   colors?: readonly string[];
+  /** Override the base colour under the wash. */
+  baseColor?: string;
 };
 
 /**
- * A subtle themed gradient for glass to sit on, instead of a flat opaque
- * fill. Falls back to the gradient's middle colour if the native module is
- * missing.
+ * A screen background with depth for glass to sit on: the theme's
+ * background colour with a faint accent gradient wash over it. Without the
+ * gradient module it is just the flat background colour, as before.
  */
-export default function GlassBackground({ style, children, colors }: Props) {
-  const { isDarkMode } = useTheme();
-  const stops = colors ?? glassPalette(isDarkMode).backdrop;
+export default function GlassBackground({
+  style,
+  children,
+  colors,
+  baseColor,
+}: Props) {
+  const { isDarkMode, colors: theme } = useTheme();
+  const stops =
+    colors ?? glassBackdrop(theme.primary, theme.secondary, isDarkMode);
   const Gradient = getLinearGradient();
 
   return (
-    <View style={[styles.root, { backgroundColor: stops[1] ?? stops[0] }, style]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: baseColor ?? theme.background.primary },
+        style,
+      ]}
+    >
       {Gradient ? (
         <Gradient
           pointerEvents="none"

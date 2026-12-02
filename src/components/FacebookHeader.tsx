@@ -15,6 +15,7 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
+import { GLASS } from '../theme/glass';
 import Logo from './Logo';
 import { useNavigation } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -495,14 +496,21 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor,
-          borderBottomColor: themeColors.border.primary,
+          // The bar floats over the content: the glass below draws it.
+          backgroundColor: 'transparent',
+          borderBottomColor: (isDarkMode ? GLASS.dark : GLASS.light).hairline,
           paddingTop: topInset,
           height: 56 + topInset,
           transform: [{ translateY }],
         },
       ]}
     >
+      <GlassSurface
+        variant="bar"
+        pointerEvents="none"
+        fallbackColor={backgroundColor}
+        style={StyleSheet.absoluteFill}
+      />
       <TouchableOpacity
         style={styles.leftSection}
         onPress={handleLogoPress}

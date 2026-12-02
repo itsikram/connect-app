@@ -42,6 +42,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import UserPP from '../components/UserPP';
 import { RootState } from '../store';
 import { useFeedTokens } from '../theme/feedTokens';
+import { useGlassHeaderInset } from '../components/glass';
 import {
   CurrentReactIcon,
   PlacedReactIcons,
@@ -254,6 +255,7 @@ const renderMentionBody = (
 };
 
 const SinglePost = () => {
+  const headerInset = useGlassHeaderInset();
   const route = useRoute();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -315,6 +317,8 @@ const SinglePost = () => {
       flex: 1,
       backgroundColor: themeColors.background.primary,
       position: 'relative',
+      // Below the floating glass app header (0 when it isn't shown).
+      paddingTop: headerInset,
     },
     singlePostContent: {
       flexGrow: 1,

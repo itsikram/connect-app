@@ -23,6 +23,7 @@ import config from '../lib/config'
 import { setProfile } from '../reducers/profileReducer'
 import RelationshipPickerModal from '../components/RelationshipPickerModal'
 import EditConnectionModal from '../components/EditConnectionModal'
+import { GlassBackground, useGlassHeaderInset } from '../components/glass'
 
 function formatMonthYear(dateInput: any): string {
     try {
@@ -126,6 +127,7 @@ interface ConnectProfileRouteParams {
 }
 
 const ConnectProfile = () => {
+    const headerInset = useGlassHeaderInset();
     const navigation = useNavigation();
     const route = useRoute();
     const routeParams = (route.params || {}) as Partial<ConnectProfileRouteParams>;
@@ -731,24 +733,31 @@ const ConnectProfile = () => {
     ]
 
     if (isLoading) {
-        return <ProfileSkeleton showBackHeader />;
+        return (
+            <View style={{ flex: 1, paddingTop: headerInset }}>
+                <ProfileSkeleton showBackHeader />
+            </View>
+        );
     }
 
     return (
+        <GlassBackground>
         <ScrollView 
-            style={[styles.container, { backgroundColor: themeColors.background.primary }]} 
-            contentContainerStyle={styles.contentContainer}
+            style={[styles.container, { backgroundColor: 'transparent' }]} 
+            contentContainerStyle={[styles.contentContainer, { paddingTop: headerInset }]}
+            scrollIndicatorInsets={{ top: headerInset }}
             refreshControl={
                 <RefreshControl
                     refreshing={refreshing}
                     onRefresh={onRefresh}
                     colors={[themeColors.primary]}
                     tintColor={themeColors.primary}
+                    progressViewOffset={headerInset}
                 />
             }
         >
 
-            <View style={[styles.header, { backgroundColor: themeColors.surface.header, borderBottomColor: themeColors.border.secondary }]}>
+            <View style={[styles.header, { backgroundColor: 'transparent', borderBottomColor: themeColors.border.secondary }]}>
                 <TouchableOpacity
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
@@ -902,6 +911,7 @@ const ConnectProfile = () => {
                 onSave={handleEditConnection}
             />
         </ScrollView>
+        </GlassBackground>
     )
 }
 

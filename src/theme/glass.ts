@@ -44,8 +44,6 @@ type GlassPalette = {
   pressedWash: string;
   /** Shadow colour for the soft, wide glass shadow. */
   shadow: string;
-  /** Screen backdrop gradient (top → bottom) that glass sits on. */
-  backdrop: readonly [string, string, string];
   /** Dimmed scrim behind sheets and modals. */
   scrim: string;
 };
@@ -81,7 +79,6 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
     activeLens: 'rgba(0, 212, 255, 0.16)',
     pressedWash: 'rgba(255, 255, 255, 0.06)',
     shadow: '#000000',
-    backdrop: ['#0D1117', '#0A0B0E', '#0A0A0B'],
     scrim: 'rgba(0, 0, 0, 0.55)',
   },
   light: {
@@ -113,7 +110,6 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
     activeLens: 'rgba(0, 119, 168, 0.12)',
     pressedWash: 'rgba(0, 0, 0, 0.04)',
     shadow: '#1B2433',
-    backdrop: ['#F4F7FB', '#F7F8FA', '#F1F3F6'],
     scrim: 'rgba(15, 18, 24, 0.35)',
   },
 };
@@ -185,4 +181,36 @@ export function glassLite(
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: palette.hairline,
   };
+}
+
+/** `#RRGGBB` (or `#RGB`) to `rgba()` with the given alpha; other input is returned as is. */
+export function withAlpha(color: string, alpha: number): string {
+  const hex = color.trim().replace('#', '');
+  const full =
+    hex.length === 3
+      ? hex
+          .split('')
+          .map(c => c + c)
+          .join('')
+      : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return color;
+  const n = parseInt(full, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * Wash laid over a screen's own background colour so glass has something
+ * to refract: clear at the top (no seam under the status bar), a faint
+ * accent glow in the middle, the secondary colour near the bottom.
+ */
+export function glassBackdrop(
+  accent: string,
+  secondary: string,
+  isDarkMode: boolean,
+): [string, string, string] {
+  return [
+    withAlpha(accent, 0),
+    withAlpha(accent, isDarkMode ? 0.07 : 0.05),
+    withAlpha(secondary, isDarkMode ? 0.06 : 0.04),
+  ];
 }

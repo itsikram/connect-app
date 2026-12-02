@@ -14,8 +14,12 @@ export {
   GLASS_BLUR_INTENSITY,
   GLASS_PRESS,
   GLASS_RADIUS,
+  glassBackdrop,
   glassLite,
   glassPalette,
   glassShadow,
+  withAlpha,
 } from '../../theme/glass';
 export type { GlassVariant } from '../../theme/glass';
+export { default as useGlassHeaderInset } from './useGlassHeaderInset';
+export { default as BelowGlassHeader } from './BelowGlassHeader';

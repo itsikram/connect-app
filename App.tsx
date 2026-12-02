@@ -1530,6 +1530,9 @@ function AppContentInner({
                           ? { display: 'none', height: 0 }
                           : undefined,
                       headerShown: showFacebookHeader,
+                      // The glass header floats over the content; screens
+                      // pad by useGlassHeaderInset() so nothing hides under it.
+                      headerTransparent: true,
                       header: showFacebookHeader
                         ? () => (
                             <FacebookHeader
@@ -1622,6 +1625,7 @@ function AppContentInner({
                           return {
                             tabBarLabel: 'Menu',
                             headerShown: showHeader,
+                            headerTransparent: true,
                             header: showHeader
                               ? () => (
                                   <FacebookHeader

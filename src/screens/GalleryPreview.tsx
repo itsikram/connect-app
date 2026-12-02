@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, Platform } from 'react
 import { Video, ResizeMode } from '../lib/avCompat';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { deleteMedia, MediaItem } from '../lib/mediaLibrary';
+import { BelowGlassHeader } from '../components/glass';
 
 const GalleryPreview = ({ route, navigation }: any) => {
   const item: MediaItem = route.params.item;
@@ -13,6 +14,7 @@ const GalleryPreview = ({ route, navigation }: any) => {
   };
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: '#000' }}>
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerBtn} onPress={() => navigation.goBack()}>
@@ -37,6 +39,7 @@ const GalleryPreview = ({ route, navigation }: any) => {
         )}
       </View>
     </View>
+    </BelowGlassHeader>
   );
 };
 

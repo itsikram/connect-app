@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, Dimensions, 
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { Video, ResizeMode } from '../lib/avCompat';
 import { deleteMedia, listMedia, MediaItem } from '../lib/mediaLibrary';
+import { BelowGlassHeader } from '../components/glass';
 
 const { width } = Dimensions.get('window');
 const ITEM_SIZE = (width - 8 * 4) / 3;
@@ -65,6 +66,7 @@ const GalleryScreen = ({ navigation }: any) => {
   );
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: '#000' }}>
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerBtn} onPress={() => navigation.goBack()}>
@@ -86,6 +88,7 @@ const GalleryScreen = ({ navigation }: any) => {
         ListEmptyComponent={<Text style={styles.empty}>No media yet</Text>}
       />
     </View>
+    </BelowGlassHeader>
   );
 };
 

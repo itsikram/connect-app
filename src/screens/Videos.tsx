@@ -43,6 +43,7 @@ import { RootState } from '../store';
 import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
+import { useGlassHeaderInset } from '../components/glass';
 
 type Video = {
   _id: string;
@@ -643,6 +644,7 @@ export { VideoItem };
 
 const Videos = () => {
   const t = useWatchTokens();
+  const headerInset = useGlassHeaderInset();
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -771,7 +773,7 @@ const Videos = () => {
 
   if (loading && videos.length === 0) {
     return (
-      <View style={{ flex: 1, backgroundColor: t.pageBg }}>
+      <View style={{ flex: 1, backgroundColor: t.pageBg, paddingTop: headerInset }}>
         <WatchSkeleton />
       </View>
     );
@@ -782,6 +784,8 @@ const Videos = () => {
       style={{
         flex: 1,
         backgroundColor: t.pageBg,
+        // Full-height paged videos stay below the floating glass header.
+        paddingTop: headerInset,
       }}
     >
       <StatusBar barStyle={t.statusBar} />
