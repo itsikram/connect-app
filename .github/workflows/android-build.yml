@@ -48,19 +48,34 @@ jobs:
           ${{ runner.os }}-gradle-
 
     # The runner image already has the Android SDK (ANDROID_HOME) with licenses
-    # accepted; add only the pieces this project pins (android/build.gradle).
+    # accepted. Pre-install the pieces android/build.gradle pins; if a name is
+    # not available here Gradle downloads it during the build, so this step only
+    # warns. Output goes into an annotation (readable without signing in).
     - name: Install Android SDK packages
       run: |
-        SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-        yes | "$SDKMANAGER" --licenses > /dev/null || true
-        "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+        SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1 || true)"
+        echo "ANDROID_HOME=$ANDROID_HOME sdkmanager=$SDKMANAGER"
+        if [ -z "$SDKMANAGER" ]; then
+          echo "::warning title=sdkmanager::not found; ANDROID_HOME=$ANDROID_HOME contains: $(ls "$ANDROID_HOME" "$ANDROID_HOME/cmdline-tools" 2>&1 | tr '\n' ' ')"
+          exit 0
+        fi
+        yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+        if ! "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" > sdk.log 2>&1; then
+          avail="$("$SDKMANAGER" --list 2>/dev/null | grep -oE '(platforms;android-3[6-9][^ ]*|build-tools;3[6-9][^ ]*|ndk;2[7-9][^ ]*)' | sort -u | tr '\n' ' ')"
+          echo "::warning title=sdkmanager::$(tail -c 1500 sdk.log | tr '\n' ' ') AVAILABLE: $avail"
+        fi
 
     - name: Make gradlew executable
       run: chmod +x android/gradlew
 
     - name: Build Debug APK
       working-directory: ./android
-      run: ./gradlew assembleDebug
+      run: |
+        set -o pipefail
+        ./gradlew assembleDebug --no-daemon 2>&1 | tee ../gradle.log || {
+          echo "::error title=assembleDebug::$(grep -E 'What went wrong|FAILURE|error:|> ' ../gradle.log | tail -c 3000 | tr '\n' ' ')"
+          exit 1
+        }
 
     - name: Build Release APK (unsigned)
       working-directory: ./android
