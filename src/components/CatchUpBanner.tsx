@@ -12,6 +12,7 @@ import {
   CatchUpError,
   summarizeUnreadChat,
 } from '../services/chatCatchUpService';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface Props {
   /** Snapshot of the messages that were unread when the chat was opened. */
@@ -100,7 +101,7 @@ const CatchUpBanner: React.FC<Props> = ({
             borderRadius: 18,
             backgroundColor: cardBg,
             borderWidth: 1,
-            borderColor: colors.border.primary,
+            borderColor: glassHairline(colors),
           }}
         >
           <Icon name="auto-awesome" size={16} color={colors.primary} />
@@ -136,9 +137,9 @@ const CatchUpBanner: React.FC<Props> = ({
         marginBottom: 4,
         padding: 12,
         borderRadius: 14,
-        backgroundColor: colors.surface.primary,
+        backgroundColor: glassFill(colors.surface.primary),
         borderWidth: 1,
-        borderColor: colors.border.primary,
+        borderColor: glassHairline(colors),
         zIndex: 3,
       }}
     >

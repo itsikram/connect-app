@@ -19,6 +19,7 @@ import { Audio } from '../../lib/avCompat';
 import { getIncomingCallScreenStatus } from '../../lib/incomingCallScreenPermissions';
 import { useTheme } from '../../contexts/ThemeContext';
 import { SettingsSectionHeader } from './settingsUi';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 /**
  * Settings → Permissions: what Connect may use on this phone, a button to
@@ -127,7 +128,7 @@ const Row = ({ icon, title, purpose, state, busy, hint, actionTitle, onAction }:
         ? colors.status?.error || '#DC2626'
         : colors.text.secondary;
   return (
-    <View style={[styles.row, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }]}>
+    <View style={[styles.row, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}>
       <View style={styles.rowTop}>
         <View style={[styles.iconWrap, { backgroundColor: colors.primary + '1F' }]}>
           <Icon name={icon} size={20} color={colors.primary} />
@@ -285,7 +286,7 @@ const PermissionsSettings = () => {
       ) : null}
 
       <TouchableOpacity
-        style={[styles.allSettings, { borderColor: colors.border.primary }]}
+        style={[styles.allSettings, { borderColor: glassHairline(colors) }]}
         onPress={() => Linking.openSettings()}
         accessibilityRole="button"
       >

@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Card = { id: number; front: string; back: string; createdAt: string };
 type Deck = { id: number; name: string; cards: Card[]; createdAt: string };
@@ -27,7 +28,7 @@ const Flashcards = () => {
   const deck = useMemo(() => decks.find((item) => item.id === selectedId) || null, [decks, selectedId]);
   const card = deck && deck.cards.length > 0 ? deck.cards[Math.min(index, deck.cards.length - 1)] : null;
 
-  const inputStyle = [styles.input, { color: colors.text.primary, backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }];
+  const inputStyle = [styles.input, { color: colors.text.primary, backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }];
 
   const createDeck = () => {
     const name = deckName.trim();
@@ -131,7 +132,7 @@ const Flashcards = () => {
                     key={item.id}
                     onPress={() => selectDeck(item.id)}
                     onLongPress={() => deleteDeck(item.id)}
-                    style={[styles.deck, { borderColor: active ? ACCENT : colors.border.primary, backgroundColor: active ? ACCENT + '22' : colors.surface.secondary }]}
+                    style={[styles.deck, { borderColor: active ? ACCENT : glassHairline(colors), backgroundColor: active ? ACCENT + '22' : glassFill(colors.surface.secondary) }]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     accessibilityHint="Long press to delete"
@@ -162,7 +163,7 @@ const Flashcards = () => {
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => setFlipped((value) => !value)}
-                  style={[styles.card, { backgroundColor: flipped ? ACCENT : colors.surface.secondary, borderColor: flipped ? ACCENT : colors.border.primary }]}
+                  style={[styles.card, { backgroundColor: flipped ? ACCENT : glassFill(colors.surface.secondary), borderColor: flipped ? ACCENT : glassHairline(colors) }]}
                   accessibilityRole="button"
                   accessibilityHint="Tap to flip the card"
                 >
@@ -195,7 +196,7 @@ const Pill = ({ label, onPress, color, filled }: { label: string; onPress: () =>
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={[styles.pill, filled ? { backgroundColor: color, borderColor: color } : { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}
+      style={[styles.pill, filled ? { backgroundColor: color, borderColor: color } : { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}
       accessibilityRole="button"
     >
       <Text style={[styles.pillText, { color: filled ? '#FFFFFF' : color }]}>{label}</Text>

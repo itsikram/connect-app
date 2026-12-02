@@ -4,6 +4,7 @@ import Modal from '../SystemBarsModal';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { AUDIENCE_OPTIONS } from '../../constants/audience';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type EditAudienceModalProps = {
   visible: boolean;
@@ -30,7 +31,7 @@ const EditAudienceModal: React.FC<EditAudienceModalProps> = ({
         <TouchableOpacity
           activeOpacity={1}
           onPress={() => {}}
-          style={[styles.sheet, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }]}
+          style={[styles.sheet, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}
         >
           <View style={styles.handleWrap}>
             <View style={[styles.handle, { backgroundColor: colors.border.primary }]} />
@@ -46,7 +47,7 @@ const EditAudienceModal: React.FC<EditAudienceModalProps> = ({
                 style={[
                   styles.option,
                   {
-                    borderColor: active ? colors.primary : colors.border.primary,
+                    borderColor: active ? colors.primary : glassHairline(colors),
                     backgroundColor: active ? colors.primary + '14' : 'transparent',
                   },
                 ]}
@@ -67,7 +68,7 @@ const EditAudienceModal: React.FC<EditAudienceModalProps> = ({
 
           <View style={styles.actions}>
             <TouchableOpacity
-              style={[styles.button, styles.cancelButton, { borderColor: colors.border.primary }]}
+              style={[styles.button, styles.cancelButton, { borderColor: glassHairline(colors) }]}
               onPress={onClose}
               disabled={saving}
             >

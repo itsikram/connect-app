@@ -17,6 +17,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
+import { glassFill, glassHairline } from '../theme/glass';
 
 type Note = {
   _id: string;
@@ -211,10 +212,10 @@ const Notes = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {!isEditing && (
-          <View style={[styles.header, { borderBottomColor: themeColors.border.primary }]}>
+          <View style={[styles.header, { borderBottomColor: glassHairline(themeColors) }]}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
-            style={[styles.backButton, { backgroundColor: themeColors.surface.secondary }]}
+            style={[styles.backButton, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
@@ -241,10 +242,10 @@ const Notes = () => {
             style={[
               styles.sidebar,
               width < 768 && styles.sidebarNarrow,
-              { borderRightColor: themeColors.border.primary },
+              { borderRightColor: glassHairline(themeColors) },
             ]}
           >
-            <View style={[styles.search, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.primary }]}>
+            <View style={[styles.search, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
               <Icon name="search" size={19} color={themeColors.text.tertiary} />
               <TextInput
                 value={searchQuery}
@@ -285,7 +286,7 @@ const Notes = () => {
           <View style={[styles.editor, isEditing && styles.editorFullScreen, !isEditing && width < 768 && styles.editorNarrow]}>
             {selectedNote ? (
               <>
-                <View style={[styles.toolbar, { borderBottomColor: themeColors.border.primary }]}>
+                <View style={[styles.toolbar, { borderBottomColor: glassHairline(themeColors) }]}>
                   <View style={styles.toolbarMeta}>
                     {isEditing && (
                       <TouchableOpacity
@@ -330,7 +331,7 @@ const Notes = () => {
                         onChangeText={value => handleUpdateNote('title', value)}
                         placeholder="Note title..."
                         placeholderTextColor={themeColors.text.tertiary}
-                        style={[styles.titleInput, { color: themeColors.text.primary, borderBottomColor: themeColors.border.primary }]}
+                        style={[styles.titleInput, { color: themeColors.text.primary, borderBottomColor: glassHairline(themeColors) }]}
                         accessibilityLabel="Note title"
                       />
                       <TextInput

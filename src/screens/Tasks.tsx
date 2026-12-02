@@ -22,6 +22,7 @@ import api from '../lib/api';
 import VoiceTextInput from '../components/VoiceTextInput';
 import { RootState } from '../store';
 import { useSelector } from 'react-redux';
+import { glassFill, glassHairline } from '../theme/glass';
 
 type Task = {
   _id: string;
@@ -235,7 +236,7 @@ const Tasks = () => {
           <View style={styles.header}>
             <TouchableOpacity
               onPress={() => navigation.goBack()}
-              style={[styles.backButton, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.primary }]}
+              style={[styles.backButton, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}
               accessibilityRole="button"
               accessibilityLabel="Go back"
             >
@@ -260,7 +261,7 @@ const Tasks = () => {
               onSubmitEditing={handleAddTask}
               placeholder="Add a new task..."
               placeholderTextColor={themeColors.text.tertiary}
-              style={[styles.input, { color: themeColors.text.primary, backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.primary }]}
+              style={[styles.input, { color: themeColors.text.primary, backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}
               returnKeyType="done"
               accessibilityLabel="New task"
             />
@@ -271,7 +272,7 @@ const Tasks = () => {
           <View style={styles.reminderRow}>
             <TouchableOpacity
               onPress={() => setShowTaskPicker(true)}
-              style={[styles.reminderButton, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.primary }]}
+              style={[styles.reminderButton, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}
               accessibilityRole="button"
               accessibilityLabel="Set task date and time"
             >
@@ -310,7 +311,7 @@ const Tasks = () => {
                   <TouchableOpacity
                     key={item}
                     onPress={() => setFilter(item)}
-                    style={[styles.filterButton, { backgroundColor: filter === item ? themeColors.status.success : themeColors.surface.secondary, borderColor: filter === item ? themeColors.status.success : themeColors.border.primary }]}
+                    style={[styles.filterButton, { backgroundColor: filter === item ? themeColors.status.success : glassFill(themeColors.surface.secondary), borderColor: filter === item ? themeColors.status.success : glassHairline(themeColors) }]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: filter === item }}
                   >
@@ -338,7 +339,7 @@ const Tasks = () => {
             <>
               <View style={styles.taskList}>
                 {filteredTasks.map((task) => (
-                  <View key={task._id} style={[styles.taskItem, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.primary, opacity: task.completed ? 0.6 : 1 }]}>
+                  <View key={task._id} style={[styles.taskItem, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors), opacity: task.completed ? 0.6 : 1 }]}>
                     <Pressable
                       onPress={() => handleToggleTask(task._id)}
                       style={[styles.checkbox, task.completed && { backgroundColor: themeColors.status.success, borderColor: themeColors.status.success }]}
@@ -356,7 +357,7 @@ const Tasks = () => {
                       )}
                       <TouchableOpacity
                         onPress={() => setTaskTimePickerId(task._id)}
-                        style={[styles.taskReminderButton, { borderColor: themeColors.border.primary }]}
+                        style={[styles.taskReminderButton, { borderColor: glassHairline(themeColors) }]}
                         accessibilityRole="button"
                         accessibilityLabel={`Set task time for ${task.text}`}
                       >
@@ -405,7 +406,7 @@ const Tasks = () => {
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
 const Stat = ({ label, value, colors }: { label: string; value: number; colors: ThemeColors }) => (
-  <View style={[styles.stat, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}>
+  <View style={[styles.stat, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
     <Text style={[styles.statText, { color: colors.text.primary }]}>{label}: <Text style={styles.statValue}>{value}</Text></Text>
   </View>
 );

@@ -90,6 +90,7 @@ import { emitStartAudioCall, emitStartVideoCall } from '../lib/callEvents';
 import { navigate as navigateWithQueue } from '../lib/navigationService';
 import { extractYouTubeVideoId, toWatchUrl } from '../lib/ytDownload';
 import { startBackgroundYoutubeDownload } from '../lib/ytDownloadManager';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface Props {
   visible: boolean;
@@ -2944,8 +2945,8 @@ const AIAgentModal: React.FC<Props> = ({
       style={[
         styles.resultCard,
         {
-          backgroundColor: colors.surface.secondary,
-          borderColor: colors.border.primary,
+          backgroundColor: glassFill(colors.surface.secondary),
+          borderColor: glassHairline(colors),
         },
       ]}
     >
@@ -2962,7 +2963,7 @@ const AIAgentModal: React.FC<Props> = ({
               styles.resultRow,
               index > 0 && {
                 borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: colors.border.primary,
+                borderTopColor: glassHairline(colors),
               },
             ]}
           >
@@ -3032,8 +3033,8 @@ const AIAgentModal: React.FC<Props> = ({
                   : [
                       styles.agentBubble,
                       {
-                        backgroundColor: colors.surface.secondary,
-                        borderColor: colors.border.primary,
+                        backgroundColor: glassFill(colors.surface.secondary),
+                        borderColor: glassHairline(colors),
                       },
                     ],
               ]}
@@ -3073,8 +3074,8 @@ const AIAgentModal: React.FC<Props> = ({
                   style={({ pressed }) => [
                     styles.profileChoice,
                     {
-                      backgroundColor: colors.surface.secondary,
-                      borderColor: colors.border.primary,
+                      backgroundColor: glassFill(colors.surface.secondary),
+                      borderColor: glassHairline(colors),
                       opacity: pressed ? 0.7 : 1,
                     },
                   ]}
@@ -3202,8 +3203,8 @@ const AIAgentModal: React.FC<Props> = ({
             style={({ pressed }) => [
               styles.capabilityCard,
               {
-                backgroundColor: colors.surface.secondary,
-                borderColor: colors.border.primary,
+                backgroundColor: glassFill(colors.surface.secondary),
+                borderColor: glassHairline(colors),
                 opacity: pressed ? 0.75 : 1,
                 transform: [{ scale: pressed ? 0.98 : 1 }],
               },
@@ -3486,8 +3487,8 @@ const AIAgentModal: React.FC<Props> = ({
                 style={[
                   styles.header,
                   {
-                    backgroundColor: colors.surface.primary,
-                    borderBottomColor: colors.border.primary,
+                    backgroundColor: glassFill(colors.surface.primary),
+                    borderBottomColor: glassHairline(colors),
                   },
                 ]}
               >
@@ -3580,8 +3581,8 @@ const AIAgentModal: React.FC<Props> = ({
                 style={[
                   styles.toolbar,
                   {
-                    backgroundColor: colors.surface.primary,
-                    borderBottomColor: colors.border.primary,
+                    backgroundColor: glassFill(colors.surface.primary),
+                    borderBottomColor: glassHairline(colors),
                   },
                 ]}
               >
@@ -3590,7 +3591,7 @@ const AIAgentModal: React.FC<Props> = ({
                   disabled={!availableProviders.length}
                   style={[
                     styles.toolbarChip,
-                    { backgroundColor: colors.surface.secondary },
+                    { backgroundColor: glassFill(colors.surface.secondary) },
                   ]}
                   accessibilityLabel="Select AI provider"
                 >
@@ -3613,7 +3614,7 @@ const AIAgentModal: React.FC<Props> = ({
                   style={[
                     styles.toolbarChip,
                     {
-                      backgroundColor: colors.surface.secondary,
+                      backgroundColor: glassFill(colors.surface.secondary),
                       opacity: isFreshChat || loading ? 0.45 : 1,
                     },
                   ]}
@@ -3630,8 +3631,8 @@ const AIAgentModal: React.FC<Props> = ({
                   style={[
                     styles.providerMenu,
                     {
-                      backgroundColor: colors.surface.primary,
-                      borderColor: colors.border.primary,
+                      backgroundColor: glassFill(colors.surface.primary),
+                      borderColor: glassHairline(colors),
                     },
                   ]}
                 >
@@ -3641,7 +3642,7 @@ const AIAgentModal: React.FC<Props> = ({
                       onPress={() => chooseProvider(provider)}
                       style={({ pressed }) => [
                         styles.providerOption,
-                        pressed && { backgroundColor: colors.surface.secondary },
+                        pressed && { backgroundColor: glassFill(colors.surface.secondary) },
                       ]}
                     >
                       <Icon
@@ -3701,8 +3702,8 @@ const AIAgentModal: React.FC<Props> = ({
                   style={[
                     styles.actionTray,
                     {
-                      backgroundColor: colors.surface.primary,
-                      borderTopColor: colors.border.primary,
+                      backgroundColor: glassFill(colors.surface.primary),
+                      borderTopColor: glassHairline(colors),
                     },
                   ]}
                 >
@@ -3744,8 +3745,8 @@ const AIAgentModal: React.FC<Props> = ({
                       style={[
                         styles.actionCard,
                         {
-                          backgroundColor: colors.surface.secondary,
-                          borderColor: colors.border.primary,
+                          backgroundColor: glassFill(colors.surface.secondary),
+                          borderColor: glassHairline(colors),
                         },
                       ]}
                     >
@@ -3794,7 +3795,7 @@ const AIAgentModal: React.FC<Props> = ({
               )}
               {voiceConversation && voiceLanguageMenuOpen && (
                 <View
-                  style={[styles.voiceLanguageBar, { backgroundColor: colors.surface.primary }]}
+                  style={[styles.voiceLanguageBar, { backgroundColor: glassFill(colors.surface.primary) }]}
                 >
                   <Text style={[styles.voiceLanguageLabel, { color: colors.text.secondary }]}>
                     Voice
@@ -3835,8 +3836,8 @@ const AIAgentModal: React.FC<Props> = ({
                   style={[
                     styles.voicePanel,
                     {
-                      backgroundColor: colors.surface.secondary,
-                      borderColor: colors.border.primary,
+                      backgroundColor: glassFill(colors.surface.secondary),
+                      borderColor: glassHairline(colors),
                     },
                   ]}
                 >
@@ -3898,8 +3899,8 @@ const AIAgentModal: React.FC<Props> = ({
                 style={[
                   styles.composer,
                   {
-                    backgroundColor: colors.surface.primary,
-                    borderTopColor: colors.border.primary,
+                    backgroundColor: glassFill(colors.surface.primary),
+                    borderTopColor: glassHairline(colors),
                   },
                 ]}
               >
@@ -3946,8 +3947,8 @@ const AIAgentModal: React.FC<Props> = ({
                     styles.input,
                     {
                       color: colors.text.primary,
-                      backgroundColor: colors.surface.secondary,
-                      borderColor: colors.border.primary,
+                      backgroundColor: glassFill(colors.surface.secondary),
+                      borderColor: glassHairline(colors),
                     },
                   ]}
                   editable={!loading}
@@ -4004,7 +4005,7 @@ const AIAgentModal: React.FC<Props> = ({
               // iOS: Liquid Glass pill over the app (see GlassSurface).
               backgroundColor:
                 Platform.OS === 'ios' ? 'transparent' : colors.surface.primary,
-              borderColor: colors.border.primary,
+              borderColor: glassHairline(colors),
             },
           ]}
         >
@@ -4127,8 +4128,8 @@ const AIAgentModal: React.FC<Props> = ({
               style={[
                 styles.agentMiniLanguageMenu,
                 {
-                  backgroundColor: colors.surface.primary,
-                  borderColor: colors.border.primary,
+                  backgroundColor: glassFill(colors.surface.primary),
+                  borderColor: glassHairline(colors),
                 },
               ]}
             >

@@ -20,6 +20,7 @@ import UserPP from './UserPP';
 import ImageWithSkeleton from './ImageWithSkeleton';
 import CacheManager from '../utils/cacheManager';
 import { RootState } from '../store';
+import { glassFill } from '../theme/glass';
 
 const STORY_WIDTH = 116;
 const STORY_HEIGHT = 176;
@@ -224,7 +225,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
                   colors={gradientColors as [string, string, ...string[]]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={[styles.storyCard, { backgroundColor: themeColors.surface.secondary }]}
+                  style={[styles.storyCard, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
                 >
                   <View style={styles.profilePicContainer}>
                     <UserPP
@@ -253,7 +254,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
           style={[
             styles.arrow,
             styles.arrowLeft,
-            { backgroundColor: themeColors.surface.secondary, opacity: canScrollLeft ? 1 : 0.45 },
+            { backgroundColor: glassFill(themeColors.surface.secondary), opacity: canScrollLeft ? 1 : 0.45 },
           ]}
           onPress={scrollLeft}
           activeOpacity={0.8}
@@ -265,7 +266,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
           style={[
             styles.arrow,
             styles.arrowRight,
-            { backgroundColor: themeColors.surface.secondary, opacity: canScrollRight ? 1 : 0.45 },
+            { backgroundColor: glassFill(themeColors.surface.secondary), opacity: canScrollRight ? 1 : 0.45 },
           ]}
           onPress={scrollRight}
           activeOpacity={0.8}

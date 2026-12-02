@@ -4,6 +4,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import type { CrisisInfo, Helpline, RecoveryLang, SupportContact } from '../../services/recoveryApi';
 import { Button, Card, FitnessPage, Icon, IconName, Ring } from '../fitness/ui';
 import { STRINGS, fill, makeFormatters, toLocalDigits } from './i18n';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 export {
   BarChart,
@@ -132,7 +133,7 @@ export const Banner = ({ icon, text, tone = 'neutral' }: { icon: IconName; text:
   const { colors } = useTheme();
   const color = tone === 'good' ? colors.status.success : tone === 'warn' ? colors.status.warning : colors.text.secondary;
   return (
-    <View style={[styles.banner, { backgroundColor: colors.surface.secondary }]}>
+    <View style={[styles.banner, { backgroundColor: glassFill(colors.surface.secondary) }]}>
       <Icon name={icon} size={18} color={color} />
       <Text style={[styles.bannerText, { color: colors.text.primary }]}>{text}</Text>
     </View>
@@ -147,7 +148,7 @@ export const CrisisCard = ({ crisis, contacts = [], lang, onMoreHelp }: { crisis
   const s = STRINGS[lang].crisis;
   const lines = (crisis.helplines || []).filter((line: Helpline) => line.phone && line.phone !== '999');
   return (
-    <View accessibilityRole="alert" style={[styles.crisis, { backgroundColor: colors.surface.primary }]}>
+    <View accessibilityRole="alert" style={[styles.crisis, { backgroundColor: glassFill(colors.surface.primary) }]}>
       <View style={styles.crisisHead}>
         <Icon name="hand-heart" size={22} color={REC.sos} />
         <Text style={[styles.crisisTitle, { color: colors.text.primary }]}>{s.title}</Text>
@@ -158,7 +159,7 @@ export const CrisisCard = ({ crisis, contacts = [], lang, onMoreHelp }: { crisis
         <Text style={styles.call999Text}>{s.call999}</Text>
       </Pressable>
       {lines.map((line) => (
-        <Pressable key={line.key} accessibilityRole="button" onPress={() => callPhone(line.phone, lang)} style={({ pressed }) => [styles.crisisLine, { borderColor: colors.border.primary, opacity: pressed ? 0.8 : 1 }]}>
+        <Pressable key={line.key} accessibilityRole="button" onPress={() => callPhone(line.phone, lang)} style={({ pressed }) => [styles.crisisLine, { borderColor: glassHairline(colors), opacity: pressed ? 0.8 : 1 }]}>
           <Icon name="phone-outline" size={18} color={colors.primary} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.crisisLineName, { color: colors.text.primary }]}>{fill(s.call, { name: line.name })}</Text>
@@ -170,7 +171,7 @@ export const CrisisCard = ({ crisis, contacts = [], lang, onMoreHelp }: { crisis
         .filter((contact) => contact.phone)
         .slice(0, 2)
         .map((contact) => (
-          <Pressable key={`${contact.name}-${contact.phone}`} accessibilityRole="button" onPress={() => callPhone(contact.phone, lang)} style={({ pressed }) => [styles.crisisLine, { borderColor: colors.border.primary, opacity: pressed ? 0.8 : 1 }]}>
+          <Pressable key={`${contact.name}-${contact.phone}`} accessibilityRole="button" onPress={() => callPhone(contact.phone, lang)} style={({ pressed }) => [styles.crisisLine, { borderColor: glassHairline(colors), opacity: pressed ? 0.8 : 1 }]}>
             <Icon name="account-heart-outline" size={18} color={colors.primary} />
             <Text style={[styles.crisisLineName, { color: colors.text.primary, flex: 1 }]}>{fill(s.call, { name: contact.name || contact.phone })}</Text>
           </Pressable>
@@ -286,7 +287,7 @@ export const BreathingCircle = ({ lang, autoStart = false, onRound }: { lang: Re
               stop();
               setPattern(key);
             }}
-            style={[styles.patternChip, { borderColor: pattern === key ? colors.primary : colors.border.primary, backgroundColor: pattern === key ? colors.primary : 'transparent' }]}
+            style={[styles.patternChip, { borderColor: pattern === key ? colors.primary : glassHairline(colors), backgroundColor: pattern === key ? colors.primary : 'transparent' }]}
           >
             <Text style={{ color: pattern === key ? colors.onPrimary : colors.text.primary, fontWeight: '700', fontSize: 13 }}>{key === 'box' ? s.boxPattern : s.relaxPattern}</Text>
           </Pressable>
@@ -404,7 +405,7 @@ export const NumberScale = ({
               accessibilityState={{ selected }}
               accessibilityLabel={String(item)}
               onPress={() => onChange(item)}
-              style={[styles.scaleItem, { borderColor: selected ? tint : colors.border.primary, backgroundColor: selected ? tint : colors.surface.secondary }]}
+              style={[styles.scaleItem, { borderColor: selected ? tint : glassHairline(colors), backgroundColor: selected ? tint : glassFill(colors.surface.secondary) }]}
             >
               <Text style={{ color: selected ? '#ffffff' : colors.text.primary, fontWeight: '800', fontSize: 15 }}>{toLocalDigits(String(item), lang)}</Text>
             </Pressable>
@@ -436,7 +437,7 @@ export const MoodScale = ({ value, onChange, labels }: { value: number | null; o
             accessibilityState={{ selected }}
             accessibilityLabel={labels[index]}
             onPress={() => onChange(index + 1)}
-            style={[styles.moodItem, { borderColor: selected ? colors.primary : colors.border.primary, backgroundColor: selected ? colors.surface.secondary : 'transparent' }]}
+            style={[styles.moodItem, { borderColor: selected ? colors.primary : glassHairline(colors), backgroundColor: selected ? glassFill(colors.surface.secondary) : 'transparent' }]}
           >
             <Text style={{ fontSize: 26 }}>{face}</Text>
             <Text numberOfLines={1} style={{ color: selected ? colors.text.primary : colors.text.tertiary, fontSize: 11, fontWeight: selected ? '700' : '500' }}>{labels[index]}</Text>
@@ -462,7 +463,7 @@ export const MultiChips = ({ options, values, onToggle }: { options: Array<{ key
             onPress={() => onToggle(option.key)}
             style={({ pressed }) => [
               styles.chip,
-              { backgroundColor: selected ? colors.primary : colors.surface.secondary, borderColor: selected ? colors.primary : colors.border.primary, opacity: pressed ? 0.8 : 1 },
+              { backgroundColor: selected ? colors.primary : glassFill(colors.surface.secondary), borderColor: selected ? colors.primary : glassHairline(colors), opacity: pressed ? 0.8 : 1 },
             ]}
           >
             {selected ? <Icon name="check" size={14} color={colors.onPrimary} /> : null}

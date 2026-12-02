@@ -24,6 +24,7 @@ import { setProfile } from '../reducers/profileReducer'
 import RelationshipPickerModal from '../components/RelationshipPickerModal'
 import EditConnectionModal from '../components/EditConnectionModal'
 import { GlassBackground, useGlassHeaderInset } from '../components/glass'
+import { glassFill, glassHairline } from '../theme/glass'
 
 function formatMonthYear(dateInput: any): string {
     try {
@@ -82,8 +83,8 @@ const ProfileVideoCard = ({
         <View style={[
             styles.profileVideoCard,
             {
-                backgroundColor: themeColors.surface.secondary,
-                borderColor: themeColors.border.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
+                borderColor: glassHairline(themeColors),
             },
         ]}>
             <TouchableOpacity activeOpacity={0.9} onPress={onOpen} style={styles.profileVideoPreview}>
@@ -277,7 +278,7 @@ const ConnectProfile = () => {
         <View style={{ gap: 10 }}>
             {postsLoading && <PostSkeleton count={2} />}
             {!postsLoading && posts.length === 0 && (
-                <View style={[styles.placeholderCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}>
+                <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
                     <Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No posts yet.</Text>
                 </View>
             )}
@@ -542,7 +543,7 @@ const ConnectProfile = () => {
             label: 'About',
             render: () => (
                 <>
-                    <View style={[styles.detailsCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary, marginBottom: 10 }]}>
+                    <View style={[styles.detailsCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors), marginBottom: 10 }]}>
 
                     {connectData?.bio && (
                         <View style={styles.detailsItem}>
@@ -625,7 +626,7 @@ const ConnectProfile = () => {
                         <ProfileConnectsSkeleton count={4} />
                     )}
                     {!connectsLoading && connects.length === 0 && (
-                        <View style={[styles.placeholderCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No connects found.</Text></View>
+                        <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No connects found.</Text></View>
                     )}
                     {!connectsLoading && connects.length > 0 && (
                         <View style={styles.connectsGrid}>
@@ -635,7 +636,7 @@ const ConnectProfile = () => {
                                 return (
                                     <TouchableOpacity 
                                         key={f._id || userName} 
-                                        style={[styles.connectItem, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}
+                                        style={[styles.connectItem, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}
                                         onPress={() => {
                                             (navigation as any).navigate('ConnectProfile', {
                                                 connectId: String(f._id),
@@ -643,7 +644,7 @@ const ConnectProfile = () => {
                                             });
                                         }}
                                     >
-                                        <View style={[styles.connectAvatarWrap, { backgroundColor: themeColors.surface.secondary }]}>
+                                        <View style={[styles.connectAvatarWrap, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
                                             {pp ? (
                                                 <ProfileImage uri={pp} pixelSize={120} style={styles.connectAvatar} />
                                             ) : (
@@ -669,12 +670,12 @@ const ConnectProfile = () => {
                     {imagesLoading ? (
                         <ProfileMediaSkeleton count={2} />
                     ) : images.length === 0 ? (
-                        <View style={[styles.placeholderCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No images found.</Text></View>
+                        <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No images found.</Text></View>
                     ) : (
                         <View>
                             {images.map((uri, idx) => (
                                 <TouchableOpacity key={uri + idx} onPress={() => { setImageViewerIndex(idx); setImageViewerOpen(true); }}>
-                                    <View style={[styles.mediaCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}>
+                                    <View style={[styles.mediaCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
                                         <Image source={{ uri }} style={styles.mediaImage} />
                                     </View>
                                 </TouchableOpacity>
@@ -712,7 +713,7 @@ const ConnectProfile = () => {
                         <ProfileMediaSkeleton count={2} />
                     )}
                     {!videosLoading && videos.length === 0 && (
-                        <View style={[styles.placeholderCard, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No videos found.</Text></View>
+                        <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No videos found.</Text></View>
                     )}
                     {!videosLoading && videos.length > 0 && (
                         <View>
@@ -757,7 +758,7 @@ const ConnectProfile = () => {
             }
         >
 
-            <View style={[styles.header, { backgroundColor: 'transparent', borderBottomColor: themeColors.border.secondary }]}>
+            <View style={[styles.header, { backgroundColor: 'transparent', borderBottomColor: glassHairline(themeColors) }]}>
                 <TouchableOpacity
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
@@ -770,7 +771,7 @@ const ConnectProfile = () => {
             
 
             
-            <View style={[styles.profileHeader, { backgroundColor: themeColors.surface.header }]}>
+            <View style={[styles.profileHeader, { backgroundColor: glassFill(themeColors.surface.header) }]}>
                 <View style={[styles.coverContainer, { backgroundColor: themeColors.gray[200] }]}>
                     {connectData?.coverPic ? (
                         <ImageWithSkeleton source={{ uri: connectData.coverPic }} style={[styles.cover, { height: coverHeight }]} />
@@ -779,11 +780,11 @@ const ConnectProfile = () => {
                     )}
                 </View>
 
-                <View style={[styles.profileInfoContainer, { marginTop: infoOverlap, borderBottomColor: themeColors.border.secondary }]} pointerEvents="box-none">
+                <View style={[styles.profileInfoContainer, { marginTop: infoOverlap, borderBottomColor: glassHairline(themeColors) }]} pointerEvents="box-none">
                     <View style={[styles.profilePicSection, { height: avatarSize, width: avatarSize }]}>
                         <View style={[
                             styles.avatarWrapper,
-                            { height: avatarSize, width: avatarSize, borderRadius: avatarSize / 2, borderColor: themeColors.gray[400], backgroundColor: themeColors.surface.secondary },
+                            { height: avatarSize, width: avatarSize, borderRadius: avatarSize / 2, borderColor: themeColors.gray[400], backgroundColor: glassFill(themeColors.surface.secondary) },
                             connectData?.hasStory ? styles.avatarWithStory : undefined
                         ]}>
                             {connectData?.profilePic ? (
@@ -822,7 +823,7 @@ const ConnectProfile = () => {
                         </View>
 
 
-                        <View style={[styles.bioSection, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}>
+                        <View style={[styles.bioSection, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
                             {connectData?.bio ? (
                                 <>
                                     <Text style={[styles.bioText, { color: themeColors.text.primary }]} numberOfLines={showFullBio ? undefined : 3}>
@@ -830,7 +831,7 @@ const ConnectProfile = () => {
                                     </Text>
                                     {connectData.bio.length > 100 && (
                                         <TouchableOpacity 
-                                            style={[styles.bioToggleButton, { backgroundColor: themeColors.surface.secondary, borderColor: themeColors.border.secondary }]}
+                                            style={[styles.bioToggleButton, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}
                                             onPress={() => setShowFullBio(!showFullBio)}
                                         >
                                             <Text style={[styles.bioToggleText, { color: themeColors.text.secondary }]}>
@@ -848,7 +849,7 @@ const ConnectProfile = () => {
 
                         <View style={styles.profileButtons}>
                             {getConnectButton()}
-                            <Pressable style={[styles.button, styles.secondaryButton, { backgroundColor: themeColors.surface.secondary }]} onPress={() => {
+                            <Pressable style={[styles.button, styles.secondaryButton, { backgroundColor: glassFill(themeColors.surface.secondary) }]} onPress={() => {
                                 setMessageLoading(true);
                                 hideTabBarForChat(navigation as any);
                                 (navigation as any).navigate('Message', { 
@@ -866,11 +867,11 @@ const ConnectProfile = () => {
                 <View style={styles.tabRow}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabNavigator}>
                         {tabs.map(({ key, label, count }) => (
-                            <Pressable key={key} onPress={() => setActiveTab(key)} style={[styles.tabItem, activeTab === key && [styles.activeTabItem, { backgroundColor: themeColors.surface.secondary }]]}>
+                            <Pressable key={key} onPress={() => setActiveTab(key)} style={[styles.tabItem, activeTab === key && [styles.activeTabItem, { backgroundColor: glassFill(themeColors.surface.secondary) }]]}>
                                 <View style={styles.tabLabelRow}>
                                     <Text style={[styles.tabText, { color: themeColors.text.primary }, activeTab === key && styles.activeTabText]}>{label}</Text>
                                     {typeof count === 'number' && count > 0 && (
-                                        <View style={[styles.countBadge, { backgroundColor: themeColors.surface.secondary }]}>
+                                        <View style={[styles.countBadge, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
                                             <Text style={[styles.countBadgeText, { color: themeColors.text.secondary }]}>{count}</Text>
                                         </View>
                                     )}
@@ -888,7 +889,7 @@ const ConnectProfile = () => {
                     </ScrollView>
                     {isConnect && (
                         <Pressable
-                            style={[styles.optionsMenu, { backgroundColor: themeColors.surface.secondary }]}
+                            style={[styles.optionsMenu, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
                             onPress={() => setEditConnectionOpen(true)}
                             accessibilityRole="button"
                             accessibilityLabel="Edit connection"

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { GLASS_RADIUS, glassPalette, glassShadow } from '../../theme/glass';
+import { GLASS_RADIUS, glassElevation, glassPalette, glassShadow } from '../../theme/glass';
 import GlassSurface from './GlassSurface';
 import { useSheetSpring } from './motion';
 
@@ -41,7 +41,7 @@ export default function GlassSheet({
         variant="sheet"
         bordered
         highlight
-        style={[radius, styles.surface, contentStyle]}
+        style={[radius, styles.surface, glassElevation('high'), contentStyle]}
       >
         {showGrabber ? (
           <View

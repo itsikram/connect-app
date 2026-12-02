@@ -34,6 +34,7 @@ import {
 import { useFeedTokens } from '../theme/feedTokens';
 import { GlassBackground, useGlassHeaderInset } from '../components/glass';
 import { POST_UPDATED_EVENT, mergeUpdatedPost } from '../utils/postEvents';
+import { glassHairline } from '../theme/glass';
 
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
@@ -276,7 +277,7 @@ const Home = () => {
 
   const backgroundColor = themeColors.background.primary;
   const textColor = themeColors.text.primary;
-  const borderColor = themeColors.border.primary;
+  const borderColor = glassHairline(themeColors);
   const mutedText = themeColors.text.secondary;
 
   const listHeaderComponent = useMemo(

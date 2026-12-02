@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../VoiceTextInput';
+import { GLASS_RADIUS, glassHairline, glassPalette } from '../../theme/glass';
 
 export const SettingsScrollContext =
   createContext<React.RefObject<ScrollViewInstance | null> | null>(null);
@@ -89,7 +90,8 @@ export const SettingsInput = ({
   keyboardType?: 'default' | 'email-address' | 'numeric' | 'phone-pad';
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   const inputRef = useRef<React.ElementRef<typeof VoiceTextInput>>(null);
   const settingsScrollRef = useContext(SettingsScrollContext);
   const insets = useSafeAreaInsets();
@@ -129,8 +131,8 @@ export const SettingsInput = ({
       style={[
         styles.inputRow,
         {
-          backgroundColor: colors.surface.secondary,
-          borderColor: colors.border.primary,
+          backgroundColor: glass.fallback.input,
+          borderColor: glass.hairline,
           opacity: editable ? 1 : 0.7,
         },
       ]}
@@ -176,7 +178,8 @@ export const SettingsPicker = ({
   options: Array<{ label: string; value: string }>;
   variant?: 'dropdown' | 'list';
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   const [open, setOpen] = useState(variant === 'list');
   const selected = options.find(option => option.value === value);
 
@@ -192,7 +195,7 @@ export const SettingsPicker = ({
               backgroundColor: isSelected
                 ? colors.primary + '1F'
                 : 'transparent',
-              borderColor: isSelected ? colors.primary : colors.border.primary,
+              borderColor: isSelected ? colors.primary : glassHairline(colors),
             },
           ]}
           onPress={() => {
@@ -221,8 +224,8 @@ export const SettingsPicker = ({
       style={[
         styles.pickerWrap,
         {
-          backgroundColor: colors.surface.secondary,
-          borderColor: colors.border.primary,
+          backgroundColor: glass.fallback.input,
+          borderColor: glass.hairline,
         },
       ]}
     >
@@ -257,14 +260,15 @@ export const SettingsSwitchRow = ({
   onValueChange: (value: boolean) => void;
   disabled?: boolean;
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   return (
     <View
       style={[
         styles.switchRow,
         {
-          backgroundColor: colors.surface.secondary,
-          borderColor: colors.border.primary,
+          backgroundColor: glass.fallback.input,
+          borderColor: glass.hairline,
           opacity: disabled ? 0.6 : 1,
         },
       ]}
@@ -378,14 +382,15 @@ export const SettingsSecondaryButton = ({
   onPress: () => void;
   disabled?: boolean;
 }) => {
-  const { colors } = useTheme();
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   return (
     <TouchableOpacity
       style={[
         styles.secondaryButton,
         {
-          backgroundColor: colors.surface.secondary,
-          borderColor: colors.border.primary,
+          backgroundColor: glass.fallback.input,
+          borderColor: glass.hairline,
           opacity: disabled ? 0.6 : 1,
         },
       ]}
@@ -430,7 +435,7 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     borderWidth: 1,
     minHeight: 44,
     paddingHorizontal: 12,
@@ -449,7 +454,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   pickerWrap: {
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -474,7 +479,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     marginBottom: 8,
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -492,7 +497,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     borderWidth: 1,
     marginBottom: 10,
   },
@@ -506,7 +511,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     paddingHorizontal: 18,
     paddingVertical: 12,
     alignItems: 'center',
@@ -516,7 +521,7 @@ const styles = StyleSheet.create({
   },
   dangerButton: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     paddingHorizontal: 18,
     paddingVertical: 12,
     alignItems: 'center',
@@ -526,7 +531,7 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     minHeight: 42,
-    borderRadius: 12,
+    borderRadius: GLASS_RADIUS.input,
     paddingHorizontal: 16,
     paddingVertical: 10,
     alignItems: 'center',

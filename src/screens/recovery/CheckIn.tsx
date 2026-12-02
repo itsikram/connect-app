@@ -27,6 +27,7 @@ import {
   errorMessage,
   toggleIn,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 type Result = { checkin: Checkin; crisis: CrisisInfo | null; lapsesCreated: SubstanceKey[]; pointsEarned: number; newBadges: Badge[] };
@@ -122,7 +123,7 @@ export const RecoveryCheckIn = ({ navigation }: Props) => {
           </View>
           {checkin.reflection ? <Text style={[styles.reflection, { color: colors.text.primary }]}>{checkin.reflection}</Text> : null}
           {checkin.microGoal ? (
-            <View style={[styles.goal, { backgroundColor: colors.surface.secondary }]}>
+            <View style={[styles.goal, { backgroundColor: glassFill(colors.surface.secondary) }]}>
               <Icon name="flag-checkered" size={18} color={colors.primary} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.goalLabel, { color: colors.text.secondary }]}>{s.checkin.tomorrow}</Text>
@@ -209,7 +210,7 @@ export const RecoveryCheckIn = ({ navigation }: Props) => {
           </InfoCard>
         ) : null}
         <Question title={s.checkin.noteQ}>
-          <View style={[styles.noteBox, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary }]}>
+          <View style={[styles.noteBox, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
             <VoiceTextInput value={note} onChangeText={setNote} multiline maxLength={1000} placeholderTextColor={colors.text.tertiary} style={[styles.noteInput, { color: colors.text.primary }]} />
           </View>
         </Question>

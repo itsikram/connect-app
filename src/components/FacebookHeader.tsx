@@ -15,7 +15,7 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
-import { GLASS } from '../theme/glass';
+import { GLASS, glassFill, glassHairline } from '../theme/glass';
 import Logo from './Logo';
 import { useNavigation } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -101,7 +101,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     return () => subscription.remove();
   }, []);
 
-  const backgroundColor = themeColors.surface.primary;
+  const backgroundColor = glassFill(themeColors.surface.primary);
   const iconColor = themeColors.text.primary;
   const textColor = themeColors.text.primary;
 
@@ -650,7 +650,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             accessibilityLabel="Open AI Agent"
             style={[
               styles.actionButton,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
           >
             <Icon name="psychology" size={22} color={iconColor} />
@@ -659,7 +659,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             onPress={handleNotificationsPress}
             style={[
               styles.actionButton,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
           >
             <View style={styles.notificationButtonContainer}>
@@ -681,7 +681,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
               )}
             </View>
           </TouchableOpacity>
-          {/* <TouchableOpacity onPress={handleSettingsPress} style={[styles.actionButton, { backgroundColor: themeColors.surface.secondary }]}>
+          {/* <TouchableOpacity onPress={handleSettingsPress} style={[styles.actionButton, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
             <Icon name="settings" size={20} color={iconColor} />
           </TouchableOpacity> */}
         </View>
@@ -694,7 +694,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
               backgroundColor: IS_IOS
                 ? 'transparent'
                 : themeColors.surface.elevated,
-              borderColor: themeColors.border.primary,
+              borderColor: glassHairline(themeColors),
               top: 60 + topInset,
               transform: [
                 {
@@ -724,7 +724,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
           <View
             style={[
               styles.notificationHeader,
-              { borderBottomColor: themeColors.border.primary },
+              { borderBottomColor: glassHairline(themeColors) },
             ]}
           >
             <Text
@@ -821,7 +821,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
                         style={[
                           styles.ludoInviteButton,
                           styles.ludoInviteRejectButton,
-                          { borderColor: themeColors.border.primary },
+                          { borderColor: glassHairline(themeColors) },
                         ]}
                         accessibilityRole="button"
                         accessibilityLabel="Reject Ludo invitation"

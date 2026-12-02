@@ -6,6 +6,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type CalendarEvent = { id: number; title: string; time: string; date: string; createdAt: string };
 
@@ -65,7 +66,7 @@ const CalendarScreen = () => {
     setTime('');
   };
 
-  const inputStyle = [styles.input, { color: colors.text.primary, backgroundColor: colors.background.primary, borderColor: colors.border.primary }];
+  const inputStyle = [styles.input, { color: colors.text.primary, backgroundColor: colors.background.primary, borderColor: glassHairline(colors) }];
 
   return (
     <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
@@ -81,7 +82,7 @@ const CalendarScreen = () => {
             <NavButton label="Next →" onPress={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} />
           </View>
 
-          <View style={[styles.grid, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}>
+          <View style={[styles.grid, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}>
             {DAYS.map((day) => (
               <Text key={day} style={[styles.dayHeader, { color: colors.text.secondary }]}>{day}</Text>
             ))}
@@ -115,7 +116,7 @@ const CalendarScreen = () => {
             })}
           </View>
 
-          <View style={[styles.panel, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}>
+          <View style={[styles.panel, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}>
             <Text style={[styles.panelTitle, { color: colors.text.primary }]}>
               {focusIsToday ? "Today's Events" : focusDate.toLocaleDateString()} ({focusEvents.length})
             </Text>
@@ -136,7 +137,7 @@ const CalendarScreen = () => {
                 <View style={styles.formRow}>
                   <TouchableOpacity
                     onPress={() => setShowTimePicker(true)}
-                    style={[styles.timeButton, { borderColor: colors.border.primary }]}
+                    style={[styles.timeButton, { borderColor: glassHairline(colors) }]}
                     accessibilityRole="button"
                   >
                     <Text style={{ color: colors.text.primary }}>{time ? `Time: ${time}` : 'Time (optional)'}</Text>
@@ -167,7 +168,7 @@ const CalendarScreen = () => {
                       setSelected(null);
                       setShowTimePicker(false);
                     }}
-                    style={[styles.secondary, { borderColor: colors.border.primary }]}
+                    style={[styles.secondary, { borderColor: glassHairline(colors) }]}
                     accessibilityRole="button"
                   >
                     <Text style={{ color: colors.text.primary, fontWeight: '600' }}>Cancel</Text>
@@ -182,7 +183,7 @@ const CalendarScreen = () => {
               </Text>
             ) : (
               focusEvents.map((event) => (
-                <View key={event.id} style={[styles.event, { borderColor: colors.border.primary, backgroundColor: colors.background.primary }]}>
+                <View key={event.id} style={[styles.event, { borderColor: glassHairline(colors), backgroundColor: colors.background.primary }]}>
                   <View style={styles.flex}>
                     <Text style={[styles.eventTitle, { color: colors.text.primary }]}>{event.title}</Text>
                     {!!event.time && <Text style={[styles.muted, { color: colors.text.secondary }]}>{event.time}</Text>}
@@ -210,7 +211,7 @@ const NavButton = ({ label, onPress }: { label: string; onPress: () => void }) =
   return (
     <TouchableOpacity
       onPress={onPress}
-      style={[styles.secondary, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}
+      style={[styles.secondary, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}
       accessibilityRole="button"
     >
       <Text style={{ color: colors.text.primary, fontWeight: '600' }}>{label}</Text>

@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { glassShadow } from '../../theme/glass';
+import { glassElevation, glassShadow } from '../../theme/glass';
 import GlassSurface from './GlassSurface';
 import { usePressScale } from './motion';
 
@@ -56,7 +56,7 @@ export default function GlassFAB({
           highlight
           tintColor={tinted ? colors.primary : undefined}
           fallbackColor={tinted ? colors.primary : undefined}
-          style={[styles.center, round]}
+          style={[styles.center, round, glassElevation('high')]}
         >
           {children}
         </GlassSurface>

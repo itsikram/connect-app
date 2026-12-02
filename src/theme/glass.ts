@@ -153,7 +153,8 @@ export const glassPalette = (isDarkMode: boolean): GlassPalette =>
 
 /**
  * Soft, wide glass shadow. iOS uses a real shadow; Android uses a low
- * elevation (large elevations draw a hard, dark edge on translucent fills).
+ * elevation (large elevations draw a hard, dark edge), which only shows on
+ * a view that has a background colour (see glassElevation).
  */
 export function glassShadow(
   isDarkMode: boolean,
@@ -171,6 +172,15 @@ export function glassShadow(
   };
 }
 
+/**
+ * Android elevation for a glass surface. Android only draws elevation on a
+ * view with a background, so put this on the surface itself, while the iOS
+ * shadow (glassShadow) goes on an unclipped wrapper around blurred glass.
+ */
+export function glassElevation(level: 'low' | 'high' = 'low'): ViewStyle {
+  return Platform.OS === 'android' ? { elevation: level === 'high' ? 6 : 2 } : {};
+}
+
 /** Tinted, no-blur look for repeated rows (feed posts, list items). */
 export function glassLite(
   isDarkMode: boolean,
@@ -186,7 +196,19 @@ export function glassLite(
 }
 
 /** `#RRGGBB` (or `#RGB`) to `rgba()` with the given alpha; other input is returned as is. */
+const alphaCache = new Map<string, string>();
+
 export function withAlpha(color: string, alpha: number): string {
+  if (typeof color !== 'string') return color;
+  const key = `${color}|${alpha}`;
+  const cached = alphaCache.get(key);
+  if (cached) return cached;
+  const result = toRgba(color, alpha);
+  if (alphaCache.size < 512) alphaCache.set(key, result);
+  return result;
+}
+
+function toRgba(color: string, alpha: number): string {
   const hex = color.trim().replace('#', '');
   const full =
     hex.length === 3
@@ -215,4 +237,18 @@ export function glassBackdrop(
     withAlpha(accent, isDarkMode ? 0.07 : 0.05),
     withAlpha(secondary, isDarkMode ? 0.06 : 0.04),
   ];
+}
+
+/**
+ * A theme surface colour as glass: slightly see-through on iOS (over the
+ * screen's backdrop wash), unchanged on Android and web, where nothing is
+ * blurred behind it. Keeps every theme's own surface colours.
+ */
+export function glassFill(color: string, alpha: number = 0.9): string {
+  return Platform.OS === 'ios' ? withAlpha(color, alpha) : color;
+}
+
+/** Glass hairline derived from a theme's text colour (any theme). */
+export function glassHairline(themeColors: { text: { primary: string } }): string {
+  return withAlpha(themeColors.text.primary, 0.1);
 }

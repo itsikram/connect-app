@@ -18,6 +18,7 @@ import {
   SettingsPrimaryButton,
   SettingsSecondaryButton,
 } from './settingsUi';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 const resolveProfileId = (user: any, currentProfile?: any) => {
   if (typeof currentProfile?._id === 'string' && currentProfile._id) return currentProfile._id;
@@ -220,10 +221,10 @@ const ProfileSettings = () => {
         />
       </SettingsField>
 
-      <View style={[styles.groupCard, { borderColor: themeColors.border.primary, backgroundColor: themeColors.surface.secondary }]}>
+      <View style={[styles.groupCard, { borderColor: glassHairline(themeColors), backgroundColor: glassFill(themeColors.surface.secondary) }]}>
         <Text style={[styles.groupTitle, { color: themeColors.text.primary }]}>Your Schools</Text>
         {profileData.schools.map((school, index) => (
-          <View key={`school-${index}`} style={[styles.groupRow, { borderColor: themeColors.border.primary }]}>
+          <View key={`school-${index}`} style={[styles.groupRow, { borderColor: glassHairline(themeColors) }]}>
             <SettingsField label="Degree">
               <SettingsInput
                 value={school.degree || ''}
@@ -248,10 +249,10 @@ const ProfileSettings = () => {
         />
       </View>
 
-      <View style={[styles.groupCard, { borderColor: themeColors.border.primary, backgroundColor: themeColors.surface.secondary }]}>
+      <View style={[styles.groupCard, { borderColor: glassHairline(themeColors), backgroundColor: glassFill(themeColors.surface.secondary) }]}>
         <Text style={[styles.groupTitle, { color: themeColors.text.primary }]}>Your Workplaces</Text>
         {profileData.workPlaces.map((workplace, index) => (
-          <View key={`work-${index}`} style={[styles.groupRow, { borderColor: themeColors.border.primary }]}>
+          <View key={`work-${index}`} style={[styles.groupRow, { borderColor: glassHairline(themeColors) }]}>
             <SettingsField label="Designation">
               <SettingsInput
                 value={workplace.designation || ''}

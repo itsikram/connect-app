@@ -5,6 +5,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '../contexts/ThemeContext';
 import { compatibleImagePickerOptions } from '../utils/imageUpload';
+import { glassFill } from '../theme/glass';
 
 interface ImageCropModalProps {
   visible: boolean;
@@ -87,7 +88,7 @@ const ImageCropModal: React.FC<ImageCropModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={[styles.modal, { backgroundColor: themeColors.surface.secondary }]}>
+        <View style={[styles.modal, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: themeColors.text.primary }]}>
               Select {type === 'profile' ? 'Profile' : 'Cover'} Picture
@@ -99,7 +100,7 @@ const ImageCropModal: React.FC<ImageCropModalProps> = ({
 
           <View style={styles.options}>
             <TouchableOpacity
-              style={[styles.option, { backgroundColor: themeColors.surface.primary }]}
+              style={[styles.option, { backgroundColor: glassFill(themeColors.surface.primary) }]}
               onPress={handleCameraPress}
             >
               <View style={[styles.optionIcon, { backgroundColor: themeColors.primary }]}>
@@ -111,7 +112,7 @@ const ImageCropModal: React.FC<ImageCropModalProps> = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.option, { backgroundColor: themeColors.surface.primary }]}
+              style={[styles.option, { backgroundColor: glassFill(themeColors.surface.primary) }]}
               onPress={handleGalleryPress}
             >
               <View style={[styles.optionIcon, { backgroundColor: themeColors.primary }]}>

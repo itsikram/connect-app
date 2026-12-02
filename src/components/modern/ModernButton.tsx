@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../../theme/glass';
 // LinearGradient replaced with View for Expo compatibility
 // import LinearGradient from 'react-native-linear-gradient';
 
@@ -75,9 +76,9 @@ const ModernButton: React.FC<ModernButtonProps> = ({
         backgroundColor: colors.primary,
       },
       secondary: {
-        backgroundColor: colors.surface.primary,
+        backgroundColor: glassFill(colors.surface.primary),
         borderWidth: 1,
-        borderColor: colors.border.primary,
+        borderColor: glassHairline(colors),
       },
       outline: {
         backgroundColor: 'transparent',
@@ -91,9 +92,9 @@ const ModernButton: React.FC<ModernButtonProps> = ({
         backgroundColor: colors.status.error,
       },
       filled: {
-        backgroundColor: colors.surface.secondary,
+        backgroundColor: glassFill(colors.surface.secondary),
         borderWidth: 1,
-        borderColor: colors.border.primary,
+        borderColor: glassHairline(colors),
       },
       soft: {
         backgroundColor: `${colors.primary}15`, // 15% opacity
@@ -111,7 +112,7 @@ const ModernButton: React.FC<ModernButtonProps> = ({
         elevation: 3,
       },
       modern: {
-        backgroundColor: colors.surface.elevated,
+        backgroundColor: glassFill(colors.surface.elevated),
         borderWidth: 1,
         borderColor: `${colors.primary}20`,
         shadowColor: colors.primary,

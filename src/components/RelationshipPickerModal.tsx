@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, TextInput, StyleSheet, ScrollView } from 'react-native';
 import Modal from './SystemBarsModal';
+import { glassFill, glassHairline } from '../theme/glass';
 
 const OPTIONS = [
   'Friend', 'Best Friend', 'Family', 'Parent', 'Child', 'Sibling', 'Relative',
@@ -22,7 +23,7 @@ export default function RelationshipPickerModal({ visible, onCancel, onSubmit, c
     if (values.length) onSubmit([...new Set(values)]);
   };
   return <Modal visible={visible} transparent animationType="fade">
-    <View style={styles.backdrop}><View style={[styles.card, { backgroundColor: colors.surface.primary }]}>
+    <View style={styles.backdrop}><View style={[styles.card, { backgroundColor: glassFill(colors.surface.primary) }]}>
       <Text style={[styles.title, { color: colors.text.primary }]}>Select relationship</Text>
       <Text style={{ color: colors.text.secondary, marginBottom: 16 }}>Choose one or more relationships.</Text>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.options}>{OPTIONS.map(option => <Pressable key={option} style={styles.option} onPress={() => toggle(option)}>
@@ -30,7 +31,7 @@ export default function RelationshipPickerModal({ visible, onCancel, onSubmit, c
         <Text style={{ color: colors.text.primary }}>{option}</Text>
       </Pressable>)}</ScrollView>
       {selected.includes('Other') && <TextInput value={other} onChangeText={setOther} placeholder="Type relationship" maxLength={80}
-        placeholderTextColor={colors.text.secondary} style={[styles.input, { color: colors.text.primary, borderColor: colors.border.secondary }]} />}
+        placeholderTextColor={colors.text.secondary} style={[styles.input, { color: colors.text.primary, borderColor: glassHairline(colors) }]} />}
       <View style={styles.actions}><Pressable onPress={onCancel}><Text style={{ color: colors.text.secondary }}>Cancel</Text></Pressable>
         <Pressable onPress={submit} disabled={loading || !selected.length || (selected.includes('Other') && !other.trim())}><Text style={{ color: colors.primary, fontWeight: '700' }}>{loading ? 'Saving...' : 'Continue'}</Text></Pressable></View>
     </View></View>

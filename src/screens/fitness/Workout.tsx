@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { useTheme } from '../../contexts/ThemeContext';
 import { fitnessApi, Workout, WorkoutExercise } from '../../services/fitnessApi';
 import { Button, Card, Chip, FIT, Field, FitnessPage, Icon, IconName, Muted, SectionHeader, Segmented, Stepper, WORKOUT_TYPES, errorMessage, fmt, shortDate, workoutMeta } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -120,7 +121,7 @@ export const FitnessWorkout = ({ navigation, route }: Props) => {
       <SectionHeader title="Quick start" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
         {TEMPLATES.map((template) => (
-          <Pressable key={template.key} onPress={() => applyTemplate(template)} style={({ pressed }) => [s.template, { backgroundColor: colors.surface.primary, borderColor: name === template.name ? colors.primary : colors.border.primary, opacity: pressed ? 0.85 : 1 }]}>
+          <Pressable key={template.key} onPress={() => applyTemplate(template)} style={({ pressed }) => [s.template, { backgroundColor: glassFill(colors.surface.primary), borderColor: name === template.name ? colors.primary : glassHairline(colors), opacity: pressed ? 0.85 : 1 }]}>
             <Icon name={template.icon} size={24} color={FIT.workout} />
             <Text numberOfLines={1} style={[s.templateName, { color: colors.text.primary }]}>{template.name}</Text>
             <Text style={{ color: colors.text.tertiary, fontSize: 12 }}>{template.durationMin} min</Text>
@@ -133,7 +134,7 @@ export const FitnessWorkout = ({ navigation, route }: Props) => {
         {WORKOUT_TYPES.map((item) => {
           const selected = item.value === type;
           return (
-            <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => { setType(item.value as Workout['type']); if (!name || WORKOUT_TYPES.some((t) => t.label === name)) setName(item.label); }} style={[s.typeTile, { backgroundColor: selected ? colors.primary : colors.surface.primary, borderColor: selected ? colors.primary : colors.border.primary }]}>
+            <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ selected }} onPress={() => { setType(item.value as Workout['type']); if (!name || WORKOUT_TYPES.some((t) => t.label === name)) setName(item.label); }} style={[s.typeTile, { backgroundColor: selected ? colors.primary : glassFill(colors.surface.primary), borderColor: selected ? colors.primary : glassHairline(colors) }]}>
               <Icon name={item.icon} size={22} color={selected ? colors.onPrimary : colors.text.secondary} />
               <Text style={[s.typeLabel, { color: selected ? colors.onPrimary : colors.text.primary }]}>{item.label}</Text>
             </Pressable>
@@ -183,9 +184,9 @@ export const FitnessWorkout = ({ navigation, route }: Props) => {
                 </View>
                 {exercises.map((exercise, index) => (
                   <View key={index} style={s.exerciseRow}>
-                    <TextInput value={exercise.name} onChangeText={(value) => updateExercise(index, 'name', value)} placeholder="Exercise" placeholderTextColor={colors.text.tertiary} style={[s.exInput, { flex: 1, color: colors.text.primary, borderColor: colors.border.primary }]} />
+                    <TextInput value={exercise.name} onChangeText={(value) => updateExercise(index, 'name', value)} placeholder="Exercise" placeholderTextColor={colors.text.tertiary} style={[s.exInput, { flex: 1, color: colors.text.primary, borderColor: glassHairline(colors) }]} />
                     {(['sets', 'reps', 'weightKg'] as const).map((key) => (
-                      <TextInput key={key} value={exercise[key] ? String(exercise[key]) : ''} onChangeText={(value) => updateExercise(index, key, value)} keyboardType="decimal-pad" placeholder="-" placeholderTextColor={colors.text.tertiary} style={[s.exInput, s.exSmall, { color: colors.text.primary, borderColor: colors.border.primary }]} />
+                      <TextInput key={key} value={exercise[key] ? String(exercise[key]) : ''} onChangeText={(value) => updateExercise(index, key, value)} keyboardType="decimal-pad" placeholder="-" placeholderTextColor={colors.text.tertiary} style={[s.exInput, s.exSmall, { color: colors.text.primary, borderColor: glassHairline(colors) }]} />
                     ))}
                     <Pressable accessibilityLabel="Remove exercise" hitSlop={8} onPress={() => setExercises((old) => old.filter((_, i) => i !== index))}><Icon name="close" size={20} color={colors.text.tertiary} /></Pressable>
                   </View>
@@ -208,7 +209,7 @@ export const FitnessWorkout = ({ navigation, route }: Props) => {
           <SectionHeader title="Repeat a recent workout" />
           <Card style={{ paddingVertical: 4 }}>
             {recent.map((workout, index) => (
-              <Pressable key={workout._id} onPress={() => applyTemplate(workout)} style={[s.recentRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary }]}>
+              <Pressable key={workout._id} onPress={() => applyTemplate(workout)} style={[s.recentRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: glassHairline(colors) }]}>
                 <Icon name={workoutMeta(workout.type).icon} size={20} color={FIT.workout} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.text.primary, fontWeight: '600' }}>{workout.name}</Text>

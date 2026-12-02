@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SkeletonBlock, SkeletonRow, SkeletonColumn } from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 interface ListItemSkeletonProps {
     count?: number;
@@ -13,7 +14,7 @@ const ListItemSkeleton: React.FC<ListItemSkeletonProps> = ({ count = 6 }) => {
     return (
         <View style={styles.list}>
             {Array.from({ length: count }).map((_, idx) => (
-                <View key={idx} style={[styles.item, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.border.secondary }]}
+                <View key={idx} style={[styles.item, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: glassHairline(themeColors) }]}
                 >
                     <View>
                         <SkeletonBlock width={48} height={48} borderRadius={24} />

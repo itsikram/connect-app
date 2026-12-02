@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import { glassFill } from '../theme/glass';
 
 const { width } = Dimensions.get('window');
 
@@ -230,7 +231,7 @@ const UltraModernTabBar: React.FC<UltraModernTabBarProps> = ({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: themeColors.surface.header }]}>
+    <View style={[styles.container, { backgroundColor: glassFill(themeColors.surface.header) }]}>
       {/* Top gradient border */}
       <View style={styles.topGradientContainer}>
         <View
@@ -271,7 +272,7 @@ const UltraModernTabBar: React.FC<UltraModernTabBarProps> = ({
           style={[
             styles.bottomGradient,
             {
-              backgroundColor: themeColors.surface.header,
+              backgroundColor: glassFill(themeColors.surface.header),
             },
           ]}
         />

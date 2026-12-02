@@ -1,8 +1,14 @@
 import React from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { GLASS_RADIUS, glassLite, glassShadow } from '../../theme/glass';
-import GlassSurface from './GlassSurface';
+import {
+  GLASS_RADIUS,
+  glassElevation,
+  glassLite,
+  glassPalette,
+  glassShadow,
+} from '../../theme/glass';
+import GlassSurface, { useGlassMode } from './GlassSurface';
 
 type Props = ViewProps & {
   /**
@@ -25,30 +31,49 @@ export default function GlassCard({
   ...rest
 }: Props) {
   const { isDarkMode } = useTheme();
-  const shadow = elevated ? glassShadow(isDarkMode) : null;
+  const mode = useGlassMode();
 
-  if (look === 'lite') {
+  // Lite cards, and every card where no blur is available (Android, web,
+  // Reduce Transparency), are one plain view: the fill, hairline and
+  // elevation sit on the same view as the content.
+  if (look === 'lite' || mode === 'solid') {
+    const fill =
+      look === 'lite'
+        ? glassLite(isDarkMode, radius)
+        : {
+            ...glassLite(isDarkMode, radius),
+            backgroundColor: glassPalette(isDarkMode).fallback.card,
+          };
     return (
-      <View style={[glassLite(isDarkMode, radius), shadow, style]} {...rest}>
+      <View
+        style={[
+          fill,
+          elevated && glassShadow(isDarkMode),
+          elevated && glassElevation(),
+          style,
+        ]}
+        {...rest}
+      >
         {children}
       </View>
     );
   }
 
-  // The shadow sits on an outer view: the glass clips its own content.
+  // iOS glass/blur clips its own content, so the shadow sits on an outer
+  // view and the glass is drawn behind the children.
   return (
-    <View style={[{ borderRadius: radius }, shadow, styles.outer, style]} {...rest}>
+    <View
+      style={[{ borderRadius: radius }, elevated && glassShadow(isDarkMode), style]}
+      {...rest}
+    >
       <GlassSurface
         variant="card"
         bordered
         highlight
+        pointerEvents="none"
         style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
       />
       {children}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  outer: { backgroundColor: 'transparent' },
-});

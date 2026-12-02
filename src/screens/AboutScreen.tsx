@@ -37,6 +37,7 @@ import {
 } from '../hooks/useAutoUpdate';
 import { config } from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
+import { glassFill, glassHairline } from '../theme/glass';
 
 // Version on platforms without the native update module (iOS, web).
 const BUNDLED_VERSION: string = require('../../app.json').expo.version;
@@ -82,7 +83,7 @@ const InfoRows = ({ rows }: { rows: Row[] }) => {
             styles.row,
             index > 0 && {
               borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: colors.border.primary,
+              borderTopColor: glassHairline(colors),
             },
           ]}
         >
@@ -115,7 +116,7 @@ const Section = ({
     <View
       style={[
         styles.panel,
-        { backgroundColor: colors.surface.primary, borderColor: colors.border.primary },
+        { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) },
       ]}
     >
       <View style={styles.sectionTitleRow}>
@@ -288,7 +289,7 @@ const AboutScreen = () => {
           style={[
             styles.panel,
             styles.hero,
-            { backgroundColor: colors.surface.primary, borderColor: colors.border.primary },
+            { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) },
           ]}
         >
           <Image source={require('../../assets/icon.png')} style={styles.logo} />

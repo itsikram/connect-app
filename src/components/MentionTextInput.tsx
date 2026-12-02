@@ -3,6 +3,7 @@ import { Text, TextInput, TouchableOpacity, View, ViewStyle, TextInputProps, typ
 import api from '../lib/api';
 import { useTheme } from '../contexts/ThemeContext';
 import VoiceTextInput from './VoiceTextInput';
+import { glassFill, glassHairline } from '../theme/glass';
 
 type Profile = {
   _id?: string;
@@ -127,15 +128,15 @@ const MentionTextInput = forwardRef<TextInputInstance, Props>(({
       />
       {activeQuery !== null && matches.length > 0 ? (
         <View style={[styles.suggestions, {
-          backgroundColor: colors.surface.elevated || colors.surface.primary,
-          borderColor: colors.border.primary,
+          backgroundColor: glassFill(colors.surface.elevated) || glassFill(colors.surface.primary),
+          borderColor: glassHairline(colors),
           shadowColor: isDarkMode ? '#000' : '#334155',
         }]}>
           {matches.map(profile => (
             <TouchableOpacity
               key={profile._id}
               onPress={() => selectProfile(profile)}
-              style={[styles.suggestion, { backgroundColor: colors.surface.elevated || colors.surface.primary }]}
+              style={[styles.suggestion, { backgroundColor: glassFill(colors.surface.elevated) || glassFill(colors.surface.primary) }]}
               accessibilityRole="button"
               accessibilityLabel={`Mention ${getName(profile)}`}
             >

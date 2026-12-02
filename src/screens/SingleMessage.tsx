@@ -154,6 +154,7 @@ import {
   CATCH_UP_MIN_UNREAD,
   selectUnreadForCatchUp,
 } from '../services/chatCatchUpService';
+import { glassFill, glassHairline } from '../theme/glass';
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -6041,12 +6042,12 @@ const SingleMessage = () => {
                       left: isMyMessage ? undefined : 8,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      backgroundColor: themeColors.surface.primary,
+                      backgroundColor: glassFill(themeColors.surface.primary),
                       borderRadius: 14,
                       paddingHorizontal: 6,
                       paddingVertical: 3,
                       borderWidth: 1,
-                      borderColor: themeColors.border.primary,
+                      borderColor: glassHairline(themeColors),
                       shadowColor: '#000',
                       shadowOpacity: 0.18,
                       shadowRadius: 4,
@@ -6216,9 +6217,9 @@ const SingleMessage = () => {
     return (
       <View
         style={{
-          backgroundColor: themeColors.surface.header,
+          backgroundColor: glassFill(themeColors.surface.header),
           borderTopWidth: 1,
-          borderTopColor: themeColors.border.primary,
+          borderTopColor: glassHairline(themeColors),
           paddingHorizontal: 16,
           paddingVertical: 20,
           alignItems: 'center',
@@ -6268,9 +6269,9 @@ const SingleMessage = () => {
     return (
       <View
         style={{
-          backgroundColor: themeColors.surface.header,
+          backgroundColor: glassFill(themeColors.surface.header),
           borderTopWidth: 1,
-          borderTopColor: themeColors.border.primary,
+          borderTopColor: glassHairline(themeColors),
           paddingHorizontal: 16,
           paddingVertical: 20,
           alignItems: 'center',
@@ -6764,9 +6765,9 @@ const SingleMessage = () => {
                   paddingHorizontal: 10,
                   paddingTop: 10,
                   paddingBottom: 8,
-                  backgroundColor: themeColors.surface.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                   zIndex: 4,
                 }}
               >
@@ -6999,7 +7000,7 @@ const SingleMessage = () => {
                 left: contextMenuPosition.x,
                 top: contextMenuUseBottom ? undefined : contextMenuPosition.y,
                 bottom: contextMenuUseBottom ? contextMenuBottom : undefined,
-                backgroundColor: themeColors.surface.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
                 borderRadius: 12,
                 paddingVertical: 8,
                 paddingHorizontal: 4,
@@ -7022,7 +7023,7 @@ const SingleMessage = () => {
                   paddingHorizontal: 10,
                   paddingBottom: 8,
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                 }}
               >
                 {QUICK_REACTION_PRESETS.slice(0, 8).map(emoji => {
@@ -7282,7 +7283,7 @@ const SingleMessage = () => {
                     paddingVertical: 12,
                     paddingHorizontal: 16,
                     borderTopWidth: 1,
-                    borderTopColor: themeColors.border.primary,
+                    borderTopColor: glassHairline(themeColors),
                   }}
                   onPress={deleteMessage}
                 >
@@ -7328,11 +7329,11 @@ const SingleMessage = () => {
               <Pressable
                 onPress={() => {}}
                 style={{
-                  backgroundColor: themeColors.surface.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
                   borderRadius: 16,
                   padding: 16,
                   borderWidth: 1,
-                  borderColor: themeColors.border.primary,
+                  borderColor: glassHairline(themeColors),
                 }}
               >
                 <Text
@@ -7365,7 +7366,7 @@ const SingleMessage = () => {
                     borderRadius: 12,
                     borderWidth: 1,
                     borderColor: chatTheme.colors.accent,
-                    backgroundColor: themeColors.surface.secondary,
+                    backgroundColor: glassFill(themeColors.surface.secondary),
                     color: themeColors.text.primary,
                     fontSize: 16,
                     lineHeight: 21,
@@ -7386,7 +7387,7 @@ const SingleMessage = () => {
                       paddingHorizontal: 18,
                       borderRadius: 18,
                       marginRight: 10,
-                      backgroundColor: themeColors.surface.secondary,
+                      backgroundColor: glassFill(themeColors.surface.secondary),
                     }}
                   >
                     <Text
@@ -7586,7 +7587,7 @@ const SingleMessage = () => {
           >
             <View
               style={{
-                backgroundColor: themeColors.surface.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
                 borderTopLeftRadius: 20,
                 borderTopRightRadius: 20,
                 paddingTop: 20,
@@ -7652,7 +7653,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7703,7 +7704,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7752,7 +7753,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7805,7 +7806,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={openUserInfo}
                 >
@@ -7852,7 +7853,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7908,7 +7909,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7963,7 +7964,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -8030,7 +8031,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -8082,7 +8083,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -8323,7 +8324,7 @@ const SingleMessage = () => {
                   paddingTop: 20,
                   paddingBottom: 10,
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -8389,7 +8390,7 @@ const SingleMessage = () => {
                         paddingHorizontal: 20,
                         backgroundColor: themeColors.primary + '08',
                         borderBottomWidth: 1,
-                        borderBottomColor: themeColors.border.primary,
+                        borderBottomColor: glassHairline(themeColors),
                       }}
                     >
                       <View style={{ position: 'relative', marginBottom: 15 }}>
@@ -8467,11 +8468,11 @@ const SingleMessage = () => {
                       {/* Last Location Card */}
                       <View
                         style={{
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                           overflow: 'hidden',
                         }}
                       >
@@ -8576,7 +8577,7 @@ const SingleMessage = () => {
                             style={{
                               height: 200,
                               width: '100%',
-                              backgroundColor: themeColors.surface.primary,
+                              backgroundColor: glassFill(themeColors.surface.primary),
                             }}
                           >
                             <WebView
@@ -8643,11 +8644,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8724,11 +8725,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8783,11 +8784,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8854,7 +8855,7 @@ const SingleMessage = () => {
                       style={{
                         padding: 20,
                         borderTopWidth: 1,
-                        borderTopColor: themeColors.border.primary,
+                        borderTopColor: glassHairline(themeColors),
                         flexDirection: 'row',
                         gap: 12,
                         justifyContent: 'flex-end',
@@ -8891,9 +8892,9 @@ const SingleMessage = () => {
                           paddingVertical: 10,
                           paddingHorizontal: 24,
                           borderRadius: 8,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <Text

@@ -63,6 +63,7 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
+import { glassFill, glassHairline } from '../theme/glass';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SHOW_ACTION_LABELS = SCREEN_WIDTH > 420;
@@ -329,8 +330,8 @@ const SinglePost = () => {
       paddingHorizontal: 16,
       paddingVertical: 12,
       borderBottomWidth: 1,
-      borderBottomColor: themeColors.border.primary,
-      backgroundColor: themeColors.surface.header,
+      borderBottomColor: glassHairline(themeColors),
+      backgroundColor: glassFill(themeColors.surface.header),
       elevation: 3,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 2 },
@@ -350,14 +351,14 @@ const SinglePost = () => {
       backgroundColor: themeColors.gray[100],
     },
     postContainer: {
-      backgroundColor: themeColors.surface.primary,
+      backgroundColor: glassFill(themeColors.surface.primary),
       marginHorizontal: 12,
       marginTop: 12,
       marginBottom: 8,
       borderRadius: 20,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: themeColors.border.subtle || themeColors.border.primary,
+      borderColor: themeColors.border.subtle || glassHairline(themeColors),
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: isDarkMode ? 0 : 0.06,
@@ -453,7 +454,7 @@ const SinglePost = () => {
       paddingHorizontal: 20,
       paddingVertical: 12,
       borderTopWidth: 1,
-      borderTopColor: themeColors.border.primary,
+      borderTopColor: glassHairline(themeColors),
     },
     statsLeft: {
       flexDirection: 'row',
@@ -484,7 +485,7 @@ const SinglePost = () => {
       paddingHorizontal: 10,
       paddingVertical: 8,
       borderTopWidth: 1,
-      borderTopColor: themeColors.border.primary,
+      borderTopColor: glassHairline(themeColors),
       overflow: 'visible',
       gap: 4,
     },
@@ -516,7 +517,7 @@ const SinglePost = () => {
       paddingHorizontal: 16,
       paddingVertical: 11,
       borderTopWidth: 1,
-      borderTopColor: themeColors.border.subtle || themeColors.border.primary,
+      borderTopColor: themeColors.border.subtle || glassHairline(themeColors),
       minHeight: 40,
     },
     webCountItem: {
@@ -580,7 +581,7 @@ const SinglePost = () => {
     },
     commentsSection: {
       flex: 1,
-      backgroundColor: themeColors.surface.primary,
+      backgroundColor: glassFill(themeColors.surface.primary),
       marginHorizontal: 12,
       marginTop: 8,
       marginBottom: 12,
@@ -588,9 +589,9 @@ const SinglePost = () => {
       paddingTop: 0,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: themeColors.border.subtle || themeColors.border.primary,
+      borderColor: themeColors.border.subtle || glassHairline(themeColors),
       borderTopWidth: 1,
-      borderTopColor: themeColors.border.primary,
+      borderTopColor: glassHairline(themeColors),
     },
     commentsScroll: {
       flexGrow: 0,
@@ -603,7 +604,7 @@ const SinglePost = () => {
       paddingHorizontal: 16,
       paddingVertical: 15,
       borderBottomWidth: 1,
-      borderBottomColor: themeColors.border.primary,
+      borderBottomColor: glassHairline(themeColors),
     },
     commentsTitle: {
       color: themeColors.text.primary,
@@ -614,7 +615,7 @@ const SinglePost = () => {
       paddingHorizontal: 20,
       paddingVertical: 12,
       borderBottomWidth: 1,
-      borderBottomColor: themeColors.border.primary,
+      borderBottomColor: glassHairline(themeColors),
     },
     commentHeader: {
       flexDirection: 'row',
@@ -661,7 +662,7 @@ const SinglePost = () => {
       paddingHorizontal: 14,
       paddingVertical: 10,
       borderTopWidth: 1,
-      borderTopColor: themeColors.border.primary,
+      borderTopColor: glassHairline(themeColors),
     },
     commentAttachmentPreview: {
       flexDirection: 'row',
@@ -777,7 +778,7 @@ const SinglePost = () => {
       alignItems: 'center',
     },
     reactionsContainer: {
-      backgroundColor: themeColors.surface.primary,
+      backgroundColor: glassFill(themeColors.surface.primary),
       borderRadius: 24,
       padding: 20,
       flexDirection: 'row',
@@ -2125,7 +2126,7 @@ const SinglePost = () => {
           <View
             style={[
               styles.commentInput,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
           >
             <UserPP
@@ -2197,7 +2198,7 @@ const SinglePost = () => {
             <View
               style={[
                 styles.commentInput,
-                { backgroundColor: themeColors.surface.primary },
+                { backgroundColor: glassFill(themeColors.surface.primary) },
               ]}
             >
               <UserPP
@@ -2279,8 +2280,8 @@ const SinglePost = () => {
               style={[
                 styles.shareModal,
                 {
-                  backgroundColor: themeColors.surface.primary,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
+                  borderColor: glassHairline(themeColors),
                 },
               ]}
               activeOpacity={1}
@@ -2314,7 +2315,7 @@ const SinglePost = () => {
                   {
                     backgroundColor: themeColors.gray[100],
                     color: themeColors.text.primary,
-                    borderColor: themeColors.border.primary,
+                    borderColor: glassHairline(themeColors),
                   },
                 ]}
                 placeholder="Say something about this post…"
@@ -2340,7 +2341,7 @@ const SinglePost = () => {
                   style={[
                     styles.shareActionButton,
                     styles.shareCancelButton,
-                    { borderColor: themeColors.border.primary },
+                    { borderColor: glassHairline(themeColors) },
                   ]}
                 >
                   <Text
@@ -2412,8 +2413,8 @@ const SinglePost = () => {
             style={[
               styles.optionMenu,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -2431,7 +2432,7 @@ const SinglePost = () => {
                 <TouchableOpacity
                   style={[
                     styles.optionMenuItem,
-                    { borderBottomColor: themeColors.border.primary },
+                    { borderBottomColor: glassHairline(themeColors) },
                   ]}
                   onPress={openEditPost}
                 >
@@ -2471,7 +2472,7 @@ const SinglePost = () => {
                 <TouchableOpacity
                   style={[
                     styles.optionMenuItem,
-                    { borderBottomColor: themeColors.border.primary },
+                    { borderBottomColor: glassHairline(themeColors) },
                   ]}
                   onPress={openEditAudience}
                 >
@@ -2556,7 +2557,7 @@ const SinglePost = () => {
                 <TouchableOpacity
                   style={[
                     styles.optionMenuItem,
-                    { borderBottomColor: themeColors.border.primary },
+                    { borderBottomColor: glassHairline(themeColors) },
                   ]}
                   onPress={() => {
                     setIsPostOption(false);
@@ -2602,7 +2603,7 @@ const SinglePost = () => {
                 <TouchableOpacity
                   style={[
                     styles.optionMenuItem,
-                    { borderBottomColor: themeColors.border.primary },
+                    { borderBottomColor: glassHairline(themeColors) },
                   ]}
                   onPress={() => {
                     setIsPostOption(false);
@@ -2709,8 +2710,8 @@ const SinglePost = () => {
             style={[
               styles.deleteConfirmModal,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -2751,7 +2752,7 @@ const SinglePost = () => {
                 style={[
                   styles.deleteConfirmBtn,
                   styles.cancelBtn,
-                  { borderColor: themeColors.border.primary },
+                  { borderColor: glassHairline(themeColors) },
                 ]}
                 onPress={() => setShowDeleteConfirmation(false)}
               >

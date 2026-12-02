@@ -6,6 +6,7 @@ import { buildCalendar, cravingsByHourBin, localDayKey, startOfLocalDay, topTrig
 import { useRecoveryContent, useRecoveryDashboard } from './hooks';
 import { useRecoveryI18n } from './i18n';
 import { Banner, BarChart, Card, EmptyState, Icon, IconName, LineChart, Muted, REC, RecoveryPage, SectionHeader, Segmented, StatTile, errorMessage } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 type Activity = { checkins: Checkin[]; cravings: Array<CravingInput & { id: string }>; lapseDays: string[] };
@@ -115,7 +116,7 @@ export const RecoveryProgress = ({ navigation }: Props) => {
             {view.byTrigger.map((item) => (
               <View key={item.label} style={styles.triggerRow}>
                 <Text style={[styles.triggerLabel, { color: colors.text.primary }]}>{item.label}</Text>
-                <View style={[styles.triggerTrack, { backgroundColor: colors.surface.secondary }]}>
+                <View style={[styles.triggerTrack, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                   <View style={[styles.triggerFill, { backgroundColor: REC.warm, width: `${Math.max(8, (item.value / view.byTrigger[0].value) * 100)}%` }]} />
                 </View>
                 <Text style={[styles.triggerValue, { color: colors.text.secondary }]}>{num(item.value)}</Text>
@@ -155,7 +156,7 @@ export const RecoveryProgress = ({ navigation }: Props) => {
             {content.milestones.map((milestone) => {
               const reached = current.status === 'clean' && current.currentStreakDays >= milestone.days;
               return (
-                <View key={milestone.days} style={[styles.chip, { borderColor: reached ? colors.status.success : colors.border.primary, backgroundColor: colors.surface.primary }]}>
+                <View key={milestone.days} style={[styles.chip, { borderColor: reached ? colors.status.success : glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
                   <Icon name={reached ? 'check-decagram' : 'flag-outline'} size={22} color={reached ? colors.status.success : colors.text.tertiary} />
                   <Text numberOfLines={2} style={[styles.chipLabel, { color: reached ? colors.text.primary : colors.text.tertiary }]}>{milestone.label}</Text>
                 </View>
@@ -173,7 +174,7 @@ export const RecoveryProgress = ({ navigation }: Props) => {
             {allBadges.map(([key, badge]) => {
               const has = earned.has(key);
               return (
-                <View key={key} style={[styles.badge, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary, opacity: has ? 1 : 0.55 }]}>
+                <View key={key} style={[styles.badge, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary), opacity: has ? 1 : 0.55 }]}>
                   <Icon name={(has ? badge.icon : 'lock-outline') as IconName} size={26} color={has ? REC.warm : colors.text.tertiary} />
                   <Text numberOfLines={2} style={[styles.chipLabel, { color: colors.text.primary }]}>{badge.label}</Text>
                   {!has ? <Text style={{ color: colors.text.tertiary, fontSize: 11 }}>{s.progress.locked}</Text> : null}

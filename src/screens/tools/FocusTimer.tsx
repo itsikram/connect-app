@@ -7,6 +7,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { useTheme } from '../../contexts/ThemeContext';
 import api from '../../lib/api';
 import { ToolHeader, openComposer } from './toolShared';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type SessionType = 'focus' | 'short' | 'long';
 
@@ -211,7 +212,7 @@ const FocusTimer = () => {
           </View>
 
           {justCompleted && (
-            <View style={[styles.doneBox, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}>
+            <View style={[styles.doneBox, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}>
               <Text style={[styles.doneText, { color: colors.text.primary }]}>{label} session finished.</Text>
               <Button
                 label="Share"
@@ -231,7 +232,7 @@ const FocusTimer = () => {
                   disabled={running}
                   style={[
                     styles.preset,
-                    { borderColor: active ? ACCENT : colors.border.primary, backgroundColor: active ? ACCENT : colors.surface.secondary, opacity: running ? 0.5 : 1 },
+                    { borderColor: active ? ACCENT : glassHairline(colors), backgroundColor: active ? ACCENT : glassFill(colors.surface.secondary), opacity: running ? 0.5 : 1 },
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active, disabled: running }}

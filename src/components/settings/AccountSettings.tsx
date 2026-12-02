@@ -24,6 +24,7 @@ import {
   SettingsSecondaryButton,
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
+import { glassHairline } from '../../theme/glass';
 
 const getProfileEmail = (profile: any) => {
   const user = profile?.user;
@@ -365,7 +366,7 @@ const AccountSettings = () => {
         description="Manage your email, password, and Bengali name."
       />
 
-      <View style={[styles.banglaBlock, { borderBottomColor: themeColors.border.primary }]}>
+      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
           {isFaceRegistered
@@ -397,7 +398,7 @@ const AccountSettings = () => {
         ) : null}
       </View>
 
-      <View style={[styles.banglaBlock, { borderBottomColor: themeColors.border.primary }]}>
+      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Bengali Name (বাংলা নাম)</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
           Add your name in Bengali script to make it easier for Bengali speakers to find you.

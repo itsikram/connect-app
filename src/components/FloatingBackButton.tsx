@@ -1,17 +1,22 @@
 import React from 'react';
-import { TouchableOpacity, StyleSheet, ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, ViewStyle } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useNavigation } from '@react-navigation/native';
+import GlassSurface from './glass/GlassSurface';
+import { usePressScale } from './glass/motion';
+import { glassElevation, glassShadow } from '../theme/glass';
 
 interface FloatingBackButtonProps {
   style?: ViewStyle;
   onPress?: () => void;
 }
 
+/** Round glass back button floating over web/app content. */
 const FloatingBackButton: React.FC<FloatingBackButtonProps> = ({ style, onPress }) => {
-  const { colors: themeColors } = useTheme();
+  const { colors: themeColors, isDarkMode } = useTheme();
   const navigation = useNavigation();
+  const press = usePressScale(0.92);
 
   const handlePress = () => {
     if (onPress) {
@@ -22,20 +27,27 @@ const FloatingBackButton: React.FC<FloatingBackButtonProps> = ({ style, onPress 
   };
 
   return (
-    <TouchableOpacity
-      style={[
-        styles.container,
-        {
-          backgroundColor: themeColors.surface.primary,
-          shadowColor: themeColors.text.primary,
-        },
-        style,
-      ]}
-      onPress={handlePress}
-      activeOpacity={0.8}
+    <Animated.View
+      style={[styles.container, glassShadow(isDarkMode, 'high'), press.style, style]}
     >
-      <Icon name="arrow-back" size={24} color={themeColors.text.primary} />
-    </TouchableOpacity>
+      <Pressable
+        onPress={handlePress}
+        {...press.handlers}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <GlassSurface
+          variant="chip"
+          interactive
+          bordered
+          highlight
+          fallbackColor={themeColors.surface.primary}
+          style={[styles.surface, glassElevation('high')]}
+        >
+          <Icon name="arrow-back" size={24} color={themeColors.text.primary} />
+        </GlassSurface>
+      </Pressable>
+    </Animated.View>
   );
 };
 
@@ -47,13 +59,14 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
+    zIndex: 1000,
+  },
+  surface: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 8,
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    zIndex: 1000,
   },
 });
 

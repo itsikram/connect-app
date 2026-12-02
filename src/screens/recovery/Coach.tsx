@@ -7,6 +7,7 @@ import { CoachMessage, CoachMode, CrisisInfo, SuggestedTool, recoveryApi } from 
 import { useCachedDashboard } from './hooks';
 import { useRecoveryI18n } from './i18n';
 import { Banner, Button, Card, Chip, CrisisCard, HeaderIconButton, Icon, IconName, Muted, REC, RecoveryPage, SectionHeader } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -150,7 +151,7 @@ export const RecoveryCoach = ({ navigation, route }: Props) => {
       right={messages.length ? <HeaderIconButton icon="broom" label={s.coach.clear} onPress={clear} /> : undefined}
       footer={
         <View>
-          <View style={[styles.composer, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary }]}>
+          <View style={[styles.composer, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
             <VoiceTextInput
               value={draft}
               onChangeText={setDraft}
@@ -208,7 +209,7 @@ export const RecoveryCoach = ({ navigation, route }: Props) => {
         return (
           <View key={message.id} style={[styles.bubbleRow, mine ? styles.right : styles.left]}>
             {!mine ? (
-              <View style={[styles.miniAvatar, { backgroundColor: colors.surface.secondary }]}>
+              <View style={[styles.miniAvatar, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                 <Icon name="robot-happy-outline" size={16} color={colors.primary} />
               </View>
             ) : null}
@@ -218,7 +219,7 @@ export const RecoveryCoach = ({ navigation, route }: Props) => {
                   styles.bubble,
                   mine
                     ? { backgroundColor: colors.primary, borderBottomRightRadius: 4 }
-                    : { backgroundColor: colors.surface.primary, borderColor: message.risk === 'crisis' ? REC.sos : colors.border.primary, borderWidth: 1, borderBottomLeftRadius: 4 },
+                    : { backgroundColor: glassFill(colors.surface.primary), borderColor: message.risk === 'crisis' ? REC.sos : glassHairline(colors), borderWidth: 1, borderBottomLeftRadius: 4 },
                 ]}
               >
                 <Text selectable style={[styles.bubbleText, { color: mine ? colors.onPrimary : colors.text.primary }]}>{message.text}</Text>
@@ -248,10 +249,10 @@ export const RecoveryCoach = ({ navigation, route }: Props) => {
 
       {thinking ? (
         <View style={[styles.bubbleRow, styles.left]}>
-          <View style={[styles.miniAvatar, { backgroundColor: colors.surface.secondary }]}>
+          <View style={[styles.miniAvatar, { backgroundColor: glassFill(colors.surface.secondary) }]}>
             <Icon name="robot-happy-outline" size={16} color={colors.primary} />
           </View>
-          <View style={[styles.bubble, styles.typing, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary, borderWidth: 1 }]}>
+          <View style={[styles.bubble, styles.typing, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors), borderWidth: 1 }]}>
             <ActivityIndicator size="small" color={colors.primary} />
             <Text style={{ color: colors.text.secondary }}>{s.coach.thinking}</Text>
           </View>

@@ -26,6 +26,7 @@ import {
   callPhone,
   errorMessage,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 type Result = { debrief: LapseDebrief; safety: { text: string }; crisis: CrisisInfo | null; substance: SubstanceSummary; newBadges: Badge[] };
@@ -199,7 +200,7 @@ export const RecoveryLapse = ({ navigation, route }: Props) => {
           <MultiChips options={FEELING_KEYS.map((value) => ({ key: value, label: s.lapse.feelings[value] }))} values={feeling ? [feeling] : []} onToggle={(value) => setFeeling(feeling === value ? '' : value)} />
         </Question>
         <Question title={s.lapse.contextQ}>
-          <View style={[styles.noteBox, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary }]}>
+          <View style={[styles.noteBox, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
             <VoiceTextInput value={context} onChangeText={setContext} multiline maxLength={1500} style={[styles.noteInput, { color: colors.text.primary }]} />
           </View>
         </Question>
