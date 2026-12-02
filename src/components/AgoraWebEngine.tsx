@@ -32,6 +32,8 @@ export type AgoraEngineEvent =
   | { type: 'video-published' }
   /** The other side's shared screen started / stopped showing (a screen-share uid, see lib/screenShare). */
   | { type: 'screen-share'; on: boolean; uid?: number }
+  /** Diagnostics snapshot (only while the call screen has them turned on). */
+  | { type: 'diag'; text: string }
   | { type: 'error'; message: string }
   | { type: 'log'; message: string };
 
@@ -48,6 +50,8 @@ export type AgoraWebEngineHandle = {
   renewToken: (token: string) => void;
   /** Drags my small camera view (gesture deltas from where the drag began). */
   dragLocal: (phase: 'start' | 'move' | 'end', dx?: number, dy?: number) => void;
+  /** Any other page command (diagnostics: 'diag', 'renderMode'). */
+  send: (cmd: { type: string; [key: string]: unknown }) => void;
 };
 
 // Loading the WebView and the Agora SDK takes a second or more; doing it
@@ -74,12 +78,14 @@ type Props = {
    * software-layer WebView does not draw video.
    */
   showsVideo?: boolean;
+  /** Diagnostics: force the Android WebView layer type. */
+  layerOverride?: 'none' | 'hardware' | 'software';
   onEvent?: (event: AgoraEngineEvent) => void;
   style?: ViewStyle;
 };
 
 const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWebEngine(
-  { visible, isAudio, foreground = false, prewarm = false, showsVideo = false, onEvent, style },
+  { visible, isAudio, foreground = false, prewarm = false, showsVideo = false, layerOverride, onEvent, style },
   ref,
 ) {
   const webViewRef = useRef<WebView<{}>>(null);
@@ -141,6 +147,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
     republish: () => inject({ type: 'republish' }),
     renewToken: (token) => inject({ type: 'renewToken', token }),
     dragLocal: (phase, dx = 0, dy = 0) => inject({ type: 'dragLocal', phase, dx, dy }),
+    send: (cmd) => inject(cmd),
   }), [inject]);
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
@@ -197,7 +204,8 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
         // my camera drew fine while ringing and the call kept its sound
         // (Android 2.3.4, call from iPhone web). A software layer cannot draw
         // video at all, so it is only for audio sessions.
-        androidLayerType={isAudio && !showsVideo ? 'software' : 'none'}
+        // layerOverride: diagnostics can force a layer type to compare renders.
+        androidLayerType={layerOverride || (isAudio && !showsVideo ? 'software' : 'none')}
         style={styles.webview}
         onMessage={onMessage}
         onContentProcessDidTerminate={onPageGone}

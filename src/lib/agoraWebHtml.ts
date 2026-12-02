@@ -47,6 +47,15 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       max-width: 148px; max-height: 198px; border-radius: 12px; overflow: hidden; z-index: 2;
       border: 1.5px solid rgba(255,255,255,0.28); box-shadow: 0 4px 16px rgba(0,0,0,0.4);
     }
+    /* Diagnostics (hidden unless the call screen turns them on). */
+    #diag-marker {
+      position: absolute; left: 8px; top: 42%; z-index: 50; display: none; padding: 4px 8px;
+      border-radius: 4px; background: #c00; color: #ff0; font: bold 14px monospace; pointer-events: none;
+    }
+    /* "canvas" render mode: the other side's video is drawn onto this canvas. */
+    #remote-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; display: none; background: #000; }
+    body.canvas-mode #remote-canvas { display: block; }
+    body.canvas-mode #remote video { opacity: 0 !important; }
   </style>
   <script>
     /*
@@ -85,7 +94,9 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   <div id="screen"></div>
   <div id="remote"></div>
   <div id="audio-host"></div>
+  <canvas id="remote-canvas"></canvas>
   <div id="local"></div>
+  <div id="diag-marker"></div>
   <script>
     (function () {
       var RN = window.ReactNativeWebView;
@@ -901,6 +912,129 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         }
       }
 
+      /*
+       * Diagnostics (hidden; the call screen turns them on). Once a second:
+       * what this page sees of every video and Agora's frame counters, and
+       * a ticking marker drawn by the page itself, which shows whether the
+       * page reaches the screen at all.
+       */
+      var diagTimer = null;
+      var pageStart = Date.now();
+      var renderMode = 'video';
+      var canvasTimer = null;
+      var NL = String.fromCharCode(10);
+
+      function round(n) { return Math.round(Number(n) || 0); }
+
+      function describeVideo(v, i) {
+        var where = v.closest && v.closest('#local') ? 'local' : (v.closest && v.closest('#remote') ? 'remote' : 'other');
+        var r = v.getBoundingClientRect();
+        var q = null;
+        try { q = v.getVideoPlaybackQuality && v.getVideoPlaybackQuality(); } catch (e) {}
+        var cs = window.getComputedStyle(v);
+        return 'video' + i + ' ' + where + ': ' + (v.paused ? 'PAUSED' : 'playing') +
+          ' rs' + v.readyState + ' ' + v.videoWidth + 'x' + v.videoHeight +
+          ' t=' + (v.currentTime || 0).toFixed(1) +
+          (q ? ' frames ' + q.totalVideoFrames + '/' + q.droppedVideoFrames : '') +
+          ' box ' + round(r.width) + 'x' + round(r.height) + '@' + round(r.left) + ',' + round(r.top) +
+          ' op ' + cs.opacity + ' ' + cs.visibility;
+      }
+
+      function collectDiag() {
+        var lines = [];
+        var ua = navigator.userAgent || '';
+        var ci = ua.indexOf('Chrome/');
+        lines.push((ci >= 0 ? ua.slice(ci).split(' ')[0] : ua.slice(0, 60)) + (ua.indexOf('; wv)') !== -1 ? ' webview' : ''));
+        lines.push('page ' + round((Date.now() - pageStart) / 1000) + 's ' + document.visibilityState +
+          ' win ' + window.innerWidth + 'x' + window.innerHeight + ' dpr ' + (window.devicePixelRatio || 1) +
+          ' render ' + renderMode);
+        if (client) {
+          lines.push('conn ' + client.connectionState + ' uid ' + joinedUid + ' audioOnly ' + currentIsAudio);
+          var stats = {};
+          try { stats = client.getRemoteVideoStats() || {}; } catch (e) {}
+          var remotes = client.remoteUsers || [];
+          for (var i = 0; i < remotes.length; i++) {
+            var u = remotes[i];
+            var s = stats[u.uid] || {};
+            lines.push('remote ' + u.uid + ' hasV ' + (u.hasVideo ? 1 : 0) + ' hasA ' + (u.hasAudio ? 1 : 0) +
+              ' track ' + (u.videoTrack ? (u.videoTrack.isPlaying ? 'playing' : 'idle') : 'none') +
+              ' | ' + (s.codecType || '?') + ' ' + round(s.receiveResolutionWidth) + 'x' + round(s.receiveResolutionHeight) +
+              ' rx ' + round(s.receiveFrameRate) + ' dec ' + round(s.decodeFrameRate) + ' rend ' + round(s.renderFrameRate) +
+              ' freeze ' + round(s.totalFreezeTime));
+          }
+          try {
+            var l = client.getLocalVideoStats() || {};
+            lines.push('local cap ' + round(l.captureResolutionWidth) + 'x' + round(l.captureResolutionHeight) +
+              '@' + round(l.captureFrameRate) + ' send ' + round(l.sendResolutionWidth) + 'x' +
+              round(l.sendResolutionHeight) + '@' + round(l.sendFrameRate));
+          } catch (e) {}
+        }
+        var vids = document.querySelectorAll('video');
+        for (var j = 0; j < vids.length; j++) lines.push(describeVideo(vids[j], j));
+        var localEl = document.getElementById('local');
+        if (localEl) {
+          var lr = localEl.getBoundingClientRect();
+          lines.push('#local [' + localEl.className + '] ' + round(lr.width) + 'x' + round(lr.height));
+        }
+        return lines.join(NL);
+      }
+
+      function tickDiag() {
+        var marker = document.getElementById('diag-marker');
+        if (marker) marker.textContent = 'PAGE ' + round((Date.now() - pageStart) / 1000) + 's';
+        try {
+          post({ type: 'diag', text: collectDiag() });
+        } catch (e) {
+          post({ type: 'diag', text: 'diagnostics failed: ' + (e && e.message) });
+        }
+      }
+
+      function setDiag(on) {
+        var marker = document.getElementById('diag-marker');
+        if (diagTimer) clearInterval(diagTimer);
+        diagTimer = null;
+        if (marker) marker.style.display = on ? 'block' : 'none';
+        if (on) {
+          tickDiag();
+          diagTimer = setInterval(tickDiag, 1000);
+        }
+      }
+
+      // Timer-driven (not requestAnimationFrame) so it keeps drawing even if
+      // the page's own frames stall.
+      function drawRemoteCanvas() {
+        canvasTimer = null;
+        if (renderMode !== 'canvas') return;
+        var canvas = document.getElementById('remote-canvas');
+        var v = document.querySelector('#remote video');
+        if (canvas && v && v.videoWidth && v.videoHeight) {
+          var dpr = window.devicePixelRatio || 1;
+          var cw = Math.round(canvas.clientWidth * dpr);
+          var ch = Math.round(canvas.clientHeight * dpr);
+          if (canvas.width !== cw || canvas.height !== ch) {
+            canvas.width = cw;
+            canvas.height = ch;
+          }
+          var ctx = canvas.getContext('2d');
+          var scale = Math.min(cw / v.videoWidth, ch / v.videoHeight);
+          var dw = v.videoWidth * scale;
+          var dh = v.videoHeight * scale;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, cw, ch);
+          try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); } catch (e) {}
+        }
+        canvasTimer = setTimeout(drawRemoteCanvas, 33);
+      }
+
+      function setRenderMode(mode) {
+        renderMode = mode === 'canvas' ? 'canvas' : 'video';
+        if (renderMode === 'canvas') document.body.classList.add('canvas-mode');
+        else document.body.classList.remove('canvas-mode');
+        if (canvasTimer) clearTimeout(canvasTimer);
+        canvasTimer = null;
+        if (renderMode === 'canvas') drawRemoteCanvas();
+      }
+
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;
         try {
@@ -913,6 +1047,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           else if (cmd.type === 'muteVideo') await muteVideo(!!cmd.muted);
           else if (cmd.type === 'switchCamera') await switchCamera();
           else if (cmd.type === 'dragLocal') dragLocal(cmd);
+          else if (cmd.type === 'diag') setDiag(!!cmd.on);
+          else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
           else if (cmd.type === 'renewToken') {
             if (client && cmd.token) await client.renewToken(cmd.token);
           }
