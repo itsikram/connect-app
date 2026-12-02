@@ -1423,13 +1423,13 @@ function AppContentInner({
   // same layout; the screens below see 0 insets for these edges. The chat
   // thread and edit-post screens pad themselves.
   const realInsets = useRealSafeAreaInsets();
-  // Edge-to-edge stops adjustResize from shrinking the window, so reserve
-  // the keyboard area here: every screen's inputs stay above the keyboard.
-  const androidKeyboard = useAndroidKeyboardSpace(androidNavBarSpace);
   const androidNavBarSpace =
     Platform.OS === 'android' && appSafeAreaEdges.length > 0
       ? realInsets.bottom
       : 0;
+  // Edge-to-edge stops adjustResize from shrinking the window, so reserve
+  // the keyboard area here: every screen's inputs stay above the keyboard.
+  const androidKeyboard = useAndroidKeyboardSpace(androidNavBarSpace);
   const androidPaddedEdges =
     Platform.OS === 'android' && appSafeAreaEdges.length > 0
       ? ([...appSafeAreaEdges, 'bottom'] as const)
@@ -1441,11 +1441,11 @@ function AppContentInner({
         if (!themeContext) return null;
         const { colors: themeColors, isDarkMode: themeIsDarkMode } =
           themeContext;
-              onLayout={androidKeyboard.onLayout}
         return (
           <>
             <SafeAreaView
               edges={appSafeAreaEdges}
+              onLayout={androidKeyboard.onLayout}
               style={{
                 flex: 1,
                 backgroundColor: themeIsDarkMode
