@@ -4,6 +4,7 @@ import { AgentMessage, AgentStreamEvent } from '../types/aiAgent';
 import { describeAgentActionsForPrompt } from './agentActionCatalog';
 import { describeAgentSettingsForPrompt } from './agentSettings';
 import { RELATIONSHIP_OPTIONS } from './agentRelations';
+import { CompleteRequest, rewritePostDraft } from './postWriter';
 
 export type AIProvider = 'gemini' | 'openai' | 'cursor' | 'grok' | 'groq' | 'ollama';
 export interface AIProviderStatus {
@@ -455,6 +456,60 @@ export const generatePostCaption = async (
     return fallbackPostCaption(request, preferredLanguage);
   }
 };
+
+// Plain text completion through the server's /ai-chat/complete, using the
+// provider and model chosen in Connect Admin. Throws a user-facing message.
+export const completeText = async (
+  request: CompleteRequest,
+  signal?: AbortSignal,
+): Promise<string> => {
+  const status = await fetchAIProviderStatus();
+  const provider = status.defaultProvider;
+  if (status.enabled[provider] === false) {
+    throw new Error('AI writing is turned off right now.');
+  }
+  try {
+    const response = await api.post(
+      '/ai-chat/complete',
+      {
+        provider,
+        model: status.models[provider] || DEFAULT_MODELS[provider],
+        system: request.system,
+        messages: request.messages,
+        temperature: request.temperature,
+        maxTokens: request.maxTokens,
+        json: false,
+        useTools: false,
+      },
+      {
+        timeout: provider === 'cursor' ? 90000 : request.timeoutMs,
+        signal,
+      },
+    );
+    return String(response.data?.text || '');
+  } catch (error: any) {
+    if (error?.name === 'CanceledError' || signal?.aborted) throw error;
+    throw new Error(
+      error?.response?.data?.message ||
+        'AI could not rewrite your post right now. Please try again.',
+    );
+  }
+};
+
+// "Help me write": rewrite the user's own draft in the chosen style. There is
+// no canned fallback; on failure the draft stays as the user wrote it.
+export const helpMeWritePost = (
+  draft: string,
+  mode: string,
+  preferredLanguage: 'eng' | 'bn' = 'eng',
+  signal?: AbortSignal,
+): Promise<string> =>
+  rewritePostDraft({
+    draft,
+    mode,
+    preferredLanguage,
+    complete: request => completeText(request, signal),
+  });
 
 export const fetchLatestAgentChat = async () =>
   (await api.get('/ai-chat/latest')).data;
