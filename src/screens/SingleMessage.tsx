@@ -54,6 +54,7 @@ import useComposerLiveTranscribe, {
 
 // Audio recording functionality uses the local SDK 57 compatibility adapter.
 import { useTheme } from '../contexts/ThemeContext';
+import SmartReplies from '../components/SmartReplies';
 import {
   ChatBubblesSkeleton,
   ChatComposerSkeleton,
@@ -4135,6 +4136,12 @@ const SingleMessage = () => {
     const oneLine = composerSingleLineHeightRef.current as number;
     setIsComposerMultiline(height > oneLine + COMPOSER_LINE_HEIGHT * 0.5);
   };
+
+  // emitTypingForTextRef always points at the latest handleInputChange.
+  const handleSmartReplyPick = useCallback((reply: string) => {
+    emitTypingForTextRef.current(reply);
+    inputRef.current?.focus();
+  }, []);
 
   const handleInputChange = (value: string) => {
     setInputText(value);
@@ -8642,6 +8649,13 @@ const SingleMessage = () => {
                 paddingBottom: 10,
               }}
             >
+              <SmartReplies
+                messages={messages}
+                myId={myProfile?._id}
+                colors={chatTheme.colors}
+                onPick={handleSmartReplyPick}
+                hidden={inputText.trim().length > 0 || !!editingMessage}
+              />
               {replyingTo ? (
                 <View
                   style={{
