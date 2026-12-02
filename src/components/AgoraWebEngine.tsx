@@ -30,6 +30,8 @@ export type AgoraEngineEvent =
   /** In the channel, but the microphone would not start; the engine keeps retrying. */
   | { type: 'mic-unavailable'; message?: string }
   | { type: 'video-published' }
+  /** The other side's shared screen started / stopped showing (a screen-share uid, see lib/screenShare). */
+  | { type: 'screen-share'; on: boolean; uid?: number }
   | { type: 'error'; message: string }
   | { type: 'log'; message: string };
 
@@ -66,12 +68,18 @@ type Props = {
   foreground?: boolean;
   /** Load the engine ahead of the first call and keep it between calls. */
   prewarm?: boolean;
+  /**
+   * Audio sessions only: the page is showing video (the other side's shared
+   * screen), so render it with Android's normal WebView drawing; a
+   * software-layer WebView does not draw video.
+   */
+  showsVideo?: boolean;
   onEvent?: (event: AgoraEngineEvent) => void;
   style?: ViewStyle;
 };
 
 const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWebEngine(
-  { visible, isAudio, foreground = false, prewarm = false, onEvent, style },
+  { visible, isAudio, foreground = false, prewarm = false, showsVideo = false, onEvent, style },
   ref,
 ) {
   const webViewRef = useRef<WebView<{}>>(null);
@@ -183,7 +191,13 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
         mediaCapturePermissionGrantType="grant"
         allowsFullscreenVideo
         mixedContentMode="always"
-        androidLayerType={isAudio ? 'software' : 'hardware'}
+        // Video: Android's normal WebView drawing ('none'), not an offscreen
+        // hardware layer. In a hardware layer the whole page went black as
+        // soon as the other side's (hardware-decoded) video started, although
+        // my camera drew fine while ringing and the call kept its sound
+        // (Android 2.3.4, call from iPhone web). A software layer cannot draw
+        // video at all, so it is only for audio sessions.
+        androidLayerType={isAudio && !showsVideo ? 'software' : 'none'}
         style={styles.webview}
         onMessage={onMessage}
         onContentProcessDidTerminate={onPageGone}

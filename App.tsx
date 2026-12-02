@@ -84,6 +84,7 @@ import {
 } from './src/screens/RecoveryScreens';
 import Settings from './src/screens/Settings';
 import AboutScreen from './src/screens/AboutScreen';
+import ExpressionTestScreen from './src/screens/ExpressionTestScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
 import FocusTimer from './src/screens/tools/FocusTimer';
@@ -106,6 +107,7 @@ import SingleWatch from './src/screens/SingleWatch';
 import EditPost from './src/screens/EditPost';
 import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
+import ScreenShareRequests from './src/components/ScreenShareRequests';
 import LiveVoice from './src/components/LiveVoice';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
@@ -377,6 +379,7 @@ function MenuStack() {
       <Stack.Screen name="SingleWatch" component={SingleWatch} />
       <Stack.Screen name="Settings" component={Settings} />
       <Stack.Screen name="About" component={AboutScreen} />
+      <Stack.Screen name="ExpressionTest" component={ExpressionTestScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
       <Stack.Screen name="FocusTimer" component={FocusTimer} />
@@ -1283,6 +1286,7 @@ function AppContent() {
               <>
                 <VideoCall myId={myProfile._id} />
                 <AudioCall myId={myProfile._id} />
+                <ScreenShareRequests myId={myProfile._id} />
                 <LiveVoice myId={myProfile._id} />
               </>
             ) : null}

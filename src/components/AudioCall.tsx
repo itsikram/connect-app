@@ -18,6 +18,9 @@ import { useSocket } from '../contexts/SocketContext';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import { prefetchAgoraJoin, clearAgoraJoinPrefetch, fetchAgoraToken } from '../lib/agoraJoin';
 import { hashProfileUid } from '../lib/agoraUid';
+import useCallScreenShare from '../hooks/useCallScreenShare';
+import { consumeExpectedScreenShareCall } from '../lib/screenShare';
+import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
 import {
   CallAvatar,
   CallBackdrop,
@@ -114,6 +117,20 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
 
   const numericUid = hashProfileUid(myId);
 
+  // The engine reported "joined" for this call (screen sharing waits for it).
+  const [engineJoined, setEngineJoined] = useState(false);
+  const screenShare = useCallScreenShare({
+    kind: 'audio',
+    myUid: numericUid,
+    peerId: caller || null,
+    peerName: callerName,
+    peerPic: callerProfilePic,
+    channelName: currentChannel,
+    joined: engineJoined,
+  });
+  const screenShareEventRef = useRef(screenShare.onEngineEvent);
+  screenShareEventRef.current = screenShare.onEngineEvent;
+
   useEffect(() => { receivingCallRef.current = receivingCall; }, [receivingCall]);
   useEffect(() => { callAcceptedRef.current = callAccepted; }, [callAccepted]);
   useEffect(() => { currentChannelRef.current = currentChannel; }, [currentChannel]);
@@ -189,6 +206,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     setIsMuted(false);
     setIsSpeakerOn(false);
     setMediaConnected(false);
+    setEngineJoined(false);
     setIsReconnecting(false);
     receivingCallRef.current = false;
     callAcceptedRef.current = false;
@@ -382,6 +400,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     clearEnded();
     setActiveCallKind('audio');
     const callerId = String(from);
+    // I asked this person to share their screen and they are calling to do
+    // it: answer straight away.
+    if (consumeExpectedScreenShareCall(callerId)) pendingAutoAcceptRef.current = String(channelName);
     emit('update-call-status', { to: callerId, status: 'Ringing...' });
     if (!isAppFocused()) {
       notifyCallerRinging(callerId);
@@ -725,6 +746,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   }, [callAccepted, currentChannel, callerName, callerProfilePic, caller, callDuration, isMuted, minimizeCall, endCall, toggleMute]);
 
   const handleEngineEvent = useCallback((event: any) => {
+    screenShareEventRef.current(event);
+    if (event.type === 'joined') setEngineJoined(true);
+    if (event.type === 'engine-reset') setEngineJoined(false);
     if (event.type === 'ready') {
       if (pendingJoinRef.current) {
         engineRef.current?.join({ ...pendingJoinRef.current, isAudio: true, publishAudio: true });
@@ -824,18 +848,82 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   else if (phase === 'connected') statusText = formatCallDuration(callDuration);
 
   const showEndedScreen = !!endedInfo && !isAudioCall;
+  // The other side shares their screen: the engine draws it, so the call UI
+  // moves out of its modal (Android does not reliably composite a WebView
+  // under a transparent modal window) into a layer over the engine.
+  const screenStage = callAccepted && screenShare.remoteScreenOn && isAudioCall && !isMinimized && !showEndedScreen;
+
+  const screenControl = (
+    <CallControl
+      icon="screen-share"
+      label="Screen sharing"
+      active={screenShare.sharing || screenShare.starting}
+      onPress={() => openScreenShareMenu({
+        name: callerName,
+        supported: screenShare.supported,
+        active: screenShare.sharing || screenShare.starting,
+        canRequest: callAccepted && !!caller,
+        onToggle: screenShare.toggle,
+        onRequest: screenShare.request,
+      })}
+    />
+  );
 
   return (
     <>
-      {/* Stays mounted (and pre-warmed) between calls so calls connect fast. */}
-      <AgoraWebEngine
-        ref={engineRef}
-        visible={Boolean(isAudioCall || mediaActive || engineWarm)}
-        isAudio
-        prewarm
-        foreground={isAudioCall && !isMinimized}
-        onEvent={handleEngineEvent}
-      />
+      <View style={[StyleSheet.absoluteFill, screenStage && styles.screenLayer]} pointerEvents="box-none">
+        {/* Stays mounted (and pre-warmed) between calls so calls connect fast. */}
+        <AgoraWebEngine
+          ref={engineRef}
+          visible={Boolean(isAudioCall || mediaActive || engineWarm)}
+          isAudio
+          showsVideo={screenStage}
+          prewarm
+          foreground={isAudioCall && !isMinimized}
+          onEvent={handleEngineEvent}
+        />
+        {screenStage ? (
+          <SafeAreaView style={styles.screenOverlay} pointerEvents="box-none">
+            <StatusBar barStyle="light-content" />
+            <View style={styles.screenTopShade} pointerEvents="none" />
+            <View style={styles.topRow} pointerEvents="box-none">
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Minimize call"
+                style={styles.iconButton}
+                onPress={minimizeAudioCall}
+              >
+                <Icon name="expand-more" size={26} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            <CallHeader
+              compact
+              name={callerName}
+              status={`${statusText} · Sharing screen`}
+              reconnecting={isReconnecting || peerReconnecting}
+            />
+            <View style={styles.center} pointerEvents="none" />
+            <View style={styles.bottom} pointerEvents="box-none">
+              <CallControlBar>
+                <CallControl
+                  icon={isSpeakerOn ? 'volume-up' : 'volume-down'}
+                  label={isSpeakerOn ? 'Speaker on' : 'Speaker off'}
+                  active={isSpeakerOn}
+                  onPress={toggleSpeaker}
+                />
+                {screenControl}
+                <CallControl
+                  icon={isMuted ? 'mic-off' : 'mic'}
+                  label={isMuted ? 'Unmute' : 'Mute'}
+                  active={isMuted}
+                  onPress={toggleMute}
+                />
+                <CallControl icon="call-end" label="End call" danger onPress={endCall} />
+              </CallControlBar>
+            </View>
+          </SafeAreaView>
+        ) : null}
+      </View>
       {/*
         The Agora engine (a hidden WebView) is rendered OUTSIDE this modal so it
         survives minimizing. A non-transparent fullScreen modal detaches the
@@ -846,7 +934,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
         below has its own opaque background, so it looks the same.
       */}
       <Modal
-        visible={(isAudioCall && !isMinimized) || showEndedScreen}
+        visible={((isAudioCall && !isMinimized) || showEndedScreen) && !screenStage}
         animationType="fade"
         transparent
         presentationStyle="overFullScreen"
@@ -875,6 +963,14 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
               status={showEndedScreen ? endedInfo?.label || '' : statusText}
               reconnecting={!showEndedScreen && (isReconnecting || peerReconnecting)}
             />
+            {!showEndedScreen ? (
+              <ScreenShareBanner
+                sharing={screenShare.sharing}
+                starting={screenShare.starting}
+                connected={callAccepted}
+                onStop={screenShare.stop}
+              />
+            ) : null}
             <View style={styles.center}>
               <CallAvatar
                 uri={showEndedScreen ? endedInfo?.pic : callerProfilePic}
@@ -895,6 +991,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
                     active={isSpeakerOn}
                     onPress={toggleSpeaker}
                   />
+                  {screenControl}
                   <CallControl
                     icon={isMuted ? 'mic-off' : 'mic'}
                     label={isMuted ? 'Unmute' : 'Mute'}
@@ -928,6 +1025,17 @@ const styles = StyleSheet.create({
   iconButtonSpacer: { width: 40, height: 40 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   bottom: { paddingHorizontal: 16, paddingBottom: 36, paddingTop: 12 },
+  // Over everything while the other side's screen is on stage.
+  screenLayer: { zIndex: 1000, elevation: 1000, backgroundColor: '#000' },
+  screenOverlay: { ...StyleSheet.absoluteFill, zIndex: 2, elevation: 2 },
+  screenTopShade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 130,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
 });
 
 export default AudioCall;

@@ -9,7 +9,6 @@ import {
   Alert,
   StatusBar,
   Pressable,
-  PanResponder,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
@@ -22,11 +21,15 @@ import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../components/VoiceTextInput';
 import AppGrid from '../components/AppGrid';
+import SortableGrid, { type SortableDragHandlers } from '../components/SortableGrid';
 import ProfileImage from '../components/ProfileImage';
 import VerifiedName from '../components/VerifiedName';
 import AIAgentModal from '../components/AIAgentModal';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
 import { sampleApps, AppItem } from '../data/appData';
+import { WEB_MENU_STYLE } from '../data/menuAppStyle';
+import AppTileIcon from '../components/AppTileIcon';
+import { FontAwesome5 } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
 
@@ -81,105 +84,94 @@ const APP_ORDER_ALIASES: Record<string, string> = {
 };
 const getAppOrderKey = (id: string) => APP_ORDER_ALIASES[id] || id;
 
+// App / shortcut id -> web /menu tile key, so both menus show the same
+// title, icon and colours (see data/menuAppStyle.ts).
+const WEB_STYLE_KEY: Record<string, string> = {
+  Ludu: 'ludo',
+  Chess: 'chess',
+  mediaPlayer: 'media-player',
+  camera: 'camera',
+  downloads: 'saved-videos',
+  youtube: 'youtube',
+  notes: 'notes',
+  settings: 'settings',
+  connects: 'connects',
+  messages: 'messages',
+  tasks: 'tasks',
+  timer: 'timer',
+  'calendar-events': 'calendar',
+  habits: 'habits',
+  flashcards: 'flashcards',
+  fitness: 'health',
+  recovery: 'recovery',
+  wallet: 'wallet',
+};
+// "Calendar" now names the planner shortcut (as on the web), so the
+// Google Calendar app gets its full name.
+const APP_NAME_OVERRIDES: Record<string, string> = {
+  calendar: 'Google Calendar',
+};
+const webStyleFor = (id: string) => {
+  const style = WEB_MENU_STYLE[WEB_STYLE_KEY[id]];
+  return style
+    ? { title: style.title, faIcon: style.faIcon, brand: style.brand, colors: style.colors }
+    : null;
+};
+
 interface ShortcutItem {
   id: string;
   label: string;
   hint: string;
   icon: string;
   color: string;
+  faIcon?: string;
+  brand?: boolean;
+  colors?: [string, string];
   onPress: () => void;
 }
 
-const SortableShortcutCard = ({
+const ShortcutCard = ({
   item,
-  index,
-  total,
-  onReorder,
   themeColors,
+  dragHandlers,
 }: {
   item: ShortcutItem;
-  index: number;
-  total: number;
-  onReorder: (fromIndex: number, toIndex: number) => void;
   themeColors: any;
-}) => {
-  const dragStart = useRef({ x: 0, y: 0 });
-  const dragging = useRef(false);
-  const longPressReady = useRef(false);
-  const responder = PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponderCapture: (_event, gesture) =>
-      longPressReady.current && Math.hypot(gesture.dx, gesture.dy) > 8,
-    onPanResponderGrant: (event) => {
-      dragStart.current = {
-        x: event.nativeEvent.pageX,
-        y: event.nativeEvent.pageY,
-      };
-      dragging.current = false;
-    },
-    onPanResponderMove: (event) => {
-      dragging.current =
-        Math.hypot(
-          event.nativeEvent.pageX - dragStart.current.x,
-          event.nativeEvent.pageY - dragStart.current.y,
-        ) > 10;
-    },
-    onPanResponderRelease: (event) => {
-      if (dragging.current) {
-        const dx = event.nativeEvent.pageX - dragStart.current.x;
-        const dy = event.nativeEvent.pageY - dragStart.current.y;
-        const toIndex = Math.max(
-          0,
-          Math.min(total - 1, index + Math.round(dy / 100) * 2 + Math.round(dx / 170)),
-        );
-        if (toIndex !== index) onReorder(index, toIndex);
-      }
-      dragging.current = false;
-      longPressReady.current = false;
-    },
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderTerminate: () => {
-      dragging.current = false;
-      longPressReady.current = false;
-    },
-  });
-
-  return (
-    <View style={styles.shortcutCardWrapper} {...responder.panHandlers}>
-      <Pressable
-        onPress={item.onPress}
-        onLongPress={() => {
-          longPressReady.current = true;
-        }}
-        onPressOut={() => {
-          if (!dragging.current) longPressReady.current = false;
-        }}
-        delayLongPress={450}
-        accessibilityRole="button"
-        accessibilityLabel={item.label}
-        style={({ pressed }) => [
-          styles.shortcutCard,
-          styles.shortcutCardContent,
-          {
-            backgroundColor: themeColors.surface.primary,
-            borderColor: themeColors.border.primary,
-            opacity: pressed ? 0.88 : 1,
-          },
-        ]}
-      >
-        <View style={[styles.shortcutIcon, { backgroundColor: item.color }]}>
-          <Icon name={item.icon} size={20} color="#FFFFFF" />
-        </View>
-        <Text style={[styles.shortcutLabel, { color: themeColors.text.primary }]}>
-          {item.label}
-        </Text>
-        <Text style={[styles.shortcutHint, { color: themeColors.text.tertiary }]} numberOfLines={1}>
-          {item.hint}
-        </Text>
-      </Pressable>
-    </View>
-  );
-};
+  dragHandlers?: SortableDragHandlers;
+}) => (
+  <Pressable
+    onPress={item.onPress}
+    {...dragHandlers}
+    accessibilityRole="button"
+    accessibilityLabel={item.label}
+    accessibilityHint="Long press and drag to reorder"
+    style={({ pressed }) => [
+      styles.shortcutCard,
+      styles.shortcutCardContent,
+      {
+        backgroundColor: themeColors.surface.primary,
+        borderColor: themeColors.border.primary,
+        opacity: pressed ? 0.88 : 1,
+      },
+    ]}
+  >
+    <AppTileIcon
+      icon={item.icon}
+      faIcon={item.faIcon}
+      brand={item.brand}
+      colors={item.colors}
+      color={item.color}
+      size={20}
+      style={styles.shortcutIcon}
+    />
+    <Text style={[styles.shortcutLabel, { color: themeColors.text.primary }]}>
+      {item.label}
+    </Text>
+    <Text style={[styles.shortcutHint, { color: themeColors.text.tertiary }]} numberOfLines={1}>
+      {item.hint}
+    </Text>
+  </Pressable>
+);
 
 const Menu = () => {
   const { user, logout } = useContext(AuthContext);
@@ -195,6 +187,7 @@ const Menu = () => {
   const [aiAgentRestoreRequest, setAiAgentRestoreRequest] = useState(0);
   const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] = useState<AgentSpeechLanguage | null>(null);
   const [appOrder, setAppOrder] = useState<string[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
 
   const profileConnects = myProfile?.connects ?? myProfile?.friends;
   const connectsCount = Array.isArray(profileConnects) ? profileConnects.length : 0;
@@ -309,11 +302,16 @@ const Menu = () => {
 
   const appsWithActions = useMemo(
     () =>
-      sampleApps.map((app) => ({
-        ...app,
-        hint: app.hint ?? (WORKING_APP_IDS.has(app.id) ? APP_HINTS[app.id] : 'Coming soon'),
-        onPress: () => handleAppPress(app),
-      })),
+      sampleApps.map((app) => {
+        const web = webStyleFor(app.id);
+        return {
+          ...app,
+          name: web?.title ?? APP_NAME_OVERRIDES[app.id] ?? app.name,
+          ...(web ? { faIcon: web.faIcon, brand: web.brand, colors: web.colors } : null),
+          hint: app.hint ?? (WORKING_APP_IDS.has(app.id) ? APP_HINTS[app.id] : 'Coming soon'),
+          onPress: () => handleAppPress(app),
+        };
+      }),
     [handleAppPress]
   );
 
@@ -415,9 +413,10 @@ const Menu = () => {
     ]);
   };
 
-  const shortcuts: ShortcutItem[] = [
+  const rawShortcuts: ShortcutItem[] = [
     { id: 'settings', label: 'Settings', hint: 'Privacy & account', icon: 'settings', color: '#607D8B', onPress: goToSettings },
     { id: 'permissions', label: 'Permissions', hint: 'Microphone, camera, calls', icon: 'verified-user', color: '#0EA5E9', onPress: () => (navigation as any).navigate('Settings', { tab: 'permissions' }) },
+    { id: 'expression-test', label: 'Expression test', hint: 'Check live expression detection', icon: 'tag-faces', color: '#F59E0B', onPress: () => (navigation as any).navigate('Menu', { screen: 'ExpressionTest' }) },
     { id: 'connects', label: 'Connects', hint: 'People you know', icon: 'people', color: '#1E88E5', onPress: () => (navigation as any).navigate('Connects') },
     { id: 'messages', label: 'Messages', hint: 'Chats & calls', icon: 'chat', color: '#8E24AA', onPress: () => (navigation as any).navigate('Message') },
     { id: 'downloads', label: 'Downloads', hint: 'Saved videos', icon: 'download', color: '#00897B', onPress: () => (navigation as any).navigate('Menu', { screen: 'Downloads' }) },
@@ -436,6 +435,12 @@ const Menu = () => {
       : []),
     { id: 'about', label: 'About', hint: 'Version & updates', icon: 'info', color: '#0284C7', onPress: () => (navigation as any).navigate('Menu', { screen: 'About' }) },
   ];
+  const shortcuts: ShortcutItem[] = rawShortcuts.map((item) => {
+    const web = webStyleFor(item.id);
+    return web
+      ? { ...item, label: web.title, faIcon: web.faIcon, brand: web.brand, colors: web.colors }
+      : item;
+  });
   const orderedShortcuts = useMemo(() => {
     const orderIndex = new Map(appOrder.map((id, index) => [id, index]));
     return [...shortcuts].sort(
@@ -468,6 +473,7 @@ const Menu = () => {
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         style={styles.container}
+        scrollEnabled={!isDragging}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
@@ -604,18 +610,17 @@ const Menu = () => {
               <Icon name="chevron-right" size={22} color={themeColors.text.tertiary} />
             </Pressable>
 
-            <View style={styles.shortcutGrid}>
-              {orderedShortcuts.map((item, index) => (
-                <SortableShortcutCard
-                  key={item.id}
-                  item={item}
-                  index={index}
-                  total={orderedShortcuts.length}
-                  onReorder={reorderShortcuts}
-                  themeColors={themeColors}
-                />
-              ))}
-            </View>
+            <SortableGrid
+              items={orderedShortcuts}
+              keyExtractor={(item) => item.id}
+              onReorder={reorderShortcuts}
+              onDragActiveChange={setIsDragging}
+              style={styles.shortcutGrid}
+              itemStyle={styles.shortcutCardWrapper}
+              renderItem={(item, { dragHandlers }) => (
+                <ShortcutCard item={item} themeColors={themeColors} dragHandlers={dragHandlers} />
+              )}
+            />
           </>
         )}
 
@@ -643,6 +648,7 @@ const Menu = () => {
                 title={section.title}
                 apps={section.apps}
                 variant="card"
+                onDragActiveChange={setIsDragging}
                 onReorder={(fromIndex, toIndex) =>
                   reorderApps(section.apps.map((app) => app.id), fromIndex, toIndex)
                 }
@@ -672,7 +678,8 @@ const Menu = () => {
                   title={normalizedQuery ? 'Other apps' : 'Coming soon'}
                   apps={comingSoonApps}
                   variant="card"
-                  onReorder={(fromIndex, toIndex) =>
+                  onDragActiveChange={setIsDragging}
+                onReorder={(fromIndex, toIndex) =>
                     reorderApps(comingSoonApps.map((app) => app.id), fromIndex, toIndex)
                   }
                 />
@@ -696,7 +703,7 @@ const Menu = () => {
             ]}
           >
             <View style={[styles.logoutIcon, { backgroundColor: themeColors.status.error + '22' }]}>
-              <Icon name="logout" size={20} color={themeColors.status.error} />
+              <FontAwesome5 name="sign-out-alt" size={18} color={themeColors.status.error} solid />
             </View>
             <Text style={[styles.logoutText, { color: themeColors.status.error }]}>Log out</Text>
           </Pressable>

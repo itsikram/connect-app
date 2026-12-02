@@ -63,6 +63,7 @@ import {
   ChatPageSkeleton,
 } from '../components/skeleton/ChatSkeleton';
 import { SkeletonBlock } from '../components/skeleton/Skeleton';
+import ScreenShareMenuItems from '../components/chat/ScreenShareMenuItems';
 import UserPP from '../components/UserPP';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
@@ -7988,6 +7989,17 @@ const SingleMessage = () => {
                   </View>
                 </TouchableOpacity>
 
+                {!isBlocked ? (
+                  <ScreenShareMenuItems
+                    key="screen-share"
+                    peerId={connect?._id ? String(connect._id) : null}
+                    peerName={connect?.fullName}
+                    peerPic={connect?.profilePic}
+                    themeColors={themeColors}
+                    onClose={() => setOptionMenuVisible(false)}
+                  />
+                ) : null}
+
                 <TouchableOpacity
                   key="mute-notifications"
                   style={{
@@ -9827,6 +9839,13 @@ const SingleMessage = () => {
             facing="front"
             mode="picture"
             mute
+            // No flash of any kind for detection frames. On Android each
+            // takePictureAsync otherwise paints the whole app window white
+            // for a moment (expo-camera's shutter animation), and a "screen"
+            // flash would light the display for the front camera.
+            animateShutter={false}
+            flash="off"
+            enableTorch={false}
             // Keep the native camera active for the detector while
             // this screen owns it; the interval already pauses
             // when the app is not focused.

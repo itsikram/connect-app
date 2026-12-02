@@ -1,16 +1,9 @@
-import React, { useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Pressable,
-  Image,
-  PanResponder,
-} from 'react-native';
-import Icon from 'react-native-vector-icons/MaterialIcons';
+import React from 'react';
+import { View, Text, StyleSheet, Pressable, Image } from 'react-native';
+import AppTileIcon from './AppTileIcon';
 import { useTheme } from '../contexts/ThemeContext';
 import { AppItem } from '../data/appData';
+import SortableGrid from './SortableGrid';
 
 interface AppGridProps {
   apps?: AppItem[];
@@ -18,6 +11,8 @@ interface AppGridProps {
   columns?: number;
   emptyLabel?: string;
   onReorder?: (fromIndex: number, toIndex: number) => void;
+  /** Fires true while an item is being dragged, e.g. to lock a parent ScrollView. */
+  onDragActiveChange?: (active: boolean) => void;
   /** 'icon' renders a launcher-style icon grid; 'card' renders two-column shortcut cards. */
   variant?: 'icon' | 'card';
 }
@@ -28,73 +23,26 @@ const AppGrid: React.FC<AppGridProps> = ({
   columns = 4,
   emptyLabel = 'No apps found',
   onReorder,
+  onDragActiveChange,
   variant = 'icon',
 }) => {
   const { colors: themeColors } = useTheme();
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
-  const dragStart = useRef({ x: 0, y: 0, index: 0 });
-  const dragActive = useRef(false);
-  const longPressReady = useRef(false);
   const isCard = variant === 'card';
   const gridColumns = isCard ? 2 : columns;
   const columnWidth = `${100 / gridColumns}%` as `${number}%`;
-
-  const createDragResponder = (index: number) =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: (_event, gestureState) =>
-        Boolean(onReorder) &&
-        longPressReady.current &&
-        Math.hypot(gestureState.dx, gestureState.dy) > 8,
-      onMoveShouldSetPanResponderCapture: (_event, gestureState) =>
-        Boolean(onReorder) &&
-        longPressReady.current &&
-        Math.hypot(gestureState.dx, gestureState.dy) > 8,
-      onPanResponderGrant: (event) => {
-        dragStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY, index };
-        dragActive.current = false;
-      },
-      onPanResponderMove: (event) => {
-        const dx = event.nativeEvent.pageX - dragStart.current.x;
-        const dy = event.nativeEvent.pageY - dragStart.current.y;
-        if (!dragActive.current && Math.hypot(dx, dy) < 10) return;
-        dragActive.current = true;
-        setDraggedIndex(index);
-      },
-      onPanResponderRelease: (event) => {
-        if (dragActive.current && onReorder) {
-          const dx = event.nativeEvent.pageX - dragStart.current.x;
-          const dy = event.nativeEvent.pageY - dragStart.current.y;
-          const columnMove = Math.round(dx / (isCard ? 170 : 84));
-          const rowMove = Math.round(dy / (isCard ? 100 : 82));
-          const toIndex = Math.max(
-            0,
-            Math.min(apps.length - 1, index + rowMove * gridColumns + columnMove),
-          );
-          if (toIndex !== index) onReorder(index, toIndex);
-        }
-        dragActive.current = false;
-        longPressReady.current = false;
-        setDraggedIndex(null);
-      },
-      onPanResponderTerminationRequest: () => false,
-      onShouldBlockNativeResponder: () => true,
-      onPanResponderTerminate: () => {
-        dragActive.current = false;
-        longPressReady.current = false;
-        setDraggedIndex(null);
-      },
-    });
 
   if (apps.length === 0) {
     if (!title && !emptyLabel) return null;
     return (
       <View style={styles.container}>
         {title ? (
-          <Text style={[styles.title, { color: themeColors.text.primary }]}>{title}</Text>
+          <Text style={[styles.title, { color: themeColors.text.primary }]}>
+            {title}
+          </Text>
         ) : null}
-        <Text style={[styles.empty, { color: themeColors.text.tertiary }]}>{emptyLabel}</Text>
+        <Text style={[styles.empty, { color: themeColors.text.tertiary }]}>
+          {emptyLabel}
+        </Text>
       </View>
     );
   }
@@ -102,106 +50,119 @@ const AppGrid: React.FC<AppGridProps> = ({
   return (
     <View style={styles.container}>
       {title ? (
-        <Text style={[styles.title, { color: themeColors.text.primary }]}>{title}</Text>
+        <Text style={[styles.title, { color: themeColors.text.primary }]}>
+          {title}
+        </Text>
       ) : null}
-      <View style={[styles.grid, isCard && styles.cardGrid]}>
-        {apps.map((app, index) => {
-          const dragResponder = createDragResponder(index);
-          const longPressHandlers = {
-            onLongPress: () => {
-              longPressReady.current = true;
-            },
-            onPressOut: () => {
-              if (!dragActive.current) longPressReady.current = false;
-            },
-            delayLongPress: 450,
-          };
-          if (isCard) {
-            return (
-              <View
-                key={app.id}
-                style={[styles.cardWrapper, draggedIndex === index && styles.draggedItem]}
-                {...dragResponder.panHandlers}
-              >
-                <Pressable
-                  onPress={app.onPress}
-                  {...longPressHandlers}
-                  accessibilityRole="button"
-                  accessibilityLabel={app.name}
-                  disabled={!app.onPress}
-                  style={({ pressed }) => [
-                    styles.card,
-                    {
-                      backgroundColor: themeColors.surface.primary,
-                      borderColor: themeColors.border.primary,
-                      opacity: pressed ? 0.88 : 1,
-                    },
-                  ]}
-                >
-                  <View style={[styles.cardIcon, { backgroundColor: app.color || themeColors.primary }]}>
-                    {app.logo ? (
-                      <Image source={{ uri: app.logo }} style={styles.cardLogo} resizeMode="contain" />
-                    ) : (
-                      <Icon name={app.icon || 'apps'} size={20} color="#FFFFFF" />
-                    )}
-                  </View>
-                  <Text style={[styles.cardLabel, { color: themeColors.text.primary }]} numberOfLines={1}>
-                    {app.name}
-                  </Text>
-                  {app.hint ? (
-                    <Text style={[styles.cardHint, { color: themeColors.text.tertiary }]} numberOfLines={1}>
-                      {app.hint}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              </View>
-            );
-          }
-          return (
-            <View
-              key={app.id}
-              style={[
-                styles.appItem,
-                { width: columnWidth },
-                draggedIndex === index && styles.draggedItem,
+      <SortableGrid
+        items={apps}
+        keyExtractor={app => app.id}
+        onReorder={onReorder}
+        onDragActiveChange={onDragActiveChange}
+        style={[styles.grid, isCard && styles.cardGrid]}
+        itemStyle={
+          isCard ? styles.cardWrapper : [styles.appItem, { width: columnWidth }]
+        }
+        renderItem={(app, { dragHandlers }) =>
+          isCard ? (
+            <Pressable
+              onPress={app.onPress}
+              {...dragHandlers}
+              accessibilityRole="button"
+              accessibilityLabel={app.name}
+              accessibilityHint={
+                onReorder ? 'Long press and drag to reorder' : undefined
+              }
+              disabled={!app.onPress}
+              style={({ pressed }) => [
+                styles.card,
+                {
+                  backgroundColor: themeColors.surface.primary,
+                  borderColor: themeColors.border.primary,
+                  opacity: pressed ? 0.88 : 1,
+                },
               ]}
-              {...dragResponder.panHandlers}
             >
-              <TouchableOpacity
-                style={styles.appTouchable}
-                onPress={app.onPress}
-                {...longPressHandlers}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel={app.name}
-                disabled={!app.onPress}
+              <AppTileIcon
+                icon={app.icon}
+                faIcon={app.faIcon}
+                brand={app.brand}
+                colors={app.colors}
+                color={app.color || themeColors.primary}
+                size={20}
+                style={styles.cardIcon}
               >
-                <View
-                  style={[
-                    styles.iconContainer,
-                    {
-                      backgroundColor: app.color || themeColors.primary,
-                      shadowColor: app.color || themeColors.primary,
-                    },
-                  ]}
-                >
-                  {app.logo ? (
-                    <Image source={{ uri: app.logo }} style={styles.appLogo} resizeMode="contain" />
-                  ) : (
-                    <Icon name={app.icon || 'apps'} size={24} color="#FFFFFF" />
-                  )}
-                </View>
+                {app.logo ? (
+                  <Image
+                    source={{ uri: app.logo }}
+                    style={styles.cardLogo}
+                    resizeMode="contain"
+                  />
+                ) : undefined}
+              </AppTileIcon>
+              <Text
+                style={[styles.cardLabel, { color: themeColors.text.primary }]}
+                numberOfLines={1}
+              >
+                {app.name}
+              </Text>
+              {app.hint ? (
                 <Text
-                  style={[styles.appName, { color: themeColors.text.primary }]}
-                  numberOfLines={2}
+                  style={[
+                    styles.cardHint,
+                    { color: themeColors.text.tertiary },
+                  ]}
+                  numberOfLines={1}
                 >
-                  {app.name}
+                  {app.hint}
                 </Text>
-              </TouchableOpacity>
-            </View>
-          );
-        })}
-      </View>
+              ) : null}
+            </Pressable>
+          ) : (
+            <Pressable
+              style={({ pressed }) => [
+                styles.appTouchable,
+                { opacity: pressed ? 0.7 : 1 },
+              ]}
+              onPress={app.onPress}
+              {...dragHandlers}
+              accessibilityRole="button"
+              accessibilityLabel={app.name}
+              accessibilityHint={
+                onReorder ? 'Long press and drag to reorder' : undefined
+              }
+              disabled={!app.onPress}
+            >
+              <AppTileIcon
+                icon={app.icon}
+                faIcon={app.faIcon}
+                brand={app.brand}
+                colors={app.colors}
+                color={app.color || themeColors.primary}
+                size={24}
+                style={[
+                  styles.iconContainer,
+                  { shadowColor: app.colors?.[0] || app.color || themeColors.primary },
+                ]}
+              >
+                {app.logo ? (
+                  <Image
+                    source={{ uri: app.logo }}
+                    style={styles.appLogo}
+                    resizeMode="contain"
+                  />
+                ) : undefined}
+              </AppTileIcon>
+              <Text
+                style={[styles.appName, { color: themeColors.text.primary }]}
+                numberOfLines={2}
+              >
+                {app.name}
+              </Text>
+            </Pressable>
+          )
+        }
+      />
     </View>
   );
 };
@@ -294,10 +255,6 @@ const styles = StyleSheet.create({
   cardHint: {
     marginTop: 2,
     fontSize: 12,
-  },
-  draggedItem: {
-    opacity: 0.55,
-    transform: [{ scale: 1.05 }],
   },
 });
 
