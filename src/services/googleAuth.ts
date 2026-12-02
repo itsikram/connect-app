@@ -35,10 +35,20 @@ const GoogleSigninButton = isExpoGo ?
 
 import { authAPI } from '../lib/api';
 
+// iOS needs its own OAuth client (type iOS, bundle id com.connect.app) from
+// Google Cloud Console. Put its id in app.json expo.extra.googleIosClientId
+// and its reversed id in the google-signin plugin's iosUrlScheme. Until then
+// Google sign-in on iOS reports a clear error instead of crashing.
+const IOS_CLIENT_ID: string =
+  (Constants.expoConfig?.extra as any)?.googleIosClientId || '';
+
 // Configure Google Sign-In only if not in Expo Go
 if (!isExpoGo) {
   try {
     GoogleSignin.configure({
+      ...(Platform.OS === 'ios' && IOS_CLIENT_ID
+        ? { iosClientId: IOS_CLIENT_ID }
+        : {}),
       webClientId: '560231541864-igg3lvikjeii27kd0qoj6drm7jgkh9u6.apps.googleusercontent.com', // Web client ID from Google Cloud Console
       offlineAccess: true,
       hostedDomain: '',
@@ -82,6 +92,12 @@ class GoogleAuthService {
    * Sign in with Google
    */
   async signIn(): Promise<GoogleSignInResult> {
+    if (Platform.OS === 'ios' && !isExpoGo && !IOS_CLIENT_ID) {
+      return {
+        success: false,
+        error: 'Google sign-in is not available on iPhone yet. Please sign in with your email and password.',
+      };
+    }
     try {
       // Check if Google Play Services are available (Android)
       const hasPlayServices = await this.hasPlayServices();

@@ -2,6 +2,7 @@
  * @format
  */
 
+import './src/lib/releaseConsole';
 import 'react-native-gesture-handler';
 import './src/lib/suppressExpoGoNotificationWarning';
 import { AppRegistry, AppState, ErrorUtils, Platform } from 'react-native';

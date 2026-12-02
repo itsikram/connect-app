@@ -46,3 +46,9 @@ android/app/src/main/assets/index.android.bundle
 ios/Pods
 ios/build
 **/DerivedData
+
+# iOS is generated on the EAS builder by `expo prebuild` from app.json (CNG).
+# The committed ios/ folder is a stale pre-Expo project that never built, so it
+# must not be uploaded. Android stays bare: android/ holds hand-written native
+# code and is uploaded as-is.
+/ios
