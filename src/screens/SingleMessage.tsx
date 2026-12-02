@@ -17,6 +17,7 @@ import {
   TouchableOpacity,
   FlatList,
   Platform,
+  ToastAndroid,
   StatusBar,
   Alert,
   Pressable,
@@ -236,6 +237,28 @@ const isValidImageUrl = (url: string): boolean => {
 };
 
 const isAudioUrl = (url: string): boolean => isAudioAttachmentUrl(url);
+
+// Links in a message's text, plus its attachment when that is a public URL
+// (private Drive attachments are not links anyone else can open).
+const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const messageLinks = (msg: any): string[] => {
+  const text = typeof msg?.message === 'string' ? msg.message : '';
+  const found = (text.match(LINK_PATTERN) || []).map((link: string) => {
+    const trimmed = link.replace(/[.,;:!?)\]}]+$/, '');
+    return /^www\./i.test(trimmed) ? `https://${trimmed}` : trimmed;
+  });
+  const attachment = typeof msg?.attachment === 'string' ? msg.attachment : '';
+  if (/^https?:\/\//i.test(attachment)) found.push(attachment);
+  return Array.from(new Set<string>(found));
+};
+
+/** The message's text; for an attachment-only message, its link. */
+const messageCopyText = (msg: any): string => {
+  const text = typeof msg?.message === 'string' ? msg.message.trim() : '';
+  if (text) return text;
+  const attachment = typeof msg?.attachment === 'string' ? msg.attachment : '';
+  return /^https?:\/\//i.test(attachment) ? attachment : '';
+};
 
 // expo-camera selects the physical camera through `facing`; it does not expose
 // the device object used by the old camera implementation.
@@ -4391,19 +4414,50 @@ const SingleMessage = () => {
     });
   };
 
-  // Add function to copy message
+  const copyToClipboard = async (value: string, what: string) => {
+    try {
+      await Clipboard.setStringAsync(value);
+      if (Platform.OS === 'android') {
+        ToastAndroid.show(`${what} copied`, ToastAndroid.SHORT);
+      }
+    } catch (error) {
+      console.error('Copy failed:', error);
+      Alert.alert('Copy failed', `Could not copy this ${what.toLowerCase()}.`);
+    }
+  };
+
   const copyMessage = async () => {
     const msg = selectedMessage;
     setContextMenuVisible(false);
     if (!msg || isSecureMessage(msg)) return;
-    const text = String(msg.message || msg.attachment || '').trim();
-    if (!text) return;
-    try {
-      await Clipboard.setStringAsync(text);
-    } catch (error) {
-      console.error('Copy failed:', error);
-      Alert.alert('Copy failed', 'Could not copy this message.');
+    const text = messageCopyText(msg);
+    if (text) await copyToClipboard(text, 'Message');
+  };
+
+  const copyMessageLink = () => {
+    const msg = selectedMessage;
+    setContextMenuVisible(false);
+    if (!msg || isSecureMessage(msg)) return;
+    const links = messageLinks(msg);
+    if (links.length === 0) return;
+    if (links.length === 1) {
+      void copyToClipboard(links[0], 'Link');
+      return;
     }
+    // Several links: let the user pick one, or copy them all.
+    const shortLink = (url: string) =>
+      url.length > 48 ? `${url.slice(0, 45)}…` : url;
+    Alert.alert('Copy link', undefined, [
+      ...links.slice(0, 4).map(url => ({
+        text: shortLink(url),
+        onPress: () => void copyToClipboard(url, 'Link'),
+      })),
+      {
+        text: `Copy all ${links.length} links`,
+        onPress: () => void copyToClipboard(links.join('\n'), 'Links'),
+      },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
   };
 
   // Add function to reply to message
@@ -7033,7 +7087,8 @@ const SingleMessage = () => {
                   {isReactedByMe ? 'Unlike' : 'Like'}
                 </Text>
               </TouchableOpacity>
-              {!isSecureMessage(selectedMessage) && (
+              {!isSecureMessage(selectedMessage) &&
+                !!messageCopyText(selectedMessage) && (
               <TouchableOpacity
                 style={{
                   flexDirection: 'row',
@@ -7042,6 +7097,8 @@ const SingleMessage = () => {
                   paddingHorizontal: 16,
                 }}
                 onPress={copyMessage}
+                accessibilityRole="button"
+                accessibilityLabel="Copy message text"
               >
                 <Icon
                   name="content-copy"
@@ -7055,7 +7112,38 @@ const SingleMessage = () => {
                     color: themeColors.text.primary,
                   }}
                 >
-                  Copy
+                  {selectedMessage?.message?.trim() ? 'Copy text' : 'Copy'}
+                </Text>
+              </TouchableOpacity>
+              )}
+              {!isSecureMessage(selectedMessage) &&
+                messageLinks(selectedMessage).length > 0 && (
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingVertical: 12,
+                  paddingHorizontal: 16,
+                }}
+                onPress={copyMessageLink}
+                accessibilityRole="button"
+                accessibilityLabel="Copy link"
+              >
+                <Icon
+                  name="link"
+                  size={20}
+                  color={themeColors.text.primary}
+                />
+                <Text
+                  style={{
+                    marginLeft: 12,
+                    fontSize: 16,
+                    color: themeColors.text.primary,
+                  }}
+                >
+                  {messageLinks(selectedMessage).length > 1
+                    ? 'Copy links'
+                    : 'Copy link'}
                 </Text>
               </TouchableOpacity>
               )}
