@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -10,7 +11,6 @@ import {
   Dimensions,
   PanResponder,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,7 +18,7 @@ import {
   View,
   DeviceEventEmitter,
 } from 'react-native';
-import Modal from './SystemBarsModal';
+import Modal, { useRealSafeAreaInsets } from './SystemBarsModal';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -35,8 +35,11 @@ import useComposerLiveTranscribe, {
 } from '../hooks/useComposerLiveTranscribe';
 import {
   clearAgentChat,
+  createAutoReplyGate,
   fetchAIProviderStatus,
   fetchLatestAgentChat,
+  mergeRestoredAgentHistory,
+  sanitizeAgentHistory,
   saveAgentChat,
   streamAgentReply,
   AIProvider,
@@ -57,6 +60,7 @@ import {
   AgentSpeechLanguage,
   createAgentSpeechController,
   detectAgentSpeechLanguage,
+  stopAllAgentSpeech,
 } from '../services/agentSpeechService';
 import { AgentMessage } from '../types/aiAgent';
 import {
@@ -579,7 +583,11 @@ const AIAgentModal: React.FC<Props> = ({
     on: socketOn,
     off: socketOff,
   } = useSocket();
-  const [messages, setMessages] = React.useState<AgentMessage[]>([welcome()]);
+  const [messages, setMessages] = React.useState<AgentMessage[]>(() => [
+    welcome(),
+  ]);
+  // The placeholder welcome, replaced when the saved chat is restored.
+  const welcomeIdRef = React.useRef(messages[0]?.id || '');
   const [input, setInput] = React.useState('');
   const [language, setLanguage] = React.useState<AgentSpeechLanguage>('auto');
   const defaultSpeechLanguage: Exclude<AgentSpeechLanguage, 'auto'> =
@@ -623,17 +631,54 @@ const AIAgentModal: React.FC<Props> = ({
   // True while the server re-checks the last utterance with Gemini.
   const [voiceRefining, setVoiceRefining] = React.useState(false);
   const [minimized, setMinimized] = React.useState(false);
-  const openLudo = React.useCallback(() => {
-    navigateWithQueue('Menu', { screen: 'LudoGame', params: { gameId: null } });
+  const insets = useRealSafeAreaInsets();
+  const insetsRef = React.useRef(insets);
+  insetsRef.current = insets;
+  // The agent stays mounted while hidden: async work checks these refs so a
+  // late reply, timer or action never talks, listens or acts after close.
+  const visibleRef = React.useRef(visible);
+  visibleRef.current = visible;
+  const minimizedRef = React.useRef(minimized);
+  minimizedRef.current = minimized;
+  // Mirrors voiceConversation for async flows (a send that started in voice
+  // mode must not reopen the mic after the user turned voice off).
+  const voiceConversationRef = React.useRef(false);
+  const setVoiceConversationMode = React.useCallback((on: boolean) => {
+    voiceConversationRef.current = on;
+    setVoiceConversation(on);
   }, []);
+  /** Stops anything the agent is saying (and only the agent's speech). */
+  const stopAgentSpeech = React.useCallback(
+    () => stopAllAgentSpeech().catch(() => {}),
+    [],
+  );
+  /**
+   * Hides the full-screen agent before an action opens a screen or a call.
+   * iOS cannot present the call screen (a Modal) while the agent's Modal is
+   * still sliding away, so wait for that animation when it was showing.
+   */
+  const minimizeForAction = React.useCallback(async () => {
+    const wasFullScreen = visibleRef.current && !minimizedRef.current;
+    minimizedRef.current = true;
+    setMinimized(true);
+    if (wasFullScreen && Platform.OS === 'ios') {
+      await new Promise<void>(resolve => setTimeout(resolve, 450));
+    }
+  }, []);
+  // Ludo opens behind the agent, so the agent gets out of the way first.
+  const openLudo = React.useCallback(async () => {
+    await minimizeForAction();
+    navigateWithQueue('Menu', { screen: 'LudoGame', params: { gameId: null } });
+  }, [minimizeForAction]);
   const inviteLudoPlayer = React.useCallback(
-    (userId: string, userName?: string) => {
+    async (userId: string, userName?: string) => {
       if (!userId) throw new Error('I could not resolve the Ludo player.');
+      await minimizeForAction();
       // The Ludo menu creates the game and sends the invite.
       requestLudoInvite({ id: userId, name: userName });
       navigateWithQueue('Menu', { screen: 'LudoGame', params: { gameId: null } });
     },
-    [requestLudoInvite],
+    [minimizeForAction, requestLudoInvite],
   );
   const voiceStartKeyRef = React.useRef<string | null>(null);
   const voiceStartInFlightRef = React.useRef(false);
@@ -674,9 +719,17 @@ const AIAgentModal: React.FC<Props> = ({
           const baseTop = screenH / 2 - pillH / 2;
           const clamp = (v: number, min: number, max: number) =>
             Math.min(Math.max(v, min), Math.max(min, max));
+          // Stay below the status bar / notch and above the tab bar and
+          // home indicator.
+          const topLimit = Math.max(56, insetsRef.current.top + 8);
+          const bottomLimit = Math.max(96, insetsRef.current.bottom + 72);
           const next = {
             x: clamp(miniOffset.current.x + gesture.dx, 8 - 16, screenW - pillW - 8 - 16),
-            y: clamp(miniOffset.current.y + gesture.dy, 56 - baseTop, screenH - pillH - 96 - baseTop),
+            y: clamp(
+              miniOffset.current.y + gesture.dy,
+              topLimit - baseTop,
+              screenH - pillH - bottomLimit - baseTop,
+            ),
           };
           miniOffset.current = next;
           Animated.spring(miniPosition, {
@@ -693,21 +746,6 @@ const AIAgentModal: React.FC<Props> = ({
     typeof createAgentSpeechController
   > | null>(null);
   const requestRef = React.useRef<AbortController | null>(null);
-
-  // A call or live voice started: stop talking and end the spoken
-  // conversation so Agora has the microphone and speaker to itself (the
-  // transcriber stops itself on the same event).
-  React.useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener(
-      'communication-session-active',
-      (active: boolean) => {
-        if (!active) return;
-        setVoiceConversation(false);
-        speechControllerRef.current?.stop().catch(() => {});
-      },
-    );
-    return () => subscription.remove();
-  }, []);
   const ambiguityRef = React.useRef<AgentMessage['profileChoices']>(undefined);
   const ambiguousActionRef = React.useRef<AgentActionIntent | null>(null);
   const ambiguityChoicesRef = React.useRef<ProfileChoice[]>([]);
@@ -729,9 +767,19 @@ const AIAgentModal: React.FC<Props> = ({
     }>;
   }>({});
   const listRef = React.useRef<FlatList<AgentMessage>>(null);
+  const ownProfileId = String(
+    (profile as Record<string, unknown> | null)?._id || '',
+  );
+  const ownProfileIdRef = React.useRef(ownProfileId);
+  // The saved chat has been restored (or there was none): only then is the
+  // conversation saved back, so a failed load never wipes the saved one.
+  const historyLoadedRef = React.useRef(false);
   const clearChat = React.useCallback(async () => {
     await clearAgentChat();
-    setMessages([welcome()]);
+    historyLoadedRef.current = true;
+    const fresh = welcome();
+    welcomeIdRef.current = fresh.id;
+    setMessages([fresh]);
   }, []);
   const resolveUser = React.useCallback(
     async (query: string) => {
@@ -946,14 +994,20 @@ const AIAgentModal: React.FC<Props> = ({
     [profile],
   );
 
+  // Connects ("call my mom", name matching) are loaded once per account so
+  // shake-to-talk has them at once, and refreshed when the agent opens; no
+  // longer on every update of the profile object while the agent is hidden.
+  const connectsLoadedForRef = React.useRef('');
   React.useEffect(() => {
-    const ownId = String(
-      (profile as Record<string, unknown> | null)?._id || '',
-    );
-    if (!ownId) return;
+    const ownId = ownProfileId;
+    if (!ownId) return undefined;
+    if (!visible && connectsLoadedForRef.current === ownId) return undefined;
+    connectsLoadedForRef.current = ownId;
     api
       .get('/connects/getConnects', { params: { profile: ownId } })
       .then(response => {
+        // A late answer for another account is dropped.
+        if (ownProfileIdRef.current !== ownId) return;
         const raw = Array.isArray(response.data)
           ? response.data
           : Array.isArray(response.data?.connects)
@@ -1005,20 +1059,23 @@ const AIAgentModal: React.FC<Props> = ({
         agentMemoryRef.current.knownConnects = knownConnectsRef.current;
       })
       .catch(error => {
+        // Retried on the next open.
+        if (connectsLoadedForRef.current === ownId) connectsLoadedForRef.current = '';
         if (__DEV__)
           console.warn('[AI] Failed to load connect context:', error);
       });
-  }, [profile]);
+    return undefined;
+  }, [ownProfileId, visible]);
 
   React.useEffect(() => {
-    const ownId = String(
-      (profile as Record<string, unknown> | null)?._id || '',
-    );
-    if (!ownId) return;
+    const ownId = ownProfileId;
+    autoReplyRulesRef.current = [];
+    if (!ownId) return undefined;
+    let active = true;
     const key = `@connect/ai-auto-replies/${ownId}`;
     AsyncStorage.getItem(key)
       .then(value => {
-        if (!value) return;
+        if (!value || !active) return;
         try {
           const parsed = JSON.parse(value);
           if (Array.isArray(parsed)) autoReplyRulesRef.current = parsed;
@@ -1031,7 +1088,10 @@ const AIAgentModal: React.FC<Props> = ({
         if (__DEV__)
           console.warn('[AI] Failed to load automatic reply rules:', error);
       });
-  }, [profile]);
+    return () => {
+      active = false;
+    };
+  }, [ownProfileId]);
 
   const callAdapter = React.useMemo(() => {
     /**
@@ -1147,8 +1207,13 @@ const AIAgentModal: React.FC<Props> = ({
         userName?: string,
         profilePic?: string,
       ) => {
-        setMinimized(true);
+        // Never place a second call over one in progress (or live voice).
+        if (isCallBusy())
+          throw new Error('You are already in a call. End it before starting another one.');
         const callee = await getCalleeIdentity(userId, userName, profilePic);
+        await minimizeForAction();
+        if (isCallBusy())
+          throw new Error('You are already in a call. End it before starting another one.');
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
@@ -1168,8 +1233,12 @@ const AIAgentModal: React.FC<Props> = ({
         userName?: string,
         profilePic?: string,
       ) => {
-        setMinimized(true);
+        if (isCallBusy())
+          throw new Error('You are already in a call. End it before starting another one.');
         const callee = await getCalleeIdentity(userId, userName, profilePic);
+        await minimizeForAction();
+        if (isCallBusy())
+          throw new Error('You are already in a call. End it before starting another one.');
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
@@ -1314,15 +1383,15 @@ const AIAgentModal: React.FC<Props> = ({
         await api.post('/habits', { name, color: '#22C55E' });
       },
       createPost: async (caption: string, publish: boolean) => {
-        const openDraft = () => {
-          setMinimized(true);
+        const openDraft = async () => {
+          await minimizeForAction();
           navigateWithQueue('Home', {
             screen: 'HomeMain',
             params: { composerCaption: caption },
           });
         };
         if (!publish || !caption) {
-          openDraft();
+          await openDraft();
           return false;
         }
         try {
@@ -1338,7 +1407,7 @@ const AIAgentModal: React.FC<Props> = ({
           return true;
         } catch (error) {
           if (__DEV__) console.warn('[AI] Direct post failed, opening draft:', error);
-          openDraft();
+          await openDraft();
           return false;
         }
       },
@@ -1380,7 +1449,7 @@ const AIAgentModal: React.FC<Props> = ({
         if (!isHealthAction(name)) throw new Error('Unknown fitness action.');
         const plan = planHealthAction(name, parameters);
         const open = async (route: string, params?: Record<string, unknown>) => {
-          setMinimized(true);
+          await minimizeForAction();
           await navigateWithQueue(route, params);
         };
         if (plan.kind === 'navigate') {
@@ -1424,7 +1493,7 @@ const AIAgentModal: React.FC<Props> = ({
       },
     };
   }, [
-    onClose,
+    minimizeForAction,
     profile,
     requestLudoInvite,
     resolveUser,
@@ -1433,36 +1502,50 @@ const AIAgentModal: React.FC<Props> = ({
     endVideoCall,
   ]);
 
+  // Automatic replies work while the agent is closed. Each message is
+  // answered once (it arrives as both "newMessage" and "newMessageToUser").
+  const autoReplyGateRef = React.useRef(createAutoReplyGate());
   React.useEffect(() => {
+    const ownId = ownProfileId;
+    if (!ownId) return undefined;
     const handleIncomingMessage = (payload: unknown) => {
+      if (!autoReplyRulesRef.current.length) return;
       const data =
         payload && typeof payload === 'object'
           ? (payload as Record<string, unknown>)
           : {};
+      if (data.isRealTime === false) return;
       const message =
         data.updatedMessage && typeof data.updatedMessage === 'object'
           ? (data.updatedMessage as Record<string, unknown>)
           : data;
-      const ownId = String(
-        (profile as Record<string, unknown> | null)?._id || '',
-      );
       const senderId = String(message.senderId || message.sender || '');
       const text = String(message.message || '').trim();
-      if (!ownId || !senderId || senderId === ownId || !text) return;
+      if (!senderId || senderId === ownId || !text) return;
+      // Call logs and other system entries are not messages to answer.
+      const kind = String(message.messageType || message.type || '').toLowerCase();
+      if (kind.includes('call') || kind === 'system') return;
       const rule = autoReplyRulesRef.current.find(
         item => item.userId === senderId,
       );
       if (!rule) return;
+      const messageKey = String(
+        message._id ||
+          message.id ||
+          `${senderId}:${text}:${String(message.createdAt || message.timestamp || '')}`,
+      );
+      if (!autoReplyGateRef.current(messageKey, senderId)) return;
       const room = [ownId, senderId].sort().join('_');
       socketSendMessage(room, ownId, senderId, rule.replyText);
     };
     socketOn('newMessageToUser', handleIncomingMessage);
     socketOn('newMessage', handleIncomingMessage);
     return () => {
+      // Always with the handler: off(event) alone removes every listener.
       socketOff('newMessageToUser', handleIncomingMessage);
       socketOff('newMessage', handleIncomingMessage);
     };
-  }, [profile, socketOff, socketOn, socketSendMessage]);
+  }, [ownProfileId, socketOff, socketOn, socketSendMessage]);
   const voiceAutoSendTimerRef = React.useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
@@ -1485,7 +1568,7 @@ const AIAgentModal: React.FC<Props> = ({
       voiceInputBaseRef.current = next;
       setInput(next);
       setVoiceTranscript(next);
-      if (!voiceConversation) return;
+      if (!voiceConversationRef.current || !visibleRef.current) return;
       clearVoiceAutoSend();
       // A Gemini-checked final already marks the end of a spoken sentence,
       // so act on it quickly; rough finals wait for a possible continuation.
@@ -1506,6 +1589,34 @@ const AIAgentModal: React.FC<Props> = ({
     },
   });
   const { listening, stop: stopTranscription } = transcribe;
+  const listeningRef = React.useRef(listening);
+  listeningRef.current = listening;
+
+  // True from the moment the agent asks for the microphone until it lets it
+  // go. The transcriber's stop() also resets the shared audio session, so it
+  // is only called for a microphone the agent really holds: an idle or
+  // hidden agent never touches a voice-note recording, a call or playback.
+  const micClaimedRef = React.useRef(false);
+  const stopMic = React.useCallback(
+    async (options?: { discard?: boolean }) => {
+      if (!micClaimedRef.current && !listeningRef.current) return;
+      micClaimedRef.current = false;
+      await stopTranscription(options).catch(() => {});
+    },
+    [stopTranscription],
+  );
+  const stopMicRef = React.useRef(stopMic);
+  stopMicRef.current = stopMic;
+  // The transcriber ended on its own (speech server error, socket closed, a
+  // call started): finish releasing the microphone and audio session now.
+  const wasListeningRef = React.useRef(listening);
+  React.useEffect(() => {
+    const was = wasListeningRef.current;
+    wasListeningRef.current = listening;
+    if (was && !listening && micClaimedRef.current) {
+      void stopMicRef.current({ discard: true });
+    }
+  }, [listening]);
 
   const clearVoiceInactivityTimer = React.useCallback(() => {
     if (voiceInactivityTimerRef.current) {
@@ -1519,9 +1630,9 @@ const AIAgentModal: React.FC<Props> = ({
     if (!listening) return;
     voiceInactivityTimerRef.current = setTimeout(() => {
       voiceInactivityTimerRef.current = null;
-      setVoiceConversation(false);
+      setVoiceConversationMode(false);
       setVoiceLanguageMenuOpen(false);
-      void stopTranscription({ discard: true }).then(() =>
+      void stopMicRef.current({ discard: true }).then(() =>
         speakLineRef.current(
           lastReplyLanguageRef.current === 'bn-BD'
             ? 'আমি একটু বিরতি নিচ্ছি। দরকার হলে মাইক চাপুন।'
@@ -1529,7 +1640,7 @@ const AIAgentModal: React.FC<Props> = ({
         ),
       );
     }, VOICE_INACTIVITY_TIMEOUT_MS);
-  }, [clearVoiceInactivityTimer, listening, stopTranscription]);
+  }, [clearVoiceInactivityTimer, listening, setVoiceConversationMode]);
 
   React.useEffect(() => {
     if (listening) {
@@ -1569,12 +1680,27 @@ const AIAgentModal: React.FC<Props> = ({
         setSelectedProvider(next);
       })
       .catch(error => console.warn('Failed to load AI providers', error));
-    fetchLatestAgentChat()
-      .then(data => {
-        if (active && Array.isArray(data?.messages) && data.messages.length)
-          setMessages(data.messages);
-      })
-      .catch(error => console.warn('Failed to load AI chat', error));
+    // The saved chat is restored once (re-reading it on every open replaced
+    // the conversation in memory, including anything said since opening).
+    if (!historyLoadedRef.current) {
+      const profileAtLoad = ownProfileIdRef.current;
+      fetchLatestAgentChat()
+        .then(data => {
+          if (historyLoadedRef.current || profileAtLoad !== ownProfileIdRef.current)
+            return;
+          historyLoadedRef.current = true;
+          const history = sanitizeAgentHistory(data?.messages);
+          // A new list either way, so anything said meanwhile gets saved.
+          setMessages(previous =>
+            history.length
+              ? mergeRestoredAgentHistory(history, previous, welcomeIdRef.current)
+              : previous.length > 1
+              ? [...previous]
+              : previous,
+          );
+        })
+        .catch(error => console.warn('Failed to load AI chat', error));
+    }
     return () => {
       active = false;
     };
@@ -1584,6 +1710,23 @@ const AIAgentModal: React.FC<Props> = ({
     if (!visible) setMinimized(false);
     if (!visible) listeningPromptShownRef.current = false;
   }, [visible]);
+
+  // Another account signed in: never show (or save under it) the previous
+  // account's conversation, people or automatic-reply context.
+  React.useEffect(() => {
+    if (ownProfileIdRef.current === ownProfileId) return;
+    ownProfileIdRef.current = ownProfileId;
+    historyLoadedRef.current = false;
+    const fresh = welcome();
+    welcomeIdRef.current = fresh.id;
+    setMessages([fresh]);
+    setPendingActions([]);
+    knownConnectsRef.current = [];
+    agentMemoryRef.current = {};
+    ambiguityRef.current = undefined;
+    ambiguousActionRef.current = null;
+    ambiguityChoicesRef.current = [];
+  }, [ownProfileId]);
 
   React.useEffect(() => {
     if (visible) setMinimized(false);
@@ -1599,6 +1742,9 @@ const AIAgentModal: React.FC<Props> = ({
 
   React.useEffect(() => {
     if (messages.length <= 1) return;
+    // Saving before the saved chat was restored would overwrite it on the
+    // server with only what was said since opening.
+    if (!historyLoadedRef.current) return;
     const timer = setTimeout(
       () =>
         saveAgentChat(messages).catch(error =>
@@ -1610,23 +1756,102 @@ const AIAgentModal: React.FC<Props> = ({
   }, [messages]);
 
   React.useEffect(() => {
+    if (!visible || minimized) return;
     listRef.current?.scrollToEnd({ animated: true });
-  }, [messages, loading]);
+  }, [messages, loading, minimized, visible]);
 
-  React.useEffect(() => {
-    if (visible) return undefined;
-    transcribe.stop({ discard: true }).catch(() => {});
-    speechControllerRef.current?.stop().catch(() => {});
-    return undefined;
-  }, [transcribe.stop, visible]);
-
-  const close = () => {
+  /**
+   * Ends everything in flight: the request, planned actions, speech, the
+   * microphone, hands-free mode and timers. Used on close, when the app
+   * hides the agent, and on unmount.
+   */
+  const shutdownAgent = () => {
     generationRef.current += 1;
     clearVoiceAutoSend();
+    clearVoiceInactivityTimer();
     requestRef.current?.abort();
-    transcribe.stop({ discard: true }).catch(() => {});
-    speechControllerRef.current?.stop().catch(() => {});
+    requestRef.current = null;
+    void stopMic({ discard: true });
+    void stopAgentSpeech();
+    setVoiceConversationMode(false);
+    setVoiceTranscript('');
+    setVoiceRefining(false);
+    setVoiceLanguageMenuOpen(false);
+    setProviderMenuOpen(false);
     setLoading(false);
+    setRunningActionLabel('');
+    updateAutoActionRunning(false);
+    setMessages(previous =>
+      previous.some(item => item.streaming)
+        ? previous
+            .filter(
+              item => !(item.streaming && !item.content && !item.actionResults),
+            )
+            .map(item => (item.streaming ? { ...item, streaming: false } : item))
+        : previous,
+    );
+  };
+  const shutdownAgentRef = React.useRef(shutdownAgent);
+  shutdownAgentRef.current = shutdownAgent;
+
+  // Hidden by the app (not through close): stop just the same. Only on the
+  // visible -> hidden change, never on mount, so a hidden agent stays idle.
+  const wasVisibleRef = React.useRef(visible);
+  React.useEffect(() => {
+    const wasVisible = wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (wasVisible && !visible) shutdownAgentRef.current();
+  }, [visible]);
+
+  React.useEffect(
+    () => () => {
+      generationRef.current += 1;
+      requestRef.current?.abort();
+      if (voiceAutoSendTimerRef.current) clearTimeout(voiceAutoSendTimerRef.current);
+      if (voiceInactivityTimerRef.current)
+        clearTimeout(voiceInactivityTimerRef.current);
+      void stopAllAgentSpeech().catch(() => {});
+      void stopMicRef.current({ discard: true });
+    },
+    [],
+  );
+
+  // A call or live voice started: stop talking and listening and end the
+  // spoken conversation so Agora has the microphone and speaker to itself.
+  React.useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      'communication-session-active',
+      (active: boolean) => {
+        if (!active) return;
+        clearVoiceAutoSend();
+        setVoiceConversationMode(false);
+        setVoiceLanguageMenuOpen(false);
+        void stopAgentSpeech();
+        void stopMicRef.current({ discard: true });
+      },
+    );
+    return () => subscription.remove();
+  }, [clearVoiceAutoSend, setVoiceConversationMode, stopAgentSpeech]);
+
+  // The app went to the background: release the microphone and stop
+  // talking (iOS cuts the recording anyway; Android would keep the mic open
+  // and the speech socket running behind other apps).
+  React.useEffect(() => {
+    if (!visible) return undefined;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'background') return;
+      clearVoiceAutoSend();
+      setVoiceConversationMode(false);
+      setVoiceLanguageMenuOpen(false);
+      void stopAgentSpeech();
+      void stopMicRef.current({ discard: true });
+    });
+    return () => subscription.remove();
+  }, [clearVoiceAutoSend, setVoiceConversationMode, stopAgentSpeech, visible]);
+
+  const close = () => {
+    visibleRef.current = false;
+    shutdownAgent();
     onClose();
   };
 
@@ -1635,7 +1860,7 @@ const AIAgentModal: React.FC<Props> = ({
     generationRef.current += 1;
     clearVoiceAutoSend();
     requestRef.current?.abort();
-    speechControllerRef.current?.stop().catch(() => {});
+    void stopAgentSpeech();
     setLoading(false);
     setRunningActionLabel('');
     updateAutoActionRunning(false);
@@ -1652,26 +1877,29 @@ const AIAgentModal: React.FC<Props> = ({
    */
   const stopGenerating = () => {
     interruptAgent();
-    if (voiceConversation && !transcribe.listening && !isCallBusy()) {
+    if (voiceConversationRef.current && !transcribe.listening && !isCallBusy()) {
       void startListening(
         listenLanguage,
         { skipStop: true },
         { immediate: true },
       ).then(started => {
-        if (!started) setVoiceConversation(false);
+        if (!started) setVoiceConversationMode(false);
       });
     }
   };
 
   /** Speaks one line (voice output on), pausing the mic while talking. */
   const speakLine = async (text: string) => {
-    if (!speechEnabled || !text.trim()) return;
-    await transcribe.stop({ discard: true });
+    // Never after close, over a call, or in the background.
+    if (!speechEnabled || !text.trim() || !visibleRef.current || isCallBusy())
+      return;
+    await stopMic({ discard: true });
     await restoreChatPlaybackAudioMode();
-    await speechControllerRef.current?.stop().catch(() => {});
+    await stopAgentSpeech();
+    if (!visibleRef.current) return;
     const speaker = createAgentSpeechController(
       detectAgentSpeechLanguage(text),
-      { onSpeechStart: () => transcribe.stop({ discard: true }) },
+      { onSpeechStart: () => stopMic({ discard: true }) },
     );
     speechControllerRef.current = speaker;
     speaker.update(text);
@@ -1767,8 +1995,8 @@ const AIAgentModal: React.FC<Props> = ({
           throw error;
         }
       },
-      navigate: (route, params) => {
-        setMinimized(true);
+      navigate: async (route, params) => {
+        await minimizeForAction();
         const routeAliases: Record<string, string> = {
           messages: 'Message',
           message: 'Message',
@@ -1810,8 +2038,8 @@ const AIAgentModal: React.FC<Props> = ({
         }
         return navigateWithQueue(normalizedRoute, normalizedParams);
       },
-      playVideo: videoId => {
-        setMinimized(true);
+      playVideo: async videoId => {
+        await minimizeForAction();
         return navigateWithQueue('Videos', {
           screen: 'SingleWatch',
           params: { watchId: videoId },
@@ -1827,14 +2055,14 @@ const AIAgentModal: React.FC<Props> = ({
         const video = Array.isArray(data?.videos) ? data.videos[0] : null;
         const videoId = String(video?._id || video?.id || '');
         if (!videoId) throw new Error('I could not find a matching video.');
-        setMinimized(true);
+        await minimizeForAction();
         await navigateWithQueue('Videos', {
           screen: 'SingleWatch',
           params: { watchId: videoId },
         });
       },
       searchYoutube: async (query: string) => {
-        setMinimized(true);
+        await minimizeForAction();
         await navigateWithQueue('Menu', {
           screen: 'MediaPlayer',
           params: { searchQuery: query },
@@ -1849,7 +2077,6 @@ const AIAgentModal: React.FC<Props> = ({
         quality?: number;
         audioOnly?: boolean;
       }) => {
-        setMinimized(true);
         let url =
           options.url ||
           (options.videoId ? toWatchUrl(options.videoId) : null);
@@ -1878,6 +2105,7 @@ const AIAgentModal: React.FC<Props> = ({
           quality: options.quality || 1080,
           audioOnly: options.audioOnly,
         });
+        await minimizeForAction();
         await navigateWithQueue('Menu', {
           screen: 'MediaPlayer',
           params: {
@@ -1894,26 +2122,32 @@ const AIAgentModal: React.FC<Props> = ({
       endCall: callAdapter.endCall,
       changeSetting: callAdapter.changeSetting,
       setRelationship: callAdapter.setRelationship,
-      startChess: () => setChessGameActive(true),
+      startChess: async () => {
+        await minimizeForAction();
+        setChessGameActive(true);
+      },
       startVoiceInput: async () => {
+        if (isCallBusy())
+          throw new Error('Voice input is unavailable during a call.');
         await startListening(listenLanguage);
       },
       stopVoiceInput: async () => {
-        await transcribe.stop();
+        setVoiceConversationMode(false);
+        await stopMic();
       },
       speakText: async value => {
-        if (shouldSpeak) {
-          await transcribe.stop({ discard: true });
-          await restoreChatPlaybackAudioMode();
-          const reader = createAgentSpeechController(replyLanguage, {
-            onSpeechStart: () => transcribe.stop({ discard: true }),
-          });
-          reader.update(value, replyLanguage);
-          await reader.finish();
-          speechControllerRef.current = reader;
-        }
+        if (!shouldSpeak || !visibleRef.current || isCallBusy()) return;
+        await stopMic({ discard: true });
+        await restoreChatPlaybackAudioMode();
+        const reader = createAgentSpeechController(replyLanguage, {
+          onSpeechStart: () => stopMic({ discard: true }),
+        });
+        // Tracked before it talks so Stop/close can cut it off.
+        speechControllerRef.current = reader;
+        reader.update(value, replyLanguage);
+        await reader.finish();
       },
-      stopSpeaking: () => speechControllerRef.current?.stop(),
+      stopSpeaking: () => stopAgentSpeech(),
       logout,
       clearAgentChat: clearChat,
     });
@@ -1921,12 +2155,12 @@ const AIAgentModal: React.FC<Props> = ({
   const send = async (textOverride?: string) => {
     clearVoiceAutoSend();
     const text = (textOverride ?? input).trim();
-    if (!text || loading) return;
+    if (!text || loading || !visibleRef.current) return;
     // In Auto, answer (and speak) in the language the user just used.
     const replyLanguage: Exclude<AgentSpeechLanguage, 'auto'> =
       language === 'auto' ? detectAgentSpeechLanguage(text) : speechLanguage;
     lastReplyLanguageRef.current = replyLanguage;
-    transcribe.stop({ discard: true }).catch(() => {});
+    void stopMic({ discard: true });
     setVoiceRefining(false);
     const echoUser = () => {
       voiceInputBaseRef.current = '';
@@ -1939,10 +2173,10 @@ const AIAgentModal: React.FC<Props> = ({
     };
 
     // "Stop / bye / থামো" ends a hands-free conversation politely.
-    if (voiceConversation && STOP_CONVERSATION.test(text)) {
+    if (voiceConversationRef.current && STOP_CONVERSATION.test(text)) {
       echoUser();
-      setVoiceConversation(false);
-      await transcribe.stop({ discard: true });
+      setVoiceConversationMode(false);
+      await stopMic({ discard: true });
       const goodbye =
         replyLanguage === 'bn-BD'
           ? 'ঠিক আছে। দরকার হলে আবার ডাকবেন।'
@@ -1980,42 +2214,50 @@ const AIAgentModal: React.FC<Props> = ({
       streaming: true,
     };
     const generation = ++generationRef.current;
+    // False once the user closed, stopped or re-asked: nothing from this
+    // turn may then talk, listen, act or reopen the microphone.
+    const isCurrent = () => generation === generationRef.current;
     voiceInputBaseRef.current = '';
     setInput('');
     setMessages(previous => [...previous, user, stream]);
     setLoading(true);
     const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
     const speechController = createAgentSpeechController(replyLanguage, {
-      onSpeechStart: () => transcribe.stop({ discard: true }),
+      onSpeechStart: () => stopMic({ discard: true }),
     });
     const shouldSpeak = speechEnabled;
+    const say = (spoken: string) => {
+      if (shouldSpeak && isCurrent() && spoken.trim())
+        speechController.update(spoken, replyLanguage);
+    };
     let callActionStarted = false;
     let mediaStarted = false;
     if (shouldSpeak) {
-      await transcribe.stop({ discard: true });
+      await stopMic({ discard: true });
       await restoreChatPlaybackAudioMode();
     }
-    await speechControllerRef.current?.stop().catch(() => {});
+    await stopAgentSpeech();
     speechControllerRef.current = speechController;
-    requestRef.current = controller;
     try {
+      if (!isCurrent()) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
       const rawReply = await streamAgentReply(
         text,
         // `text` is appended by streamAgentReply itself; send only prior turns.
         messages.filter(item => !item.streaming && item.content.trim()),
         next => {
-          if (generation !== generationRef.current) return;
+          if (!isCurrent()) return;
           const machineReadable = isMachineReadableIntent(next);
           // For JSON plans, show and speak the "message" as it streams so the
           // agent starts talking before the whole plan has arrived.
-          const visible = machineReadable ? extractStreamingReply(next) : next;
+          const shown = machineReadable ? extractStreamingReply(next) : next;
           setMessages(previous =>
             previous.map(item =>
-              item.id === stream.id ? { ...item, content: visible } : item,
+              item.id === stream.id ? { ...item, content: shown } : item,
             ),
           );
-          if (shouldSpeak && visible)
-            speechController.update(visible, replyLanguage);
+          if (shown) say(shown);
         },
         controller.signal,
         profileContext,
@@ -2076,15 +2318,17 @@ const AIAgentModal: React.FC<Props> = ({
               item.id === stream.id ? { ...item, content: visibleReply } : item,
             ),
           );
-          if (shouldSpeak && isMachineReadableIntent(rawReply)) {
+          if (isMachineReadableIntent(rawReply)) {
             // Usually already spoken while streaming; update() skips repeats.
-            speechController.update(visibleReply, replyLanguage);
+            say(visibleReply);
           }
         }
         const adapter = buildAdapter(shouldSpeak, replyLanguage);
-        if (!autoMode && intent.actions?.length) {
+        // Ask mode shows Run buttons, except in a hands-free conversation
+        // (as on the web): there the plan runs and sensitive steps still ask.
+        if (!autoMode && !voiceConversationRef.current && intent.actions?.length) {
           setPendingActions(intent.actions);
-          if (shouldSpeak) speechController.finish();
+          if (shouldSpeak) void speechController.finish();
           setMessages(previous =>
             previous.map(item =>
               item.id === stream.id
@@ -2109,16 +2353,19 @@ const AIAgentModal: React.FC<Props> = ({
         );
         callActionStarted = startsCall;
         if (startsCall) {
-          setVoiceConversation(false);
-          await transcribe.stop({ discard: true });
+          // Hand the microphone back before the call screen opens.
+          setVoiceConversationMode(false);
+          clearVoiceAutoSend();
+          await stopMic({ discard: true });
           await restoreChatPlaybackAudioMode();
         }
-        if (autoMode && intent.actions?.length) {
+        if (intent.actions?.length) {
           updateAutoActionRunning(true);
           // Paint the compact overlay before starting potentially slow action work.
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
         const results = await executeAgentActions(intent.actions, adapter, {
+          shouldContinue: isCurrent,
           // Sensitive actions always require an explicit confirmation, including
           // manual mode. Auto mode intentionally executes actions without a
           // confirmation prompt.
@@ -2137,9 +2384,29 @@ const AIAgentModal: React.FC<Props> = ({
           confirm: async (definition, action) => {
             // Let the spoken reply finish before asking.
             if (shouldSpeak) await speechController.finish();
+            if (!isCurrent()) return false;
             return confirmAgentAction(definition, action);
           },
         });
+        if (!isCurrent()) {
+          // Closed or stopped while acting: show what ran, say nothing more.
+          ambiguityRef.current = undefined;
+          if (results.length)
+            setMessages(previous =>
+              previous.map(item =>
+                item.id === stream.id
+                  ? {
+                      ...item,
+                      content: visibleReply,
+                      streaming: false,
+                      success: results.every(result => result.ok),
+                      actionResults: results,
+                    }
+                  : item,
+              ),
+            );
+          return;
+        }
         if (ambiguityRef.current?.length) {
           const profileChoices = ambiguityRef.current;
           ambiguityRef.current = undefined;
@@ -2162,11 +2429,11 @@ const AIAgentModal: React.FC<Props> = ({
           setMessages(previous =>
             previous.map(item =>
               item.id === stream.id
-                ? { ...item, content: question, profileChoices }
+                ? { ...item, content: question, profileChoices, streaming: false }
                 : item,
             ),
           );
-          if (shouldSpeak) speechController.update(question, replyLanguage);
+          say(question);
           return;
         }
         if (!startsCall) updateAutoActionRunning(false);
@@ -2195,17 +2462,15 @@ const AIAgentModal: React.FC<Props> = ({
           .filter(result => result.ok && HEALTH_COACH_ACTIONS.has(result.action))
           .map(result => result.message)
           .join(' ');
-        if (coachAnswer && shouldSpeak) {
-          speechController.update(`${visibleReply} ${coachAnswer}`, replyLanguage);
-        }
-        if (needsReport && generation === generationRef.current) {
+        if (coachAnswer) say(`${visibleReply} ${coachAnswer}`);
+        if (needsReport && isCurrent()) {
           const report = await narrateResults(
             text,
             results,
             replyLanguage,
             controller.signal,
           ).catch(() => '');
-          if (report && generation === generationRef.current) {
+          if (report && isCurrent()) {
             setMessages(previous => [
               ...previous,
               {
@@ -2215,9 +2480,9 @@ const AIAgentModal: React.FC<Props> = ({
                 timestamp: new Date().toISOString(),
               },
             ]);
-            if (shouldSpeak) speechController.update(`${visibleReply} ${report}`, replyLanguage);
-          } else if (shouldSpeak && failed.length) {
-            speechController.update(`${visibleReply} ${outcome}`, replyLanguage);
+            say(`${visibleReply} ${report}`);
+          } else if (failed.length) {
+            say(`${visibleReply} ${outcome}`);
           }
         }
         setRunningActionLabel('');
@@ -2269,51 +2534,58 @@ const AIAgentModal: React.FC<Props> = ({
           ),
         );
       }
-      if (shouldSpeak) speechController.finish();
       setMessages(previous =>
         previous.map(item =>
           item.id === stream.id ? { ...item, streaming: false } : item,
         ),
       );
     } catch (error: any) {
-      if (error?.name !== 'CanceledError' && error?.name !== 'AbortError') {
-        setMessages(previous =>
-          previous.map(item =>
-            item.id === stream.id
-              ? {
-                  ...item,
-                  content:
-                    error?.message || 'Sorry, the AI Agent is unavailable.',
-                  streaming: false,
-                }
-              : item,
-          ),
-        );
-      }
-      if (shouldSpeak) {
-        speechController.update(
-          error?.message || 'Sorry, the AI Agent is unavailable.',
-          replyLanguage,
-        );
-      }
+      const cancelled =
+        error?.name === 'CanceledError' || error?.name === 'AbortError';
+      const message = String(
+        error?.message || 'Sorry, the AI Agent is unavailable.',
+      );
+      setMessages(previous =>
+        cancelled
+          ? previous
+              .filter(item => !(item.id === stream.id && !item.content))
+              .map(item =>
+                item.id === stream.id ? { ...item, streaming: false } : item,
+              )
+          : previous.map(item =>
+              item.id === stream.id
+                ? { ...item, content: message, streaming: false }
+                : item,
+            ),
+      );
+      // A cancelled request (Stop, close) is never read out.
+      if (!cancelled) say(message);
     } finally {
-      updateAutoActionRunning(false);
-      setRunningActionLabel('');
-      if (generation === generationRef.current) setLoading(false);
+      if (requestRef.current === controller) requestRef.current = null;
+      if (isCurrent()) {
+        updateAutoActionRunning(false);
+        setRunningActionLabel('');
+        setLoading(false);
+      }
+      // Whatever was said last is spoken in full (sentences still waiting
+      // for an ending are flushed).
+      if (shouldSpeak && isCurrent()) void speechController.finish();
       if (
-        voiceConversation &&
+        voiceConversationRef.current &&
         !callActionStarted &&
         !mediaStarted &&
-        generation === generationRef.current
+        isCurrent()
       ) {
         if (shouldSpeak) {
           await speechController.finish();
         }
-        const started = await startListening(listenLanguage);
-        if (!started) setVoiceConversation(false);
-      } else if (voiceConversation && mediaStarted) {
+        if (isCurrent() && voiceConversationRef.current) {
+          const started = await startListening(listenLanguage);
+          if (!started && isCurrent()) setVoiceConversationMode(false);
+        }
+      } else if (voiceConversationRef.current && mediaStarted) {
         // Media is playing now; tap the mic to talk again.
-        setVoiceConversation(false);
+        setVoiceConversationMode(false);
       }
     }
   };
@@ -2417,43 +2689,77 @@ const AIAgentModal: React.FC<Props> = ({
       // Automatic turn-taking: open the mic only once the agent has finished
       // talking and the speaker has gone quiet, so its own voice is not
       // recorded. Either way the chime tells the user it is their turn.
+      // Never the microphone (or the chime) during a call or live voice,
+      // after the agent closed, or with the app in the background; checked
+      // again after every wait since any of these can change meanwhile.
+      const canListen = () =>
+        visibleRef.current &&
+        !isCallBusy() &&
+        AppState.currentState !== 'background';
+      if (!canListen()) return false;
       if (immediate) await waitForAgentSilence(120, 1500);
       else await waitForAgentSilence();
+      if (!canListen()) return false;
       await playMicrophoneStartCue();
-      return transcribe.start(language, options);
+      if (!canListen()) return false;
+      micClaimedRef.current = true;
+      const started = await transcribe.start(language, options);
+      if (!started) {
+        micClaimedRef.current = false;
+        return false;
+      }
+      micClaimedRef.current = true;
+      if (!canListen()) {
+        await stopMicRef.current({ discard: true });
+        return false;
+      }
+      return true;
     },
     [playMicrophoneStartCue, transcribe],
   );
+
+  const microphoneUnavailable = React.useCallback(() => {
+    // Not an error when a call took the microphone or the agent was closed.
+    if (isCallBusy() || !visibleRef.current) return;
+    Alert.alert(
+      'Microphone unavailable',
+      'Allow microphone access and try again.',
+    );
+  }, []);
 
   const selectVoiceLanguage = React.useCallback(
     async (nextLanguage: AgentSpeechLanguage) => {
       setLanguage(nextLanguage);
       setVoiceLanguageMenuOpen(false);
-      if (!transcribe.supported) {
-        setVoiceConversation(false);
-        Alert.alert(
-          'Microphone unavailable',
-          'Allow microphone access and try again.',
-        );
+      if (isCallBusy()) {
+        setVoiceConversationMode(false);
         return;
       }
-      setVoiceConversation(true);
+      if (!transcribe.supported) {
+        setVoiceConversationMode(false);
+        microphoneUnavailable();
+        return;
+      }
+      setVoiceConversationMode(true);
       setVoiceTranscript('');
-      await speechControllerRef.current?.stop().catch(() => {});
+      await stopAgentSpeech();
       const started = await startListening(
         nextLanguage,
         { skipStop: true },
         { immediate: true },
       );
       if (!started) {
-        setVoiceConversation(false);
-        Alert.alert(
-          'Microphone unavailable',
-          'Allow microphone access and try again.',
-        );
+        setVoiceConversationMode(false);
+        microphoneUnavailable();
       }
     },
-    [startListening, transcribe],
+    [
+      microphoneUnavailable,
+      setVoiceConversationMode,
+      startListening,
+      stopAgentSpeech,
+      transcribe,
+    ],
   );
 
   React.useEffect(() => {
@@ -2465,35 +2771,39 @@ const AIAgentModal: React.FC<Props> = ({
     if (voiceStartKeyRef.current === voiceStartKey) return;
     voiceStartKeyRef.current = voiceStartKey;
     setLanguage(autoStartVoiceLanguage);
+    minimizedRef.current = true;
     setMinimized(true);
-    setVoiceConversation(true);
+    // During a call there is nothing to listen with (and the compact pill
+    // keeps the call screen visible).
+    if (isCallBusy()) {
+      setVoiceConversationMode(false);
+      return;
+    }
+    setVoiceConversationMode(true);
     setVoiceTranscript('');
     setSpeechEnabled(true);
     setVoiceLanguageMenuOpen(false);
     void (async () => {
-      if (isCallBusy()) {
-        setVoiceConversation(false);
-        return;
-      }
-      if (voiceStartInFlightRef.current || transcribe.listening) return;
+      if (voiceStartInFlightRef.current || listeningRef.current) return;
       voiceStartInFlightRef.current = true;
       try {
-        await speechControllerRef.current?.stop();
+        await stopAgentSpeech();
         // Shake-to-talk: start transcribing at once.
         const started = await startListening(
           autoStartVoiceLanguage,
           { skipStop: true },
           { immediate: true },
         );
-        if (!started) setVoiceConversation(false);
+        if (!started) setVoiceConversationMode(false);
       } finally {
         voiceStartInFlightRef.current = false;
       }
     })();
   }, [
     autoStartVoiceLanguage,
+    setVoiceConversationMode,
     startListening,
-    transcribe,
+    stopAgentSpeech,
     visible,
     voiceStartRequest,
   ]);
@@ -2507,17 +2817,18 @@ const AIAgentModal: React.FC<Props> = ({
       return;
     }
     if (transcribe.listening) {
-      setVoiceConversation(false);
+      setVoiceConversationMode(false);
       setVoiceLanguageMenuOpen(false);
-      await transcribe.stop();
+      clearVoiceAutoSend();
+      await stopMic();
       return;
     }
     if (voiceStartInFlightRef.current) return;
     voiceStartInFlightRef.current = true;
     // Tapping the mic while the agent thinks or talks interrupts it.
     if (loading) interruptAgent();
-    await speechControllerRef.current?.stop().catch(() => {});
-    setVoiceConversation(true);
+    await stopAgentSpeech();
+    setVoiceConversationMode(true);
     setVoiceTranscript('');
     // Voice in -> voice out: a spoken conversation is answered out loud.
     setSpeechEnabled(true);
@@ -2532,25 +2843,22 @@ const AIAgentModal: React.FC<Props> = ({
       voiceStartInFlightRef.current = false;
     }
     if (!started) {
-      setVoiceConversation(false);
+      setVoiceConversationMode(false);
       setVoiceLanguageMenuOpen(false);
-      Alert.alert(
-        'Microphone unavailable',
-        'Allow microphone access and try again.',
-      );
+      microphoneUnavailable();
     }
   };
   const toggleSpeech = async () => {
     const nextEnabled = !speechEnabled;
     setSpeechEnabled(nextEnabled);
     if (!nextEnabled) {
-      await speechControllerRef.current?.stop();
+      await stopAgentSpeech();
       return;
     }
 
-    if (voiceConversation && !transcribe.listening) {
+    if (voiceConversationRef.current && !transcribe.listening) {
       if (isCallBusy()) {
-        setVoiceConversation(false);
+        setVoiceConversationMode(false);
         return;
       }
       const started = await startListening(
@@ -2558,29 +2866,38 @@ const AIAgentModal: React.FC<Props> = ({
         { skipStop: true },
         { immediate: true },
       );
-      if (!started) setVoiceConversation(false);
+      if (!started) setVoiceConversationMode(false);
     }
   };
   const restoreAndListen = async () => {
+    minimizedRef.current = false;
+    setMinimized(false);
+    // During a call the agent still opens, it just does not listen.
     if (isCallBusy()) {
-      setVoiceConversation(false);
+      setVoiceConversationMode(false);
       return;
     }
-    setMinimized(false);
     setSpeechEnabled(true);
     if (transcribe.listening) {
-      setVoiceConversation(true);
+      setVoiceConversationMode(true);
       setVoiceTranscript('');
       return;
     }
-    setVoiceConversation(true);
-    await speechControllerRef.current?.stop().catch(() => {});
-    const started = await startListening(
-      listenLanguage,
-      { skipStop: true },
-      { immediate: true },
-    );
-    if (!started) setVoiceConversation(false);
+    if (voiceStartInFlightRef.current) return;
+    voiceStartInFlightRef.current = true;
+    setVoiceConversationMode(true);
+    let started = false;
+    try {
+      await stopAgentSpeech();
+      started = await startListening(
+        listenLanguage,
+        { skipStop: true },
+        { immediate: true },
+      );
+    } finally {
+      voiceStartInFlightRef.current = false;
+    }
+    if (!started) setVoiceConversationMode(false);
   };
   const capabilities: Array<{
     icon: React.ComponentProps<typeof Icon>['name'];
@@ -2988,14 +3305,19 @@ const AIAgentModal: React.FC<Props> = ({
       action.action === 'START_AUDIO_CALL' ||
       action.action === 'START_VIDEO_CALL';
     let mediaStarted = false;
+    // Closing the agent (or Stop) ends this run like any other turn.
+    const generation = generationRef.current;
+    const isCurrent = () =>
+      generation === generationRef.current && visibleRef.current;
     try {
       const adapter = buildAdapter(speechEnabled, lastReplyLanguageRef.current);
       updateAutoActionRunning(true);
       setRunningActionLabel(getAgentActionLabel(action.action));
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       if (startsCall) {
-        setVoiceConversation(false);
-        await transcribe.stop({ discard: true });
+        setVoiceConversationMode(false);
+        clearVoiceAutoSend();
+        await stopMic({ discard: true });
         await restoreChatPlaybackAudioMode();
       }
       // Tapping Run / picking a person is the confirmation for sensitive
@@ -3003,11 +3325,16 @@ const AIAgentModal: React.FC<Props> = ({
       const results = await executeAgentActions([action], adapter, {
         skipConfirmation: true,
         confirm: confirmAgentAction,
+        shouldContinue: isCurrent,
       });
       mediaStarted = results.some(
         result => result.ok && MEDIA_ACTIONS.has(result.action),
       );
       setPendingActions(previous => previous.filter(item => item !== action));
+      if (!isCurrent()) {
+        ambiguityRef.current = undefined;
+        return;
+      }
       if (ambiguityRef.current?.length) {
         const profileChoices = ambiguityRef.current;
         ambiguityRef.current = undefined;
@@ -3054,16 +3381,23 @@ const AIAgentModal: React.FC<Props> = ({
           success: false,
         },
       ]);
-      await speakLine(message);
+      if (isCurrent()) await speakLine(message);
     } finally {
-      updateAutoActionRunning(false);
-      setRunningActionLabel('');
+      if (generation === generationRef.current) {
+        updateAutoActionRunning(false);
+        setRunningActionLabel('');
+      }
       // Keep a hands-free conversation going after a tap or spoken choice.
-      if (voiceConversation && mediaStarted) {
-        setVoiceConversation(false);
-      } else if (voiceConversation && !startsCall && !isCallBusy()) {
+      if (voiceConversationRef.current && mediaStarted) {
+        setVoiceConversationMode(false);
+      } else if (
+        voiceConversationRef.current &&
+        !startsCall &&
+        !isCallBusy() &&
+        isCurrent()
+      ) {
         const started = await startListening(listenLanguage);
-        if (!started) setVoiceConversation(false);
+        if (!started && isCurrent()) setVoiceConversationMode(false);
       }
     }
   };
@@ -3125,8 +3459,20 @@ const AIAgentModal: React.FC<Props> = ({
           onRequestClose={close}
           statusBarTranslucent={false}
         >
-          <SafeAreaView
-            style={[styles.safe, { backgroundColor: colors.background.primary }]}
+          {/* iOS: clear the notch and home indicator (React Native's own
+              SafeAreaView is deprecated). Android: SystemBarsModal already
+              pads the system bars and the keyboard. */}
+          <View
+            style={[
+              styles.safe,
+              {
+                backgroundColor: colors.background.primary,
+                paddingTop: Platform.OS === 'ios' ? insets.top : 0,
+                paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0,
+                paddingLeft: Platform.OS === 'ios' ? insets.left : 0,
+                paddingRight: Platform.OS === 'ios' ? insets.right : 0,
+              },
+            ]}
           >
             <KeyboardAvoidingView
               style={styles.flex}
@@ -3340,6 +3686,10 @@ const AIAgentModal: React.FC<Props> = ({
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="interactive"
+                // Long conversations: render near the end, in small batches.
+                initialNumToRender={12}
+                maxToRenderPerBatch={8}
+                windowSize={9}
                 onContentSizeChange={() =>
                   listRef.current?.scrollToEnd({ animated: true })
                 }
@@ -3603,7 +3953,9 @@ const AIAgentModal: React.FC<Props> = ({
                   onSubmitEditing={() => {
                     void send();
                   }}
-                  blurOnSubmit={false}
+                  // A multiline input otherwise turns the Send key into a
+                  // newline and never submits; keep the keyboard open.
+                  submitBehavior="submit"
                   returnKeyType="send"
                 />
                 {loading || agentTalking || autoActionRunning ? (
@@ -3634,7 +3986,7 @@ const AIAgentModal: React.FC<Props> = ({
                 )}
               </View>
             </KeyboardAvoidingView>
-          </SafeAreaView>
+          </View>
         </Modal>
       )}
       {visible && minimized && (
