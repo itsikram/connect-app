@@ -62,6 +62,13 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
     canvas.frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 5; display: none; pointer-events: none; }
     body.canvas-mode canvas.frame { display: block; }
     body.canvas-mode #remote video, body.canvas-mode #screen video { opacity: 0 !important; }
+    /*
+     * "native" remote video (Android video calls): the app draws the other
+     * side's camera and shared screen itself, under this page, so the page
+     * receives no video of theirs and is see-through except for my camera.
+     */
+    html.native-remote, html.native-remote body { background: transparent !important; }
+    html.native-remote #remote, html.native-remote #screen { display: none !important; }
   </style>
   <script>
     /*
@@ -160,9 +167,75 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         post({ type: 'screen-share', on: false });
         postLocalRect();
       }
+      /*
+       * Who shows the other side's video: 'page' (this page, the way it
+       * always did) or 'native' (the app, with Agora's native engine; see
+       * the app's lib/nativeCallEngine). In 'native' mode this page never
+       * subscribes to their camera or screen video, it only reports them.
+       */
+      var remoteVideoMode = 'page';
+      function nativeVideo() {
+        return remoteVideoMode === 'native';
+      }
+      // Their shared screen started, shown by the app: track it and tell the app.
+      function noteNativeScreen(user) {
+        if (!user || user.uid === myScreenUid) return;
+        var changed = !screenUser || screenUser.uid !== user.uid;
+        screenUser = user;
+        document.body.classList.add('has-screen');
+        if (changed) post({ type: 'screen-share', on: true, uid: user.uid });
+        postLocalRect();
+      }
+      async function stopPageRemoteVideo() {
+        var remote = document.getElementById('remote');
+        if (remote) remote.innerHTML = '';
+        var screenEl = document.getElementById('screen');
+        if (screenEl) screenEl.innerHTML = '';
+        if (!client) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          if (!remotes[i].videoTrack) continue;
+          try { await client.unsubscribe(remotes[i], 'video'); } catch (e) {}
+        }
+      }
+      // Back to the page showing their video (the app's native view failed).
+      async function showPageRemoteVideo() {
+        if (!client || !joinedChannel || currentIsAudio) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          var user = remotes[i];
+          if (!user.hasVideo) continue;
+          try {
+            if (isScreenUid(user.uid)) {
+              if (user.uid !== myScreenUid) await handleScreenPublished(client, user, 'video');
+              continue;
+            }
+            if (!user.videoTrack) await client.subscribe(user, 'video');
+            if (user.videoTrack) {
+              user.videoTrack.play('remote', { fit: 'cover' });
+              setLocalFull(false);
+            }
+          } catch (e) {
+            post({ type: 'log', message: 'page video failed: ' + (e && e.message) });
+          }
+        }
+      }
+      function setRemoteVideoMode(mode) {
+        var next = mode === 'native' ? 'native' : 'page';
+        if (next === 'native') document.documentElement.classList.add('native-remote');
+        else document.documentElement.classList.remove('native-remote');
+        if (next === remoteVideoMode) return;
+        remoteVideoMode = next;
+        if (next === 'native') stopPageRemoteVideo();
+        else showPageRemoteVideo();
+      }
       async function handleScreenPublished(c, user, mediaType) {
         // My own screen (sent by the app's native engine) seen from here.
         if (user.uid === myScreenUid) return;
+        if (mediaType === 'video' && nativeVideo()) {
+          noteNativeScreen(user);
+          return;
+        }
         try {
           await c.subscribe(user, mediaType);
           if (mediaType === 'video') showScreen(user);
@@ -360,6 +433,9 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         if (remote) remote.innerHTML = '';
         hideScreen();
         myScreenUid = -1;
+        // Each call says who shows their video (its join); until then the page does.
+        remoteVideoMode = 'page';
+        document.documentElement.classList.remove('native-remote');
         var run = (async function () {
           if (client) {
             try { await client.unpublish(tracks); } catch (e) {}
@@ -557,7 +633,12 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           var user = remotes[i];
           if (isScreenUid(user.uid)) {
             try {
-              if (user.uid !== myScreenUid && user.hasVideo && !user.videoTrack) {
+              if (nativeVideo()) {
+                // The app shows it: only make sure the app knows it is on.
+                if (user.uid !== myScreenUid && user.hasVideo && (!screenUser || screenUser.uid !== user.uid)) {
+                  noteNativeScreen(user);
+                }
+              } else if (user.uid !== myScreenUid && user.hasVideo && !user.videoTrack) {
                 await handleScreenPublished(client, user, 'video');
               } else if (screenUser && screenUser.uid === user.uid && user.videoTrack && !user.videoTrack.isPlaying) {
                 showScreen(user);
@@ -572,10 +653,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
             if (user.audioTrack && !user.audioTrack.isPlaying) {
               playRemoteAudioTrack(user.audioTrack);
             }
-            if (!currentIsAudio && user.hasVideo && !user.videoTrack) {
+            if (!currentIsAudio && !nativeVideo() && user.hasVideo && !user.videoTrack) {
               await client.subscribe(user, 'video');
             }
-            if (!currentIsAudio && user.videoTrack && !user.videoTrack.isPlaying) {
+            if (!currentIsAudio && !nativeVideo() && user.videoTrack && !user.videoTrack.isPlaying) {
               user.videoTrack.play('remote', { fit: 'cover' });
             }
           } catch (e) {
@@ -623,6 +704,13 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         c.on('user-published', async function (user, mediaType) {
           if (isScreenUid(user.uid)) {
             await handleScreenPublished(c, user, mediaType);
+            return;
+          }
+          if (mediaType === 'video' && nativeVideo()) {
+            // The app shows their camera; this page only makes room for it.
+            setLocalFull(false);
+            post({ type: 'user-published', uid: user.uid, mediaType: mediaType });
+            postLocalRect();
             return;
           }
           try {
@@ -730,6 +818,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         var uid = payload.uid;
         var isAudio = !!payload.isAudio;
         var publishAudio = payload.publishAudio !== false;
+        if (payload.remoteVideo) setRemoteVideoMode(payload.remoteVideo);
         myScreenUid = screenUidFor(uid);
         setAudioOnlyUi(isAudio);
         currentIsAudio = isAudio;
@@ -806,10 +895,15 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
                 if (user.audioTrack) playRemoteAudioTrack(user.audioTrack);
               }
               if (!isAudio && user.hasVideo) {
-                await client.subscribe(user, 'video');
-                if (user.videoTrack) {
-                  user.videoTrack.play('remote', { fit: 'cover' });
+                if (nativeVideo()) {
+                  // The app shows their camera.
                   setLocalFull(false);
+                } else {
+                  await client.subscribe(user, 'video');
+                  if (user.videoTrack) {
+                    user.videoTrack.play('remote', { fit: 'cover' });
+                    setLocalFull(false);
+                  }
                 }
                 post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
               }
@@ -953,7 +1047,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         lines.push((ci >= 0 ? ua.slice(ci).split(' ')[0] : ua.slice(0, 60)) + (ua.indexOf('; wv)') !== -1 ? ' webview' : ''));
         lines.push('page ' + round((Date.now() - pageStart) / 1000) + 's ' + document.visibilityState +
           ' win ' + window.innerWidth + 'x' + window.innerHeight + ' dpr ' + (window.devicePixelRatio || 1) +
-          ' render ' + renderMode);
+          ' render ' + renderMode + ' remote ' + remoteVideoMode);
         if (client) {
           lines.push('conn ' + client.connectionState + ' uid ' + joinedUid + ' audioOnly ' + currentIsAudio);
           var stats = {};
@@ -1095,6 +1189,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           else if (cmd.type === 'dragLocal') dragLocal(cmd);
           else if (cmd.type === 'diag') setDiag(!!cmd.on);
           else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
+          else if (cmd.type === 'remoteVideo') setRemoteVideoMode(cmd.mode);
           else if (cmd.type === 'renewToken') {
             if (client && cmd.token) await client.renewToken(cmd.token);
           }

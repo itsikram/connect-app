@@ -10,6 +10,12 @@ export type AgoraJoinPayload = {
   uid: number;
   isAudio: boolean;
   publishAudio?: boolean;
+  /**
+   * Who shows the other side's video: the page ('page', the default) or the
+   * app's native engine ('native', Android video calls; the page then takes
+   * none of their video and is see-through except for my camera).
+   */
+  remoteVideo?: 'native' | 'page';
 };
 
 export type AgoraEngineEvent =
