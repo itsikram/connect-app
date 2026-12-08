@@ -29,6 +29,7 @@ import { type AgentSpeechLanguage } from '../services/agentSpeechService';
 import { sampleApps, AppItem } from '../data/appData';
 import { WEB_MENU_STYLE } from '../data/menuAppStyle';
 import AppTileIcon from '../components/AppTileIcon';
+import QuickApps, { useQuickApps } from '../components/QuickApps';
 import { FontAwesome5 } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
@@ -190,10 +191,18 @@ const Menu = () => {
   const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] = useState<AgentSpeechLanguage | null>(null);
   const [appOrder, setAppOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const quickApps = useQuickApps();
 
   const profileConnects = myProfile?.connects ?? myProfile?.friends;
   const connectsCount = Array.isArray(profileConnects) ? profileConnects.length : 0;
   const normalizedQuery = query.trim().toLowerCase();
+  const visibleQuickApps = useMemo(
+    () =>
+      normalizedQuery
+        ? quickApps.filter((app) => app.name.toLowerCase().includes(normalizedQuery))
+        : quickApps,
+    [quickApps, normalizedQuery],
+  );
 
   useEffect(() => {
     let active = true;
@@ -627,7 +636,9 @@ const Menu = () => {
           </>
         )}
 
-        {sectionApps.length === 0 && comingSoonApps.length === 0 && normalizedQuery ? (
+        <QuickApps apps={visibleQuickApps} navigation={navigation} themeColors={themeColors} />
+
+        {sectionApps.length === 0 && comingSoonApps.length === 0 && visibleQuickApps.length === 0 && normalizedQuery ? (
           <View
             style={[
               styles.emptySearch,
