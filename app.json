@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.3.6",
+    "version": "2.4.1",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -109,7 +109,9 @@
         "android.permission.VIBRATE",
         "android.permission.ACCESS_MEDIA_LOCATION",
         "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.REQUEST_INSTALL_PACKAGES"
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "web": {
@@ -161,7 +163,12 @@
             "./src/assets/audio/ringtone_3.mp3",
             "./src/assets/audio/ringtone_4.mp3",
             "./src/assets/audio/ringtone_5.mp3",
-            "./src/assets/audio/default_ringtone.mp3"
+            "./src/assets/audio/default_ringtone.mp3",
+            "./src/assets/audio/msg_chime.wav",
+            "./src/assets/audio/msg_ping.wav",
+            "./src/assets/audio/msg_pop.wav",
+            "./src/assets/audio/msg_bell.wav",
+            "./src/assets/audio/msg_bubble.wav"
           ]
         }
       ],
@@ -210,9 +217,10 @@
     "sdkVersion": "58.0.0",
     "extra": {
       "eas": {
-        "projectId": "6bebfb17-a1f5-475a-a8a1-d2849ecc35b8"
+        "projectId": "8f497398-b4cd-4ef2-985b-85a3bac7be91"
       },
       "googleIosClientId": ""
-    }
+    },
+    "owner": "kuttavaiggo"
   }
 }

@@ -1,3 +1,9 @@
+import {
+  NotificationSoundId,
+  normalizeConnectNotificationSound,
+  normalizeConnectRingtone,
+} from './connectSoundIds';
+
 export const DEFAULT_CHAT_THEME_ID = 'classic';
 
 export const DEFAULT_ACTION_EMOJI = '👍';
@@ -223,6 +229,10 @@ export interface ConnectChatSettings {
   customBackground: string | null;
   actionEmoji: string;
   showBackgroundOverlay: boolean;
+  /** Ringtone (1-5) for calls from this connection; null = my default. */
+  ringtone: number | null;
+  /** Message sound id for this connection; null = default. */
+  notificationSound: NotificationSoundId | null;
 }
 
 export interface ChatThemeColors {
@@ -258,6 +268,8 @@ export const DEFAULT_CONNECT_CHAT_SETTINGS: ConnectChatSettings = {
   customBackground: null,
   actionEmoji: DEFAULT_ACTION_EMOJI,
   showBackgroundOverlay: false,
+  ringtone: null,
+  notificationSound: null,
 };
 
 export const CHAT_THEMES: ChatTheme[] = [
@@ -449,6 +461,8 @@ export const normalizeConnectChatSettings = (
       raw.showBackgroundOverlay === 'false'
         ? false
         : true,
+    ringtone: normalizeConnectRingtone(raw.ringtone),
+    notificationSound: normalizeConnectNotificationSound(raw.notificationSound),
   };
 };
 

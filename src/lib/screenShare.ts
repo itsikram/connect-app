@@ -4,10 +4,12 @@
  * Calls run the Agora Web SDK inside a WebView (AgoraWebEngine), and
  * Android's WebView has no getDisplayMedia, so the page cannot capture the
  * screen. On Android the screen goes out from react-native-agora's native
- * engine instead (already in the build, with Agora's screen-sharing
+ * engine instead (lib/nativeCallEngine, with Agora's screen-sharing
  * extension, which runs the MediaProjection foreground service): a second
  * Agora user in the same channel, uid `screenShareUidFor(myUid)`, that only
- * publishes the screen (no microphone, no camera, subscribes to nothing).
+ * publishes the screen (no microphone, no camera). In video calls that user
+ * is already in the channel, showing the other side's video, and the screen
+ * is published on that same connection.
  *
  * Every uid at or above 2^31 is a screen share (camera uids are 31-bit
  * hashes, see agoraUid.ts); the web app uses the same rule. The engine page
@@ -18,30 +20,18 @@
  * EAS build (react-native-agora is not in Expo Go, and local Gradle builds
  * are impractical on this machine).
  */
-import { DeviceEventEmitter, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
-import { fetchAgoraToken } from './agoraJoin';
+import { DeviceEventEmitter, Platform } from 'react-native';
+import {
+  hasNativeAgora,
+  setScreenCaptureListener,
+  startNativeScreenShare,
+  stopNativeScreenShare,
+} from './nativeCallEngine';
 
-export const SCREEN_SHARE_UID_BASE = 2 ** 31;
-
-export function screenShareUidFor(uid: number): number {
-  return SCREEN_SHARE_UID_BASE + (Math.abs(Number(uid) || 0) % SCREEN_SHARE_UID_BASE);
-}
-
-export function isScreenShareUid(uid: unknown): boolean {
-  return typeof uid === 'number' && uid >= SCREEN_SHARE_UID_BASE;
-}
+export { SCREEN_SHARE_UID_BASE, isScreenShareUid, screenShareUidFor } from './nativeCallEngine';
 
 // ---------------------------------------------------------------------------
 // Native capture (Android)
-
-function hasNativeAgora(): boolean {
-  try {
-    const turbo = (TurboModuleRegistry as any)?.get?.('AgoraRtcNg');
-    return !!(turbo || NativeModules.AgoraRtcNg);
-  } catch (_) {
-    return !!NativeModules.AgoraRtcNg;
-  }
-}
 
 /** Whether this device can share its screen (Android 5+ builds with the native Agora module). */
 export function canShareScreen(): boolean {
@@ -60,9 +50,6 @@ export type ScreenShareState = 'idle' | 'starting' | 'sharing';
 type Listener = (state: ScreenShareState, info?: { reason?: string }) => void;
 
 // Agora enum values used below (react-native-agora 4.x).
-const CHANNEL_PROFILE_COMMUNICATION = 0;
-const CLIENT_ROLE_BROADCASTER = 1;
-const VIDEO_SOURCE_SCREEN = 2;
 const LOCAL_VIDEO_STATE_STOPPED = 0;
 const LOCAL_VIDEO_STATE_CAPTURING = 1;
 const LOCAL_VIDEO_STATE_FAILED = 3;
@@ -73,11 +60,19 @@ const REASON_DEVICE_NO_PERMISSION = 2; // DeviceNoPermission
 const REASON_PAUSED = 28;
 const REASON_RESUMED = 29;
 
-let engine: any = null;
-let handler: any = null;
+const CAPTURE_PARAMS = {
+  captureVideo: true,
+  captureAudio: false,
+  videoParams: {
+    dimensions: { width: 720, height: 1280 },
+    frameRate: 15,
+    bitrate: 0,
+    contentHint: CONTENT_HINT_DETAILS,
+  },
+};
+
 let state: ScreenShareState = 'idle';
 let session = 0;
-let current: { channelName: string; uid: number } | null = null;
 const listeners = new Set<Listener>();
 
 function setState(next: ScreenShareState, info?: { reason?: string }) {
@@ -100,23 +95,26 @@ export function onScreenShareState(listener: Listener): () => void {
   };
 }
 
-function releaseEngine() {
-  const e = engine;
-  engine = null;
-  current = null;
-  if (!e) return;
-  try { e.stopScreenCapture?.(); } catch (_) {}
-  try { e.leaveChannel?.(); } catch (_) {}
-  try { if (handler) e.unregisterEventHandler?.(handler); } catch (_) {}
-  handler = null;
-  try { e.release?.(); } catch (_) {}
-}
+// What the native engine reports about my screen capture.
+setScreenCaptureListener((videoState, reason) => {
+  if (state === 'idle') return;
+  if (videoState === LOCAL_VIDEO_STATE_CAPTURING) {
+    if (reason !== REASON_PAUSED && reason !== REASON_RESUMED && state !== 'sharing') setState('sharing');
+    return;
+  }
+  if (videoState === LOCAL_VIDEO_STATE_FAILED || videoState === LOCAL_VIDEO_STATE_STOPPED) {
+    const refused = reason === REASON_NO_PERMISSION || reason === REASON_DEVICE_NO_PERMISSION;
+    // Refused the system dialog, or stopped from the notification /
+    // quick settings: tidy up.
+    stopScreenShare(refused ? 'cancelled' : videoState === LOCAL_VIDEO_STATE_FAILED ? 'failed' : 'stopped');
+  }
+});
 
 /** Stops my screen share (the Stop button, the call ending). */
 export function stopScreenShare(reason = 'stopped'): void {
   session += 1;
   const was = state;
-  releaseEngine();
+  stopNativeScreenShare();
   if (was !== 'idle') setState('idle', { reason });
 }
 
@@ -134,85 +132,16 @@ export async function startScreenShare({ channelName, myUid }: { channelName: st
   const mySession = ++session;
   const stale = () => mySession !== session;
   setState('starting');
-  const uid = screenShareUidFor(myUid);
   try {
-    const creds = await fetchAgoraToken(channelName, uid);
+    const started = await startNativeScreenShare({ channelName, myUid, params: CAPTURE_PARAMS });
     if (stale()) return false;
-    // Loaded only here: requiring react-native-agora where the native module
-    // is missing (Expo Go) throws.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const agora = require('react-native-agora');
-    const create = agora.createAgoraRtcEngine || agora.default;
-    const e = create();
-    engine = e;
-    current = { channelName, uid };
-    const init = e.initialize({
-      appId: creds.appId,
-      channelProfile: CHANNEL_PROFILE_COMMUNICATION,
-    });
-    if (typeof init === 'number' && init < 0) throw new Error(`initialize failed (${init})`);
-    handler = {
-      onLocalVideoStateChanged: (source: number, videoState: number, reason: number) => {
-        if (stale() || source !== VIDEO_SOURCE_SCREEN) return;
-        if (videoState === LOCAL_VIDEO_STATE_CAPTURING) {
-          if (reason !== REASON_PAUSED && reason !== REASON_RESUMED && state !== 'sharing') setState('sharing');
-          return;
-        }
-        if (videoState === LOCAL_VIDEO_STATE_FAILED || videoState === LOCAL_VIDEO_STATE_STOPPED) {
-          const refused = reason === REASON_NO_PERMISSION || reason === REASON_DEVICE_NO_PERMISSION;
-          // Refused the system dialog, or stopped from the notification /
-          // quick settings: tidy up.
-          stopScreenShare(refused ? 'cancelled' : videoState === LOCAL_VIDEO_STATE_FAILED ? 'failed' : 'stopped');
-        }
-      },
-      onRequestToken: () => {
-        if (stale() || !current) return;
-        const { channelName: ch, uid: u } = current;
-        fetchAgoraToken(ch, u).then((next) => { if (!stale()) engine?.renewToken?.(next.token); }).catch(() => {});
-      },
-      onTokenPrivilegeWillExpire: () => {
-        if (stale() || !current) return;
-        const { channelName: ch, uid: u } = current;
-        fetchAgoraToken(ch, u).then((next) => { if (!stale()) engine?.renewToken?.(next.token); }).catch(() => {});
-      },
-      onError: (err: number, msg: string) => {
-        if (__DEV__) console.warn('[screenShare] native error', err, msg);
-      },
-    };
-    e.registerEventHandler(handler);
-    // The call's audio is the WebView's: keep this engine away from the
-    // microphone and the audio session entirely.
-    try { e.disableAudio?.(); } catch (_) {}
-    e.enableVideo?.();
-    const started = e.startScreenCapture({
-      captureVideo: true,
-      captureAudio: false,
-      videoParams: {
-        dimensions: { width: 720, height: 1280 },
-        frameRate: 15,
-        bitrate: 0,
-        contentHint: CONTENT_HINT_DETAILS,
-      },
-    });
-    if (typeof started === 'number' && started < 0) throw new Error(`startScreenCapture failed (${started})`);
-    if (stale()) return false;
-    const joined = e.joinChannel(creds.token, channelName, uid, {
-      clientRoleType: CLIENT_ROLE_BROADCASTER,
-      publishScreenCaptureVideo: true,
-      publishScreenTrack: true,
-      publishCameraTrack: false,
-      publishMicrophoneTrack: false,
-      publishScreenCaptureAudio: false,
-      autoSubscribeAudio: false,
-      autoSubscribeVideo: false,
-    });
-    if (typeof joined === 'number' && joined < 0) throw new Error(`joinChannel failed (${joined})`);
+    if (!started) throw new Error('screen capture did not start');
     return true;
   } catch (error: any) {
     if (stale()) return false;
     console.warn('[screenShare] start failed', error?.message || error);
     session += 1;
-    releaseEngine();
+    stopNativeScreenShare();
     setState('idle', { reason: 'failed' });
     return false;
   }

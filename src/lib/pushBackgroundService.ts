@@ -19,6 +19,11 @@ try {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { isExpoGo } from './expoGo';
+import {
+  SILENT_MESSAGE_CHANNEL_ID,
+  messageSoundChannelId,
+  normalizeConnectNotificationSound,
+} from '../utils/connectSoundIds';
 
 // Background socket state (module-scoped to persist during service lifetime)
 let backgroundSocket: any = null;
@@ -269,11 +274,22 @@ export async function handleFcmMessage(remoteMessage: any): Promise<void> {
       const chatBody = data.message || data.body || 'You have a new message';
       
       try {
+        // The receiver's sound for this sender comes as a channel from the
+        // server (messages_snd_<id>_v1 / messages_silent_v1).
+        const pickedSound = normalizeConnectNotificationSound(data.notificationSound);
+        const chatChannelId =
+          typeof data.channelId === 'string' && data.channelId.startsWith('messages_')
+            ? data.channelId
+            : pickedSound === 'none'
+              ? SILENT_MESSAGE_CHANNEL_ID
+              : pickedSound
+                ? messageSoundChannelId(pickedSound)
+                : 'default';
         await notifee.displayNotification({
           title: chatTitle,
           body: chatBody,
           android: {
-            channelId: 'default',
+            channelId: chatChannelId,
             smallIcon: 'ic_notification',
             pressAction: { id: 'default' },
             sound: undefined, // No sound

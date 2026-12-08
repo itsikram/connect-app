@@ -112,6 +112,7 @@ import {
 import useConnectChatSettings from '../hooks/useConnectChatSettings';
 import { isRomanticMessage, QUICK_REACTION_PRESETS } from '../utils/chatThemes';
 import ChatSettingsModal from '../components/ChatSettingsModal';
+import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
@@ -9095,6 +9096,13 @@ const SingleMessage = () => {
                           </Text>
                         </View>
                       </View>
+
+                      {/* Ringtone + message sound for this connection only */}
+                      <ConnectSoundSettings
+                        connectName={connect?.fullName}
+                        settings={chatAppearance}
+                        updateSettings={updateChatAppearance}
+                      />
                     </View>
 
                     {/* Footer Actions */}

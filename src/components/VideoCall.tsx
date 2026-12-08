@@ -54,10 +54,40 @@ import CallTranscript from './CallTranscript';
 import useCallScreenShare from '../hooks/useCallScreenShare';
 import { consumeExpectedScreenShareCall } from '../lib/screenShare';
 import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
+import NativeRemoteVideo, { useNativeRemoteVideo } from './call/NativeRemoteVideo';
+import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
+import {
+  REMOTE_VIDEO_FAILED,
+  canShowRemoteVideoNatively,
+  discardPreparedNativeRemoteVideo,
+  prepareNativeRemoteVideo,
+  resetNativeRemoteVideo,
+  startNativeRemoteVideo,
+  stopNativeRemoteVideo,
+} from '../lib/nativeCallEngine';
 
 interface VideoCallProps {
   myId: string;
 }
+
+// How the call page shows the other side's video (lib/agoraWebHtml): on
+// Android it draws it on a canvas, because a WebView showing their
+// hardware-decoded video in a video element stopped drawing (black call
+// screen, my camera gone too). The page picks the same default itself.
+const DEFAULT_RENDER_MODE: 'video' | 'canvas' = Platform.OS === 'android' ? 'canvas' : 'video';
+
+/*
+ * Who shows the other side's video. On Android every way of showing it in
+ * the call page failed on some phones (the whole page stopped drawing once
+ * their video played: 2.3.4 to 2.3.8), so Android calls show it with Agora's
+ * native engine instead ('native', lib/nativeCallEngine): drawn natively
+ * under the see-through page, which keeps drawing my own camera. 'page' is
+ * the old way: iPhone, and Android when the native engine cannot.
+ */
+type RemoteVideoMode = 'native' | 'page';
+// Native video in the channel but nothing from them yet: wait this long
+// before letting the page show their video instead.
+const NATIVE_VIDEO_GRACE_MS = 15000;
 
 const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const { on, off, emit } = useSocket();
@@ -94,8 +124,12 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const [diagText, setDiagText] = useState('');
   const diagEventsRef = useRef<string[]>([]);
   const [layerOverride, setLayerOverride] = useState<'none' | 'hardware' | 'software'>('none');
-  const [renderMode, setRenderMode] = useState<'video' | 'canvas'>('video');
-  const renderModeRef = useRef<'video' | 'canvas'>('video');
+  const [renderMode, setRenderMode] = useState<'video' | 'canvas'>(DEFAULT_RENDER_MODE);
+  const renderModeRef = useRef<'video' | 'canvas'>(DEFAULT_RENDER_MODE);
+  // Who shows their video in this call (see RemoteVideoMode).
+  const [remoteVideoMode, setRemoteVideoMode] = useState<RemoteVideoMode>('page');
+  const remoteVideoModeRef = useRef<RemoteVideoMode>('page');
+  const nativeRemote = useNativeRemoteVideo();
   const [controlsHidden, setControlsHidden] = useState(false);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Outcome shown briefly after the call closes ("Call ended", "Declined"…).
@@ -124,10 +158,18 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const pendingAutoAcceptRef = useRef<string | null>(null);
   const answerCallRef = useRef<(() => void) | null>(null);
   const pendingJoinRef = useRef<{ appId: string; token: string; channelName: string; uid: number } | null>(null);
-  const startCallRef = useRef<(channelName: string) => Promise<void>>(async () => {});
+  const startCallRef = useRef<(channelName: string, opts?: { answered?: Promise<AnswerOutcome> }) => Promise<void>>(async () => {});
   const applyIncomingRef = useRef<(args: any) => void>(() => {});
   // "Microphone unavailable" is said once per call.
   const micAlertShownRef = useRef(false);
+  // The channel I (the caller) joined while it rang: my camera is already in
+  // it, so the call connects the moment the other person joins.
+  const earlyJoinRef = useRef<string | null>(null);
+  // My camera preview is running (it rang): answering needs no camera wait.
+  const previewReadyRef = useRef(false);
+  // Call set-up timing, from the answer to their voice and video: logged
+  // once per call and shown in the diagnostics.
+  const timingRef = useRef<{ channel: string; role: 'caller' | 'callee'; start: number; marks: Record<string, number>; logged: boolean } | null>(null);
 
   const numericUid = hashProfileUid(myId);
 
@@ -179,6 +221,29 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setPeerReconnecting(false);
   }, []);
 
+  const logTiming = useCallback((why: string) => {
+    const t = timingRef.current;
+    if (!t || t.logged) return;
+    t.logged = true;
+    const parts = Object.keys(t.marks).map((k) => `${k}=${t.marks[k]}ms`).join(' ');
+    const line = `${t.role} set-up (${why}): ${parts || 'nothing yet'}`;
+    console.log('[call-timing]', line);
+    diagEventsRef.current = [...diagEventsRef.current, line].slice(-14);
+  }, []);
+
+  /** Time from the answer: mine (callee) or seeing it (caller). */
+  const beginTiming = useCallback((role: 'caller' | 'callee', channel: string) => {
+    if (timingRef.current?.channel === channel) return;
+    timingRef.current = { channel, role, start: Date.now(), marks: {}, logged: false };
+  }, []);
+
+  const markTiming = useCallback((name: string) => {
+    const t = timingRef.current;
+    if (!t || t.channel !== currentChannelRef.current || t.marks[name] !== undefined) return;
+    t.marks[name] = Date.now() - t.start;
+    if (name === 'theirFirstFrame') logTiming('their video is on screen');
+  }, [logTiming]);
+
   const cleanupVideoCall = useCallback(async () => {
     const channel = currentChannelRef.current;
     // With no call of its own, leave the audio overlay's ringing, ringback
@@ -197,6 +262,19 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       await stopIncomingCallAlert();
     }
     try { engineRef.current?.leave(); } catch (_) {}
+    // The native engine stops showing their video (a screen I share is
+    // stopped by the screen-share hook as the call ends).
+    stopNativeRemoteVideo(channel);
+    resetNativeRemoteVideo();
+    discardPreparedNativeRemoteVideo(channel);
+    earlyJoinRef.current = null;
+    previewReadyRef.current = false;
+    if (timingRef.current && !timingRef.current.logged && Object.keys(timingRef.current.marks).length) {
+      logTiming('call ended');
+    }
+    timingRef.current = null;
+    remoteVideoModeRef.current = 'page';
+    setRemoteVideoMode('page');
     setMediaActive(false);
     setEngineWarm(false);
     pendingJoinRef.current = null;
@@ -226,16 +304,16 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setEngineJoined(false);
     setIsReconnecting(false);
     // Diagnostics are per call.
-    if (diagOnRef.current || renderModeRef.current !== 'video') {
+    if (diagOnRef.current || renderModeRef.current !== DEFAULT_RENDER_MODE) {
       try {
         engineRef.current?.send({ type: 'diag', on: false });
-        engineRef.current?.send({ type: 'renderMode', mode: 'video' });
+        engineRef.current?.send({ type: 'renderMode', mode: DEFAULT_RENDER_MODE });
       } catch (_) {}
     }
     diagOnRef.current = false;
-    renderModeRef.current = 'video';
+    renderModeRef.current = DEFAULT_RENDER_MODE;
     setDiagOn(false);
-    setRenderMode('video');
+    setRenderMode(DEFAULT_RENDER_MODE);
     setLayerOverride('none');
     if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
     controlsTimerRef.current = null;
@@ -248,7 +326,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     callIgnoredStatusSentRef.current = false;
     pendingAutoAcceptRef.current = null;
     setTimeout(() => { isTerminating.current = false; }, 400);
-  }, [clearPeerGone, endMinimizedCall]);
+  }, [clearPeerGone, endMinimizedCall, logTiming]);
 
   // Join failed or the peer dropped out of the media channel: close the call
   // on the server too, so the other side (web or app) and all their devices
@@ -261,7 +339,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
   }, [emit]);
 
-  const startCall = useCallback(async (channelName: string) => {
+  // `answered`: I am answering; join once the server confirms this device's
+  // answer (see lib/answerGate). Permissions and the in-call service are set
+  // up meanwhile.
+  const startCall = useCallback(async (channelName: string, { answered }: { answered?: Promise<AnswerOutcome> } = {}) => {
     try {
       if (isTerminating.current) return;
       // A duplicate "call-accepted" or a second answer must not start a
@@ -294,13 +375,35 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       // Keeps the call audio going if the screen is turned off mid-call.
       startOngoingCallService({ isVideo: true, peerName: callerNameRef.current || undefined });
       configureInCallAudio(true).catch(() => {});
-      // Let the emotion camera release the front camera first.
-      await new Promise(resolve => setTimeout(resolve, 150));
-      if (isTerminating.current) return;
+      const early = earlyJoinRef.current === channelName;
+      // Let the emotion camera release the front camera first (my preview
+      // while it rang already has it).
+      if (!early && !previewReadyRef.current) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (isTerminating.current) return;
+      }
+      if (answered && (await answered) === 'cancelled') {
+        // Answered on another of my devices first (or the call ended): the
+        // cancel listener closes this screen; joining would push that
+        // device out of the call (same uid).
+        console.log('VideoCall: answered on another device; not joining', channelName);
+        return;
+      }
+      if (isTerminating.current || currentChannelRef.current !== channelName) return;
+      // Android: their video comes through the native engine, which joins
+      // alongside the page (see RemoteVideoMode). The caller's early join
+      // started it already.
+      if (!early) {
+        const mode: RemoteVideoMode =
+          canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName, myUid: numericUid }) ? 'native' : 'page';
+        remoteVideoModeRef.current = mode;
+        setRemoteVideoMode(mode);
+      }
       const creds = await prefetchAgoraJoin(channelName, numericUid);
       if (isTerminating.current) return;
       pendingJoinRef.current = creds;
-      engineRef.current?.join({ ...creds, isAudio: false });
+      // Early-joined: the page is in the channel and now sends my voice too.
+      engineRef.current?.join({ ...creds, isAudio: false, remoteVideo: remoteVideoModeRef.current });
     } catch (error: any) {
       console.error('VideoCall: failed to start', error);
       await stopIncomingCallAlert();
@@ -331,13 +434,16 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     stopIncomingCallAlert().catch(() => {});
     receivingCallRef.current = false;
     setReceivingCall(false);
-    emit('answer-call', {
+    beginTiming('callee', incoming.channelName);
+    // Join once the server confirms this answer: the call may also be
+    // ringing on my web app or another phone, and only one may join.
+    const answered = answerAndWaitForConfirm({ on, off, emit }, {
       to: String(incoming.from),
       channelName: incoming.channelName,
       isAudio: false,
     });
-    startCall(incoming.channelName);
-  }, [emit, startCall]);
+    startCall(incoming.channelName, { answered });
+  }, [beginTiming, emit, on, off, startCall]);
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 
@@ -366,6 +472,24 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
     await cleanupVideoCall();
   }, [cleanupVideoCall, emit, myId, showEnded]);
+
+  /**
+   * My outgoing call was answered: the server said so, or (early join) the
+   * other person joined the channel, which usually comes first.
+   */
+  const outgoingAnswered = useCallback((channelName: string, name?: string, pic?: string) => {
+    if (receivingCallRef.current || incomingCallRef.current?.from !== myId) return;
+    if (currentChannelRef.current !== channelName) return;
+    stopIncomingCallAlert();
+    stopRingback().catch(() => {});
+    setOutgoingCallStatus('');
+    if (name) setCallerName(String(name));
+    if (pic) setCallerProfilePic(String(pic));
+    beginTiming('caller', channelName);
+    startCallRef.current(channelName);
+  }, [beginTiming, myId]);
+  const outgoingAnsweredRef = useRef(outgoingAnswered);
+  outgoingAnsweredRef.current = outgoingAnswered;
 
   const markCallSeenIfNeeded = useCallback(() => {
     if (
@@ -459,7 +583,22 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setCallerProfilePic(pic || '');
     setCurrentChannel(channelName);
     setEngineWarm(true);
-    prefetchAgoraJoin(channelName, numericUid).catch(() => {});
+    // Token, then the channel's gateway (AgoraRTC.preload) while it rings, so
+    // "accept" joins in one round trip.
+    prefetchAgoraJoin(channelName, numericUid)
+      .then((creds) => {
+        if (currentChannelRef.current !== channelName || callAcceptedRef.current) return;
+        engineRef.current?.send({
+          type: 'preload',
+          appId: creds.appId,
+          token: creds.token,
+          channelName,
+          uid: numericUid,
+        });
+      })
+      .catch(() => {});
+    // Android: their video's engine (token and set-up) while it rings.
+    prepareNativeRemoteVideo({ channelName, myUid: numericUid });
     previewWhileRinging(channelName);
     startIncomingCallAlert({
       callerId,
@@ -496,14 +635,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const onCallAccepted = ({ channelName, isAudio, callerName: acceptedName, callerProfilePic: acceptedPic }: any) => {
       if (isAudio) return;
       if (!isForActiveCall(channelName) || !currentChannelRef.current) return;
-      if (!receivingCallRef.current && incomingCallRef.current?.from === myId) {
-        stopIncomingCallAlert();
-        stopRingback().catch(() => {});
-        setOutgoingCallStatus('');
-        if (acceptedName) setCallerName(String(acceptedName));
-        if (acceptedPic) setCallerProfilePic(String(acceptedPic));
-        startCallRef.current(channelName);
-      }
+      if (acceptedName) setCallerName(String(acceptedName));
+      if (acceptedPic) setCallerProfilePic(String(acceptedPic));
+      // Already answered through the early join: startCall ignores a repeat.
+      outgoingAnsweredRef.current(String(currentChannelRef.current));
     };
     const onEnded = ({ channelName }: any = {}) => {
       if (!isForActiveCall(channelName)) {
@@ -602,6 +737,18 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
           await Camera.requestCameraPermissionsAsync().catch(() => null);
           if (currentChannelRef.current !== channel || callAcceptedRef.current) return;
           engineRef.current?.preview(false);
+          // Join now, while it rings: my camera goes into the channel (my
+          // voice once they are there), so the call connects the moment they
+          // answer, without waiting for the server to pass the answer on.
+          const creds = await prefetchAgoraJoin(channel, numericUid);
+          if (currentChannelRef.current !== channel || callAcceptedRef.current || isJoiningOrJoined.current) return;
+          const mode: RemoteVideoMode =
+            canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName: channel, myUid: numericUid }) ? 'native' : 'page';
+          remoteVideoModeRef.current = mode;
+          setRemoteVideoMode(mode);
+          earlyJoinRef.current = channel;
+          pendingJoinRef.current = creds;
+          engineRef.current?.join({ ...creds, isAudio: false, early: true, remoteVideo: mode });
         } catch (error) {
           console.warn('VideoCall: camera/microphone warm-up failed', error);
         }
@@ -808,9 +955,26 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     if (event.type === 'ready' && diagOnRef.current) {
       // The page was reloaded: turn its diagnostics back on.
       engineRef.current?.send({ type: 'diag', on: true });
-      if (renderModeRef.current !== 'video') engineRef.current?.send({ type: 'renderMode', mode: renderModeRef.current });
+      if (renderModeRef.current !== DEFAULT_RENDER_MODE) engineRef.current?.send({ type: 'renderMode', mode: renderModeRef.current });
     }
     screenShareEventRef.current(event);
+    if (event.type === 'preview-ready') previewReadyRef.current = true;
+    if (event.type === 'joined') markTiming('joined');
+    if (event.type === 'user-joined') markTiming('theyJoined');
+    if (event.type === 'user-published') markTiming(event.mediaType === 'audio' ? 'theirAudio' : 'theirVideo');
+    if (event.type === 'first-frame') markTiming('theirFirstFrame');
+    if (
+      event.type === 'user-joined' &&
+      earlyJoinRef.current &&
+      earlyJoinRef.current === currentChannelRef.current &&
+      !callAcceptedRef.current &&
+      !receivingCallRef.current
+    ) {
+      // They answered and joined (the server's "accepted" may still be on
+      // its way): connect now.
+      outgoingAnsweredRef.current(earlyJoinRef.current);
+      markTiming('theyJoined');
+    }
     if (event.type === 'joined') setEngineJoined(true);
     if (event.type === 'engine-reset') setEngineJoined(false);
     if (event.type === 'ready') {
@@ -818,7 +982,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         previewWhileRinging(currentChannelRef.current);
       }
       if (pendingJoinRef.current) {
-        engineRef.current?.join({ ...pendingJoinRef.current, isAudio: false });
+        const stillRinging = earlyJoinRef.current === currentChannelRef.current && !callAcceptedRef.current;
+        engineRef.current?.join({ ...pendingJoinRef.current, isAudio: false, early: stillRinging, remoteVideo: remoteVideoModeRef.current });
       }
     }
     if (event.type === 'joined') {
@@ -902,7 +1067,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     if (__DEV__ && event.type === 'log') {
       console.log('[VideoCall]', event.message);
     }
-  }, [cleanupVideoCall, clearPeerGone, endCallForPeer, numericUid, previewWhileRinging, showEnded]);
+  }, [cleanupVideoCall, clearPeerGone, endCallForPeer, markTiming, numericUid, previewWhileRinging, showEnded]);
 
   const toggleDiag = useCallback(() => {
     const next = !diagOnRef.current;
@@ -922,6 +1087,76 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     setRenderMode(next);
     engineRef.current?.send({ type: 'renderMode', mode: next });
   }, []);
+
+  const noteDiagEvent = useCallback((text: string) => {
+    const t = new Date();
+    const stamp = `${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+    diagEventsRef.current = [...diagEventsRef.current, `${stamp} ${text}`].slice(-14);
+  }, []);
+
+  // The native engine cannot show their video in this call: the page does.
+  const fallBackToPageVideo = useCallback((why: string) => {
+    if (remoteVideoModeRef.current !== 'native') return;
+    remoteVideoModeRef.current = 'page';
+    setRemoteVideoMode('page');
+    stopNativeRemoteVideo(currentChannelRef.current);
+    engineRef.current?.send({ type: 'remoteVideo', mode: 'page' });
+    noteDiagEvent(`their video moved to the page: ${why}`);
+    console.warn('VideoCall: native remote video off:', why);
+  }, [noteDiagEvent]);
+
+  // Diagnostics: switch who shows their video, to compare on a phone.
+  const toggleRemoteVideoMode = useCallback(() => {
+    const channel = currentChannelRef.current;
+    if (!channel || !callAcceptedRef.current) return;
+    if (remoteVideoModeRef.current === 'native') {
+      fallBackToPageVideo('switched in diagnostics');
+      return;
+    }
+    resetNativeRemoteVideo();
+    if (!canShowRemoteVideoNatively() || !startNativeRemoteVideo({ channelName: channel, myUid: numericUid })) return;
+    remoteVideoModeRef.current = 'native';
+    setRemoteVideoMode('native');
+    engineRef.current?.send({ type: 'remoteVideo', mode: 'native' });
+    noteDiagEvent('their video moved to the native view');
+  }, [fallBackToPageVideo, noteDiagEvent, numericUid]);
+
+  // The native engine gave up (could not join, lost the connection).
+  useEffect(() => {
+    if (remoteVideoMode !== 'native' || !currentChannel) return;
+    if (nativeRemote.failed && nativeRemote.failedChannel === currentChannel) {
+      fallBackToPageVideo(nativeRemote.failed);
+    }
+  }, [currentChannel, fallBackToPageVideo, nativeRemote.failed, nativeRemote.failedChannel, remoteVideoMode]);
+
+  // Their camera is on (the page says so) but the native engine never got
+  // into the channel or never saw them there; or their video failed to
+  // decode. Once it is in the channel and sees them, it waits for the video
+  // however long it takes (the page would not get it sooner).
+  useEffect(() => {
+    if (remoteVideoMode !== 'native' || !remoteVideoOn || nativeRemote.cameraFrames) return undefined;
+    if (nativeRemote.cameraState === REMOTE_VIDEO_FAILED) {
+      fallBackToPageVideo('their video failed to decode');
+      return undefined;
+    }
+    if (nativeRemote.joined && nativeRemote.cameraUid !== null) return undefined;
+    const why = nativeRemote.joined ? 'the native engine never saw them' : 'the native engine never joined';
+    const timer = setTimeout(() => fallBackToPageVideo(why), NATIVE_VIDEO_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [
+    fallBackToPageVideo,
+    nativeRemote.cameraFrames,
+    nativeRemote.cameraState,
+    nativeRemote.cameraUid,
+    nativeRemote.joined,
+    remoteVideoMode,
+    remoteVideoOn,
+  ]);
+
+  // Their video drawn by the native engine (Android): the set-up is done.
+  useEffect(() => {
+    if (remoteVideoMode === 'native' && nativeRemote.cameraFrames) markTiming('theirFirstFrame');
+  }, [markTiming, nativeRemote.cameraFrames, remoteVideoMode]);
 
   // Removes the whole call screen for a few seconds, leaving only the engine.
   const hideControlsBriefly = useCallback(() => {
@@ -1097,6 +1332,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
                 <TouchableOpacity style={styles.diagButton} onPress={cycleLayer}>
                   <Text style={styles.diagButtonText}>Layer: {layerOverride}</Text>
                 </TouchableOpacity>
+                <TouchableOpacity style={styles.diagButton} onPress={toggleRemoteVideoMode}>
+                  <Text style={styles.diagButtonText}>Their video: {remoteVideoMode}</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.diagButton} onPress={toggleRenderMode}>
                   <Text style={styles.diagButtonText}>Draw: {renderMode}</Text>
                 </TouchableOpacity>
@@ -1110,6 +1348,11 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
               <ScrollView style={styles.diagScroll}>
                 <Text style={styles.diagText} selectable>
                   {`phase ${phase} remoteVideoOn ${remoteVideoOn ? 1 : 0} layer ${layerOverride} draw ${renderMode}\n`}
+                  {`their video ${remoteVideoMode}: native joined ${nativeRemote.joined ? 1 : 0}` +
+                    ` cam ${nativeRemote.cameraUid ?? '-'} st ${nativeRemote.cameraState} frames ${nativeRemote.cameraFrames ? 1 : 0}` +
+                    ` screen ${nativeRemote.screenUid ?? '-'} st ${nativeRemote.screenState}` +
+                    `${nativeRemote.failed ? ` FAILED ${nativeRemote.failed}` : ''}\n`}
+                  {nativeRemote.log.length ? `${nativeRemote.log.join('\n')}\n` : ''}
                   {diagText || 'waiting for the call page…'}
                   {`\n--- events ---\n${diagEventsRef.current.join('\n')}`}
                 </Text>
@@ -1121,8 +1364,12 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     </View>
   );
 
+  // Their video drawn natively, under the see-through call page.
+  const nativeRemoteOn = Platform.OS === 'android' && remoteVideoMode === 'native' && showUi;
+
   return (
     <View style={[styles.videoLayer, (showUi || showEndedScreen) && styles.videoLayerActive]} pointerEvents="box-none">
+      {nativeRemoteOn ? <NativeRemoteVideo state={nativeRemote} screenOn={screenShare.remoteScreenOn} /> : null}
       <AgoraWebEngine
         ref={engineRef}
         visible={Boolean(isVideoCall || mediaActive || engineWarm)}
@@ -1131,7 +1378,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         foreground={showUi}
         layerOverride={layerOverride === 'none' ? undefined : layerOverride}
         onEvent={handleEngineEvent}
-        style={showUi ? styles.engineOnTop : styles.engineFill}
+        style={showUi ? (nativeRemoteOn ? styles.engineSeeThrough : styles.engineOnTop) : styles.engineFill}
       />
       {Platform.OS === 'android' ? (androidCallVisible && !controlsHidden ? callScreen : null) : <Modal
         visible={showUi || showEndedScreen}
@@ -1162,6 +1409,8 @@ const styles = StyleSheet.create({
   engineFill: { ...StyleSheet.absoluteFill, backgroundColor: '#0b141a' },
   // On screen: behind the transparent controls in the video layer.
   engineOnTop: { ...StyleSheet.absoluteFill, backgroundColor: '#0b141a' },
+  // Their video is drawn natively underneath: let it show through.
+  engineSeeThrough: { ...StyleSheet.absoluteFill, backgroundColor: 'transparent' },
   localDragHandle: { position: 'absolute', backgroundColor: 'transparent' },
   topShade: {
     position: 'absolute',

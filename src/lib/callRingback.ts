@@ -6,9 +6,15 @@ import { Audio } from './avCompat';
 
 let ringback: Audio.Sound | null = null;
 let token = 0;
+let limitTimer: ReturnType<typeof setTimeout> | null = null;
+// Backstop: the server ends an unanswered call after 60 s (call-not-accepted).
+// If that event is lost (socket dropped), the beep must not loop forever.
+export const RINGBACK_MAX_MS = 65 * 1000;
 
 export async function startRingback(): Promise<void> {
   const mine = ++token;
+  if (limitTimer) clearTimeout(limitTimer);
+  limitTimer = setTimeout(() => { stopRingback().catch(() => {}); }, RINGBACK_MAX_MS);
   if (ringback) return;
   try {
     const { sound } = await Audio.Sound.createAsync(
@@ -28,6 +34,10 @@ export async function startRingback(): Promise<void> {
 
 export async function stopRingback(): Promise<void> {
   token += 1;
+  if (limitTimer) {
+    clearTimeout(limitTimer);
+    limitTimer = null;
+  }
   const sound = ringback;
   ringback = null;
   if (!sound) return;

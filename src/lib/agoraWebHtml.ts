@@ -52,10 +52,23 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       position: absolute; left: 8px; top: 42%; z-index: 50; display: none; padding: 4px 8px;
       border-radius: 4px; background: #c00; color: #ff0; font: bold 14px monospace; pointer-events: none;
     }
-    /* "canvas" render mode: the other side's video is drawn onto this canvas. */
-    #remote-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; display: none; background: #000; }
-    body.canvas-mode #remote-canvas { display: block; }
-    body.canvas-mode #remote video { opacity: 0 !important; }
+    /*
+     * "canvas" render mode (the Android default): the other side's video and
+     * shared screen are drawn onto a canvas inside their box, and the video
+     * element itself stays invisible. On Android the WebView stopped drawing
+     * altogether (my camera too) once their hardware-decoded video was shown
+     * by a video element; a canvas is ordinary page content.
+     */
+    canvas.frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 5; display: none; pointer-events: none; }
+    body.canvas-mode canvas.frame { display: block; }
+    body.canvas-mode #remote video, body.canvas-mode #screen video { opacity: 0 !important; }
+    /*
+     * "native" remote video (Android video calls): the app draws the other
+     * side's camera and shared screen itself, under this page, so the page
+     * receives no video of theirs and is see-through except for my camera.
+     */
+    html.native-remote, html.native-remote body { background: transparent !important; }
+    html.native-remote #remote, html.native-remote #screen { display: none !important; }
   </style>
   <script>
     /*
@@ -94,7 +107,6 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   <div id="screen"></div>
   <div id="remote"></div>
   <div id="audio-host"></div>
-  <canvas id="remote-canvas"></canvas>
   <div id="local"></div>
   <div id="diag-marker"></div>
   <script>
@@ -155,9 +167,75 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         post({ type: 'screen-share', on: false });
         postLocalRect();
       }
+      /*
+       * Who shows the other side's video: 'page' (this page, the way it
+       * always did) or 'native' (the app, with Agora's native engine; see
+       * the app's lib/nativeCallEngine). In 'native' mode this page never
+       * subscribes to their camera or screen video, it only reports them.
+       */
+      var remoteVideoMode = 'page';
+      function nativeVideo() {
+        return remoteVideoMode === 'native';
+      }
+      // Their shared screen started, shown by the app: track it and tell the app.
+      function noteNativeScreen(user) {
+        if (!user || user.uid === myScreenUid) return;
+        var changed = !screenUser || screenUser.uid !== user.uid;
+        screenUser = user;
+        document.body.classList.add('has-screen');
+        if (changed) post({ type: 'screen-share', on: true, uid: user.uid });
+        postLocalRect();
+      }
+      async function stopPageRemoteVideo() {
+        var remote = document.getElementById('remote');
+        if (remote) remote.innerHTML = '';
+        var screenEl = document.getElementById('screen');
+        if (screenEl) screenEl.innerHTML = '';
+        if (!client) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          if (!remotes[i].videoTrack) continue;
+          try { await client.unsubscribe(remotes[i], 'video'); } catch (e) {}
+        }
+      }
+      // Back to the page showing their video (the app's native view failed).
+      async function showPageRemoteVideo() {
+        if (!client || !joinedChannel || currentIsAudio) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          var user = remotes[i];
+          if (!user.hasVideo) continue;
+          try {
+            if (isScreenUid(user.uid)) {
+              if (user.uid !== myScreenUid) await handleScreenPublished(client, user, 'video');
+              continue;
+            }
+            if (!user.videoTrack) await client.subscribe(user, 'video');
+            if (user.videoTrack) {
+              user.videoTrack.play('remote', { fit: 'cover' });
+              setLocalFull(false);
+            }
+          } catch (e) {
+            post({ type: 'log', message: 'page video failed: ' + (e && e.message) });
+          }
+        }
+      }
+      function setRemoteVideoMode(mode) {
+        var next = mode === 'native' ? 'native' : 'page';
+        if (next === 'native') document.documentElement.classList.add('native-remote');
+        else document.documentElement.classList.remove('native-remote');
+        if (next === remoteVideoMode) return;
+        remoteVideoMode = next;
+        if (next === 'native') stopPageRemoteVideo();
+        else showPageRemoteVideo();
+      }
       async function handleScreenPublished(c, user, mediaType) {
         // My own screen (sent by the app's native engine) seen from here.
         if (user.uid === myScreenUid) return;
+        if (mediaType === 'video' && nativeVideo()) {
+          noteNativeScreen(user);
+          return;
+        }
         try {
           await c.subscribe(user, mediaType);
           if (mediaType === 'video') showScreen(user);
@@ -174,6 +252,17 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       var wantAudio = false;
       var videoEnsuring = false;
       var healthTimer = null;
+      // Joined while the call rang (the caller): my camera is sent, my
+      // microphone is open but not sent until the other person joins.
+      var earlyJoin = false;
+      // Publishing runs one step at a time: two overlapping publishes of the
+      // same track fail, and the retry path then closed the microphone.
+      var publishChain = Promise.resolve();
+      function serial(fn) {
+        var run = publishChain.then(fn, fn);
+        publishChain = run.catch(function () {});
+        return run;
+      }
       // Bumped by leave() so microphone/camera work started for a call that
       // has since ended never leaves a device open.
       var session = 0;
@@ -335,6 +424,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       async function leave() {
         session += 1;
         joining = false;
+        earlyJoin = false;
         stopHealthCheck();
         wantAudio = false;
         micMuted = false;
@@ -355,6 +445,9 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         if (remote) remote.innerHTML = '';
         hideScreen();
         myScreenUid = -1;
+        // Each call says who shows their video (its join); until then the page does.
+        remoteVideoMode = 'page';
+        document.documentElement.classList.remove('native-remote');
         var run = (async function () {
           if (client) {
             try { await client.unpublish(tracks); } catch (e) {}
@@ -440,7 +533,11 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         return opening;
       }
 
-      async function publishAudioWithRetry() {
+      function publishAudioWithRetry() {
+        return serial(publishAudioWithRetryNow);
+      }
+
+      async function publishAudioWithRetryNow() {
         if (!client || !joinedChannel) throw new Error('Agora client is not joined');
         var lastError = null;
         for (var attempt = 0; attempt < 3; attempt++) {
@@ -530,14 +627,112 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           post({ type: 'error', message: 'camera unavailable' });
           return;
         }
-        if (isPublished(video)) return;
+        await serial(async function () {
+          if (!client || !joinedChannel || isPublished(video) || localTracks.indexOf(video) === -1) return;
+          try {
+            if (!video.enabled) await video.setEnabled(true);
+            await client.publish(video);
+            post({ type: 'video-published' });
+          } catch (e) {
+            post({ type: 'error', message: 'camera publish failed: ' + (e && e.message) });
+          }
+        });
+      }
+
+      /*
+       * My microphone and camera in one publish: one round trip instead of
+       * two. The one-track paths above retry whatever this could not send.
+       */
+      function publishLocal(mySession) {
+        return serial(async function () {
+          if (!client || !joinedChannel || mySession !== session) return;
+          var list = [];
+          var audio = findTrack('audio');
+          if (wantAudio && audio && !trackEnded(audio) && !isPublished(audio)) list.push(audio);
+          var video = currentIsAudio || videoMuted ? null : findTrack('video');
+          if (video && !trackEnded(video) && !isPublished(video)) list.push(video);
+          if (!list.length) return;
+          try {
+            for (var i = 0; i < list.length; i++) {
+              if (list[i].enabled === false) await list[i].setEnabled(true);
+            }
+            await client.publish(list);
+            if (list.indexOf(audio) !== -1) post({ type: 'audio-enabled' });
+            if (list.indexOf(video) !== -1) post({ type: 'video-published' });
+          } catch (e) {
+            post({ type: 'log', message: 'publish failed, retrying per track: ' + (e && e.message) });
+          }
+        });
+      }
+
+      /*
+       * The caller joined while it rang: the other person is here now (or
+       * the app says they answered), so send my voice too.
+       */
+      function releaseEarlyAudio() {
+        if (!earlyJoin) return;
+        earlyJoin = false;
+        wantAudio = true;
+        // Still joining: join() sends it once in (it reads wantAudio).
+        if (client && joinedChannel) publishMicrophoneOrReport();
+      }
+
+      /* Reports the first frame of their video (call set-up timing). */
+      function watchFirstFrame(user) {
         try {
-          if (!video.enabled) await video.setEnabled(true);
-          await client.publish(video);
-          post({ type: 'video-published' });
-        } catch (e) {
-          post({ type: 'error', message: 'camera publish failed: ' + (e && e.message) });
+          var track = user.videoTrack;
+          if (!track || track.__firstFrameWatched || typeof track.once !== 'function') return;
+          track.__firstFrameWatched = true;
+          track.once('first-frame-decoded', function () {
+            post({ type: 'first-frame', uid: user.uid });
+          });
+        } catch (e) {}
+      }
+
+      /*
+       * Everyone already in the channel when I join (the caller, who joined
+       * while it rang): their voice and video at once, alongside publishing
+       * mine rather than after it.
+       */
+      function subscribeExisting(isAudio, mySession) {
+        var remotes = ((client && client.remoteUsers) || []).slice();
+        for (var r = 0; r < remotes.length; r++) {
+          if (!isScreenUid(remotes[r].uid)) post({ type: 'user-joined', uid: remotes[r].uid });
         }
+        var jobs = [];
+        remotes.forEach(function (user) {
+          if (isScreenUid(user.uid)) {
+            if (user.hasVideo) jobs.push(handleScreenPublished(client, user, 'video'));
+            return;
+          }
+          if (user.hasAudio) {
+            jobs.push(client.subscribe(user, 'audio').then(function () {
+              if (mySession === session && user.audioTrack) playRemoteAudioTrack(user.audioTrack);
+            }));
+          }
+          if (!isAudio && user.hasVideo) {
+            if (nativeVideo()) {
+              // The app shows their camera.
+              setLocalFull(false);
+              post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
+            } else {
+              jobs.push(client.subscribe(user, 'video').then(function () {
+                if (mySession !== session) return;
+                if (user.videoTrack) {
+                  watchFirstFrame(user);
+                  user.videoTrack.play('remote', { fit: 'cover' });
+                  setLocalFull(false);
+                }
+                post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
+              }));
+            }
+          }
+        });
+        return Promise.all(jobs.map(function (job) {
+          return Promise.resolve(job).catch(function (e) {
+            post({ type: 'log', message: 'existing remote subscribe failed: ' + (e && e.message) });
+          });
+        }));
       }
 
       /*
@@ -552,7 +747,12 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           var user = remotes[i];
           if (isScreenUid(user.uid)) {
             try {
-              if (user.uid !== myScreenUid && user.hasVideo && !user.videoTrack) {
+              if (nativeVideo()) {
+                // The app shows it: only make sure the app knows it is on.
+                if (user.uid !== myScreenUid && user.hasVideo && (!screenUser || screenUser.uid !== user.uid)) {
+                  noteNativeScreen(user);
+                }
+              } else if (user.uid !== myScreenUid && user.hasVideo && !user.videoTrack) {
                 await handleScreenPublished(client, user, 'video');
               } else if (screenUser && screenUser.uid === user.uid && user.videoTrack && !user.videoTrack.isPlaying) {
                 showScreen(user);
@@ -567,10 +767,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
             if (user.audioTrack && !user.audioTrack.isPlaying) {
               playRemoteAudioTrack(user.audioTrack);
             }
-            if (!currentIsAudio && user.hasVideo && !user.videoTrack) {
+            if (!currentIsAudio && !nativeVideo() && user.hasVideo && !user.videoTrack) {
               await client.subscribe(user, 'video');
             }
-            if (!currentIsAudio && user.videoTrack && !user.videoTrack.isPlaying) {
+            if (!currentIsAudio && !nativeVideo() && user.videoTrack && !user.videoTrack.isPlaying) {
               user.videoTrack.play('remote', { fit: 'cover' });
             }
           } catch (e) {
@@ -620,6 +820,13 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
             await handleScreenPublished(c, user, mediaType);
             return;
           }
+          if (mediaType === 'video' && nativeVideo()) {
+            // The app shows their camera; this page only makes room for it.
+            setLocalFull(false);
+            post({ type: 'user-published', uid: user.uid, mediaType: mediaType });
+            postLocalRect();
+            return;
+          }
           try {
             await c.subscribe(user, mediaType);
             if (mediaType === 'audio' && user.audioTrack) {
@@ -631,6 +838,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
               }(user.audioTrack), 250);
             }
             if (mediaType === 'video' && user.videoTrack) {
+              watchFirstFrame(user);
               user.videoTrack.play('remote', { fit: 'cover' });
               setLocalFull(false);
             }
@@ -645,6 +853,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         c.on('user-joined', function (user) {
           if (isScreenUid(user.uid)) return;
           post({ type: 'user-joined', uid: user.uid });
+          releaseEarlyAudio();
         });
         c.on('user-unpublished', function (user, mediaType) {
           if (isScreenUid(user.uid)) {
@@ -724,24 +933,39 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         var channelName = payload.channelName;
         var uid = payload.uid;
         var isAudio = !!payload.isAudio;
-        var publishAudio = payload.publishAudio !== false;
+        // The caller joins while the call rings: camera sent, voice held
+        // back until the other person joins (releaseEarlyAudio).
+        var early = !!payload.early && !isAudio;
+        var publishAudio = payload.publishAudio !== false && !early;
+        if (payload.remoteVideo) setRemoteVideoMode(payload.remoteVideo);
         myScreenUid = screenUidFor(uid);
         setAudioOnlyUi(isAudio);
         currentIsAudio = isAudio;
-        wantAudio = publishAudio;
+        if (early) {
+          // A repeated early join must not take back voice already sent.
+          if (!(joinedChannel === channelName && joinedUid === uid && wantAudio)) {
+            earlyJoin = true;
+            wantAudio = false;
+          }
+        } else {
+          earlyJoin = false;
+          wantAudio = publishAudio;
+        }
         // A fresh join always starts unmuted (the native UI resets isMuted too).
         if (!(client && joinedChannel === channelName && joinedUid === uid)) {
           micMuted = false;
         }
 
         if (client && joinedChannel === channelName && joinedUid === uid) {
-          if (publishAudio) await publishMicrophoneOrReport();
+          if (wantAudio) await publishMicrophoneOrReport();
           ensureVideoPublished();
           post({ type: 'joined' });
           startHealthCheck();
           return;
         }
 
+        // Already joining this call (the answer came during the caller's
+        // early join): the join in progress reads wantAudio once in.
         if (joining) return;
         joining = true;
         var joinSession = session;
@@ -766,7 +990,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           var mySession = session;
           // Open the microphone while joining, not after: the two are
           // independent and doing them together connects the call faster.
-          var micReady = publishAudio ? openMicrophone() : null;
+          // (The early join opens it too, so the voice is ready to send.)
+          var micReady = publishAudio || early ? openMicrophone() : null;
           await joinChannel(appId, channelName, token, uid, mySession);
           // The call ended while joining: leave() has left the channel (a
           // second leave here could cut off the next call's join).
@@ -775,43 +1000,25 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           joinedUid = uid;
           if (micReady) await micReady;
           tryResumeAudio();
+          if (mySession !== session) return;
 
-          if (publishAudio) await publishMicrophoneOrReport();
+          // Their tracks (someone already here: the caller who joined while
+          // it rang) alongside sending mine, not after it.
+          var subscribing = subscribeExisting(isAudio, mySession);
+          // wantAudio, not publishAudio: the answer may have come meanwhile.
+          await publishLocal(mySession);
+          if (wantAudio) await publishMicrophoneOrReport();
           if (mySession !== session) return;
 
           // Not awaited: camera retries must not delay "joined".
           ensureVideoPublished();
 
-          post({ type: 'joined' });
+          // Still ringing (early join): the app must not switch to in-call
+          // audio yet; it hears "joined" once the call is answered.
+          post({ type: earlyJoin ? 'early-joined' : 'joined' });
           startHealthCheck();
-          var remotes = client.remoteUsers || [];
-          for (var r = 0; r < remotes.length; r++) {
-            if (isScreenUid(remotes[r].uid)) continue;
-            post({ type: 'user-joined', uid: remotes[r].uid });
-          }
-          for (var i = 0; i < remotes.length; i++) {
-            var user = remotes[i];
-            if (isScreenUid(user.uid)) {
-              if (user.hasVideo) await handleScreenPublished(client, user, 'video');
-              continue;
-            }
-            try {
-              if (user.hasAudio) {
-                await client.subscribe(user, 'audio');
-                if (user.audioTrack) playRemoteAudioTrack(user.audioTrack);
-              }
-              if (!isAudio && user.hasVideo) {
-                await client.subscribe(user, 'video');
-                if (user.videoTrack) {
-                  user.videoTrack.play('remote', { fit: 'cover' });
-                  setLocalFull(false);
-                }
-                post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
-              }
-            } catch (subErr) {
-              post({ type: 'log', message: 'existing remote subscribe failed: ' + (subErr && subErr.message) });
-            }
-          }
+          await subscribing;
+          if (mySession !== session) return;
           playAllRemoteAudio();
           joining = false;
         } catch (e) {
@@ -920,7 +1127,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
        */
       var diagTimer = null;
       var pageStart = Date.now();
-      var renderMode = 'video';
+      var DEFAULT_RENDER_MODE = /Android/i.test(navigator.userAgent || '') ? 'canvas' : 'video';
+      var renderMode = DEFAULT_RENDER_MODE;
       var canvasTimer = null;
       var NL = String.fromCharCode(10);
 
@@ -947,7 +1155,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         lines.push((ci >= 0 ? ua.slice(ci).split(' ')[0] : ua.slice(0, 60)) + (ua.indexOf('; wv)') !== -1 ? ' webview' : ''));
         lines.push('page ' + round((Date.now() - pageStart) / 1000) + 's ' + document.visibilityState +
           ' win ' + window.innerWidth + 'x' + window.innerHeight + ' dpr ' + (window.devicePixelRatio || 1) +
-          ' render ' + renderMode);
+          ' render ' + renderMode + ' remote ' + remoteVideoMode);
         if (client) {
           lines.push('conn ' + client.connectionState + ' uid ' + joinedUid + ' audioOnly ' + currentIsAudio);
           var stats = {};
@@ -1000,30 +1208,68 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         }
       }
 
-      // Timer-driven (not requestAnimationFrame) so it keeps drawing even if
-      // the page's own frames stall.
-      function drawRemoteCanvas() {
+      /*
+       * Canvas drawing of the other side's video (see canvas.frame in the
+       * styles). Timer-driven, not requestAnimationFrame, so it keeps drawing
+       * even if the page's own frames stall. Each box (#remote, #screen) gets
+       * its own canvas, so the shared-screen layout (camera as a small tile)
+       * applies to it unchanged.
+       */
+      var FRAME_HOSTS = [{ id: 'remote', fit: 'cover' }, { id: 'screen', fit: 'contain' }];
+
+      function frameCanvas(host) {
+        var canvas = null;
+        for (var i = 0; i < host.children.length; i++) {
+          if (host.children[i].tagName === 'CANVAS') { canvas = host.children[i]; break; }
+        }
+        if (!canvas) {
+          // Agora's player and "innerHTML = ''" both touch the box, so the
+          // canvas is put back whenever it is missing.
+          canvas = document.createElement('canvas');
+          canvas.className = 'frame';
+          host.appendChild(canvas);
+        }
+        return canvas;
+      }
+
+      function drawFrame(host, fit) {
+        var canvas = frameCanvas(host);
+        var v = host.querySelector('video');
+        var dpr = window.devicePixelRatio || 1;
+        var cw = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        var ch = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
+        }
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        if (!v || !v.videoWidth || !v.videoHeight) {
+          // Nothing to show: let the box's own background through.
+          ctx.clearRect(0, 0, cw, ch);
+          return false;
+        }
+        var scale = fit === 'contain'
+          ? Math.min(cw / v.videoWidth, ch / v.videoHeight)
+          : Math.max(cw / v.videoWidth, ch / v.videoHeight);
+        var dw = v.videoWidth * scale;
+        var dh = v.videoHeight * scale;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, cw, ch);
+        try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); } catch (e) {}
+        return true;
+      }
+
+      function drawFrames() {
         canvasTimer = null;
         if (renderMode !== 'canvas') return;
-        var canvas = document.getElementById('remote-canvas');
-        var v = document.querySelector('#remote video');
-        if (canvas && v && v.videoWidth && v.videoHeight) {
-          var dpr = window.devicePixelRatio || 1;
-          var cw = Math.round(canvas.clientWidth * dpr);
-          var ch = Math.round(canvas.clientHeight * dpr);
-          if (canvas.width !== cw || canvas.height !== ch) {
-            canvas.width = cw;
-            canvas.height = ch;
-          }
-          var ctx = canvas.getContext('2d');
-          var scale = Math.min(cw / v.videoWidth, ch / v.videoHeight);
-          var dw = v.videoWidth * scale;
-          var dh = v.videoHeight * scale;
-          ctx.fillStyle = '#000';
-          ctx.fillRect(0, 0, cw, ch);
-          try { ctx.drawImage(v, (cw - dw) / 2, (ch - dh) / 2, dw, dh); } catch (e) {}
+        var drew = false;
+        for (var i = 0; i < FRAME_HOSTS.length; i++) {
+          var host = document.getElementById(FRAME_HOSTS[i].id);
+          if (host && drawFrame(host, FRAME_HOSTS[i].fit)) drew = true;
         }
-        canvasTimer = setTimeout(drawRemoteCanvas, 33);
+        // Full rate only while a picture is on screen.
+        canvasTimer = setTimeout(drawFrames, drew ? 33 : 250);
       }
 
       function setRenderMode(mode) {
@@ -1032,7 +1278,26 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         else document.body.classList.remove('canvas-mode');
         if (canvasTimer) clearTimeout(canvasTimer);
         canvasTimer = null;
-        if (renderMode === 'canvas') drawRemoteCanvas();
+        if (renderMode === 'canvas') drawFrames();
+      }
+
+      setRenderMode(DEFAULT_RENDER_MODE);
+
+      // While a call rings: let Agora look up the channel's gateway ahead of
+      // the join (valid ~2 min, best effort; a failure never slows the join).
+      var preloadedAt = {};
+      function preloadChannel(cmd) {
+        if (!cmd.appId || !cmd.channelName) return;
+        if (typeof AgoraRTC === 'undefined' || typeof AgoraRTC.preload !== 'function') return;
+        var key = cmd.channelName + ':' + cmd.uid;
+        if (preloadedAt[key] && Date.now() - preloadedAt[key] < 100000) return;
+        preloadedAt[key] = Date.now();
+        var started = Date.now();
+        try {
+          AgoraRTC.preload(cmd.appId, cmd.channelName, cmd.token || null, cmd.uid).then(function () {
+            post({ type: 'log', message: 'preload ' + (Date.now() - started) + 'ms' });
+          }).catch(function () {});
+        } catch (e) {}
       }
 
       window.__agoraHandle = async function (cmd) {
@@ -1040,6 +1305,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         try {
           if (cmd.type === 'join') await join(cmd);
           else if (cmd.type === 'preview') await preview(cmd);
+          else if (cmd.type === 'preload') preloadChannel(cmd);
           else if (cmd.type === 'leave') await leave();
           else if (cmd.type === 'muteAudio') await muteAudio(!!cmd.muted);
           else if (cmd.type === 'enableAudio') await enableAudio();
@@ -1049,6 +1315,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           else if (cmd.type === 'dragLocal') dragLocal(cmd);
           else if (cmd.type === 'diag') setDiag(!!cmd.on);
           else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
+          else if (cmd.type === 'remoteVideo') setRemoteVideoMode(cmd.mode);
           else if (cmd.type === 'renewToken') {
             if (client && cmd.token) await client.renewToken(cmd.token);
           }

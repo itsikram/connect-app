@@ -85,6 +85,7 @@ import {
 import Settings from './src/screens/Settings';
 import AboutScreen from './src/screens/AboutScreen';
 import ExpressionTestScreen from './src/screens/ExpressionTestScreen';
+import HeartRateScreen from './src/screens/HeartRateScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
 import FocusTimer from './src/screens/tools/FocusTimer';
@@ -383,6 +384,7 @@ function MenuStack() {
       <Stack.Screen name="Settings" component={Settings} />
       <Stack.Screen name="About" component={AboutScreen} />
       <Stack.Screen name="ExpressionTest" component={ExpressionTestScreen} />
+      <Stack.Screen name="HeartRate" component={HeartRateScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
       <Stack.Screen name="FocusTimer" component={FocusTimer} />
