@@ -105,6 +105,7 @@ const WEB_STYLE_KEY: Record<string, string> = {
   habits: 'habits',
   flashcards: 'flashcards',
   fitness: 'health',
+  'heart-rate': 'heart-rate',
   recovery: 'recovery',
   wallet: 'wallet',
 };
@@ -429,6 +430,7 @@ const Menu = () => {
     { id: 'habits', label: 'Habits', hint: 'Build streaks every day', icon: 'trending-up', color: '#65A30D', onPress: () => (navigation as any).navigate('Menu', { screen: 'Habits' }) },
     { id: 'flashcards', label: 'Flashcards', hint: 'Memorize faster', icon: 'style', color: '#0891B2', onPress: () => (navigation as any).navigate('Menu', { screen: 'Flashcards' }) },
     { id: 'fitness', label: 'Fitness', hint: 'Workouts & nutrition', icon: 'fitness-center', color: '#16A34A', onPress: () => (navigation as any).navigate('Menu', { screen: 'FitnessDashboard' }) },
+    { id: 'heart-rate', label: 'Heart rate', hint: 'Check your pulse with the camera', icon: 'favorite', color: '#F43F5E', onPress: () => (navigation as any).navigate('Menu', { screen: 'HeartRate' }) },
     ...(recoveryEnabled
       ? [{ id: 'recovery', label: 'Recovery', hint: 'Quit smoking & drugs', icon: 'spa', color: '#0D9488', onPress: () => (navigation as any).navigate('Menu', { screen: 'RecoveryHome' }) }]
       : []),
