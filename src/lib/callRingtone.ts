@@ -13,13 +13,24 @@ let ringtoneStopTimer: ReturnType<typeof setTimeout> | null = null;
 let ringtoneStartedAt: number | null = null;
 let playToken = 0;
 let playingRingtoneId: string | null = null;
-export const CALL_RING_DURATION_MS = 30 * 1000;
+// How long an incoming call rings at most: the server's ring timeout
+// (CALL_RING_TIMEOUT_MS, 60 s), like the native ring (IncomingCallRingService)
+// and the web app. Only a backstop: the server's timeout event normally stops
+// the ring first.
+export const CALL_RING_DURATION_MS = 60 * 1000;
 
-async function unloadCurrentSound(): Promise<void> {
+function clearRingStopTimer(): void {
   if (ringtoneStopTimer) {
     clearTimeout(ringtoneStopTimer);
     ringtoneStopTimer = null;
   }
+}
+
+// Replaces or stops the sound. It leaves the ring's stop timer alone: playing
+// the ringtone again (e.g. back from the background) used to clear the timer
+// it had just armed, so the ringtone and its vibration never stopped by
+// themselves.
+async function unloadCurrentSound(): Promise<void> {
   if (vibrationTimer) {
     clearInterval(vibrationTimer);
     vibrationTimer = null;
@@ -146,6 +157,7 @@ export async function playIncomingRingtone(ringtoneId?: string): Promise<void> {
   } catch (error) {
     console.warn('callRingtone: audio playback failed, using vibration', error);
     await unloadCurrentSound();
+    clearRingStopTimer();
     ringtoneStartedAt = null;
     throw error;
   }
@@ -162,6 +174,7 @@ export async function playIncomingRingtone(ringtoneId?: string): Promise<void> {
 
 export async function stopIncomingRingtone(): Promise<void> {
   playToken += 1;
+  clearRingStopTimer();
   await unloadCurrentSound();
   ringtoneStartedAt = null;
 }

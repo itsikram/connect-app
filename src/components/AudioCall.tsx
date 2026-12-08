@@ -52,6 +52,7 @@ import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
 import CallTranscript from './CallTranscript';
 import { ensureCallMicrophonePermission, showCallMicrophonePermissionAlert } from '../lib/callMicrophonePermission';
+import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
 
 interface AudioCallProps {
   myId: string;
@@ -110,7 +111,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   const pendingAutoAcceptRef = useRef<string | null>(null);
   const answerCallRef = useRef<(() => void) | null>(null);
   const pendingJoinRef = useRef<{ appId: string; token: string; channelName: string; uid: number } | null>(null);
-  const startCallRef = useRef<(channelName: string) => Promise<void>>(async () => {});
+  const startCallRef = useRef<(channelName: string, opts?: { answered?: Promise<AnswerOutcome> }) => Promise<void>>(async () => {});
   const applyIncomingRef = useRef<(args: any) => void>(() => {});
   // "Microphone unavailable" is said once per call.
   const micAlertShownRef = useRef(false);
@@ -230,7 +231,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     }
   }, [emit]);
 
-  const startCall = useCallback(async (channelName: string) => {
+  // `answered`: I am answering; join once the server confirms this device's
+  // answer (see lib/answerGate).
+  const startCall = useCallback(async (channelName: string, { answered }: { answered?: Promise<AnswerOutcome> } = {}) => {
     try {
       if (isTerminating.current) return;
       // A duplicate "call-accepted" or a second answer must not start a
@@ -255,8 +258,18 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       setEngineWarm(true);
 
       await configureInCallAudio(isSpeakerOnRef.current);
-      const creds = await prefetchAgoraJoin(channelName, numericUid);
-      if (isTerminating.current) return;
+      const [creds, answer] = await Promise.all([
+        prefetchAgoraJoin(channelName, numericUid),
+        answered || Promise.resolve<AnswerOutcome>('confirmed'),
+      ]);
+      if (answer === 'cancelled') {
+        // Answered on another of my devices first (or the call ended): the
+        // cancel listener closes this screen; joining would push that
+        // device out of the call (same uid).
+        console.log('AudioCall: answered on another device; not joining', channelName);
+        return;
+      }
+      if (isTerminating.current || currentChannelRef.current !== channelName) return;
       pendingJoinRef.current = creds;
       engineRef.current?.join({ ...creds, isAudio: true, publishAudio: true });
     } catch (error: any) {
@@ -300,19 +313,21 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
         return;
       }
       if (isTerminating.current || currentChannelRef.current !== incoming.channelName) return;
-      emit('answer-call', {
+      // Join once the server confirms this answer: the call may also be
+      // ringing on my web app or another phone, and only one may join.
+      const answered = answerAndWaitForConfirm({ on, off, emit }, {
         to: String(incoming.from),
         channelName: incoming.channelName,
         isAudio: true,
       });
-      startCall(incoming.channelName);
+      startCall(incoming.channelName, { answered });
     } catch (error) {
       console.warn('AudioCall: could not request microphone access', error);
       emit('audio-call-reject', { to: String(incoming.from), channelName: incoming.channelName });
       showCallMicrophonePermissionAlert();
       await cleanupAudioCall();
     }
-  }, [emit, startCall, cleanupAudioCall]);
+  }, [emit, on, off, startCall, cleanupAudioCall]);
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 

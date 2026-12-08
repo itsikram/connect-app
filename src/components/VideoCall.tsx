@@ -55,6 +55,7 @@ import useCallScreenShare from '../hooks/useCallScreenShare';
 import { consumeExpectedScreenShareCall } from '../lib/screenShare';
 import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
 import NativeRemoteVideo, { useNativeRemoteVideo } from './call/NativeRemoteVideo';
+import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
 import {
   REMOTE_VIDEO_FAILED,
   canShowRemoteVideoNatively,
@@ -157,7 +158,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const pendingAutoAcceptRef = useRef<string | null>(null);
   const answerCallRef = useRef<(() => void) | null>(null);
   const pendingJoinRef = useRef<{ appId: string; token: string; channelName: string; uid: number } | null>(null);
-  const startCallRef = useRef<(channelName: string) => Promise<void>>(async () => {});
+  const startCallRef = useRef<(channelName: string, opts?: { answered?: Promise<AnswerOutcome> }) => Promise<void>>(async () => {});
   const applyIncomingRef = useRef<(args: any) => void>(() => {});
   // "Microphone unavailable" is said once per call.
   const micAlertShownRef = useRef(false);
@@ -338,7 +339,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
   }, [emit]);
 
-  const startCall = useCallback(async (channelName: string) => {
+  // `answered`: I am answering; join once the server confirms this device's
+  // answer (see lib/answerGate). Permissions and the in-call service are set
+  // up meanwhile.
+  const startCall = useCallback(async (channelName: string, { answered }: { answered?: Promise<AnswerOutcome> } = {}) => {
     try {
       if (isTerminating.current) return;
       // A duplicate "call-accepted" or a second answer must not start a
@@ -378,6 +382,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         await new Promise(resolve => setTimeout(resolve, 150));
         if (isTerminating.current) return;
       }
+      if (answered && (await answered) === 'cancelled') {
+        // Answered on another of my devices first (or the call ended): the
+        // cancel listener closes this screen; joining would push that
+        // device out of the call (same uid).
+        console.log('VideoCall: answered on another device; not joining', channelName);
+        return;
+      }
+      if (isTerminating.current || currentChannelRef.current !== channelName) return;
       // Android: their video comes through the native engine, which joins
       // alongside the page (see RemoteVideoMode). The caller's early join
       // started it already.
@@ -423,13 +435,15 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     receivingCallRef.current = false;
     setReceivingCall(false);
     beginTiming('callee', incoming.channelName);
-    emit('answer-call', {
+    // Join once the server confirms this answer: the call may also be
+    // ringing on my web app or another phone, and only one may join.
+    const answered = answerAndWaitForConfirm({ on, off, emit }, {
       to: String(incoming.from),
       channelName: incoming.channelName,
       isAudio: false,
     });
-    startCall(incoming.channelName);
-  }, [beginTiming, emit, startCall]);
+    startCall(incoming.channelName, { answered });
+  }, [beginTiming, emit, on, off, startCall]);
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 
