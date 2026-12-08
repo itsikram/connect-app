@@ -333,6 +333,9 @@ const SafeScreen = React.memo(
             case 'GooglePhotos':
               component = await import('./src/screens/GooglePhotosScreen');
               break;
+            case 'QuickAppWeb':
+              component = await import('./src/screens/QuickAppWebScreen');
+              break;
             default:
               throw new Error(`Unknown screen: ${screenName}`);
           }
@@ -466,6 +469,9 @@ function MenuStack() {
       </Stack.Screen>
       <Stack.Screen name="GooglePhotos">
         {props => <SafeScreen {...props} screenName="GooglePhotos" />}
+      </Stack.Screen>
+      <Stack.Screen name="QuickAppWeb">
+        {props => <SafeScreen {...props} screenName="QuickAppWeb" />}
       </Stack.Screen>
     </Stack.Navigator>
   );
@@ -630,7 +636,8 @@ function TabBarWithLudoCheck(props: any) {
     routeName === 'GoogleMail' ||
     routeName === 'GoogleCalendar' ||
     routeName === 'GoogleDrive' ||
-    routeName === 'GooglePhotos'
+    routeName === 'GooglePhotos' ||
+    routeName === 'QuickAppWeb'
   ) {
     return null;
   }
