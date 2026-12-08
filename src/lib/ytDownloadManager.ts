@@ -2,6 +2,11 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { downloadVideoAndSave } from './downloads';
 import {
+  isFacebookMediaUrl,
+  pollFacebookDownloadProgress,
+  startFacebookDownloadJob,
+} from './fbDownload';
+import {
   extractYouTubeVideoId,
   getStageLabel,
   pollYoutubeDownloadProgress,
@@ -23,6 +28,10 @@ export type BackgroundDownloadJob = {
   status: BackgroundDownloadStatus;
   error?: string;
   watchPosted?: boolean;
+  /** Where the video comes from; YouTube when unset. */
+  source?: 'youtube' | 'facebook';
+  /** Saved to the phone's gallery when the job finishes. */
+  savedToDevice?: boolean;
 };
 
 export type StartBackgroundDownloadOptions = {
@@ -253,6 +262,174 @@ export function dismissBackgroundDownload(id: string) {
   jobs.delete(id);
   lastNotifyAt.delete(id);
   emit();
+}
+
+export type StartFacebookDownloadOptions = {
+  /** Post / reel permalink. */
+  pageUrl: string;
+  /** Direct fbcdn MP4 with sound, when the page exposed one. */
+  videoUrl?: string;
+  videoId?: string;
+  /** Watch caption (what the user left in the editable field). */
+  caption: string;
+  /** Short label for the banner, notifications and file name. */
+  title: string;
+  saveToDevice: boolean;
+  postAsWatch: boolean;
+};
+
+type FacebookJobExtras = {
+  pageUrl: string;
+  videoUrl: string;
+  caption: string;
+  saveToDevice: boolean;
+};
+
+async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExtras) {
+  const isCancelled = () => cancelledIds.has(job.id);
+  const fileName = `facebook-${job.title}`;
+  const saveOnPhone = (url: string) =>
+    downloadVideoAndSave(url, fileName, {
+      extension: 'mp4',
+      silent: true,
+      isCancelled,
+      onProgress: (pct) => {
+        patchJob(job.id, { stage: 'saving', progress: pct });
+        const latest = jobs.get(job.id);
+        if (latest) updateJobNotification(latest);
+      },
+    });
+
+  try {
+    await Notifications.requestPermissionsAsync();
+    await updateJobNotification(job, true);
+
+    let savedToDevice = false;
+    let watchPosted = false;
+
+    // Phone only + a direct link: fetch it straight from Facebook's CDN.
+    if (extras.saveToDevice && !job.postAsWatch && isFacebookMediaUrl(extras.videoUrl)) {
+      try {
+        patchJob(job.id, { stage: 'saving', progress: 3 });
+        await saveOnPhone(extras.videoUrl);
+        savedToDevice = true;
+      } catch (error: any) {
+        if (isCancelled() || error?.message === 'Download cancelled') throw error;
+        console.warn('Direct Facebook download failed, using the server:', error?.message);
+      }
+    }
+
+    if (!savedToDevice) {
+      const started = await startFacebookDownloadJob({
+        url: extras.pageUrl,
+        videoUrl: extras.videoUrl || undefined,
+        caption: extras.caption,
+        postAsWatch: job.postAsWatch,
+      });
+      if (isCancelled()) throw new Error('Download cancelled');
+      if (!started?.progress_id) throw new Error(started?.error || 'The server did not start the download');
+      patchJob(job.id, { stage: 'preparing', progress: 5 });
+
+      const done = await pollFacebookDownloadProgress({
+        progressId: started.progress_id,
+        shouldCancel: isCancelled,
+        onUpdate: (data) => {
+          // Server work is the first 70% when the phone copy follows.
+          const scale = extras.saveToDevice ? 0.7 : 1;
+          patchJob(job.id, {
+            stage: data.stage || 'downloading',
+            progress: Math.max(jobs.get(job.id)?.progress || 0, Math.round((Number(data.pct) || 0) * scale)),
+          });
+          const latest = jobs.get(job.id);
+          if (latest) updateJobNotification(latest);
+        },
+      });
+      watchPosted = !!done.watch_posted;
+      if (job.postAsWatch && !watchPosted) {
+        throw new Error('Downloaded, but posting to Watch failed. Try again.');
+      }
+      if (extras.saveToDevice) {
+        if (!done.file_url) throw new Error('Download finished but no file was returned');
+        await saveOnPhone(done.file_url);
+        savedToDevice = true;
+      }
+    }
+
+    patchJob(job.id, {
+      status: 'completed',
+      stage: 'completed',
+      progress: 100,
+      watchPosted,
+      savedToDevice,
+    });
+    const finished = jobs.get(job.id);
+    if (finished) await updateJobNotification(finished, true);
+    setTimeout(() => {
+      jobs.delete(job.id);
+      lastNotifyAt.delete(job.id);
+      cancelledIds.delete(job.id);
+      emit();
+    }, 8000);
+  } catch (error: any) {
+    if (isCancelled() || error?.message === 'Download cancelled') {
+      patchJob(job.id, { status: 'cancelled', stage: 'failed', error: 'Download cancelled' });
+      const cancelled = jobs.get(job.id);
+      if (cancelled) await updateJobNotification(cancelled, true);
+      jobs.delete(job.id);
+      cancelledIds.delete(job.id);
+      emit();
+      return;
+    }
+    const status = error?.response?.status;
+    const errMsg =
+      status === 401
+        ? 'Please log in to Connect to download videos'
+        : error?.response?.data?.error ||
+          error?.response?.data?.message ||
+          error?.message ||
+          'Failed to download the Facebook video';
+    console.error('Background Facebook download error:', error);
+    patchJob(job.id, { status: 'failed', stage: 'failed', error: errMsg });
+    const failed = jobs.get(job.id);
+    if (failed) await updateJobNotification(failed, true);
+  }
+}
+
+export function startBackgroundFacebookDownload(options: StartFacebookDownloadOptions): BackgroundDownloadJob {
+  if (!options.pageUrl && !isFacebookMediaUrl(options.videoUrl || '')) {
+    throw new Error('Open a Facebook video or reel first');
+  }
+  if (!options.saveToDevice && !options.postAsWatch) {
+    throw new Error('Choose Save to phone, Post to Watch, or both');
+  }
+  const key = options.videoId || options.pageUrl || options.videoUrl || '';
+  const alreadyRunning = snapshot().find(
+    (job) => job.source === 'facebook' && job.status === 'running' && job.url === key,
+  );
+  if (alreadyRunning) throw new Error('This video is already downloading');
+
+  const job: BackgroundDownloadJob = {
+    id: `fb-${Date.now()}`,
+    videoId: options.videoId || '',
+    url: key,
+    title: options.title || 'Facebook video',
+    audioOnly: false,
+    quality: 0,
+    postAsWatch: options.postAsWatch,
+    stage: 'starting',
+    progress: 2,
+    status: 'running',
+    source: 'facebook',
+  };
+  jobs.set(job.id, job);
+  emit();
+  runFacebookJob(job, {
+    pageUrl: options.pageUrl,
+    videoUrl: options.videoUrl || '',
+    caption: options.caption,
+    saveToDevice: options.saveToDevice,
+  });
+  return job;
 }
 
 export function startBackgroundYoutubeDownload(options: StartBackgroundDownloadOptions): BackgroundDownloadJob {
