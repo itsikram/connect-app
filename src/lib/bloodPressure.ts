@@ -58,7 +58,7 @@ export const BP_CATEGORIES = {
   stage2: {
     id: "stage2",
     label: "High, stage 2",
-    tone: "high",
+    tone: "severe",
     rank: 4,
     advice: "High. See a doctor soon and show them these readings.",
   },

@@ -62,7 +62,8 @@ const TONE_COLORS: Record<string, string> = {
   ok: '#16A34A',
   warn: '#CA8A04',
   high: '#EA580C',
-  danger: '#DC2626',
+  severe: '#DC2626',
+  danger: '#991B1B',
 };
 
 type CuffState =
@@ -339,7 +340,7 @@ const BloodPressureScreen = () => {
                 <Text
                   style={[
                     styles.advice,
-                    { color: latestCategory.id === 'crisis' ? TONE_COLORS.danger : colors.text.primary },
+                    { color: latestCategory.id === 'crisis' ? TONE_COLORS.severe : colors.text.primary },
                     latestCategory.id === 'crisis' && styles.bold,
                   ]}
                 >
