@@ -154,8 +154,17 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     bundle.putString("gcm.n.title", data["title"])
     bundle.putString("gcm.n.body", data["body"] ?: data["message"] ?: "")
     bundle.putString("gcm.n.image", data["image"])
-    bundle.putString("gcm.n.android_channel_id", data["channelId"] ?: "messages_chat_peek_v3")
-    bundle.putString("gcm.n.sound2", "default")
+    val channelId = data["channelId"] ?: "messages_chat_peek_v3"
+    // A sound picked for this sender has its own channel; make sure it exists.
+    MessageSoundChannels.ensure(this, channelId)
+    bundle.putString("gcm.n.android_channel_id", channelId)
+    // Android 7 has no channels: the sound comes from here.
+    when {
+      channelId == MessageSoundChannels.SILENT_CHANNEL_ID -> {}
+      MessageSoundChannels.soundIdOf(channelId) != null ->
+        bundle.putString("gcm.n.sound2", "msg_${MessageSoundChannels.soundIdOf(channelId)}")
+      else -> bundle.putString("gcm.n.sound2", "default")
+    }
     return RemoteMessage(bundle)
   }
 
@@ -166,7 +175,9 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     val notificationId = (data["messageId"] ?: System.currentTimeMillis().toString()).hashCode()
 
     val manager = getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    val isSoundChannel = MessageSoundChannels.ensure(this, channelId)
+    if (!isSoundChannel &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
       manager.getNotificationChannel(channelId) == null
     ) {
       manager.createNotificationChannel(
@@ -200,6 +211,12 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
     NotificationAvatar.load(data["image"])?.let { builder.setLargeIcon(it) }
+    // Android 7 (no channels): the per-connection sound, or none.
+    if (channelId == MessageSoundChannels.SILENT_CHANNEL_ID) {
+      builder.setSilent(true)
+    } else {
+      MessageSoundChannels.soundUri(this, channelId)?.let { builder.setSound(it) }
+    }
 
     manager.notify(notificationId, builder.build())
   }

@@ -107,6 +107,13 @@ class MainApplication : Application(), ReactApplication {
           NotificationManager.IMPORTANCE_HIGH
         )
       )
+      // Per-connection message sounds: the channels must exist before a push
+      // drawn by Android itself (app swiped away) arrives on one.
+      try {
+        MessageSoundChannels.ensureAll(this)
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not create message sound channels", e)
+      }
     }
 
     DefaultNewArchitectureEntryPoint.releaseLevel = try {

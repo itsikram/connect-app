@@ -13,6 +13,7 @@ import {
   MAX_RINGTONE_ID,
   normalizeRingtoneId,
 } from './ringtoneAssets';
+import { resolveIncomingRingtoneId } from './connectSounds';
 import { getIncomingCallOsSound } from './expoGo';
 import { setLockScreenCallRinging } from './lockScreenCall';
 import { wasCallHandled } from './callSession';
@@ -257,7 +258,8 @@ export async function configureIncomingCallChannels(): Promise<void> {
 
 export async function presentIncomingCallNotification(payload: RingingPayload): Promise<void> {
   const channelName = payload.channelName || '';
-  const ringtoneId = normalizeRingtoneId(payload.ringtoneId || (await getStoredRingtoneId()));
+  // The caller's own ringtone (chat → User info → Sounds) wins over my default.
+  const ringtoneId = await resolveIncomingRingtoneId(payload.ringtoneId, payload.callerId, getStoredRingtoneId);
   const identifier = callNotificationId(channelName);
   presentedNotificationId = identifier;
 
@@ -329,7 +331,8 @@ export async function startIncomingCallAlert(payload: RingingPayload): Promise<v
   // call it announced.
   if (wasCallHandled(payload.channelName)) return;
   const token = ++alertToken;
-  const ringtoneId = normalizeRingtoneId(payload.ringtoneId || (await getStoredRingtoneId()));
+  // The caller's own ringtone (chat → User info → Sounds) wins over my default.
+  const ringtoneId = await resolveIncomingRingtoneId(payload.ringtoneId, payload.callerId, getStoredRingtoneId);
   const next = { ...payload, ringtoneId };
   const inForeground = AppState.currentState === 'active';
   if (token !== alertToken) return;

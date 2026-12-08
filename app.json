@@ -163,7 +163,12 @@
             "./src/assets/audio/ringtone_3.mp3",
             "./src/assets/audio/ringtone_4.mp3",
             "./src/assets/audio/ringtone_5.mp3",
-            "./src/assets/audio/default_ringtone.mp3"
+            "./src/assets/audio/default_ringtone.mp3",
+            "./src/assets/audio/msg_chime.wav",
+            "./src/assets/audio/msg_ping.wav",
+            "./src/assets/audio/msg_pop.wav",
+            "./src/assets/audio/msg_bell.wav",
+            "./src/assets/audio/msg_bubble.wav"
           ]
         }
       ],
