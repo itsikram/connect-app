@@ -352,6 +352,8 @@ async function connect(w: Want): Promise<void> {
     // The call's audio is the WebView's: keep this engine away from the
     // microphone and the audio session entirely.
     try { e.disableAudio?.(); } catch (_) {}
+    // The camera is the call page's: capture stays off from the start.
+    try { e.enableLocalVideo?.(false); } catch (_) {}
     e.enableVideo?.();
     const l = live;
     if (cur.view) prepareViewing(e, l);
