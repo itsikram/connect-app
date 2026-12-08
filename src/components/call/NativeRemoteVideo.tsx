@@ -6,6 +6,7 @@ import {
   onNativeRemoteVideo,
   remoteVideoShowing,
 } from '../../lib/nativeCallEngine';
+import { loadAgoraNg } from '../../lib/agoraNg';
 
 // RenderModeType (react-native-agora): Hidden fills the view (cropping),
 // Fit shows the whole picture.
@@ -15,14 +16,8 @@ const RENDER_FIT = 2;
 let textureView: any;
 function getTextureView(): any {
   if (textureView === undefined) {
-    try {
-      // Loaded only here: requiring react-native-agora where the native
-      // module is missing (Expo Go) throws.
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      textureView = require('react-native-agora').RtcTextureView || null;
-    } catch (_) {
-      textureView = null;
-    }
+    // Loaded only here: react-native-agora is missing in Expo Go and on web.
+    textureView = loadAgoraNg()?.RtcTextureView || null;
   }
   return textureView;
 }

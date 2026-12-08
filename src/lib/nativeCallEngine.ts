@@ -24,6 +24,7 @@
  */
 import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 import { fetchAgoraToken } from './agoraJoin';
+import { loadAgoraNg } from './agoraNg';
 
 export const SCREEN_SHARE_UID_BASE = 2 ** 31;
 
@@ -338,10 +339,9 @@ async function connect(w: Want): Promise<void> {
     return;
   }
   try {
-    // Loaded only here: requiring react-native-agora where the native module
-    // is missing (Expo Go) throws.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const agora = require('react-native-agora');
+    // Loaded only here: react-native-agora is missing in Expo Go and on web.
+    const agora = loadAgoraNg();
+    if (!agora) throw new Error('react-native-agora unavailable');
     const create = agora.createAgoraRtcEngine || agora.default;
     const e = create();
     const init = e.initialize({ appId: creds.appId, channelProfile: CHANNEL_PROFILE_COMMUNICATION });
