@@ -34,6 +34,7 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   flashcards: { title: 'Flashcards', faIcon: 'clone', colors: ['#06B6D4', '#0E7490'] },
   health: { title: 'Health', faIcon: 'heartbeat', colors: ['#22C55E', '#15803D'] },
   'heart-rate': { title: 'Heart rate', faIcon: 'heart', colors: ['#F43F5E', '#BE123C'] },
+  'blood-pressure': { title: 'Blood pressure', faIcon: 'stethoscope', colors: ['#8B5CF6', '#6D28D9'] },
   recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: ['#EC4899', '#BE185D'] },
   marketplace: { title: 'Marketplace', faIcon: 'store', colors: ['#14B8A6', '#0F766E'] },
   wallet: { title: 'Wallet', faIcon: 'wallet', colors: ['#F59E0B', '#B45309'] },

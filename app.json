@@ -151,6 +151,14 @@
           "isAndroidBackgroundLocationEnabled": false
         }
       ],
+      [
+        "react-native-ble-manager",
+        {
+          "isBleRequired": false,
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Connect uses Bluetooth to read your blood pressure cuff."
+        }
+      ],
       "expo-file-system",
       "expo-image-picker",
       [
