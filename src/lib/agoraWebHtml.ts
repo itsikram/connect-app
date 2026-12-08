@@ -252,6 +252,17 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       var wantAudio = false;
       var videoEnsuring = false;
       var healthTimer = null;
+      // Joined while the call rang (the caller): my camera is sent, my
+      // microphone is open but not sent until the other person joins.
+      var earlyJoin = false;
+      // Publishing runs one step at a time: two overlapping publishes of the
+      // same track fail, and the retry path then closed the microphone.
+      var publishChain = Promise.resolve();
+      function serial(fn) {
+        var run = publishChain.then(fn, fn);
+        publishChain = run.catch(function () {});
+        return run;
+      }
       // Bumped by leave() so microphone/camera work started for a call that
       // has since ended never leaves a device open.
       var session = 0;
@@ -413,6 +424,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       async function leave() {
         session += 1;
         joining = false;
+        earlyJoin = false;
         stopHealthCheck();
         wantAudio = false;
         micMuted = false;
@@ -521,7 +533,11 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         return opening;
       }
 
-      async function publishAudioWithRetry() {
+      function publishAudioWithRetry() {
+        return serial(publishAudioWithRetryNow);
+      }
+
+      async function publishAudioWithRetryNow() {
         if (!client || !joinedChannel) throw new Error('Agora client is not joined');
         var lastError = null;
         for (var attempt = 0; attempt < 3; attempt++) {
@@ -611,14 +627,112 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           post({ type: 'error', message: 'camera unavailable' });
           return;
         }
-        if (isPublished(video)) return;
+        await serial(async function () {
+          if (!client || !joinedChannel || isPublished(video) || localTracks.indexOf(video) === -1) return;
+          try {
+            if (!video.enabled) await video.setEnabled(true);
+            await client.publish(video);
+            post({ type: 'video-published' });
+          } catch (e) {
+            post({ type: 'error', message: 'camera publish failed: ' + (e && e.message) });
+          }
+        });
+      }
+
+      /*
+       * My microphone and camera in one publish: one round trip instead of
+       * two. The one-track paths above retry whatever this could not send.
+       */
+      function publishLocal(mySession) {
+        return serial(async function () {
+          if (!client || !joinedChannel || mySession !== session) return;
+          var list = [];
+          var audio = findTrack('audio');
+          if (wantAudio && audio && !trackEnded(audio) && !isPublished(audio)) list.push(audio);
+          var video = currentIsAudio || videoMuted ? null : findTrack('video');
+          if (video && !trackEnded(video) && !isPublished(video)) list.push(video);
+          if (!list.length) return;
+          try {
+            for (var i = 0; i < list.length; i++) {
+              if (list[i].enabled === false) await list[i].setEnabled(true);
+            }
+            await client.publish(list);
+            if (list.indexOf(audio) !== -1) post({ type: 'audio-enabled' });
+            if (list.indexOf(video) !== -1) post({ type: 'video-published' });
+          } catch (e) {
+            post({ type: 'log', message: 'publish failed, retrying per track: ' + (e && e.message) });
+          }
+        });
+      }
+
+      /*
+       * The caller joined while it rang: the other person is here now (or
+       * the app says they answered), so send my voice too.
+       */
+      function releaseEarlyAudio() {
+        if (!earlyJoin) return;
+        earlyJoin = false;
+        wantAudio = true;
+        // Still joining: join() sends it once in (it reads wantAudio).
+        if (client && joinedChannel) publishMicrophoneOrReport();
+      }
+
+      /* Reports the first frame of their video (call set-up timing). */
+      function watchFirstFrame(user) {
         try {
-          if (!video.enabled) await video.setEnabled(true);
-          await client.publish(video);
-          post({ type: 'video-published' });
-        } catch (e) {
-          post({ type: 'error', message: 'camera publish failed: ' + (e && e.message) });
+          var track = user.videoTrack;
+          if (!track || track.__firstFrameWatched || typeof track.once !== 'function') return;
+          track.__firstFrameWatched = true;
+          track.once('first-frame-decoded', function () {
+            post({ type: 'first-frame', uid: user.uid });
+          });
+        } catch (e) {}
+      }
+
+      /*
+       * Everyone already in the channel when I join (the caller, who joined
+       * while it rang): their voice and video at once, alongside publishing
+       * mine rather than after it.
+       */
+      function subscribeExisting(isAudio, mySession) {
+        var remotes = ((client && client.remoteUsers) || []).slice();
+        for (var r = 0; r < remotes.length; r++) {
+          if (!isScreenUid(remotes[r].uid)) post({ type: 'user-joined', uid: remotes[r].uid });
         }
+        var jobs = [];
+        remotes.forEach(function (user) {
+          if (isScreenUid(user.uid)) {
+            if (user.hasVideo) jobs.push(handleScreenPublished(client, user, 'video'));
+            return;
+          }
+          if (user.hasAudio) {
+            jobs.push(client.subscribe(user, 'audio').then(function () {
+              if (mySession === session && user.audioTrack) playRemoteAudioTrack(user.audioTrack);
+            }));
+          }
+          if (!isAudio && user.hasVideo) {
+            if (nativeVideo()) {
+              // The app shows their camera.
+              setLocalFull(false);
+              post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
+            } else {
+              jobs.push(client.subscribe(user, 'video').then(function () {
+                if (mySession !== session) return;
+                if (user.videoTrack) {
+                  watchFirstFrame(user);
+                  user.videoTrack.play('remote', { fit: 'cover' });
+                  setLocalFull(false);
+                }
+                post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
+              }));
+            }
+          }
+        });
+        return Promise.all(jobs.map(function (job) {
+          return Promise.resolve(job).catch(function (e) {
+            post({ type: 'log', message: 'existing remote subscribe failed: ' + (e && e.message) });
+          });
+        }));
       }
 
       /*
@@ -724,6 +838,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
               }(user.audioTrack), 250);
             }
             if (mediaType === 'video' && user.videoTrack) {
+              watchFirstFrame(user);
               user.videoTrack.play('remote', { fit: 'cover' });
               setLocalFull(false);
             }
@@ -738,6 +853,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         c.on('user-joined', function (user) {
           if (isScreenUid(user.uid)) return;
           post({ type: 'user-joined', uid: user.uid });
+          releaseEarlyAudio();
         });
         c.on('user-unpublished', function (user, mediaType) {
           if (isScreenUid(user.uid)) {
@@ -817,25 +933,39 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         var channelName = payload.channelName;
         var uid = payload.uid;
         var isAudio = !!payload.isAudio;
-        var publishAudio = payload.publishAudio !== false;
+        // The caller joins while the call rings: camera sent, voice held
+        // back until the other person joins (releaseEarlyAudio).
+        var early = !!payload.early && !isAudio;
+        var publishAudio = payload.publishAudio !== false && !early;
         if (payload.remoteVideo) setRemoteVideoMode(payload.remoteVideo);
         myScreenUid = screenUidFor(uid);
         setAudioOnlyUi(isAudio);
         currentIsAudio = isAudio;
-        wantAudio = publishAudio;
+        if (early) {
+          // A repeated early join must not take back voice already sent.
+          if (!(joinedChannel === channelName && joinedUid === uid && wantAudio)) {
+            earlyJoin = true;
+            wantAudio = false;
+          }
+        } else {
+          earlyJoin = false;
+          wantAudio = publishAudio;
+        }
         // A fresh join always starts unmuted (the native UI resets isMuted too).
         if (!(client && joinedChannel === channelName && joinedUid === uid)) {
           micMuted = false;
         }
 
         if (client && joinedChannel === channelName && joinedUid === uid) {
-          if (publishAudio) await publishMicrophoneOrReport();
+          if (wantAudio) await publishMicrophoneOrReport();
           ensureVideoPublished();
           post({ type: 'joined' });
           startHealthCheck();
           return;
         }
 
+        // Already joining this call (the answer came during the caller's
+        // early join): the join in progress reads wantAudio once in.
         if (joining) return;
         joining = true;
         var joinSession = session;
@@ -860,7 +990,8 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           var mySession = session;
           // Open the microphone while joining, not after: the two are
           // independent and doing them together connects the call faster.
-          var micReady = publishAudio ? openMicrophone() : null;
+          // (The early join opens it too, so the voice is ready to send.)
+          var micReady = publishAudio || early ? openMicrophone() : null;
           await joinChannel(appId, channelName, token, uid, mySession);
           // The call ended while joining: leave() has left the channel (a
           // second leave here could cut off the next call's join).
@@ -869,48 +1000,25 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           joinedUid = uid;
           if (micReady) await micReady;
           tryResumeAudio();
+          if (mySession !== session) return;
 
-          if (publishAudio) await publishMicrophoneOrReport();
+          // Their tracks (someone already here: the caller who joined while
+          // it rang) alongside sending mine, not after it.
+          var subscribing = subscribeExisting(isAudio, mySession);
+          // wantAudio, not publishAudio: the answer may have come meanwhile.
+          await publishLocal(mySession);
+          if (wantAudio) await publishMicrophoneOrReport();
           if (mySession !== session) return;
 
           // Not awaited: camera retries must not delay "joined".
           ensureVideoPublished();
 
-          post({ type: 'joined' });
+          // Still ringing (early join): the app must not switch to in-call
+          // audio yet; it hears "joined" once the call is answered.
+          post({ type: earlyJoin ? 'early-joined' : 'joined' });
           startHealthCheck();
-          var remotes = client.remoteUsers || [];
-          for (var r = 0; r < remotes.length; r++) {
-            if (isScreenUid(remotes[r].uid)) continue;
-            post({ type: 'user-joined', uid: remotes[r].uid });
-          }
-          for (var i = 0; i < remotes.length; i++) {
-            var user = remotes[i];
-            if (isScreenUid(user.uid)) {
-              if (user.hasVideo) await handleScreenPublished(client, user, 'video');
-              continue;
-            }
-            try {
-              if (user.hasAudio) {
-                await client.subscribe(user, 'audio');
-                if (user.audioTrack) playRemoteAudioTrack(user.audioTrack);
-              }
-              if (!isAudio && user.hasVideo) {
-                if (nativeVideo()) {
-                  // The app shows their camera.
-                  setLocalFull(false);
-                } else {
-                  await client.subscribe(user, 'video');
-                  if (user.videoTrack) {
-                    user.videoTrack.play('remote', { fit: 'cover' });
-                    setLocalFull(false);
-                  }
-                }
-                post({ type: 'user-published', uid: user.uid, mediaType: 'video' });
-              }
-            } catch (subErr) {
-              post({ type: 'log', message: 'existing remote subscribe failed: ' + (subErr && subErr.message) });
-            }
-          }
+          await subscribing;
+          if (mySession !== session) return;
           playAllRemoteAudio();
           joining = false;
         } catch (e) {
@@ -1175,11 +1283,29 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
 
       setRenderMode(DEFAULT_RENDER_MODE);
 
+      // While a call rings: let Agora look up the channel's gateway ahead of
+      // the join (valid ~2 min, best effort; a failure never slows the join).
+      var preloadedAt = {};
+      function preloadChannel(cmd) {
+        if (!cmd.appId || !cmd.channelName) return;
+        if (typeof AgoraRTC === 'undefined' || typeof AgoraRTC.preload !== 'function') return;
+        var key = cmd.channelName + ':' + cmd.uid;
+        if (preloadedAt[key] && Date.now() - preloadedAt[key] < 100000) return;
+        preloadedAt[key] = Date.now();
+        var started = Date.now();
+        try {
+          AgoraRTC.preload(cmd.appId, cmd.channelName, cmd.token || null, cmd.uid).then(function () {
+            post({ type: 'log', message: 'preload ' + (Date.now() - started) + 'ms' });
+          }).catch(function () {});
+        } catch (e) {}
+      }
+
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;
         try {
           if (cmd.type === 'join') await join(cmd);
           else if (cmd.type === 'preview') await preview(cmd);
+          else if (cmd.type === 'preload') preloadChannel(cmd);
           else if (cmd.type === 'leave') await leave();
           else if (cmd.type === 'muteAudio') await muteAudio(!!cmd.muted);
           else if (cmd.type === 'enableAudio') await enableAudio();

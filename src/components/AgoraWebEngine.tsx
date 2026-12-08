@@ -11,6 +11,11 @@ export type AgoraJoinPayload = {
   isAudio: boolean;
   publishAudio?: boolean;
   /**
+   * The caller joins while the call rings: camera published, microphone
+   * open but held back until the other person joins (or a later join).
+   */
+  early?: boolean;
+  /**
    * Who shows the other side's video: the page ('page', the default) or the
    * app's native engine ('native', Android video calls; the page then takes
    * none of their video and is see-through except for my camera).
@@ -21,6 +26,10 @@ export type AgoraJoinPayload = {
 export type AgoraEngineEvent =
   | { type: 'ready' }
   | { type: 'joined' }
+  /** In the channel while the call still rings (the caller's early join). */
+  | { type: 'early-joined' }
+  /** Their video's first frame was decoded (call set-up timing). */
+  | { type: 'first-frame'; uid: number }
   | { type: 'preview-ready' }
   | { type: 'left' }
   | { type: 'user-joined'; uid: number }

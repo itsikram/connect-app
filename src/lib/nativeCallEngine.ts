@@ -23,7 +23,7 @@
  * camera capture is off, and it publishes nothing but a shared screen.
  */
 import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
-import { fetchAgoraToken } from './agoraJoin';
+import { fetchAgoraToken, prefetchAgoraJoin } from './agoraJoin';
 import { loadAgoraNg } from './agoraNg';
 
 export const SCREEN_SHARE_UID_BASE = 2 ** 31;
@@ -122,7 +122,8 @@ function log(text: string) {
   const stamp = `${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
   eventLog.push(`${stamp} ${text}`);
   if (eventLog.length > 12) eventLog.splice(0, eventLog.length - 12);
-  if (__DEV__) console.log('[nativeCallEngine]', text);
+  // In release builds too: a handful of lines per call, read with logcat.
+  console.log('[nativeCallEngine]', text);
 }
 
 // ---------------------------------------------------------------------------
@@ -325,7 +326,8 @@ async function connect(w: Want): Promise<void> {
   notify();
   let creds;
   try {
-    creds = await fetchAgoraToken(w.channelName, uid);
+    // Usually fetched while the call rang (prepareNativeRemoteVideo).
+    creds = await prefetchAgoraJoin(w.channelName, uid);
   } catch (error) {
     if (live?.id !== id) return;
     failView(`token: ${errorText(error)}`);
@@ -339,22 +341,11 @@ async function connect(w: Want): Promise<void> {
     return;
   }
   try {
-    // Loaded only here: react-native-agora is missing in Expo Go and on web.
-    const agora = loadAgoraNg();
-    if (!agora) throw new Error('react-native-agora unavailable');
-    const create = agora.createAgoraRtcEngine || agora.default;
-    const e = create();
-    const init = e.initialize({ appId: creds.appId, channelProfile: CHANNEL_PROFILE_COMMUNICATION });
-    if (typeof init === 'number' && init < 0) throw new Error(`initialize failed (${init})`);
+    // Set up while the call rang, when it was (prepareNativeRemoteVideo).
+    const e = takeWarmEngine(creds.appId) || createEngine(creds.appId);
     engine = e;
     handler = makeHandler(id);
     e.registerEventHandler(handler);
-    // The call's audio is the WebView's: keep this engine away from the
-    // microphone and the audio session entirely.
-    try { e.disableAudio?.(); } catch (_) {}
-    // The camera is the call page's: capture stays off from the start.
-    try { e.enableLocalVideo?.(false); } catch (_) {}
-    e.enableVideo?.();
     const l = live;
     if (cur.view) prepareViewing(e, l);
     // My screen starts before joining, as screen sharing always did.
@@ -375,6 +366,81 @@ async function connect(w: Want): Promise<void> {
     if (live?.id !== id) return;
     failView(errorText(error));
   }
+}
+
+/**
+ * Creates and initializes the engine (react-native-agora allows one per app)
+ * with audio and camera capture off: the call page owns both.
+ */
+function createEngine(appId: string): any {
+  // Loaded only here: react-native-agora is missing in Expo Go and on web.
+  const agora = loadAgoraNg();
+  if (!agora) throw new Error('react-native-agora unavailable');
+  const create = agora.createAgoraRtcEngine || agora.default;
+  const e = create();
+  const init = e.initialize({ appId, channelProfile: CHANNEL_PROFILE_COMMUNICATION });
+  if (typeof init === 'number' && init < 0) throw new Error(`initialize failed (${init})`);
+  // The call's audio is the WebView's: keep this engine away from the
+  // microphone and the audio session entirely.
+  try { e.disableAudio?.(); } catch (_) {}
+  // The camera is the call page's: capture stays off from the start.
+  try { e.enableLocalVideo?.(false); } catch (_) {}
+  e.enableVideo?.();
+  return e;
+}
+
+/**
+ * An engine created while a call rang, not joined yet: answering then only
+ * has to join (creating it takes a few hundred ms on slower phones).
+ */
+let warm: { engine: any; appId: string; channelName: string } | null = null;
+let warmSeq = 0;
+
+function takeWarmEngine(appId: string): any {
+  const w = warm;
+  warm = null;
+  if (!w) return null;
+  if (w.appId === appId) return w.engine;
+  try { w.engine.release?.(); } catch (_) {}
+  return null;
+}
+
+function releaseWarmEngine() {
+  const w = warm;
+  warm = null;
+  // Never the engine of a live connection (the SDK has one instance).
+  if (w && w.engine !== engine) {
+    try { w.engine.release?.(); } catch (_) {}
+  }
+}
+
+/**
+ * A video call is ringing (either side): fetch this engine's token and set
+ * the engine up now, so their video shows sooner once the call connects.
+ * Joins nothing.
+ */
+export function prepareNativeRemoteVideo({ channelName, myUid }: { channelName: string; myUid: number }): void {
+  if (!canShowRemoteVideoNatively() || !channelName) return;
+  const seq = ++warmSeq;
+  prefetchAgoraJoin(channelName, screenShareUidFor(myUid))
+    .then((creds) => {
+      // Superseded, already connecting, or already set up.
+      if (seq !== warmSeq || engine || live || warm) return;
+      try {
+        warm = { engine: createEngine(creds.appId), appId: creds.appId, channelName };
+        log('engine ready');
+      } catch (error) {
+        log(`engine setup failed: ${errorText(error)}`);
+      }
+    })
+    .catch(() => {});
+}
+
+/** The call that rang is over without the engine being used: free it. */
+export function discardPreparedNativeRemoteVideo(channelName?: string | null): void {
+  warmSeq++;
+  if (!warm || (channelName && warm.channelName !== channelName)) return;
+  releaseWarmEngine();
 }
 
 /** The connection exists: turn viewing / my screen on or off on it. */
