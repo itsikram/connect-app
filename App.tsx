@@ -110,6 +110,7 @@ import EditPost from './src/screens/EditPost';
 import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
+import WalkieTalkie from './src/components/WalkieTalkie';
 import LiveVoice from './src/components/LiveVoice';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
@@ -1298,6 +1299,7 @@ function AppContent() {
                 <VideoCall myId={myProfile._id} />
                 <AudioCall myId={myProfile._id} />
                 <ScreenShareRequests myId={myProfile._id} />
+                <WalkieTalkie myId={myProfile._id} />
                 <LiveVoice myId={myProfile._id} />
               </>
             ) : null}

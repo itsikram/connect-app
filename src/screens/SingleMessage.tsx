@@ -46,6 +46,7 @@ import {
 } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { openWalkieTalkie } from '../lib/walkie';
 import Slider from '@react-native-community/slider';
 // react-native-permissions replaced with expo-permissions for Expo compatibility
 import { Audio } from '../lib/avCompat';
@@ -6693,6 +6694,63 @@ const SingleMessage = () => {
                         }}
                       >
                         Start video call
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCallMenuVisible(false);
+                      if (!connect?._id) return;
+                      openWalkieTalkie({
+                        peerId: String(connect._id),
+                        peerName: connect.fullName,
+                        peerPic: connect.profilePic,
+                      });
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 14,
+                      paddingHorizontal: 16,
+                      borderTopWidth: 1,
+                      borderTopColor:
+                        themeColors.border.primary ||
+                        'rgba(255, 255, 255, 0.1)',
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        backgroundColor: '#F59E0B25',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 14,
+                      }}
+                    >
+                      <Icon name="settings-voice" size={22} color="#F59E0B" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '600',
+                          color: themeColors.text.primary,
+                        }}
+                      >
+                        Walkie-talkie
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          color: themeColors.text.secondary,
+                          marginTop: 2,
+                        }}
+                      >
+                        Push to talk · works on local Wi-Fi
                       </Text>
                     </View>
                   </TouchableOpacity>
