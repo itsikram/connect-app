@@ -1,190 +1,46 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, StatusBar, Platform, BackHandler, TextInput, Text, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTheme } from '../contexts/ThemeContext';
-import VoiceTextInput from '../components/VoiceTextInput';
-import FloatingBackButton from '../components/FloatingBackButton';
-import WebView from 'react-native-webview';
-import { glassFill } from '../theme/glass';
+import React from 'react';
+import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
 
 const DEFAULT_URL = 'https://www.google.com';
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Mobile Safari/537.36';
 
-const VpnBrowserScreen = () => {
-  const { colors: themeColors } = useTheme();
-  const webViewRef = useRef<WebView<{}>>(null);
-  const [canGoBack, setCanGoBack] = useState(false);
-  const [url, setUrl] = useState<string>(DEFAULT_URL);
-  const [inputUrl, setInputUrl] = useState<string>(DEFAULT_URL);
-  // Proxy selection removed; browsing will not use proxy
+/** Address-bar input: a web address opens directly, anything else is searched. */
+export function browserInputToUrl(input: string): string {
+  const text = input.trim();
+  if (!text) return DEFAULT_URL;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
+  const looksLikeAddress =
+    !/\s/.test(text) &&
+    (/^localhost(:\d+)?(\/|$)/i.test(text) ||
+      /^[^/?#]+\.[a-z]{2,}(:\d+)?([/?#]|$)/i.test(text) ||
+      /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(text));
+  return looksLikeAddress
+    ? `https://${text}`
+    : `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+}
 
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const onBackPress = () => {
-      if (canGoBack && webViewRef.current) {
-        webViewRef.current.goBack();
-        return true;
-      }
-      return false;
-    };
-    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => sub.remove();
-  }, [canGoBack]);
+const SHORTCUTS: WebAppShortcut[] = [
+  { key: 'google', label: 'Google', icon: 'search', url: DEFAULT_URL },
+  { key: 'news', label: 'News', icon: 'newspaper', url: 'https://news.google.com' },
+  { key: 'wikipedia', label: 'Wikipedia', icon: 'menu-book', url: 'https://www.wikipedia.org' },
+  { key: 'translate', label: 'Translate', icon: 'translate', url: 'https://translate.google.com' },
+];
 
-  const webSource = useMemo(() => {
-    const normalizedUrl = inputUrl.trim().length === 0 ? DEFAULT_URL : inputUrl.trim();
-    const finalUrl = /^(http|https):\/\//i.test(normalizedUrl) ? normalizedUrl : `https://${normalizedUrl}`;
-    return { uri: finalUrl };
-  }, [inputUrl]);
-
-  const onGoPress = () => {
-    setUrl(prev => {
-      // trigger reload by changing state dependency
-      return webSource.uri;
-    });
-  };
-
-  // Proxy selection removed
-
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background.primary }]}>
-      <StatusBar
-        barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-      />
-
-      <View style={[styles.controlsContainer, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}>
-        <View style={styles.row}>
-          <Text style={[styles.label, { color: themeColors.text.secondary }]}>URL</Text>
-          <VoiceTextInput
-            style={[styles.input, { color: themeColors.text.primary, borderColor: themeColors.surface.secondary }]}
-            placeholder="Enter URL"
-            placeholderTextColor={themeColors.text.secondary + '99'}
-            value={inputUrl}
-            onChangeText={setInputUrl}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="go"
-            onSubmitEditing={onGoPress}
-          />
-          <TouchableOpacity style={[styles.goBtn, { backgroundColor: themeColors.primary }]} onPress={onGoPress}>
-            <Text style={[styles.goBtnText, { color: '#fff' }]}>Go</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Proxy selection removed */}
-
-        {/* Excluded domain input removed as per request */}
-      </View>
-
-      <WebView
-        ref={webViewRef}
-        source={webSource as any}
-        style={styles.webview}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        cacheEnabled={true}
-        cacheMode={Platform.OS === 'android' ? 'LOAD_DEFAULT' : undefined}
-        incognito={false}
-        sharedCookiesEnabled={true}
-        thirdPartyCookiesEnabled={true}
-        pullToRefreshEnabled={Platform.OS === 'android'}
-        allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
-        setSupportMultipleWindows={false}
-        allowFileAccess={true}
-        geolocationEnabled={true}
-        startInLoadingState={true}
-        scalesPageToFit={true}
-        allowsInlineMediaPlayback={true}
-        mediaPlaybackRequiresUserAction={false}
-        mixedContentMode="compatibility"
-        userAgent="Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Mobile Safari/537.36"
-        originWhitelist={["*"]}
-        onNavigationStateChange={(navState) => {
-          setCanGoBack(navState.canGoBack);
-        }}
-        onError={(e) => {
-          console.warn('WebView error', e.nativeEvent);
-        }}
-        onHttpError={(e) => {
-          console.warn('WebView HTTP error', e.nativeEvent);
-        }}
-      />
-
-      <FloatingBackButton />
-    </SafeAreaView>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  controlsContainer: {
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  label: {
-    width: 60,
-    fontSize: 12,
-    marginRight: 6,
-  },
-  input: {
-    flex: 1,
-    height: 36,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    marginRight: 8,
-  },
-  inputSmall: {
-    flex: 1,
-    height: 36,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    marginRight: 8,
-  },
-  inputTiny: {
-    width: 80,
-    height: 36,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-  },
-  goBtn: {
-    paddingHorizontal: 14,
-    height: 36,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  presetBtn: {
-    height: 36,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  presetBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  webview: {
-    flex: 1,
-  },
-});
+const VpnBrowserScreen = () => (
+  <WebAppScreen
+    title="Browser"
+    homeUrl={DEFAULT_URL}
+    userAgent={BROWSER_USER_AGENT}
+    shortcuts={SHORTCUTS}
+    shortcutsTitle="Quick links"
+    search={{
+      placeholder: 'Search or type a web address',
+      toUrl: browserInputToUrl,
+      prefillCurrentUrl: true,
+    }}
+    webViewProps={{ geolocationEnabled: true }}
+  />
+);
 
 export default VpnBrowserScreen;

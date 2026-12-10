@@ -1,92 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, StatusBar, Platform, BackHandler, Linking } from 'react-native';
-import WebView from 'react-native-webview';
-import { useTheme } from '../contexts/ThemeContext';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import FloatingBackButton from '../components/FloatingBackButton';
+import React from 'react';
+import GoogleWebScreen from './GoogleWebScreen';
 
-const GoogleMapsScreen = () => {
-  const { colors: themeColors } = useTheme();
-  const webViewRef = useRef<WebView<{}>>(null);
-  const [canGoBack, setCanGoBack] = useState(false);
-  const [canGoForward, setCanGoForward] = useState(false);
+const MAPS = 'https://www.google.com/maps';
+const nearby = (query: string) =>
+  `${MAPS}/search/?api=1&query=${encodeURIComponent(query)}`;
 
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const onBackPress = () => {
-      if (canGoBack && webViewRef.current) {
-        webViewRef.current.goBack();
-        return true;
-      }
-      return false;
-    };
-    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => sub.remove();
-  }, [canGoBack]);
-
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background.primary }]}>
-      <StatusBar 
-        barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-      />
-      <WebView
-        ref={webViewRef}
-        source={{ uri: 'https://www.google.com/maps' }}
-        style={styles.webview}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        cacheEnabled={true}
-        cacheMode={Platform.OS === 'android' ? 'LOAD_DEFAULT' : undefined}
-        incognito={false}
-        sharedCookiesEnabled={true}
-        thirdPartyCookiesEnabled={true}
-        pullToRefreshEnabled={Platform.OS === 'android'}
-        allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
-        setSupportMultipleWindows={false}
-        allowFileAccess={true}
-        geolocationEnabled={true}
-        startInLoadingState={true}
-        scalesPageToFit={true}
-        allowsInlineMediaPlayback={true}
-        mediaPlaybackRequiresUserAction={false}
-        mixedContentMode="compatibility"
-        // Use a modern Android mobile UA for better mobile layout
-        userAgent="Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36"
-        originWhitelist={["*"]}
-        onNavigationStateChange={(navState) => {
-          setCanGoBack(navState.canGoBack);
-          setCanGoForward(navState.canGoForward);
-        }}
-        onFileDownload={({ nativeEvent }) => {
-          const { downloadUrl } = nativeEvent;
-          if (downloadUrl) {
-            Linking.openURL(downloadUrl).catch(() => {
-              // no-op if cannot open
-            });
-          }
-        }}
-        onError={(syntheticEvent) => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView error: ', nativeEvent);
-        }}
-        onHttpError={(syntheticEvent) => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView HTTP error: ', nativeEvent);
-        }}
-      />
-      <FloatingBackButton />
-    </SafeAreaView>
-  );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  webview: {
-    flex: 1,
-  },
-});
+const GoogleMapsScreen = () => (
+  <GoogleWebScreen
+    route="GoogleMaps"
+    title="Maps"
+    homeUrl={MAPS}
+    accentColor="#34A853"
+    search={{ placeholder: 'Search places', toUrl: nearby }}
+    shortcuts={[
+      { key: 'directions', label: 'Directions', icon: 'directions', url: `${MAPS}/dir/?api=1` },
+      { key: 'food', label: 'Restaurants', icon: 'restaurant', url: nearby('restaurants near me') },
+      { key: 'hospital', label: 'Hospitals', icon: 'local-hospital', url: nearby('hospitals near me') },
+      { key: 'fuel', label: 'Fuel', icon: 'local-gas-station', url: nearby('fuel station near me') },
+      { key: 'atm', label: 'ATMs', icon: 'atm', url: nearby('atm near me') },
+    ]}
+    webViewProps={{ geolocationEnabled: true }}
+  />
+);
 
 export default GoogleMapsScreen;
-

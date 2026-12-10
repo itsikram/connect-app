@@ -1,55 +1,26 @@
 import React from 'react';
-import { StyleSheet, StatusBar, Platform } from 'react-native';
-import WebView from 'react-native-webview';
-import { useTheme } from '../contexts/ThemeContext';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import FloatingBackButton from '../components/FloatingBackButton';
+import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
 
-const CricbuzzScreen = () => {
-  const { colors: themeColors } = useTheme();
+const CB = 'https://www.cricbuzz.com';
 
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background.primary }]}>
-      <StatusBar 
-        barStyle={Platform.OS === 'ios' ? 'dark-content' : 'light-content'}
-      />
-      <WebView
-        source={{ uri: 'https://www.cricbuzz.com/' }}
-        style={styles.webview}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        cacheEnabled={true}
-        sharedCookiesEnabled={true}
-        thirdPartyCookiesEnabled={true}
-        incognito={false}
-        startInLoadingState={true}
-        allowsInlineMediaPlayback={true}
-        mediaPlaybackRequiresUserAction={false}
-        mixedContentMode="compatibility"
-        userAgent="Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36"
-        onError={(syntheticEvent) => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView error: ', nativeEvent);
-        }}
-        onHttpError={(syntheticEvent) => {
-          const { nativeEvent } = syntheticEvent;
-          console.warn('WebView HTTP error: ', nativeEvent);
-        }}
-      />
-      <FloatingBackButton />
-    </SafeAreaView>
-  );
-};
+const SHORTCUTS: WebAppShortcut[] = [
+  { key: 'live', label: 'Live scores', icon: 'live-tv', url: `${CB}/cricket-match/live-scores` },
+  { key: 'recent', label: 'Results', icon: 'done-all', url: `${CB}/cricket-match/live-scores/recent-matches` },
+  { key: 'upcoming', label: 'Upcoming', icon: 'upcoming', url: `${CB}/cricket-match/live-scores/upcoming-matches` },
+  { key: 'schedule', label: 'Schedule', icon: 'event-note', url: `${CB}/cricket-schedule/upcoming-series/international` },
+  { key: 'series', label: 'Series', icon: 'sports-cricket', url: `${CB}/cricket-schedule/series/all` },
+  { key: 'news', label: 'News', icon: 'newspaper', url: `${CB}/cricket-news` },
+  { key: 'videos', label: 'Videos', icon: 'play-circle-outline', url: `${CB}/cricket-videos` },
+  { key: 'rankings', label: 'Rankings', icon: 'leaderboard', url: `${CB}/cricket-stats/icc-rankings/men/batting` },
+];
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  webview: {
-    flex: 1,
-  },
-});
+const CricbuzzScreen = () => (
+  <WebAppScreen
+    title="Cricbuzz"
+    homeUrl={`${CB}/`}
+    accentColor="#009270"
+    shortcuts={SHORTCUTS}
+  />
+);
 
 export default CricbuzzScreen;
-
-

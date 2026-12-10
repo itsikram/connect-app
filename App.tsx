@@ -631,6 +631,7 @@ function TabBarWithLudoCheck(props: any) {
     routeName === 'MediaPlayer' ||
     routeName === 'Facebook' ||
     routeName === 'YouTube' ||
+    routeName === 'VpnBrowser' ||
     routeName === 'Cricbuzz' ||
     routeName === 'GoogleMaps' ||
     routeName === 'GoogleContacts' ||

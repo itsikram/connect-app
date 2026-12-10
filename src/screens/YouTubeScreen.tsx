@@ -1,21 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  View,
-  StyleSheet,
-  StatusBar,
-  Platform,
-  BackHandler,
-  Linking,
-  TouchableOpacity,
-  Text,
-  Alert,
-  ActivityIndicator,
-} from 'react-native';
-import WebView from 'react-native-webview';
+import React, { useCallback, useState } from 'react';
+import { Alert } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
-import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
 import { extractYouTubeVideoId } from '../lib/ytDownload';
 import {
   YoutubeDownloadBanner,
@@ -31,6 +17,7 @@ type PageVideo = {
 };
 
 const YOUTUBE_RED = '#FF0000';
+const YT = 'https://m.youtube.com';
 
 const adBlockerJS = `
   (function() {
@@ -104,15 +91,10 @@ const ytPageInfoJS = `
 
 const YouTubeScreen = () => {
   // Downloads run in the background; there is no blocking progressState modal.
-  const { colors: themeColors, isDarkMode } = useTheme();
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const webViewRef = useRef<WebView<{}>>(null);
-  const [canGoBack, setCanGoBack] = useState(false);
-  const [canGoForward, setCanGoForward] = useState(false);
-  const [currentUrl, setCurrentUrl] = useState('https://m.youtube.com');
+  const { colors } = useTheme();
+  const [currentUrl, setCurrentUrl] = useState(YT);
   const [pageVideo, setPageVideo] = useState<PageVideo>({
-    url: 'https://m.youtube.com',
+    url: YT,
     videoId: null,
     title: '',
   });
@@ -120,14 +102,7 @@ const YouTubeScreen = () => {
   const jobs = useBackgroundDownloadJobs();
   const activeJobs = jobs.filter((job) => job.status === 'running');
 
-  const hasVideo = !!pageVideo.videoId;
-
-  const textPrimary = themeColors.text.primary;
-  const textSecondary = themeColors.text.secondary;
-  const surface = themeColors.surface.primary;
-  const background = themeColors.background.primary;
-  const border = themeColors.border.primary;
-  const primary = themeColors.primary;
+  const hasVideo = !!(pageVideo.videoId || extractYouTubeVideoId(currentUrl));
 
   const updatePageVideo = useCallback((url: string, videoId?: string | null, title?: string) => {
     const id = videoId || extractYouTubeVideoId(url);
@@ -139,46 +114,13 @@ const YouTubeScreen = () => {
     });
   }, []);
 
-  const handleGoBack = useCallback(() => {
+  const handleBackPress = useCallback(() => {
     if (optionsVisible) {
       setOptionsVisible(false);
       return true;
     }
-    if (webViewRef.current && canGoBack) {
-      webViewRef.current.goBack();
-      return true;
-    }
-    navigation.goBack();
-    return true;
-  }, [canGoBack, navigation, optionsVisible]);
-
-  const handleGoForward = () => {
-    if (webViewRef.current && canGoForward) {
-      webViewRef.current.goForward();
-    }
-  };
-
-  const handleRefresh = () => {
-    if (webViewRef.current) {
-      webViewRef.current.reload();
-    }
-  };
-
-  const handleHome = () => {
-    if (webViewRef.current) {
-      webViewRef.current.injectJavaScript('window.location.href = "https://m.youtube.com"; true;');
-    }
-    setPageVideo({ url: 'https://m.youtube.com', videoId: null, title: '' });
-  };
-
-  const handleAppHome = () => {
-    (navigation as any).getParent()?.navigate('Home');
-  };
-
-  useEffect(() => {
-    const backHandler = BackHandler.addEventListener('hardwareBackPress', handleGoBack);
-    return () => backHandler.remove();
-  }, [handleGoBack]);
+    return false;
+  }, [optionsVisible]);
 
   useBackgroundDownloadToasts(jobs);
 
@@ -191,144 +133,67 @@ const YouTubeScreen = () => {
     setOptionsVisible(true);
   };
 
-  const styles = useMemo(
-    () =>
-      StyleSheet.create({
-        container: {
-          flex: 1,
-          backgroundColor: background,
-        },
-        webView: {
-          flex: 1,
-        },
-        navigationBar: {
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: 8,
-          paddingTop: 8,
-          paddingBottom: 8,
-          backgroundColor: surface,
-          borderBottomWidth: 1,
-          borderBottomColor: border,
-          zIndex: 20,
-        },
-        navButton: {
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          marginRight: 4,
-        },
-        downloadButton: {
-          marginLeft: 'auto',
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-        },
-      }),
-    [background, border, insets.top, isDarkMode, primary, surface, textPrimary, textSecondary, themeColors],
-  );
+  const shortcuts: WebAppShortcut[] = [
+    {
+      key: 'download',
+      label: 'Download video',
+      icon: 'download',
+      tint: hasVideo ? YOUTUBE_RED : colors.text.secondary,
+      onPress: openDownloadOptions,
+    },
+    {
+      key: 'downloads',
+      label: 'My downloads',
+      icon: 'video-library',
+      onPress: ({ navigation }) => navigation.navigate('Downloads'),
+    },
+    { key: 'subscriptions', label: 'Subscriptions', icon: 'subscriptions', url: `${YT}/feed/subscriptions` },
+    { key: 'shorts', label: 'Shorts', icon: 'slideshow', url: `${YT}/shorts` },
+    { key: 'history', label: 'History', icon: 'history', url: `${YT}/feed/history` },
+    { key: 'playlists', label: 'Playlists', icon: 'playlist-play', url: `${YT}/feed/playlists` },
+    { key: 'liked', label: 'Liked', icon: 'thumb-up', url: `${YT}/playlist?list=LL` },
+    { key: 'later', label: 'Watch later', icon: 'watch-later', url: `${YT}/playlist?list=WL` },
+  ];
 
   return (
-    <View style={styles.container}>
-      <StatusBar
-        barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-      />
-
-      <View style={styles.navigationBar}>
-        <TouchableOpacity style={styles.navButton} onPress={handleGoBack} disabled={!canGoBack && !optionsVisible}>
-          <Icon name="arrow-back" size={24} color={textPrimary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navButton} onPress={handleGoForward} disabled={!canGoForward}>
-          <Icon name="arrow-forward" size={24} color={canGoForward ? textPrimary : textSecondary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navButton} onPress={handleRefresh}>
-          <Icon name="refresh" size={24} color={textPrimary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navButton} onPress={handleHome}>
-          <Icon name="public" size={24} color={textPrimary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navButton} onPress={handleAppHome}>
-          <Icon name="home" size={24} color={textPrimary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.downloadButton}
-          onPress={openDownloadOptions}
-        >
-          {activeJobs.length > 0 ? (
-            <ActivityIndicator size="small" color={YOUTUBE_RED} />
-          ) : (
-            <Icon name="download" size={24} color={hasVideo ? YOUTUBE_RED : textSecondary} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      <View style={{ flex: 1 }}>
-        <WebView
-          ref={webViewRef}
-          source={{ uri: 'https://m.youtube.com' }}
-          style={styles.webView}
-          javaScriptEnabled={true}
-          injectedJavaScriptBeforeContentLoaded={adBlockerJS}
-          injectedJavaScript={`${adBlockerJS}\n${ytPageInfoJS}`}
-          domStorageEnabled={true}
-          cacheEnabled={true}
-          cacheMode={Platform.OS === 'android' ? 'LOAD_DEFAULT' : undefined}
-          incognito={false}
-          sharedCookiesEnabled={true}
-          thirdPartyCookiesEnabled={true}
-          pullToRefreshEnabled={Platform.OS === 'android'}
-          allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
-          setSupportMultipleWindows={false}
-          allowFileAccess={true}
-          geolocationEnabled={false}
-          startInLoadingState={true}
-          scalesPageToFit={true}
-          allowsInlineMediaPlayback={true}
-          mediaPlaybackRequiresUserAction={false}
-          mixedContentMode="compatibility"
-          automaticallyAdjustContentInsets={false}
-          contentInsetAdjustmentBehavior="never"
-          contentInset={{ top: 0, left: 0, bottom: 0, right: 0 }}
-          userAgent="Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36"
-          originWhitelist={['*']}
-          onNavigationStateChange={(navState) => {
-            setCanGoBack(navState.canGoBack);
-            setCanGoForward(navState.canGoForward);
-            if (navState.url) updatePageVideo(navState.url);
-          }}
-          onMessage={(event) => {
-            try {
-              const data = JSON.parse(event.nativeEvent.data);
-              if (data?.type === 'yt-nav') {
-                updatePageVideo(data.url || currentUrl, data.videoId, data.title);
-              }
-            } catch (_) {}
-          }}
-          onFileDownload={({ nativeEvent }) => {
-            const { downloadUrl } = nativeEvent;
-            if (downloadUrl) {
-              Linking.openURL(downloadUrl).catch(() => {});
+    <WebAppScreen
+      title="YouTube"
+      homeUrl={YT}
+      accentColor={YOUTUBE_RED}
+      shortcuts={shortcuts}
+      search={{
+        placeholder: 'Search YouTube',
+        toUrl: (q) => `${YT}/results?search_query=${encodeURIComponent(q)}`,
+      }}
+      busy={activeJobs.length > 0}
+      onBackPress={handleBackPress}
+      onNavigationStateChange={(navState) => {
+        if (navState.url) updatePageVideo(navState.url);
+      }}
+      webViewProps={{
+        injectedJavaScriptBeforeContentLoaded: adBlockerJS,
+        injectedJavaScript: `${adBlockerJS}\n${ytPageInfoJS}`,
+        geolocationEnabled: false,
+        onMessage: (event) => {
+          try {
+            const data = JSON.parse(event.nativeEvent.data);
+            if (data?.type === 'yt-nav') {
+              updatePageVideo(data.url || currentUrl, data.videoId, data.title);
             }
-          }}
-          onError={(syntheticEvent) => {
-            const { nativeEvent } = syntheticEvent;
-            console.warn('WebView error: ', nativeEvent);
-          }}
+          } catch (_) {}
+        },
+      }}
+      footer={
+        <YoutubeDownloadSheet
+          visible={optionsVisible}
+          onClose={() => setOptionsVisible(false)}
+          videoId={pageVideo.videoId || extractYouTubeVideoId(currentUrl)}
+          title={pageVideo.title}
         />
-
-        <YoutubeDownloadBanner jobs={jobs} />
-      </View>
-
-      <YoutubeDownloadSheet
-        visible={optionsVisible}
-        onClose={() => setOptionsVisible(false)}
-        videoId={pageVideo.videoId || extractYouTubeVideoId(currentUrl)}
-        title={pageVideo.title}
-      />
-    </View>
+      }
+    >
+      <YoutubeDownloadBanner jobs={jobs} />
+    </WebAppScreen>
   );
 };
 
