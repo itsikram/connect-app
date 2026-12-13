@@ -18,6 +18,8 @@ export interface MenuAppStyle {
 export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   messages: { title: 'Messages', faIcon: 'comment-dots', colors: ['#22C55E', '#15803D'] },
   connects: { title: 'Connects', faIcon: 'user-friends', colors: ['#3B82F6', '#1D4ED8'] },
+  // Font Awesome 5 Free (the app's set) has no walkie-talkie; the web uses fa-walkie-talkie.
+  'walkie-talkie': { title: 'Walkie-talkie', faIcon: 'broadcast-tower', colors: ['#F59E0B', '#B45309'] },
   'find-friends': { title: 'Find friends', faIcon: 'user-plus', colors: ['#14B8A6', '#0F766E'] },
   videos: { title: 'Videos', faIcon: 'play', colors: ['#F97316', '#C2410C'] },
   'media-player': { title: 'Media Player', faIcon: 'music', colors: ['#EC4899', '#BE185D'] },

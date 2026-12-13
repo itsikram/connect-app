@@ -86,6 +86,7 @@ import Settings from './src/screens/Settings';
 import AboutScreen from './src/screens/AboutScreen';
 import ExpressionTestScreen from './src/screens/ExpressionTestScreen';
 import HeartRateScreen from './src/screens/HeartRateScreen';
+import WalkieTalkieScreen from './src/screens/WalkieTalkieScreen';
 import BloodPressureScreen from './src/screens/BloodPressureScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
@@ -387,6 +388,7 @@ function MenuStack() {
       <Stack.Screen name="About" component={AboutScreen} />
       <Stack.Screen name="ExpressionTest" component={ExpressionTestScreen} />
       <Stack.Screen name="HeartRate" component={HeartRateScreen} />
+      <Stack.Screen name="WalkieTalkie" component={WalkieTalkieScreen} />
       <Stack.Screen name="BloodPressure" component={BloodPressureScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
