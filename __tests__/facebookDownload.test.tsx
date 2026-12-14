@@ -144,6 +144,7 @@ describe('Facebook downloader', () => {
       videoId: GRABBED.videoId,
       caption: 'My own caption',
       title: 'My own caption',
+      thumbnail: GRABBED.thumbnail || '',
       saveToDevice: true,
       postAsWatch: true,
     });

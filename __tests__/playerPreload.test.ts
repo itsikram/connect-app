@@ -285,3 +285,39 @@ it('skips device files, live streams and YouTube pages', () => {
   expect(canPreload('https://www.youtube.com/watch?v=abcdefghijk')).toBe(false);
   expect(canPreload('https://cdn.test/a.mp4?v=2')).toBe(true);
 });
+
+const own = (name: string) => `https://api.test/api/media/drive-1/${name.repeat(12)}/${name}.mp4`;
+const light = (name: string) => `${own(name)}?audio=1`;
+
+it('asks for the sound only of videos on our server, and nothing else', () => {
+  expect(preload.audioOnlyUrl(own('a'))).toBe(light('a'));
+  expect(preload.audioOnlyUrl(`${own('a')}#t=5`)).toBe(light('a'));
+  for (const same of [light('a'), own('a').replace('.mp4', '.mp3'), url('a'), 'file:///x/api/media/d/aaaaaaaaaaaa/a.mp4', '']) {
+    expect(preload.audioOnlyUrl(same)).toBe(same);
+  }
+});
+
+it('saves the sound only in audio mode, except where a full copy is here', async () => {
+  const list = (audioOnly: boolean) => {
+    preload.setPreloadPlan('player', { current: own('a'), upcoming: [own('b'), own('c')], playing: true, audioOnly });
+    return flush();
+  };
+  await list(false);
+  running().finish();
+  await flush();
+  expect(started()).toEqual([own('b'), own('c')]);
+
+  // Switching cancels the big download for the small one; "b" is already here.
+  await list(true);
+  expect(mockDownloads[1].cancelled).toBe(true);
+  expect(started()[2]).toBe(light('c'));
+  running().finish({ headers: { 'Content-Type': 'audio/mp4' } as any });
+  await flush();
+  expect(mockDownloads).toHaveLength(3);
+
+  expect(preload.getPlayableUri(own('b'), true)).toBe(preload.getPlayableUri(own('b')));
+  expect(preload.getPlayableUri(own('b'))).toMatch(/^file:/);
+  expect(preload.getPlayableUri(own('c'), true)).toMatch(/^file:/);
+  // The sound alone is no use once the picture is wanted.
+  expect(preload.getPlayableUri(own('c'))).toBe(own('c'));
+});

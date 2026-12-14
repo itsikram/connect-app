@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect } from 'react';
 import {
   AudioQuality,
   RecordingPresets,
@@ -12,6 +12,7 @@ import AudioModuleNative from 'expo-audio/build/AudioModule';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { isExpoGo } from './expoGo';
 import { isCallBusy } from './callSession';
+import type { NowPlaying } from './mediaCover';
 
 const toLegacyStatus = (status: any) => ({
   ...status,
@@ -209,6 +210,12 @@ const pauseOtherAudibleVideos = (current: any) => {
 export const ResizeMode = { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'fill' } as const;
 export const supportsNativeVideoBackgroundPlayback = true;
 
+const withNowPlaying = (source: any, nowPlaying?: NowPlaying) => {
+  if (!source || !nowPlaying) return source;
+  if (typeof source === 'number') return { assetId: source, metadata: nowPlaying };
+  return { ...(typeof source === 'string' ? { uri: source } : source), metadata: nowPlaying };
+};
+
 export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   const {
     source,
@@ -221,15 +228,51 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     staysActiveInBackground = true,
     showNowPlayingNotification = true,
     keepScreenOn = true,
+    // The track playing. When only its source changes (sound only, or with the
+    // picture), it carries on from the same spot instead of the start.
+    trackKey,
+    // Title and picture for the notification bar (see useNowPlaying).
+    nowPlaying,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
-  const player = useVideoPlayer(source, (created: any) => {
+  const sourceKey = JSON.stringify(source ?? null);
+  // Title and picture are part of what is loaded, and changing them would load
+  // it again: they stay as they were when the track (or its source) started.
+  const loadedSource = React.useMemo(
+    () => withNowPlaying(source, nowPlaying),
+    [sourceKey, trackKey],
+  );
+  const player = useVideoPlayer(loadedSource, (created: any) => {
     created.loop = Boolean(isLooping);
     created.muted = Boolean(isMuted);
     if (shouldPlay) created.play();
   });
   const videoViewRef = React.useRef<any>(null);
+  const shouldPlayRef = React.useRef(false);
+  shouldPlayRef.current = Boolean(shouldPlay);
+  const loadedRef = React.useRef({ sourceKey, trackKey });
+  const lastPositionRef = React.useRef(0);
+  // Spot to go back to once the new source has loaded.
+  const resumeAtRef = React.useRef<number | null>(null);
+  // Spot just asked for: the player may still answer with the old one.
+  const seekingRef = React.useRef<{ to: number; until: number } | null>(null);
+
+  // A layout effect runs before expo-video replaces the source (in an effect).
+  useLayoutEffect(() => {
+    const previous = loadedRef.current;
+    loadedRef.current = { sourceKey, trackKey };
+    if (!trackKey || previous.trackKey !== trackKey) {
+      resumeAtRef.current = null;
+      seekingRef.current = null;
+      lastPositionRef.current = 0;
+      return;
+    }
+    // Already waiting: the source changed again (or failed), the spot stands.
+    if (previous.sourceKey === sourceKey || resumeAtRef.current !== null) return;
+    const position = Number(player.currentTime) || lastPositionRef.current;
+    if (position > 0) resumeAtRef.current = position;
+  }, [player, sourceKey, trackKey]);
 
   useEffect(() => {
     player.loop = Boolean(isLooping);
@@ -288,8 +331,18 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   useEffect(() => {
     if (!onPlaybackStatusUpdate) return undefined;
     const emitStatus = (timeUpdate?: { currentTime?: number }, didJustFinish = false) => {
+      if (resumeAtRef.current !== null) {
+        if (player.status === 'error') onPlaybackStatusUpdate({ isLoaded: false, hasError: true });
+        return;
+      }
       const duration = Number(player.duration) || 0;
-      const position = Number(timeUpdate?.currentTime ?? player.currentTime) || 0;
+      let position = Number(timeUpdate?.currentTime ?? player.currentTime) || 0;
+      const seeking = seekingRef.current;
+      if (seeking) {
+        if (Math.abs(position - seeking.to) > 2 && Date.now() < seeking.until) position = seeking.to;
+        else seekingRef.current = null;
+      }
+      lastPositionRef.current = position;
       onPlaybackStatusUpdate({
         isLoaded: player.status === 'readyToPlay' || duration > 0,
         isPlaying: player.playing,
@@ -304,8 +357,18 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     const statusSubscription = player.addListener('statusChange', () => emitStatus());
     const timeSubscription = player.addListener('timeUpdate', (payload: any) => emitStatus(payload));
     const endSubscription = player.addListener('playToEnd', () => emitStatus(undefined, true));
+    const loadSubscription = player.addListener('sourceLoad', () => {
+      const to = resumeAtRef.current;
+      if (to === null) return;
+      resumeAtRef.current = null;
+      seekingRef.current = { to, until: Date.now() + 3000 };
+      player.currentTime = to;
+      if (shouldPlayRef.current) player.play();
+      emitStatus();
+    });
     emitStatus();
     return () => {
+      loadSubscription.remove();
       statusSubscription.remove();
       timeSubscription.remove();
       endSubscription.remove();
@@ -315,7 +378,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   useImperativeHandle(ref, () => ({
     playAsync: async () => { player.play(); },
     pauseAsync: async () => { player.pause(); },
-    setPositionAsync: async (milliseconds: number) => { player.currentTime = milliseconds / 1000; },
+    setPositionAsync: async (milliseconds: number) => {
+      const to = milliseconds / 1000;
+      seekingRef.current = null;
+      if (resumeAtRef.current !== null) resumeAtRef.current = to;
+      else player.currentTime = to;
+    },
     getStatusAsync: async () => ({ isLoaded: player.status === 'readyToPlay', isPlaying: player.playing, positionMillis: player.currentTime * 1000, durationMillis: player.duration * 1000 }),
     enterFullscreen: async () => { await videoViewRef.current?.enterFullscreen?.(); },
     exitFullscreen: async () => { await videoViewRef.current?.exitFullscreen?.(); },

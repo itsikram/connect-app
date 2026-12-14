@@ -8,6 +8,10 @@
  * there when their turn comes. The player keeps using the original URL as the
  * track's identity (queue, pop-out, resume); only the player's source changes.
  *
+ * In audio mode videos on our own server are loaded without their picture
+ * (audioOnlyUrl), usually a fraction of the size. Those copies are kept under
+ * that URL, apart from full ones.
+ *
  * No timers here: Android stops JS timers while the app is in the background,
  * which is exactly when music is usually playing.
  */
@@ -17,10 +21,20 @@ import NetInfo from '@react-native-community/netinfo';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { isCallBusy } from './callSession';
+import { prepareCovers } from './mediaCover';
+import { saveThumbnails } from './mediaThumbnails';
+import { keyFor } from './urlKey';
 
 export type PreloadMode = 'all' | 'next' | 'none';
 
-type Plan = { current: string; upcoming: string[]; playing: boolean };
+type Plan = {
+  current: string;
+  upcoming: string[];
+  playing: boolean;
+  audioOnly?: boolean;
+  /** Thumbnails of the current track and the upcoming ones. */
+  thumbnails?: string[];
+};
 type CachedTrack = { uri: string; size: number; savedAt: number };
 type Job = {
   url: string;
@@ -33,6 +47,8 @@ const FOLDER = 'player-preload';
 export const MAX_CACHE_BYTES = 1024 ** 3;
 export const MIN_FREE_BYTES = 500 * 1024 ** 2;
 const MAX_ATTEMPTS = 2;
+// How many tracks get their thumbnail and notification cover ahead of time.
+const MAX_PICTURES = 60;
 
 const plans = new Map<string, Plan>();
 // Failed tries since the track or the connection last changed.
@@ -54,15 +70,21 @@ export function preloadModeFor(net: any): PreloadMode {
   return metered === false ? 'all' : 'next';
 }
 
+function upcomingTracks<T>(playlist: T[], index: number, looping: boolean): T[] {
+  const rest = playlist.slice(index + 1);
+  if (looping) rest.push(...playlist.slice(0, Math.max(0, index)));
+  return rest;
+}
+
 /** Tracks after `index` in playing order; a repeating list wraps around. */
 export function upcomingUrls(
   playlist: { url: string }[],
   index: number,
   looping: boolean,
 ): string[] {
-  const rest = playlist.slice(index + 1);
-  if (looping) rest.push(...playlist.slice(0, Math.max(0, index)));
-  return rest.map(item => item.url).filter(Boolean);
+  return upcomingTracks(playlist, index, looping)
+    .map(item => item.url)
+    .filter(Boolean);
 }
 
 /** Files already on the phone, live streams and YouTube pages can't be saved. */
@@ -74,18 +96,16 @@ export function canPreload(url: string): boolean {
   );
 }
 
-// 53-bit string hash (cyrb53): file names must be short and stable per URL.
-function keyFor(url: string): string {
-  let a = 0xdeadbeef;
-  let b = 0x41c6ce57;
-  for (let i = 0; i < url.length; i += 1) {
-    const code = url.charCodeAt(i);
-    a = Math.imul(a ^ code, 2654435761);
-    b = Math.imul(b ^ code, 1597334677);
-  }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+/**
+ * Just the sound of a video stored on our server, else the URL itself. Files
+ * the server can't split are redirected to the normal video.
+ */
+export function audioOnlyUrl(url: string): string {
+  const path = url.split('#')[0];
+  return /^https?:\/\/[^/?]+(\/[^?]*)?\/api\/media\/[\w-]+\/[\w-]{10,}(\/[^/?]*)?$/i.test(path) &&
+    !/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(path)
+    ? `${path}?audio=1`
+    : url;
 }
 
 const EXTENSION_BY_TYPE: Record<string, string> = {
@@ -159,10 +179,17 @@ function cachedUri(url: string): string | null {
   return null;
 }
 
+/** What can play a track, best first: copies already here, then streaming. */
+function sourcesFor(url: string, audioOnly: boolean): string[] {
+  const light = audioOnly ? audioOnlyUrl(url) : url;
+  const saved =
+    Platform.OS === 'web' || !canPreload(url) ? [] : [cachedUri(light), cachedUri(url)];
+  return [...new Set([...saved, light, url].filter((uri): uri is string => !!uri))];
+}
+
 /** The saved copy of a track when there is one, else its own URL. */
-export function getPlayableUri(url: string): string {
-  if (Platform.OS === 'web' || !canPreload(url)) return url;
-  return cachedUri(url) || url;
+export function getPlayableUri(url: string, audioOnly = false): string {
+  return sourcesFor(url, audioOnly)[0];
 }
 
 /** Forget a saved copy that would not play; it streams from now on. */
@@ -180,7 +207,10 @@ function wantedUrls(): string[] {
   const wanted = new Set<string>();
   plans.forEach(plan => {
     const upcoming = mode === 'all' ? plan.upcoming : plan.upcoming.slice(0, 1);
-    upcoming.filter(canPreload).forEach(url => wanted.add(url));
+    upcoming.filter(canPreload).forEach(url => {
+      // A full copy already here plays in audio mode too.
+      wanted.add(plan.audioOnly && !cachedUri(url) ? audioOnlyUrl(url) : url);
+    });
   });
   return [...wanted];
 }
@@ -195,6 +225,9 @@ function makeRoomFor(url: string): boolean {
     [plan.current, ...plan.upcoming].forEach((item, position) => {
       const key = keyFor(item);
       order.set(key, Math.min(position, order.get(key) ?? Infinity));
+      if (!plan.audioOnly) return;
+      const lightKey = keyFor(audioOnlyUrl(item));
+      order.set(lightKey, Math.min(position, order.get(lightKey) ?? Infinity));
     });
   });
   const position = order.get(keyFor(url)) ?? Infinity;
@@ -291,12 +324,35 @@ function pump() {
   download(next);
 }
 
+let preparedPictures = '';
+
+/**
+ * Thumbnails and notification covers, ready before their track starts: every
+ * upcoming one on Wi-Fi, else just the next. Also while nothing plays yet.
+ */
+function preparePictures() {
+  const wanted = new Set<string>();
+  plans.forEach(plan => {
+    (plan.thumbnails || [])
+      .slice(0, mode === 'all' ? MAX_PICTURES : 2)
+      .forEach(thumbnail => thumbnail && wanted.add(thumbnail));
+  });
+  const key = `${mode}\n${[...wanted].join('\n')}`;
+  if (!wanted.size || key === preparedPictures) return;
+  preparedPictures = key;
+  // Covers are for Android's notification; drawing one also saves its thumbnail.
+  (Platform.OS === 'android' ? prepareCovers : saveThumbnails)([...wanted]).catch(() => {});
+}
+
 // Runs after the current work, so the player screen handing over to the
 // pop-out (one plan removed, one added) doesn't cancel the running download.
 function queuePump() {
   if (pumpQueued) return;
   pumpQueued = true;
-  Promise.resolve().then(pump);
+  Promise.resolve().then(() => {
+    preparePictures();
+    pump();
+  });
 }
 
 function listen() {
@@ -323,7 +379,10 @@ function listen() {
 export function setPreloadPlan(owner: string, plan: Plan | null) {
   if (Platform.OS === 'web') return;
   if (plan) {
-    if (plans.get(owner)?.current !== plan.current) attempts.clear();
+    const previous = plans.get(owner);
+    if (previous?.current !== plan.current || !previous.audioOnly !== !plan.audioOnly) {
+      attempts.clear();
+    }
     plans.set(owner, plan);
     listen();
   } else if (!plans.delete(owner)) {
@@ -344,18 +403,28 @@ export function useTrackPreload({
   looping,
   enabled,
   playing,
+  audioOnly = false,
 }: {
   owner: string;
-  playlist: { url: string }[];
+  playlist: { url: string; thumbnail?: string }[];
   index: number;
   looping: boolean;
   enabled: boolean;
   playing: boolean;
+  audioOnly?: boolean;
 }) {
   const current = playlist[index]?.url || '';
   // Compared as text: the list is rebuilt on every library refresh.
   const upcoming = useMemo(
     () => upcomingUrls(playlist, index, looping).join('\n'),
+    [playlist, index, looping],
+  );
+  const thumbnails = useMemo(
+    () =>
+      [playlist[index], ...upcomingTracks(playlist, index, looping)]
+        .slice(0, MAX_PICTURES)
+        .map(item => item?.thumbnail || '')
+        .join('\n'),
     [playlist, index, looping],
   );
 
@@ -368,27 +437,43 @@ export function useTrackPreload({
       current,
       upcoming: upcoming ? upcoming.split('\n') : [],
       playing,
+      audioOnly,
+      thumbnails: thumbnails.split('\n'),
     });
-  }, [owner, current, upcoming, enabled, playing]);
+  }, [owner, current, upcoming, thumbnails, enabled, playing, audioOnly]);
 
   useEffect(() => () => setPreloadPlan(owner, null), [owner]);
 }
 
 /**
- * Source for the player. Decided once per track: switching to the saved copy
- * half-way would restart it.
+ * Source for the player. Decided once per track and mode: switching to the
+ * saved copy half-way would interrupt it.
  */
-export function usePlayableUri(url: string | undefined, trackKey: string) {
-  const [brokenUri, setBrokenUri] = useState('');
-  const saved = useMemo(() => (url ? getPlayableUri(url) : ''), [url, trackKey]);
-  const uri = saved && saved === brokenUri ? url : saved;
+export function usePlayableUri(url: string | undefined, trackKey: string, audioOnly = false) {
+  const [broken, setBroken] = useState<{ trackKey: string; uris: string[] }>({ trackKey, uris: [] });
+  // Every track starts afresh: what failed may have been the connection.
+  if (broken.trackKey !== trackKey) setBroken({ trackKey, uris: [] });
+  const sources = useMemo(
+    () => (url ? sourcesFor(url, audioOnly) : []),
+    [url, trackKey, audioOnly],
+  );
+  const failed = broken.trackKey === trackKey ? broken.uris : [];
+  const uri = sources.find(item => !failed.includes(item)) || url;
 
-  /** Call when the player fails; a broken saved copy falls back to streaming. */
+  /**
+   * Call when the player fails: a broken saved copy falls back to streaming,
+   * and a sound-only stream to the full video.
+   */
   const onPlaybackError = useCallback(() => {
-    if (!url || !saved || saved === url) return;
-    discardPreloaded(url);
-    setBrokenUri(saved);
-  }, [url, saved]);
+    if (!url || !uri || uri === url) return;
+    [url, audioOnlyUrl(url)].forEach(key => {
+      if (tracks().get(keyFor(key))?.uri === uri) discardPreloaded(key);
+    });
+    setBroken(previous => ({
+      trackKey,
+      uris: previous.trackKey === trackKey ? [...previous.uris, uri] : [uri],
+    }));
+  }, [url, uri, trackKey]);
 
   return { uri: uri || undefined, onPlaybackError };
 }

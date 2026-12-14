@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
-  Image,
   Pressable,
   StyleSheet,
   PanResponder,
@@ -36,6 +35,8 @@ import {
 import { usePlayableUri, useTrackPreload } from '../../lib/playerPreload';
 import { setPlayerMode, usePlayerMode } from '../../lib/playerMode';
 import { PlayerArtwork } from '../PlayerModeViews';
+import { Thumbnail } from '../Thumbnail';
+import { useNowPlaying } from '../../lib/mediaCover';
 
 const EDGE_PAD = 8;
 const CLOSE_LONG_PRESS_MS = 500;
@@ -171,8 +172,13 @@ const WatchPipPlayer = () => {
     looping,
     enabled: isLibrary,
     playing: pip?.playing !== false && mediaReady,
+    audioOnly: audioMode,
   });
-  const { uri: playableUri, onPlaybackError } = usePlayableUri(pip?.videoUrl, pipTrackKey);
+  const { uri: playableUri, onPlaybackError } = usePlayableUri(
+    pip?.videoUrl,
+    pipTrackKey,
+    audioMode,
+  );
 
   useEffect(() => {
     configurePipAudioMode().catch(() => {});
@@ -583,6 +589,12 @@ const WatchPipPlayer = () => {
     [minimized, winW, winH],
   );
 
+  // Audio/video switched: the same track loads from its other source.
+  useEffect(() => {
+    setMediaReady(false);
+  }, [playableUri]);
+
+  const nowPlaying = useNowPlaying(pip?.title, pip?.thumbnail, !!pip);
   const pipSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -711,7 +723,7 @@ const WatchPipPlayer = () => {
           <View style={[styles.mini, miniVertical && styles.miniVertical]}>
             <View style={[styles.miniThumb, { backgroundColor: t.btnBg }]} {...panResponder.panHandlers}>
               {pip.thumbnail ? (
-                <Image source={{ uri: pip.thumbnail }} style={styles.thumbImg} />
+                <Thumbnail uri={pip.thumbnail} style={styles.thumbImg} />
               ) : (
                 <Icon name="movie" size={18} color={t.muted} />
               )}
@@ -778,13 +790,15 @@ const WatchPipPlayer = () => {
             posterSource={pip.thumbnail ? { uri: pip.thumbnail } : undefined}
             onPlaybackStatusUpdate={onPlaybackStatusUpdate}
             keepScreenOn={!audioMode}
+            trackKey={pipTrackKey}
+            nowPlaying={nowPlaying}
           />
           {audioMode && !minimized ? (
             <PlayerArtwork thumbnail={pip.thumbnail} loading={!mediaReady} />
           ) : !minimized && !mediaReady ? (
             <View style={styles.cover} pointerEvents="none">
               {pip.thumbnail ? (
-                <Image source={{ uri: pip.thumbnail }} style={styles.thumbImg} />
+                <Thumbnail uri={pip.thumbnail} style={styles.thumbImg} />
               ) : (
                 <Icon name="hourglass-empty" size={22} color={t.mediaIcon} />
               )}

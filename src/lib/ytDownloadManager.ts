@@ -180,6 +180,7 @@ async function runJob(job: BackgroundDownloadJob) {
 
     await downloadVideoAndSave(fileUrl, finalTitle, {
       extension: job.audioOnly ? 'mp3' : 'mp4',
+      thumbnail: `https://i.ytimg.com/vi/${job.videoId}/hqdefault.jpg`,
       silent: true,
       isCancelled,
       onProgress: (pct) => {
@@ -274,6 +275,8 @@ export type StartFacebookDownloadOptions = {
   caption: string;
   /** Short label for the banner, notifications and file name. */
   title: string;
+  /** The video's picture, saved with it on the phone. */
+  thumbnail?: string;
   saveToDevice: boolean;
   postAsWatch: boolean;
 };
@@ -282,6 +285,7 @@ type FacebookJobExtras = {
   pageUrl: string;
   videoUrl: string;
   caption: string;
+  thumbnail?: string;
   saveToDevice: boolean;
 };
 
@@ -291,6 +295,7 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
   const saveOnPhone = (url: string) =>
     downloadVideoAndSave(url, fileName, {
       extension: 'mp4',
+      thumbnail: extras.thumbnail,
       silent: true,
       isCancelled,
       onProgress: (pct) => {
@@ -427,6 +432,7 @@ export function startBackgroundFacebookDownload(options: StartFacebookDownloadOp
     pageUrl: options.pageUrl,
     videoUrl: options.videoUrl || '',
     caption: options.caption,
+    thumbnail: options.thumbnail,
     saveToDevice: options.saveToDevice,
   });
   return job;

@@ -22,6 +22,7 @@ import KeyboardSafeView from '../components/KeyboardSafeView';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
+import { useNowPlaying } from '../lib/mediaCover';
 import { useDispatch, useSelector } from 'react-redux';
 import moment from 'moment';
 import api, { profileAPI } from '../lib/api';
@@ -123,6 +124,11 @@ const SingleWatch = () => {
 
   const videoBox = fitWatchContainSize(naturalSize.width, naturalSize.height, SCREEN_WIDTH - 2, PLAYER_MAX_H);
   const sourceUri = watch?.videoUrl || watch?.photos || '';
+  const nowPlaying = useNowPlaying(
+    watch?.caption || displayName(watch?.author),
+    watch?.thumbnail,
+    !!sourceUri,
+  );
   const authorId = watch?.author?._id || (watch?.author as unknown as string);
   const isOwn = authorId && myProfile?._id && String(authorId) === String(myProfile._id);
 
@@ -486,6 +492,7 @@ const SingleWatch = () => {
                 <>
                   <ExpoVideo
                     source={{ uri: sourceUri }}
+                    nowPlaying={nowPlaying}
                     style={{
                       width: videoBox.width,
                       height: videoBox.height,
