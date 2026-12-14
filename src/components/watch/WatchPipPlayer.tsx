@@ -33,6 +33,9 @@ import {
   unloadPipBackgroundSound,
   isAppBackgrounded,
 } from '../../lib/pipBackgroundPlayback';
+import { usePlayableUri, useTrackPreload } from '../../lib/playerPreload';
+import { setPlayerMode, usePlayerMode } from '../../lib/playerMode';
+import { PlayerArtwork } from '../PlayerModeViews';
 
 const EDGE_PAD = 8;
 const CLOSE_LONG_PRESS_MS = 500;
@@ -152,11 +155,24 @@ const WatchPipPlayer = () => {
 
   const playlist = Array.isArray(pip?.playlist) ? pip.playlist : [];
   const isLibrary = pip?.source === 'library';
+  // Watches are always video; only the Media Player has an audio mode.
+  const audioMode = usePlayerMode() === 'audio' && isLibrary;
   const looping = !!pip?.looping;
   const pipTrackKey = pip
     ? `${pip.source}:${pip.watchId || pip.libraryVideoId}:${pip.videoUrl}`
     : '';
   pipRef.current = pip;
+
+  // Same as the Media Player screen, which hands its list over to the pop-out.
+  useTrackPreload({
+    owner: 'pop-out',
+    playlist,
+    index: Math.max(0, getPipPlaylistIndex(playlist, pip)),
+    looping,
+    enabled: isLibrary,
+    playing: pip?.playing !== false && mediaReady,
+  });
+  const { uri: playableUri, onPlaybackError } = usePlayableUri(pip?.videoUrl, pipTrackKey);
 
   useEffect(() => {
     configurePipAudioMode().catch(() => {});
@@ -568,11 +584,12 @@ const WatchPipPlayer = () => {
   );
 
   const pipSource = useMemo(
-    () => (pip?.videoUrl ? { uri: pip.videoUrl } : undefined),
-    [pip?.videoUrl],
+    () => (playableUri ? { uri: playableUri } : undefined),
+    [playableUri],
   );
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
+    if (status.hasError) onPlaybackError();
     if (!status.isLoaded) return;
     const currentPip = pipRef.current;
     setMediaReady(true);
@@ -625,7 +642,7 @@ const WatchPipPlayer = () => {
         ).catch(() => {});
       }
     }
-  }, [pipTrackKey, updatePip]);
+  }, [pipTrackKey, updatePip, onPlaybackError]);
 
   const handleSeekTo = useCallback(async (value: number) => {
     if (!pip || !Number.isFinite(value)) return;
@@ -760,8 +777,11 @@ const WatchPipPlayer = () => {
             progressUpdateIntervalMillis={500}
             posterSource={pip.thumbnail ? { uri: pip.thumbnail } : undefined}
             onPlaybackStatusUpdate={onPlaybackStatusUpdate}
+            keepScreenOn={!audioMode}
           />
-          {!minimized && !mediaReady ? (
+          {audioMode && !minimized ? (
+            <PlayerArtwork thumbnail={pip.thumbnail} loading={!mediaReady} />
+          ) : !minimized && !mediaReady ? (
             <View style={styles.cover} pointerEvents="none">
               {pip.thumbnail ? (
                 <Image source={{ uri: pip.thumbnail }} style={styles.thumbImg} />
@@ -808,6 +828,15 @@ const WatchPipPlayer = () => {
             >
               <Icon name="repeat" size={16} color={looping ? t.ctaText : iconOn} />
             </Pressable>
+            {isLibrary ? (
+              <Pressable
+                style={[styles.btn, chromeBtn]}
+                onPress={() => setPlayerMode(audioMode ? 'video' : 'audio')}
+                accessibilityLabel={audioMode ? 'Switch to video' : 'Switch to audio'}
+              >
+                <Icon name={audioMode ? 'videocam' : 'music-note'} size={16} color={iconOn} />
+              </Pressable>
+            ) : null}
             {canSkip ? (
               <Text style={[styles.index, { color: t.muted }]}>
                 {playlistIndex >= 0 ? playlistIndex + 1 : 1}/{playlist.length}

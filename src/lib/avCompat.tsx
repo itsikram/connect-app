@@ -220,6 +220,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     progressUpdateIntervalMillis = 500,
     staysActiveInBackground = true,
     showNowPlayingNotification = true,
+    keepScreenOn = true,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
@@ -277,6 +278,10 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   }, [player, staysActiveInBackground, showNowPlayingNotification]);
 
   useEffect(() => {
+    player.keepScreenOnWhilePlaying = keepScreenOn;
+  }, [player, keepScreenOn]);
+
+  useEffect(() => {
     player.timeUpdateEventInterval = Math.max(0.1, progressUpdateIntervalMillis / 1000);
   }, [player, progressUpdateIntervalMillis]);
 
@@ -293,6 +298,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
         isLooping: player.loop,
         isMuted: player.muted,
         didJustFinish: didJustFinish || (duration > 0 && position >= duration - 0.1 && !player.playing),
+        hasError: player.status === 'error',
       });
     };
     const statusSubscription = player.addListener('statusChange', () => emitStatus());

@@ -48,6 +48,9 @@ import {
   unloadPipBackgroundSound,
   isAppBackgrounded,
 } from '../lib/pipBackgroundPlayback';
+import { usePlayableUri, useTrackPreload } from '../lib/playerPreload';
+import { usePlayerMode } from '../lib/playerMode';
+import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { useAudioEqualizer } from '../hooks/useAudioEqualizer';
 import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
@@ -182,6 +185,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [videoPosition, setVideoPosition] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [showEqualizerModal, setShowEqualizerModal] = useState(false);
+  const playerMode = usePlayerMode();
+  const audioMode = playerMode === 'audio';
 
   // Search runs against two sources in parallel: Watches stored on our server
   // (all of them, not just the recent page cached in the library) and YouTube.
@@ -422,6 +427,18 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const isThisPip =
     watchPip?.pip?.source === 'library' && !!watchPip.pip.videoUrl;
+
+  // Upcoming tracks load while one plays: all of them on Wi-Fi, only the next
+  // on mobile data. Waits for the current one, which needs the bandwidth first.
+  useTrackPreload({
+    owner: 'media-player',
+    playlist: playbackList,
+    index: playbackIndex,
+    looping: isLooping,
+    enabled: !isThisPip,
+    playing: isPlaying && mediaReady,
+  });
+  const { uri: playableUri, onPlaybackError } = usePlayableUri(currentVideo?.url, currentTrackKey);
 
   useEffect(() => {
     setPlaylistOrder((prev) => {
@@ -1471,11 +1488,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
   );
 
   const videoSource = useMemo(
-    () => (currentVideo?.url ? { uri: currentVideo.url } : undefined),
-    [currentVideo?.url],
+    () => (playableUri ? { uri: playableUri } : undefined),
+    [playableUri],
   );
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
+    if (status.hasError) onPlaybackError();
     if (!status.isLoaded) return;
     setMediaReady(true);
     const nextPos = (status.positionMillis || 0) / 1000;
@@ -1491,7 +1509,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
       endedKeyRef.current = currentTrackKey;
       handleVideoEndRef.current();
     }
-  }, [currentTrackKey, persistPlaybackState]);
+  }, [currentTrackKey, persistPlaybackState, onPlaybackError]);
 
   const renderReorder = (
     index: number,
@@ -1647,8 +1665,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           currentVideo.thumbnail ? { uri: currentVideo.thumbnail } : undefined
                         }
                         onPlaybackStatusUpdate={onPlaybackStatusUpdate}
+                        keepScreenOn={!audioMode}
                       /> : null}
-                      {!isFullscreen && !mediaReady ? (
+                      {audioMode ? (
+                        <PlayerArtwork thumbnail={currentVideo.thumbnail} loading={!mediaReady} />
+                      ) : !isFullscreen && !mediaReady ? (
                         <View style={styles.cover} pointerEvents="none">
                           {currentVideo.thumbnail ? (
                             <Image source={{ uri: currentVideo.thumbnail }} style={styles.coverImg} />
@@ -1662,6 +1683,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         <View style={styles.stageBadge}>
                           <Text style={styles.stageBadgeText}>{getTypeLabel(currentVideo.type)}</Text>
                         </View>
+                        <PlayerModeSwitch mode={playerMode} />
                         {watchPip && !isThisPip ? (
                           <Pressable style={styles.stageBadge} onPress={minimizeToPip} hitSlop={6}>
                             <Icon name="picture-in-picture-alt" size={13} color="#fff" />
@@ -1746,8 +1768,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       <Icon name="skip-next" size={32} color={t.text} />
                     </Pressable>
                     <Pressable
-                      style={styles.transportSide}
+                      style={[styles.transportSide, audioMode && styles.disabled]}
                       onPress={toggleFullscreen}
+                      disabled={audioMode}
                       accessibilityLabel="Fullscreen"
                     >
                       <Icon name={isFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={24} color={t.muted} />
@@ -2720,6 +2743,7 @@ const styles = StyleSheet.create({
     right: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   stageBadge: {
     flexDirection: 'row',
