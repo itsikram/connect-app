@@ -146,7 +146,7 @@ it('saves a switch at once, sending only that setting', async () => {
   await flip('Share my location', false);
   expect(mockPost).toHaveBeenLastCalledWith('/setting/update', { isShareLocation: false });
   expect(find('Share my location').props.value).toBe(false);
-  expect(shows('Saved')).toBe(true);
+  expect(tree.root.findAll((n) => n.props?.accessibilityLabel === 'Saved').length).toBeGreaterThan(0);
 });
 
 it('leaves face mode on when another setting changes', async () => {

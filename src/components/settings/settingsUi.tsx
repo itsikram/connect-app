@@ -139,14 +139,21 @@ export const SettingsRow = ({
                 </Text>
               </TouchableOpacity>
             ) : null}
-            {saveNote ? (
-              <Text
-                style={[styles.saveNote, { color: colors.text.secondary }]}
+            {status === undefined ? null : (
+              // Always keeps its space, so the rows never move under the finger.
+              <View
+                style={styles.saveNote}
+                accessible={Boolean(saveNote)}
+                accessibilityLabel={saveNote}
                 accessibilityLiveRegion="polite"
               >
-                {saveNote}
-              </Text>
-            ) : null}
+                {status === 'saving' ? (
+                  <ActivityIndicator size={14} color={colors.primary} />
+                ) : status === 'saved' ? (
+                  <Icon name="check" size={18} color={colors.primary} />
+                ) : null}
+              </View>
+            )}
           </View>
           {note ? (
             <Text style={[styles.rowNote, { color: noteColor || colors.text.secondary }]}>
@@ -669,8 +676,11 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   saveNote: {
-    fontSize: 12,
-    marginLeft: 10,
+    width: 18,
+    height: 18,
+    marginLeft: 'auto',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   choices: {
     flexDirection: 'row',
