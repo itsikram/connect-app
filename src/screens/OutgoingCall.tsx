@@ -230,15 +230,15 @@ const OutgoingCall: React.FC = () => {
       {/* Background with gradient effect */}
       <View style={[
         styles.gradientBackground,
-        { backgroundColor: isDarkMode ? '#0F0F0F' : '#667eea' }
+        { backgroundColor: isDarkMode ? '#0C1012' : '#0790b0' }
       ]}>
         <View style={[
           styles.gradientOverlay,
-          { backgroundColor: isDarkMode ? 'rgba(26, 26, 26, 0.8)' : 'rgba(118, 75, 162, 0.8)' }
+          { backgroundColor: isDarkMode ? 'rgba(21, 28, 31, 0.8)' : 'rgba(7, 95, 120, 0.8)' }
         ]} />
         <View style={[
           styles.gradientOverlay2,
-          { backgroundColor: isDarkMode ? 'rgba(45, 45, 45, 0.6)' : 'rgba(240, 147, 251, 0.6)' }
+          { backgroundColor: isDarkMode ? 'rgba(36, 49, 54, 0.6)' : 'rgba(240, 147, 251, 0.6)' }
         ]} />
         
         {/* Beep sound player */}

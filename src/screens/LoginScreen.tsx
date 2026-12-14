@@ -13,7 +13,7 @@ import {
   Platform,
   type TextInputInstance,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../contexts/ThemeContext';
@@ -47,6 +47,7 @@ const LoginScreen = () => {
     Platform.OS === 'android'
       ? { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }
       : null;
+  const isFocused = useIsFocused();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [email, setEmail] = useState('');
@@ -184,8 +185,8 @@ const LoginScreen = () => {
     }
   };
 
-  const fieldBg = isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.72)';
-  const altBg = isDarkMode ? 'rgba(30,31,32,0.75)' : 'rgba(255,255,255,0.72)';
+  const fieldBg = isDarkMode ? 'rgba(8,11,13,0.72)' : 'rgba(255,255,255,0.72)';
+  const altBg = isDarkMode ? 'rgba(25,34,37,0.75)' : 'rgba(255,255,255,0.72)';
   const fieldBorder = (field: 'email' | 'password') => {
     if (error.toLowerCase().includes(field)) return themeColors.status.error;
     if (focusedField === field) return themeColors.primary;
@@ -205,7 +206,7 @@ const LoginScreen = () => {
         }
         style={[
           styles.background,
-          { backgroundColor: isDarkMode ? '#0A0A0B' : '#F7FAFF' },
+          { backgroundColor: isDarkMode ? '#080B0D' : '#FAFBFC' },
         ]}
         fadeDuration={0}
         resizeMode="cover"
@@ -218,7 +219,7 @@ const LoginScreen = () => {
           contentContainerStyle={[styles.container, androidBarsPadding]}
         >
           <View style={styles.content}>
-            <Logo size="xlarge" />
+            <Logo size="xlarge" active={isFocused} />
             <Text style={[styles.brandTitle, { color: themeColors.primary }]}>Connect</Text>
             <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>
               Connect with people, share moments{'\n'}and be part of our community.
@@ -472,7 +473,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   brandTitle: {
-    color: '#08B9EA',
+    color: '#12C8EA',
     fontSize: 42,
     fontWeight: '800',
     letterSpacing: -1.5,
@@ -491,7 +492,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 56,
     borderWidth: 1.5,
-    borderColor: '#BCE4FF',
+    borderColor: '#9BE6F6',
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.42)',
     flexDirection: 'row',
@@ -596,7 +597,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   linkAction: {
-    color: '#08B9EA',
+    color: '#12C8EA',
     fontSize: 17,
     fontWeight: '700',
   },

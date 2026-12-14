@@ -340,13 +340,13 @@ const AboutScreen = () => {
             <View style={styles.switches}>
               <SettingsSwitchRow
                 label="Update automatically"
-                help="Download and install new versions by itself. When off, Connect asks before updating."
+                tip="Download and install new versions by itself. When off, Connect asks before updating."
                 value={update.prefs.autoUpdate}
                 onValueChange={value => setUpdatePrefs({ autoUpdate: value })}
               />
               <SettingsSwitchRow
                 label="Download on Wi-Fi only"
-                help="Wait for Wi-Fi before downloading an update automatically, to save mobile data."
+                tip="Wait for Wi-Fi before downloading an update automatically, to save mobile data."
                 value={update.prefs.wifiOnly}
                 onValueChange={value => setUpdatePrefs({ wifiOnly: value })}
                 disabled={!update.prefs.autoUpdate}

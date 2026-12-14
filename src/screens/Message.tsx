@@ -564,7 +564,10 @@ const Message = React.memo(() => {
       {
         text: 'Message settings',
         onPress: () =>
-          (navigation as any).navigate('Menu', { screen: 'Settings' }),
+          (navigation as any).navigate('Menu', {
+            screen: 'Settings',
+            params: { tab: 'message' },
+          }),
       },
       { text: 'Cancel', style: 'cancel' },
     ].filter(Boolean);

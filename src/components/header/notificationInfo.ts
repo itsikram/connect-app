@@ -1,7 +1,7 @@
 /** Icon, colour and label per notification type (same set as the website). */
 type NotificationInfo = { icon: string; color: string; label: string };
 
-const BLUE = '#2078F4';
+const BLUE = '#0790B0';
 const GREEN = '#2EA44F';
 const RED = '#F33E58';
 const YELLOW = '#E0A100';

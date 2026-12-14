@@ -79,7 +79,7 @@ export const fallbackApps: AppItem[] = [
     id: 'settings',
     name: 'Settings',
     icon: 'settings',
-    color: '#757575',
+    color: '#677b83',
     onPress: () => console.log('Settings - Launch manually'),
   },
   {

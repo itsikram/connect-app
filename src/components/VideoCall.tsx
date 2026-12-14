@@ -1456,7 +1456,7 @@ const styles = StyleSheet.create({
     elevation: 10001,
   },
   diagButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
-  diagButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: '#168f88' },
+  diagButton: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: '#057a97' },
   diagButtonText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   diagScroll: { flexGrow: 0 },
   diagText: { color: '#b6ffb0', fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },

@@ -14,7 +14,7 @@ type VerifiedNameProps = {
 const VerifiedName = ({
   name,
   verified = false,
-  verifiedColor = '#1D9BF0',
+  verifiedColor = '#06ACCE',
   textStyle,
   style,
   numberOfLines,

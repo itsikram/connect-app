@@ -8,7 +8,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
   type AccessibilityState,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -114,7 +113,6 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const { colors: themeColors, isDarkMode } = useTheme();
   const blurTarget = useGlassBlurTarget(blurTab);
   const glassMode = useGlassMode(Boolean(blurTarget));
-  const isNarrow = useWindowDimensions().width < 350;
   const navigation = useNavigation();
   const { translateY, show: showHeader } = useHeaderVisibility();
   const myProfile = useSelector((state: RootState) => state.profile);
@@ -577,24 +575,13 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             <Pressable
               style={({ pressed }) => [
                 styles.leading,
-                styles.brand,
                 pressed && styles.pressed,
               ]}
               onPress={handleLogoPress}
               accessibilityRole="button"
               accessibilityLabel="Connect, go to the top of Home"
             >
-              <AnimatedLogo size={38} active={focused} />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.wordmark,
-                  isNarrow && styles.wordmarkNarrow,
-                  { color: themeColors.primary },
-                ]}
-              >
-                Connect
-              </Text>
+              <AnimatedLogo size={44} active={focused} />
             </Pressable>
           )}
           <HeaderButton label="Search" onPress={() => setSearchOpen(true)}>
@@ -714,15 +701,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  brand: { gap: 7 },
   pressed: { opacity: 0.7 },
-  wordmark: {
-    flexShrink: 1,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-  },
-  wordmarkNarrow: { fontSize: 17 },
   title: {
     flexShrink: 1,
     marginLeft: 2,

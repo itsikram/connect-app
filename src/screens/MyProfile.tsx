@@ -1448,7 +1448,7 @@ const MyProfile = () => {
                 ]}
                 onPress={() => {
                   (navigation as any).navigate('Settings', {
-                    screen: 'ProfileSettings',
+                    tab: 'profile',
                   });
                 }}
               >
@@ -1627,7 +1627,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   avatarWithStory: {
-    borderColor: '#5D93EB',
+    borderColor: '#06ACCE',
   },
   avatar: {
     width: '100%',

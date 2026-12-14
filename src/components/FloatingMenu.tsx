@@ -141,7 +141,7 @@ const FloatingMenu: React.FC<FloatingMenuProps> = ({
               <TouchableOpacity
                 style={[
                   styles.menuItemButton,
-                  { backgroundColor: option.color || '#2196F3' },
+                  { backgroundColor: option.color || '#06ACCE' },
                 ]}
                 onPress={() => {
                   option.onPress();

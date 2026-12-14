@@ -1,14 +1,13 @@
-# Settings Components
+# Settings
 
-These screens match the web Settings page (`web/src/pages/Settings.js` and `web/src/components/setting/`).
+Matches the website (`web/src/pages/Settings.js` and `web/src/components/setting/`):
+same sections, same words, same help texts. Change both together.
 
-## Sections
+- `sections.ts`: the list of sections. `navigate('Settings', { tab: 'privacy' })`
+  opens one directly; without `tab` the list shows.
+- `settingsUi.tsx`: the shared rows. Each has a `tip`, opened by the "?".
+- `useSettingSaver()`: saves a switch or choice at once and puts the old value
+  back if the server refuses it. Only pages with text to type have a Save
+  button (`SettingsSaveBarContext`).
 
-- **Profile** — name, username, nickname, display name, Bengali name, addresses, schools, workplaces
-- **Privacy** — post / friend request / timeline visibility and location sharing
-- **Notifications** — push and email alerts, unregister other devices
-- **Account** — Bengali name, email, password, delete account
-- **Preferences** — theme mode (Default, Dark, Light)
-- **Messaging** — typing indicator, face mode, chat background upload
-- **Sounds** — calling ringtone
-- **Cache** — clear app cache
+Only add a setting that something really reads.

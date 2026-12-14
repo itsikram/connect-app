@@ -30,8 +30,8 @@ import {
 } from '../utils/reactTypes';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
-const ACCENT = '#00D4FF';
-const STORY_FALLBACK_GRADIENT = ['#242526', '#1a1c1e'];
+const ACCENT = '#12C8EA';
+const STORY_FALLBACK_GRADIENT = ['#1e282c', '#161e22'];
 
 const parseStoryGradient = (bg?: string, fallback: string[] = STORY_FALLBACK_GRADIENT) => {
   if (!bg) return fallback;
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   headerActionActive: {
-    backgroundColor: 'rgba(0,212,255,0.16)',
+    backgroundColor: 'rgba(18,200,234,0.16)',
   },
   headerActionCount: {
     color: 'white',
@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: 'rgba(36,37,38,0.92)',
+    backgroundColor: 'rgba(30,40,44,0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
@@ -661,7 +661,7 @@ const styles = StyleSheet.create({
   reactButtonSelected: {
     borderColor: ACCENT,
     transform: [{ scale: 1.08 }],
-    backgroundColor: 'rgba(0,212,255,0.16)',
+    backgroundColor: 'rgba(18,200,234,0.16)',
   },
   reactEmoji: {
     fontSize: 24,
@@ -670,14 +670,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#242526',
+    backgroundColor: '#1e282c',
     borderRadius: 22,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   peekPlaceholder: {
     flex: 1,
-    color: '#B0B3B8',
+    color: '#A8B9C0',
     fontSize: 14,
   },
 });

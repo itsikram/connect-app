@@ -11,9 +11,9 @@ interface SkeletonBlockProps {
 
 export const useSkeletonColors = () => {
     const { colors: themeColors, isDarkMode } = useTheme();
-    const base = themeColors?.surface?.secondary || themeColors?.gray?.[200] || (isDarkMode ? '#242526' : '#F1F3F4');
+    const base = themeColors?.surface?.secondary || themeColors?.gray?.[200] || (isDarkMode ? '#1e282c' : '#EFF4F6');
     const highlight = isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.72)';
-    const edge = isDarkMode ? 'rgba(0, 212, 255, 0.08)' : 'rgba(0, 120, 160, 0.06)';
+    const edge = isDarkMode ? 'rgba(18, 200, 234, 0.08)' : 'rgba(5, 122, 151, 0.06)';
     return { baseColor: base, highlightColor: highlight, edgeColor: edge };
 };
 

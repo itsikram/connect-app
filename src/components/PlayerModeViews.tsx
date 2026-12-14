@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    backgroundColor: '#14161c',
+    backgroundColor: '#131a1d',
   },
   backdrop: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.45 },
   sleeve: {

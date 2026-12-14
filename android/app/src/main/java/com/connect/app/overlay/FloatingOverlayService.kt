@@ -53,7 +53,7 @@ class FloatingOverlayService : Service() {
       
       // Create minimal notification immediately
       val minimalNotif = NotificationCompat.Builder(this, channelId)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("Connect")
         .setContentText("Running")
         .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -111,7 +111,7 @@ class FloatingOverlayService : Service() {
         }
         
         val minimalNotif = NotificationCompat.Builder(this, channelId)
-          .setSmallIcon(R.mipmap.ic_launcher)
+          .setSmallIcon(R.drawable.ic_notification)
           .setContentTitle("Connect")
           .setContentText("Running")
           .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -156,7 +156,7 @@ class FloatingOverlayService : Service() {
       )
 
       val notification = NotificationCompat.Builder(this, channelId)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("Connect is running")
         .setContentText("Service active")
         .setContentIntent(pending)

@@ -29,7 +29,9 @@ describe('agent settings', () => {
     expect(resolveAgentSetting('silent mode', undefined, false).value).toBe(true);
     expect(resolveAgentSetting('volume', '150').value).toBe(100);
     expect(resolveAgentSetting('volume', 'louder', 50).value).toBe(70);
-    expect(resolveAgentSetting('postVisibility', 'only me').value).toBe('private');
+    // The values the Settings screen and the server use.
+    expect(resolveAgentSetting('postVisibility', 'private')).toMatchObject({ value: 'om', display: 'only me' });
+    expect(resolveAgentSetting('postVisibility', 'friends').value).toBe('fof');
     expect(resolveAgentSetting('show typing', true).updates).toEqual({
       showIsTyping: true,
       showTyping: true,

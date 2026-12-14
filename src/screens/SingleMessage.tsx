@@ -306,7 +306,7 @@ const MessageText = ({
         onPress={() =>
           DeviceEventEmitter.emit('open-hashtag-search', `#${hashtag}`)
         }
-        style={[style, { color: '#38BDF8', textDecorationLine: 'underline' }]}
+        style={[style, { color: '#12C8EA', textDecorationLine: 'underline' }]}
       >
         #{hashtag}
       </Text>,
@@ -6560,11 +6560,11 @@ const SingleMessage = () => {
                     backgroundColor:
                       Platform.OS === 'ios'
                         ? isDarkMode
-                          ? 'rgba(36, 37, 38, 0.98)'
+                          ? 'rgba(30, 40, 44, 0.98)'
                           : 'rgba(255, 255, 255, 0.98)'
                         : themeColors.surface.header ||
                           themeColors.background.primary ||
-                          (isDarkMode ? '#242526' : '#FFFFFF'),
+                          (isDarkMode ? '#1e282c' : '#FFFFFF'),
                     borderRadius: 16,
                     paddingVertical: 8,
                     minWidth: 200,
@@ -6583,7 +6583,7 @@ const SingleMessage = () => {
                     // Add subtle background overlay effect
                     ...(Platform.OS === 'android' && {
                       backgroundColor: isDarkMode
-                        ? 'rgba(36, 37, 38, 0.98)'
+                        ? 'rgba(30, 40, 44, 0.98)'
                         : 'rgba(255, 255, 255, 0.98)',
                     }),
                   }}
@@ -8801,7 +8801,7 @@ const SingleMessage = () => {
                               width: 48,
                               height: 48,
                               borderRadius: 12,
-                              backgroundColor: '#2196F320',
+                              backgroundColor: '#057a9720',
                               alignItems: 'center',
                               justifyContent: 'center',
                               marginRight: 16,
@@ -8810,7 +8810,7 @@ const SingleMessage = () => {
                             <Icon
                               name="location-on"
                               size={24}
-                              color="#2196F3"
+                              color="#06ACCE"
                             />
                           </View>
                           <View style={{ flex: 1 }}>
@@ -8867,7 +8867,7 @@ const SingleMessage = () => {
                                   marginTop: 8,
                                   paddingVertical: 6,
                                   paddingHorizontal: 12,
-                                  backgroundColor: '#2196F3',
+                                  backgroundColor: '#057a97',
                                   borderRadius: 6,
                                   alignSelf: 'flex-start',
                                 }}
@@ -9200,7 +9200,7 @@ const SingleMessage = () => {
                           style={{
                             fontSize: 14,
                             fontWeight: '600',
-                            color: '#FFFFFF',
+                            color: themeColors.onPrimary,
                           }}
                         >
                           View Full Profile
@@ -9596,17 +9596,17 @@ const SingleMessage = () => {
                     paddingHorizontal: 12,
                     paddingVertical: 8,
                     borderRadius: 12,
-                    backgroundColor: 'rgba(0,212,255,0.1)',
+                    backgroundColor: 'rgba(18,200,234,0.1)',
                     borderWidth: 1,
-                    borderColor: 'rgba(0,212,255,0.22)',
+                    borderColor: 'rgba(18,200,234,0.22)',
                   }}
                 >
-                  <Icon name="lock" size={15} color="#67e8f9" />
+                  <Icon name="lock" size={15} color="#9be6f6" />
                   <Text
                     style={{
                       flex: 1,
                       marginLeft: 8,
-                      color: '#cffafe',
+                      color: '#e9f9fd',
                       fontSize: 12.5,
                       lineHeight: 17,
                     }}
@@ -9621,7 +9621,7 @@ const SingleMessage = () => {
                     style={{ paddingLeft: 8, paddingVertical: 2 }}
                   >
                     <Text
-                      style={{ color: '#67e8f9', fontWeight: '700', fontSize: 12 }}
+                      style={{ color: '#9be6f6', fontWeight: '700', fontSize: 12 }}
                     >
                       Turn off
                     </Text>
@@ -9689,14 +9689,14 @@ const SingleMessage = () => {
                       marginRight: 2,
                       marginBottom: composerMultiline ? 5 : 0,
                       backgroundColor: secureMode
-                        ? 'rgba(0,212,255,0.18)'
+                        ? 'rgba(18,200,234,0.18)'
                         : 'transparent',
                     }}
                   >
                     <Icon
                       name={secureMode ? 'lock' : 'lock-open'}
                       size={18}
-                      color={secureMode ? '#67e8f9' : chatTheme.colors.meta}
+                      color={secureMode ? '#9be6f6' : chatTheme.colors.meta}
                     />
                   </TouchableOpacity>
                   <TextInput
@@ -9834,7 +9834,7 @@ const SingleMessage = () => {
                             bottom: 46,
                             right: -8,
                             width: 240,
-                            backgroundColor: '#1c1d1f',
+                            backgroundColor: '#182023',
                             borderRadius: 14,
                             borderWidth: 1,
                             borderColor: 'rgba(255,255,255,0.12)',

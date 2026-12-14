@@ -1,24 +1,14 @@
-import React, { useState, useEffect, useContext } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-} from 'react-native';
-import { useSelector, useDispatch } from 'react-redux';
-import { RootState } from '../../store';
-import { setProfile } from '../../reducers/profileReducer';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useDispatch, useSelector } from 'react-redux';
 import { AuthContext } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import api, { userAPI } from '../../lib/api';
-import {
-  SettingsSectionHeader,
-  SettingsField,
-  SettingsInput,
-  SettingsPrimaryButton,
-  SettingsSecondaryButton,
-} from './settingsUi';
-import { glassFill, glassHairline } from '../../theme/glass';
+import { setProfile } from '../../reducers/profileReducer';
+import type { RootState } from '../../store';
+import { SettingsCard, SettingsSaveBarContext, SettingsTextRow } from './settingsUi';
 
 const resolveProfileId = (user: any, currentProfile?: any) => {
   if (typeof currentProfile?._id === 'string' && currentProfile._id) return currentProfile._id;
@@ -28,280 +18,274 @@ const resolveProfileId = (user: any, currentProfile?: any) => {
   return null;
 };
 
-interface ProfileData {
+type School = { name: string; degree: string };
+type WorkPlace = { name: string; designation: string };
+
+interface ProfileForm {
   firstName: string;
   surname: string;
-  nickname: string;
   username: string;
+  nickname: string;
   displayName: string;
   banglaName: string;
   presentAddress: string;
   permanentAddress: string;
-  workPlaces: Array<{ name: string; designation: string }>;
-  schools: Array<{ name: string; degree: string }>;
+  schools: School[];
+  workPlaces: WorkPlace[];
 }
 
-const emptyWorkplace = () => ({ name: '', designation: '' });
-const emptySchool = () => ({ name: '', degree: '' });
+const list = (...candidates: any[]) =>
+  candidates.find(items => Array.isArray(items) && items.length) || [];
+
+/** What is saved now, in the shape of the form. */
+const toForm = (profile: any, user: any): ProfileForm => ({
+  firstName: profile?.user?.firstName || profile?.user?.first_name || user?.firstName || '',
+  surname: profile?.user?.surname || profile?.user?.last_name || user?.surname || '',
+  username: profile?.username || profile?.user_name || '',
+  nickname: profile?.nickname || '',
+  displayName: profile?.displayName || profile?.display_name || '',
+  banglaName: profile?.banglaName || '',
+  presentAddress: profile?.presentAddress || profile?.present_address || '',
+  permanentAddress: profile?.permanentAddress || profile?.permanent_address || '',
+  schools: list(profile?.schools, profile?.education).map((item: any) => ({
+    name: item?.name || '',
+    degree: item?.degree || '',
+  })),
+  workPlaces: list(profile?.workPlaces, profile?.workplaces).map((item: any) => ({
+    name: item?.name || '',
+    designation: item?.designation || '',
+  })),
+});
 
 const ProfileSettings = () => {
-  const { colors: themeColors } = useTheme();
+  const { colors } = useTheme();
   const { showSuccess, showError } = useToast();
   const dispatch = useDispatch();
   const { user } = useContext(AuthContext);
-  const currentProfile = useSelector((state: RootState) => state.profile);
+  const profile = useSelector((state: RootState) => state.profile) as any;
+  const setSaveBar = useContext(SettingsSaveBarContext);
 
-  const [profileData, setProfileData] = useState<ProfileData>({
-    firstName: '',
-    surname: '',
-    nickname: '',
-    username: '',
-    displayName: '',
-    banglaName: '',
-    presentAddress: '',
-    permanentAddress: '',
-    workPlaces: [emptyWorkplace()],
-    schools: [emptySchool()],
-  });
-  const [isSaving, setIsSaving] = useState(false);
+  const saved = useMemo(() => toForm(profile, user), [profile, user]);
+  // Only what was changed here, so a profile that loads late fills the rest.
+  const [edits, setEdits] = useState<Partial<ProfileForm>>({});
+  const [saving, setSaving] = useState(false);
+  const form: ProfileForm = { ...saved, ...edits };
+  const changed = JSON.stringify(form) !== JSON.stringify(saved);
 
+  const profileId = resolveProfileId(user, profile);
+  const loaded = profile?._id === profileId && Boolean(profile?.user);
   useEffect(() => {
-    const profileId = resolveProfileId(user, currentProfile);
-    if (!profileId) return;
-    if (currentProfile?._id === profileId && currentProfile?.user) return;
+    if (!profileId || loaded) return;
+    userAPI
+      .getProfile(profileId)
+      .then((response: any) => {
+        if (response.data) dispatch(setProfile(response.data));
+      })
+      .catch((error: unknown) => console.error('Error fetching profile data:', error));
+  }, [profileId, loaded, dispatch]);
 
-    const fetchProfileData = async () => {
-      try {
-        const response = await userAPI.getProfile(profileId);
-        if (response.data) {
-          dispatch(setProfile(response.data));
-        }
-      } catch (error) {
-        console.error('Error fetching profile data:', error);
-      }
-    };
-    fetchProfileData();
-  }, [user, currentProfile?._id, currentProfile?.user, dispatch]);
+  const set = (patch: Partial<ProfileForm>) => setEdits(prev => ({ ...prev, ...patch }));
 
-  useEffect(() => {
-    if (!currentProfile || typeof currentProfile !== 'object' || Object.keys(currentProfile).length === 0) return;
-    const schools = currentProfile.schools?.length
-      ? currentProfile.schools
-      : currentProfile.education?.length
-        ? currentProfile.education
-        : [emptySchool()];
-    const workPlaces = currentProfile.workPlaces?.length
-      ? currentProfile.workPlaces
-      : currentProfile.workplaces?.length
-        ? currentProfile.workplaces
-        : [emptyWorkplace()];
-
-    setProfileData({
-      firstName: currentProfile.user?.firstName || currentProfile.user?.first_name || user?.firstName || '',
-      surname: currentProfile.user?.surname || currentProfile.user?.last_name || user?.surname || '',
-      nickname: currentProfile.nickname || '',
-      username: currentProfile.username || currentProfile.user_name || '',
-      displayName: currentProfile.displayName || currentProfile.display_name || '',
-      banglaName: currentProfile.banglaName || '',
-      presentAddress: currentProfile.presentAddress || currentProfile.present_address || '',
-      permanentAddress: currentProfile.permanentAddress || currentProfile.permanent_address || '',
-      workPlaces,
-      schools,
-    });
-  }, [currentProfile?._id, user?.firstName, user?.surname]);
-
-  const handleInputChange = (field: keyof ProfileData, value: string) => {
-    setProfileData((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const handleSchoolChange = (index: number, field: 'name' | 'degree', value: string) => {
-    const next = [...profileData.schools];
-    next[index] = { ...next[index], [field]: value };
-    setProfileData((prev) => ({ ...prev, schools: next }));
-  };
-
-  const handleWorkplaceChange = (index: number, field: 'name' | 'designation', value: string) => {
-    const next = [...profileData.workPlaces];
-    next[index] = { ...next[index], [field]: value };
-    setProfileData((prev) => ({ ...prev, workPlaces: next }));
-  };
-
-  const handleSave = async () => {
-    if (isSaving) return;
-    const filteredData = {
-      ...profileData,
-      workPlaces: profileData.workPlaces.filter((wp) => wp.name.trim() || wp.designation.trim()),
-      schools: profileData.schools.filter((school) => school.name.trim() || school.degree.trim()),
-    };
+  const save = async () => {
+    if (saving) return;
+    const firstName = form.firstName.trim();
+    const username = form.username.trim();
+    if (!firstName) return showError('Please enter your first name');
+    if (!username) return showError('Please enter a username');
+    setSaving(true);
     try {
-      setIsSaving(true);
-      const response = await api.post('/profile/update', filteredData);
-      if (response.status === 200) {
-        dispatch(setProfile(response.data));
-        showSuccess('Your Profile Updated Successfully');
-      } else {
-        showError('Failed to save profile settings. Please try again.');
-      }
-    } catch (error) {
+      const response = await api.post('/profile/update', {
+        ...form,
+        firstName,
+        username,
+        schools: form.schools.filter(item => item.name.trim() || item.degree.trim()),
+        workPlaces: form.workPlaces.filter(item => item.name.trim() || item.designation.trim()),
+      });
+      if (response.status !== 200 || !response.data) throw new Error('Unexpected response');
+      dispatch(setProfile(response.data));
+      setEdits({});
+      showSuccess('Profile saved');
+    } catch (error: any) {
       console.error('Error saving profile:', error);
-      showError('Failed to save profile settings. Please check your connection and try again.');
+      showError(
+        error?.response?.data?.message || "That didn't save. Check your connection and try again.",
+      );
     } finally {
-      setIsSaving(false);
+      setSaving(false);
     }
   };
 
+  // The Save bar belongs to the screen; it always calls the newest save().
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    setSaveBar(
+      changed
+        ? { saving, onSave: () => void saveRef.current(), onUndo: () => setEdits({}) }
+        : null,
+    );
+  }, [changed, saving, setSaveBar]);
+  useEffect(() => () => setSaveBar(null), [setSaveBar]);
+
+  const text = (
+    name: Exclude<keyof ProfileForm, 'schools' | 'workPlaces'>,
+    label: string,
+    tip?: string,
+    props: Partial<React.ComponentProps<typeof SettingsTextRow>> = {},
+  ) => (
+    <SettingsTextRow
+      label={label}
+      tip={tip}
+      value={form[name]}
+      onChangeText={value => set({ [name]: value })}
+      {...props}
+    />
+  );
+
+  const entries = <T extends School | WorkPlace>(
+    items: T[],
+    labels: { name: string; detail: string; remove: string },
+    detailKey: keyof T,
+    onChange: (items: T[]) => void,
+  ) =>
+    items.map((item, index) => {
+      const change = (patch: Partial<T>) =>
+        onChange(items.map((other, i) => (i === index ? { ...other, ...patch } : other)));
+      return (
+        <View key={index} style={styles.entry}>
+          <View style={styles.entryFields}>
+            <SettingsTextRow
+              label={labels.name}
+              value={String(item.name)}
+              onChangeText={name => change({ name } as Partial<T>)}
+            />
+            <SettingsTextRow
+              label={labels.detail}
+              value={String(item[detailKey])}
+              onChangeText={value => change({ [detailKey]: value } as Partial<T>)}
+            />
+          </View>
+          <TouchableOpacity
+            style={styles.remove}
+            onPress={() => onChange(items.filter((_, i) => i !== index))}
+            accessibilityRole="button"
+            accessibilityLabel={`${labels.remove} ${index + 1}`}
+          >
+            <Icon name="close" size={22} color={colors.text.secondary} />
+          </TouchableOpacity>
+        </View>
+      );
+    });
+
   return (
-    <View style={styles.container}>
-      <SettingsSectionHeader
-        title="Profile Settings"
-        description="Update how your name and details appear on Connect."
-      />
+    <>
+      <SettingsCard title="Name">
+        {text('firstName', 'First name')}
+        {text('surname', 'Surname')}
+        {text(
+          'username',
+          'Username',
+          'The address of your profile: connect-bd.online/username. Nobody else can have the same one, and old links stop working if you change it.',
+          { prefix: '@', autoCapitalize: 'none', voiceEnabled: false },
+        )}
+        {text(
+          'nickname',
+          'Nickname',
+          'Shown in brackets after your name on your profile. People can also find you by it.',
+        )}
+        {text(
+          'displayName',
+          'Display name',
+          'The name on your comments and in your own menu. Everywhere else your first name and surname are shown.',
+        )}
+        {text(
+          'banglaName',
+          'Name in Bangla',
+          'Lets people who search in Bangla find you. Type it, or hold the microphone, choose Bangla and say your name.',
+        )}
+      </SettingsCard>
 
-      <SettingsField label="First Name">
-        <SettingsInput
-          value={profileData.firstName}
-          onChangeText={(text) => handleInputChange('firstName', text)}
-          placeholder="Enter first name"
-        />
-      </SettingsField>
-      <SettingsField label="Surname">
-        <SettingsInput
-          value={profileData.surname}
-          onChangeText={(text) => handleInputChange('surname', text)}
-          placeholder="Enter Last Name"
-        />
-      </SettingsField>
-      <SettingsField label="Username">
-        <SettingsInput
-          value={profileData.username}
-          onChangeText={(text) => handleInputChange('username', text)}
-          placeholder="Enter Username"
-          prefix="@"
-          autoCapitalize="none"
-        />
-      </SettingsField>
-      <SettingsField label="Nickname">
-        <SettingsInput
-          value={profileData.nickname}
-          onChangeText={(text) => handleInputChange('nickname', text)}
-          placeholder="Enter Nickname"
-        />
-      </SettingsField>
-      <SettingsField label="Display Name">
-        <SettingsInput
-          value={profileData.displayName}
-          onChangeText={(text) => handleInputChange('displayName', text)}
-          placeholder="Enter Display Name"
-        />
-      </SettingsField>
-      <SettingsField
-        label="Bengali Name (বাংলা নাম)"
-        help="Enter your name in Bengali script to help Bengali speakers find you easily."
-      >
-        <SettingsInput
-          value={profileData.banglaName}
-          onChangeText={(text) => handleInputChange('banglaName', text)}
-          placeholder="আপনার বাংলা নাম লিখুন"
-        />
-      </SettingsField>
-      <SettingsField label="Present Address">
-        <SettingsInput
-          value={profileData.presentAddress}
-          onChangeText={(text) => handleInputChange('presentAddress', text)}
-          placeholder="Enter Present Address"
-          icon="home"
-        />
-      </SettingsField>
-      <SettingsField label="Permanent Address">
-        <SettingsInput
-          value={profileData.permanentAddress}
-          onChangeText={(text) => handleInputChange('permanentAddress', text)}
-          placeholder="Enter Permanent Address"
-          icon="public"
-        />
-      </SettingsField>
+      <SettingsCard title="Address">
+        {text(
+          'presentAddress',
+          'Where you live now',
+          'Shown on your profile, and in chat info when your location is off.',
+        )}
+        {text(
+          'permanentAddress',
+          'Home address',
+          'Your permanent address, for example your family home. Shown on your profile. Leave it empty to keep it private.',
+        )}
+      </SettingsCard>
 
-      <View style={[styles.groupCard, { borderColor: glassHairline(themeColors), backgroundColor: glassFill(themeColors.surface.secondary) }]}>
-        <Text style={[styles.groupTitle, { color: themeColors.text.primary }]}>Your Schools</Text>
-        {profileData.schools.map((school, index) => (
-          <View key={`school-${index}`} style={[styles.groupRow, { borderColor: glassHairline(themeColors) }]}>
-            <SettingsField label="Degree">
-              <SettingsInput
-                value={school.degree || ''}
-                onChangeText={(text) => handleSchoolChange(index, 'degree', text)}
-                placeholder="Your Degree"
-                icon="school"
-              />
-            </SettingsField>
-            <SettingsField label="School Name">
-              <SettingsInput
-                value={school.name || ''}
-                onChangeText={(text) => handleSchoolChange(index, 'name', text)}
-                placeholder="School Name"
-                icon="school"
-              />
-            </SettingsField>
-          </View>
-        ))}
-        <SettingsSecondaryButton
-          title={profileData.schools.length > 0 ? 'Add Another School' : 'Add School'}
-          onPress={() => setProfileData((prev) => ({ ...prev, schools: [...prev.schools, emptySchool()] }))}
+      <SettingsCard title="Education">
+        {entries(
+          form.schools,
+          { name: 'School', detail: 'Degree', remove: 'Remove school' },
+          'degree',
+          schools => set({ schools }),
+        )}
+        <AddButton
+          label="Add school"
+          onPress={() => set({ schools: [...form.schools, { name: '', degree: '' }] })}
         />
-      </View>
+      </SettingsCard>
 
-      <View style={[styles.groupCard, { borderColor: glassHairline(themeColors), backgroundColor: glassFill(themeColors.surface.secondary) }]}>
-        <Text style={[styles.groupTitle, { color: themeColors.text.primary }]}>Your Workplaces</Text>
-        {profileData.workPlaces.map((workplace, index) => (
-          <View key={`work-${index}`} style={[styles.groupRow, { borderColor: glassHairline(themeColors) }]}>
-            <SettingsField label="Designation">
-              <SettingsInput
-                value={workplace.designation || ''}
-                onChangeText={(text) => handleWorkplaceChange(index, 'designation', text)}
-                placeholder="Your Designation"
-                icon="work"
-              />
-            </SettingsField>
-            <SettingsField label="Company Name">
-              <SettingsInput
-                value={workplace.name || ''}
-                onChangeText={(text) => handleWorkplaceChange(index, 'name', text)}
-                placeholder="Workplace Name"
-                icon="business"
-              />
-            </SettingsField>
-          </View>
-        ))}
-        <SettingsSecondaryButton
-          title={profileData.workPlaces.length > 0 ? 'Add Another Workplace' : 'Add Workplace'}
-          onPress={() => setProfileData((prev) => ({ ...prev, workPlaces: [...prev.workPlaces, emptyWorkplace()] }))}
+      <SettingsCard title="Work">
+        {entries(
+          form.workPlaces,
+          { name: 'Company', detail: 'Job', remove: 'Remove workplace' },
+          'designation',
+          workPlaces => set({ workPlaces }),
+        )}
+        <AddButton
+          label="Add workplace"
+          onPress={() => set({ workPlaces: [...form.workPlaces, { name: '', designation: '' }] })}
         />
-      </View>
+      </SettingsCard>
+    </>
+  );
+};
 
-      <SettingsPrimaryButton title="Save Settings" onPress={handleSave} loading={isSaving} />
-    </View>
+const AddButton = ({ label, onPress }: { label: string; onPress: () => void }) => {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity
+      style={styles.add}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Icon name="add" size={20} color={colors.primary} />
+      <Text style={[styles.addText, { color: colors.primary }]}>{label}</Text>
+    </TouchableOpacity>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingBottom: 8,
+  entry: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
-  groupCard: {
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 16,
+  entryFields: {
+    flex: 1,
   },
-  groupTitle: {
+  remove: {
+    width: 44,
+    height: 44,
+    marginLeft: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  add: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  addText: {
     fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 12,
-  },
-  groupRow: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 10,
-    marginBottom: 10,
+    fontWeight: '600',
+    marginLeft: 6,
   },
 });
 

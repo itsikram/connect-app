@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     width: width / 5, // Assuming 5 tabs
     height: 3,
     borderRadius: 1.5,
-    shadowColor: '#29b1a9',
+    shadowColor: '#06acce',
     shadowOffset: {
       width: 0,
       height: 2,

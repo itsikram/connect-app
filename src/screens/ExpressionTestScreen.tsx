@@ -396,8 +396,8 @@ const ExpressionTestScreen = () => {
               disabled={callBusy}
               accessibilityRole="button"
             >
-              <Icon name="play-arrow" size={18} color="#fff" />
-              <Text style={[styles.buttonText, { color: '#fff' }]}>Start test</Text>
+              <Icon name="play-arrow" size={18} color={colors.onPrimary} />
+              <Text style={[styles.buttonText, { color: colors.onPrimary }]}>Start test</Text>
             </TouchableOpacity>
           )}
           {problem && permission && !permission.granted && !permission.canAskAgain ? (

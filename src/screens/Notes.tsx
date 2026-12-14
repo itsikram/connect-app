@@ -368,7 +368,7 @@ const Notes = () => {
           accessibilityRole="button"
           accessibilityLabel="Create new note"
         >
-          <Icon name="add" size={24} color="#FFFFFF" />
+          <Icon name="add" size={24} color={themeColors.onPrimary} />
         </TouchableOpacity>
       </KeyboardAvoidingView>
     </SafeAreaView>

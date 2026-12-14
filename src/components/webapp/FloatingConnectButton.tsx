@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Image,
   LayoutChangeEvent,
   PanResponder,
   StyleSheet,
@@ -10,8 +9,7 @@ import {
   type ViewInstance,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const LOGO = require('../../assets/images/logo.png');
+import AnimatedLogo from '../AnimatedLogo';
 
 export const FAB_SIZE = 54;
 const EDGE_MARGIN = 10;
@@ -78,7 +76,7 @@ type Props = {
  */
 export default function FloatingConnectButton({
   onPress,
-  accentColor = '#00C8F5',
+  accentColor = '#12C8EA',
   busy = false,
   hidden = false,
 }: Props) {
@@ -240,7 +238,7 @@ export default function FloatingConnectButton({
             },
           ]}
         >
-          <Image source={LOGO} style={styles.logo} resizeMode="contain" />
+          <AnimatedLogo size={FAB_SIZE - 8} busy={busy} replay />
           {busy ? (
             <View style={[styles.badge, { backgroundColor: accentColor }]}>
               <ActivityIndicator size="small" color="#FFFFFF" />
@@ -270,11 +268,6 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     zIndex: 1000,
-  },
-  logo: {
-    width: FAB_SIZE - 8,
-    height: FAB_SIZE - 8,
-    borderRadius: (FAB_SIZE - 8) / 2,
   },
   badge: {
     position: 'absolute',

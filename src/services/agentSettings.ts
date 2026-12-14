@@ -19,9 +19,9 @@ type SettingDefinition = {
 };
 
 const VISIBILITY: Record<string, string[]> = {
-  public: ['public', 'everyone', 'all', 'sobai', 'সবাই', 'পাবলিক'],
-  friends: ['friends', 'connects', 'connections', 'friend', 'বন্ধু', 'কানেক্ট'],
-  private: ['private', 'only me', 'me', 'nobody', 'no one', 'none', 'শুধু আমি', 'প্রাইভেট'],
+  public: ['everyone', 'public', 'all', 'sobai', 'সবাই', 'পাবলিক'],
+  fof: ['connects and their connects', 'connects of connects', 'friends of friends', 'friends', 'connects', 'connections', 'friend', 'বন্ধু', 'কানেক্ট'],
+  om: ['only me', 'private', 'me', 'nobody', 'no one', 'none', 'শুধু আমি', 'প্রাইভেট'],
 };
 
 const TONES: Record<string, string[]> = {
@@ -88,24 +88,12 @@ export const AGENT_SETTINGS: SettingDefinition[] = [
     aliases: ['connect request visibility', 'who can send connect requests', 'connect request privacy', 'requests'],
     kind: { type: 'enum', values: VISIBILITY },
   },
-  {
-    key: 'timelinePostVisibility',
-    label: 'Timeline post visibility',
-    aliases: ['timeline post visibility', 'timeline visibility', 'timeline privacy', 'timeline'],
-    kind: { type: 'enum', values: VISIBILITY },
-  },
   { key: 'connectRequestReceived', label: 'Connect request notifications', aliases: ['connect request notification', 'connect request received', 'request notifications'], kind: bool },
   { key: 'connectRequestAccepted', label: 'Request accepted notifications', aliases: ['connect request accepted', 'request accepted notification', 'accepted notifications'], kind: bool },
   { key: 'newMessageReceived', label: 'Message notifications', aliases: ['message notification', 'message notifications', 'new message notification', 'new message received'], kind: bool },
-  { key: 'newConnectPost', label: 'Post notifications', aliases: ['post notification', 'post notifications', 'new connect post', 'new post notification'], kind: bool },
-  { key: 'newConnectStory', label: 'Story notifications', aliases: ['story notification', 'story notifications', 'new connect story'], kind: bool },
-  { key: 'newConnectWatch', label: 'Video notifications', aliases: ['watch notification', 'video notification', 'video notifications', 'new connect watch'], kind: bool },
   { key: 'connectRequestReceivedEmail', label: 'Connect request emails', aliases: ['connect request email', 'request email', 'connect request received email'], kind: bool },
   { key: 'connectRequestAcceptedEmail', label: 'Request accepted emails', aliases: ['connect request accepted email', 'accepted email'], kind: bool },
   { key: 'newMessageReceivedEmail', label: 'Message emails', aliases: ['message email', 'message emails', 'new message email'], kind: bool },
-  { key: 'newConnectPostEmail', label: 'Post emails', aliases: ['post email', 'post emails', 'new connect post email'], kind: bool },
-  { key: 'newConnectStoryEmail', label: 'Story emails', aliases: ['story email', 'story emails', 'new connect story email'], kind: bool },
-  { key: 'newConnectWatchEmail', label: 'Video emails', aliases: ['watch email', 'video email', 'video emails', 'new connect watch email'], kind: bool },
   {
     key: 'timeFormat',
     label: 'Time format',

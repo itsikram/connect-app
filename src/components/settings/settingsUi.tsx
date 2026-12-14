@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   findNodeHandle,
@@ -15,59 +21,401 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../VoiceTextInput';
-import { GLASS_RADIUS, glassHairline, glassPalette } from '../../theme/glass';
+import { GLASS_RADIUS, glassFill, glassHairline, glassPalette } from '../../theme/glass';
 
 export const SettingsScrollContext =
   createContext<React.RefObject<ScrollViewInstance | null> | null>(null);
 
-export const SettingsSectionHeader = ({
+export type SettingsSaveBar = { saving: boolean; onSave: () => void; onUndo: () => void };
+
+/** Lets a page with text to type show the Save bar at the bottom of the screen. */
+export const SettingsSaveBarContext = createContext<(bar: SettingsSaveBar | null) => void>(
+  () => {},
+);
+
+/**
+ * The shared pieces of every settings screen, matching the website
+ * (web/src/components/setting/settingUi.js): cards of one-line rows, each
+ * with a "?" that explains it. Switches and choices save at once through
+ * useSettingSaver; only text to type has a Save button.
+ */
+
+export type SaveStatus = '' | 'saving' | 'saved';
+
+/** A group of rows with an optional small title. */
+export const SettingsCard = ({
   title,
-  description,
+  children,
 }: {
-  title: string;
-  description?: string;
+  title?: string;
+  children: React.ReactNode;
 }) => {
   const { colors } = useTheme();
+  const line = glassHairline(colors);
+  const rows = React.Children.toArray(children);
   return (
-    <View style={styles.header}>
-      <Text style={[styles.title, { color: colors.text.primary }]}>
-        {title}
-      </Text>
-      {description ? (
-        <Text style={[styles.description, { color: colors.text.secondary }]}>
-          {description}
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: glassFill(colors.surface.primary), borderColor: line },
+      ]}
+    >
+      {title ? (
+        <Text
+          style={[styles.cardTitle, { color: colors.text.secondary }]}
+          accessibilityRole="header"
+        >
+          {title}
         </Text>
       ) : null}
+      {rows.map((row, index) => (
+        <View
+          key={(row as React.ReactElement).key ?? index}
+          style={index ? [styles.divided, { borderTopColor: line }] : undefined}
+        >
+          {row}
+        </View>
+      ))}
     </View>
   );
 };
 
-export const SettingsField = ({
+type RowProps = {
+  label: string;
+  /** One or two plain sentences, opened by the "?" next to the label. */
+  tip?: string;
+  status?: SaveStatus;
+  /** Short state under the label, such as "Allowed". */
+  note?: string;
+  noteColor?: string;
+  icon?: string;
+  /** Puts the control under the label instead of beside it. */
+  stacked?: boolean;
+  children?: React.ReactNode;
+};
+
+export const SettingsRow = ({
   label,
-  help,
+  tip,
+  status,
+  note,
+  noteColor,
+  icon,
+  stacked,
   children,
-}: {
-  label?: string;
-  help?: string;
-  children: React.ReactNode;
-}) => {
+}: RowProps) => {
   const { colors } = useTheme();
+  const [tipOpen, setTipOpen] = useState(false);
+  const saveNote = status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : '';
   return (
-    <View style={styles.field}>
-      {label ? (
-        <Text style={[styles.label, { color: colors.text.primary }]}>
-          {label}
+    <View style={styles.row}>
+      <View style={[styles.rowLine, stacked && styles.rowLineStacked]}>
+        {icon ? (
+          <Icon name={icon} size={20} color={colors.primary} style={styles.rowIcon} />
+        ) : null}
+        <View style={styles.rowHead}>
+          <View style={styles.labelLine}>
+            <Text style={[styles.rowLabel, { color: colors.text.primary }]}>{label}</Text>
+            {tip ? (
+              <TouchableOpacity
+                onPress={() => setTipOpen(open => !open)}
+                hitSlop={12}
+                style={[
+                  styles.tipButton,
+                  { borderColor: tipOpen ? colors.primary : colors.text.secondary },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Help: ${label}`}
+                accessibilityState={{ expanded: tipOpen }}
+              >
+                <Text
+                  style={[
+                    styles.tipMark,
+                    { color: tipOpen ? colors.primary : colors.text.secondary },
+                  ]}
+                  allowFontScaling={false}
+                >
+                  ?
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {saveNote ? (
+              <Text
+                style={[styles.saveNote, { color: colors.text.secondary }]}
+                accessibilityLiveRegion="polite"
+              >
+                {saveNote}
+              </Text>
+            ) : null}
+          </View>
+          {note ? (
+            <Text style={[styles.rowNote, { color: noteColor || colors.text.secondary }]}>
+              {note}
+            </Text>
+          ) : null}
+        </View>
+        {!stacked && children ? <View style={styles.rowControl}>{children}</View> : null}
+      </View>
+      {tip && tipOpen ? (
+        <Text
+          style={[styles.tip, { color: colors.text.secondary }]}
+          accessibilityLiveRegion="polite"
+        >
+          {tip}
         </Text>
       ) : null}
-      {children}
-      {help ? (
-        <Text style={[styles.help, { color: colors.text.secondary }]}>
-          {help}
-        </Text>
-      ) : null}
+      {stacked && children ? <View style={styles.rowBelow}>{children}</View> : null}
     </View>
   );
 };
+
+export const SettingsSwitchRow = ({
+  label,
+  tip,
+  status,
+  icon,
+  value,
+  onValueChange,
+  disabled,
+}: Pick<RowProps, 'label' | 'tip' | 'status' | 'icon'> & {
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+  disabled?: boolean;
+}) => {
+  const { colors } = useTheme();
+  return (
+    <SettingsRow label={label} tip={tip} status={status} icon={icon}>
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        disabled={disabled}
+        trackColor={{ false: colors.gray[300], true: colors.primary + '80' }}
+        thumbColor={value ? colors.primary : colors.gray[400]}
+        accessibilityLabel={label}
+        accessibilityHint={tip}
+      />
+    </SettingsRow>
+  );
+};
+
+type Option = { label: string; value: string };
+
+/** A few short choices side by side. */
+export const SettingsChoiceRow = ({
+  label,
+  tip,
+  status,
+  value,
+  options,
+  onChange,
+}: Pick<RowProps, 'label' | 'tip' | 'status'> & {
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+}) => {
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  const perLine = Math.min(options.length, 3);
+  return (
+    <SettingsRow label={label} tip={tip} status={status} stacked>
+      <View
+        style={[
+          styles.choices,
+          { backgroundColor: glass.fallback.input, borderColor: glass.hairline },
+        ]}
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+      >
+        {options.map(option => {
+          const active = option.value === value;
+          return (
+            <TouchableOpacity
+              key={option.value}
+              style={[
+                styles.choice,
+                { width: `${100 / perLine}%` },
+                active && { backgroundColor: colors.primary + '26' },
+              ]}
+              onPress={() => {
+                if (!active) onChange(option.value);
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active }}
+              accessibilityLabel={option.label}
+            >
+              <Text
+                style={[
+                  styles.choiceText,
+                  { color: active ? colors.primary : colors.text.primary },
+                  active && styles.choiceTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {option.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </SettingsRow>
+  );
+};
+
+/** One of several longer choices: shows the current one, opens the list. */
+export const SettingsSelectRow = ({
+  label,
+  tip,
+  status,
+  value,
+  options,
+  onChange,
+  accessory,
+}: Pick<RowProps, 'label' | 'tip' | 'status'> & {
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+  accessory?: React.ReactNode;
+}) => {
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  const [open, setOpen] = useState(false);
+  const selected = options.find(option => option.value === value);
+  return (
+    <SettingsRow label={label} tip={tip} status={status} stacked>
+      <View style={styles.selectLine}>
+        <View
+          style={[
+            styles.select,
+            { backgroundColor: glass.fallback.input, borderColor: glass.hairline },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.selectHead}
+            onPress={() => setOpen(prev => !prev)}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: ${selected?.label || 'not set'}`}
+            accessibilityHint={tip}
+            accessibilityState={{ expanded: open }}
+          >
+            <Text style={[styles.selectText, { color: colors.text.primary }]}>
+              {selected?.label || 'Choose'}
+            </Text>
+            <Icon
+              name={open ? 'expand-less' : 'expand-more'}
+              size={22}
+              color={colors.text.secondary}
+            />
+          </TouchableOpacity>
+          {open
+            ? options.map(option => {
+                const active = option.value === value;
+                return (
+                  <TouchableOpacity
+                    key={option.value}
+                    style={[styles.option, { borderTopColor: glass.hairline }]}
+                    onPress={() => {
+                      setOpen(false);
+                      if (!active) onChange(option.value);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: active }}
+                    accessibilityLabel={option.label}
+                  >
+                    <Text
+                      style={[
+                        styles.selectText,
+                        { color: active ? colors.primary : colors.text.primary },
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                    {active ? <Icon name="check" size={18} color={colors.primary} /> : null}
+                  </TouchableOpacity>
+                );
+              })
+            : null}
+        </View>
+        {accessory}
+      </View>
+    </SettingsRow>
+  );
+};
+
+/** A text box with its label and help. */
+export const SettingsTextRow = ({
+  label,
+  tip,
+  ...input
+}: Pick<RowProps, 'label' | 'tip'> & React.ComponentProps<typeof SettingsInput>) => (
+  <SettingsRow label={label} tip={tip} stacked>
+    <SettingsInput {...input} accessibilityLabel={label} accessibilityHint={tip} />
+  </SettingsRow>
+);
+
+/** A small button that sits at the end of a row. */
+export const SettingsButton = ({
+  title,
+  onPress,
+  tone = 'plain',
+  disabled,
+  accessibilityLabel,
+  accessibilityHint,
+}: {
+  title: string;
+  onPress: () => void;
+  tone?: 'plain' | 'primary' | 'danger';
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+}) => {
+  const { colors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  const look = {
+    plain: { backgroundColor: glass.fallback.button, borderColor: glass.hairline, color: colors.text.primary },
+    primary: { backgroundColor: colors.primary, borderColor: colors.primary, color: colors.onPrimary },
+    danger: {
+      backgroundColor: colors.status.error + '1F',
+      borderColor: colors.status.error + '33',
+      color: colors.status.error,
+    },
+  }[tone];
+  return (
+    <TouchableOpacity
+      style={[
+        styles.smallButton,
+        {
+          backgroundColor: look.backgroundColor,
+          borderColor: look.borderColor,
+          opacity: disabled ? 0.5 : 1,
+        },
+      ]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+    >
+      <Text style={[styles.smallButtonText, { color: look.color }]}>{title}</Text>
+    </TouchableOpacity>
+  );
+};
+
+/** A row that opens another page. */
+export const SettingsLinkRow = ({ label, onPress }: { label: string; onPress: () => void }) => {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity style={styles.linkRow} onPress={onPress} accessibilityRole="button">
+      <Text style={[styles.linkText, { color: colors.primary }]}>{label}</Text>
+      <Icon name="chevron-right" size={20} color={colors.primary} />
+    </TouchableOpacity>
+  );
+};
+
+/** Small buttons next to each other under a row or form. */
+export const SettingsButtons = ({ children }: { children: React.ReactNode }) => (
+  <View style={styles.buttons}>{children}</View>
+);
 
 export const SettingsInput = ({
   value,
@@ -79,6 +427,9 @@ export const SettingsInput = ({
   editable = true,
   keyboardType = 'default',
   autoCapitalize,
+  accessibilityLabel,
+  accessibilityHint,
+  voiceEnabled = true,
 }: {
   value: string;
   onChangeText: (text: string) => void;
@@ -89,6 +440,9 @@ export const SettingsInput = ({
   editable?: boolean;
   keyboardType?: 'default' | 'email-address' | 'numeric' | 'phone-pad';
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+  voiceEnabled?: boolean;
 }) => {
   const { colors, isDarkMode } = useTheme();
   const glass = glassPalette(isDarkMode);
@@ -161,139 +515,9 @@ export const SettingsInput = ({
         editable={editable}
         keyboardType={keyboardType}
         autoCapitalize={autoCapitalize}
-        voiceEnabled={!secureTextEntry && keyboardType === 'default'}
-      />
-    </View>
-  );
-};
-
-export const SettingsPicker = ({
-  value,
-  onValueChange,
-  options,
-  variant = 'dropdown',
-}: {
-  value: string;
-  onValueChange: (value: string) => void;
-  options: Array<{ label: string; value: string }>;
-  variant?: 'dropdown' | 'list';
-}) => {
-  const { colors, isDarkMode } = useTheme();
-  const glass = glassPalette(isDarkMode);
-  const [open, setOpen] = useState(variant === 'list');
-  const selected = options.find(option => option.value === value);
-
-  const renderOptions = () =>
-    options.map(option => {
-      const isSelected = option.value === value;
-      return (
-        <TouchableOpacity
-          key={option.value}
-          style={[
-            styles.pickerOption,
-            {
-              backgroundColor: isSelected
-                ? colors.primary + '1F'
-                : 'transparent',
-              borderColor: isSelected ? colors.primary : glassHairline(colors),
-            },
-          ]}
-          onPress={() => {
-            onValueChange(option.value);
-            if (variant !== 'list') setOpen(false);
-          }}
-        >
-          <Text
-            style={[styles.pickerOptionLabel, { color: colors.text.primary }]}
-          >
-            {option.label}
-          </Text>
-          {isSelected ? (
-            <Icon name="check" size={18} color={colors.primary} />
-          ) : null}
-        </TouchableOpacity>
-      );
-    });
-
-  if (variant === 'list') {
-    return <View style={styles.pickerList}>{renderOptions()}</View>;
-  }
-
-  return (
-    <View
-      style={[
-        styles.pickerWrap,
-        {
-          backgroundColor: glass.fallback.input,
-          borderColor: glass.hairline,
-        },
-      ]}
-    >
-      <TouchableOpacity
-        style={styles.pickerHeader}
-        onPress={() => setOpen(prev => !prev)}
-      >
-        <Text style={[styles.pickerValue, { color: colors.text.primary }]}>
-          {selected?.label || 'Select'}
-        </Text>
-        <Icon
-          name={open ? 'expand-less' : 'expand-more'}
-          size={22}
-          color={colors.text.secondary}
-        />
-      </TouchableOpacity>
-      {open ? <View style={styles.pickerList}>{renderOptions()}</View> : null}
-    </View>
-  );
-};
-
-export const SettingsSwitchRow = ({
-  label,
-  help,
-  value,
-  onValueChange,
-  disabled,
-}: {
-  label: string;
-  help?: string;
-  value: boolean;
-  onValueChange: (value: boolean) => void;
-  disabled?: boolean;
-}) => {
-  const { colors, isDarkMode } = useTheme();
-  const glass = glassPalette(isDarkMode);
-  return (
-    <View
-      style={[
-        styles.switchRow,
-        {
-          backgroundColor: glass.fallback.input,
-          borderColor: glass.hairline,
-          opacity: disabled ? 0.6 : 1,
-        },
-      ]}
-    >
-      <View style={styles.switchCopy}>
-        <Text style={[styles.switchLabel, { color: colors.text.primary }]}>
-          {label}
-        </Text>
-        {help ? (
-          <Text
-            style={[
-              styles.help,
-              { color: colors.text.secondary, marginTop: 4 },
-            ]}
-          >
-            {help}
-          </Text>
-        ) : null}
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        trackColor={{ false: colors.gray[300], true: colors.primary + '80' }}
-        thumbColor={value ? colors.primary : colors.gray[400]}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityHint={accessibilityHint}
+        voiceEnabled={voiceEnabled && !secureTextEntry && keyboardType === 'default'}
       />
     </View>
   );
@@ -337,42 +561,6 @@ export const SettingsPrimaryButton = ({
   );
 };
 
-export const SettingsDangerButton = ({
-  title,
-  onPress,
-  loading,
-  disabled,
-}: {
-  title: string;
-  onPress: () => void;
-  loading?: boolean;
-  disabled?: boolean;
-}) => {
-  const { colors } = useTheme();
-  const isDisabled = disabled || loading;
-  return (
-    <TouchableOpacity
-      style={[
-        styles.dangerButton,
-        { backgroundColor: colors.status.error, opacity: isDisabled ? 0.6 : 1 },
-      ]}
-      onPress={onPress}
-      disabled={isDisabled}
-    >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={colors.text.inverse}
-          style={{ marginRight: 8 }}
-        />
-      ) : null}
-      <Text style={[styles.buttonText, { color: colors.text.inverse }]}>
-        {title}
-      </Text>
-    </TouchableOpacity>
-  );
-};
-
 export const SettingsSecondaryButton = ({
   title,
   onPress,
@@ -407,37 +595,170 @@ export const SettingsSecondaryButton = ({
 };
 
 const styles = StyleSheet.create({
-  header: {
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  description: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  field: {
+  card: {
+    borderRadius: GLASS_RADIUS.card,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
     marginBottom: 14,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  help: {
+  cardTitle: {
     fontSize: 13,
-    lineHeight: 18,
-    marginTop: 6,
+    fontWeight: '600',
+    paddingTop: 10,
+  },
+  divided: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  row: {
+    paddingVertical: 10,
+  },
+  rowLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 40,
+  },
+  rowLineStacked: {
+    minHeight: 26,
+  },
+  rowIcon: {
+    marginRight: 12,
+  },
+  rowHead: {
+    flex: 1,
+    minWidth: 0,
+  },
+  labelLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowLabel: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  rowNote: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  rowControl: {
+    marginLeft: 12,
+    flexShrink: 0,
+  },
+  rowBelow: {
+    marginTop: 4,
+  },
+  tipButton: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.25,
+    marginLeft: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tipMark: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: '700',
+  },
+  tip: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingTop: 2,
+    paddingBottom: 6,
+  },
+  saveNote: {
+    fontSize: 12,
+    marginLeft: 10,
+  },
+  choices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    borderRadius: GLASS_RADIUS.input,
+    borderWidth: 1,
+    padding: 3,
+  },
+  choice: {
+    minHeight: 44,
+    borderRadius: GLASS_RADIUS.input - 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  choiceText: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  choiceTextActive: {
+    fontWeight: '700',
+  },
+  selectLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  select: {
+    flex: 1,
+    borderRadius: GLASS_RADIUS.input,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  selectHead: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  selectText: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 8,
+    marginRight: 8,
+  },
+  option: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  smallButton: {
+    minHeight: 44,
+    borderRadius: GLASS_RADIUS.input,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  linkRow: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  linkText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  buttons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 8,
+    paddingVertical: 10,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: GLASS_RADIUS.input,
     borderWidth: 1,
-    minHeight: 44,
+    minHeight: 46,
     paddingHorizontal: 12,
   },
   prefix: {
@@ -453,62 +774,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     paddingVertical: 10,
   },
-  pickerWrap: {
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  pickerHeader: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  pickerValue: {
-    flex: 1,
-    fontSize: 16,
-    paddingVertical: 10,
-    marginRight: 8,
-  },
-  pickerList: {
-    paddingBottom: 4,
-  },
-  pickerOption: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 8,
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  pickerOptionLabel: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-    marginRight: 8,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 12,
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
-    marginBottom: 10,
-  },
-  switchCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  switchLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
   primaryButton: {
     minHeight: 44,
     borderRadius: GLASS_RADIUS.input,
@@ -518,16 +783,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexDirection: 'row',
     marginTop: 8,
-  },
-  dangerButton: {
-    minHeight: 44,
-    borderRadius: GLASS_RADIUS.input,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    marginTop: 12,
   },
   secondaryButton: {
     minHeight: 42,

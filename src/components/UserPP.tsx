@@ -23,7 +23,7 @@ const UserPP = ({ image, isActive = false, size = 40, hasStory = false }: UserPP
             height: outerSize,
             borderRadius: outerSize / 2,
             borderWidth: ringWidth,
-            borderColor: hasStory ? '#5D93EB' : 'transparent',
+            borderColor: hasStory ? '#06ACCE' : 'transparent',
           },
         ]}
       >
@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
     right: 1,
     backgroundColor: '#00C851',
     borderWidth: 1.5,
-    borderColor: '#1E1F20',
+    borderColor: '#192225',
   },
 });
 

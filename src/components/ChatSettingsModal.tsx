@@ -273,7 +273,7 @@ const ChatSettingsModal = ({
                 onValueChange={(value) => {
                   void updateSettings({ showBackgroundOverlay: value });
                 }}
-                trackColor={{ false: '#3a3b3c', true: theme.colors.accent }}
+                trackColor={{ false: '#2f4047', true: theme.colors.accent }}
                 thumbColor="#fff"
               />
             </View>
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#161718',
+    backgroundColor: '#12191c',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     maxHeight: '90%',
@@ -344,7 +344,7 @@ const styles = StyleSheet.create({
   title: { color: '#fff', fontSize: 20, fontWeight: '700' },
   subtitle: { color: '#9aa0a6', fontSize: 13, marginTop: 4 },
   closeBtn: { paddingVertical: 6, paddingLeft: 12 },
-  closeTxt: { color: '#00d4ff', fontWeight: '700' },
+  closeTxt: { color: '#12c8ea', fontWeight: '700' },
   connectRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -431,7 +431,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  radioTxt: { color: '#e8eaed', fontSize: 11, textAlign: 'center' },
+  radioTxt: { color: '#e5edf0', fontSize: 11, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   btn: {
     borderRadius: 10,
@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
   btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
-  btnTxt: { color: '#e8eaed', fontWeight: '600' },
+  btnTxt: { color: '#e5edf0', fontWeight: '600' },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

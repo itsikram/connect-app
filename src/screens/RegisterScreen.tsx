@@ -1,6 +1,6 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Image, TextInput, StatusBar, Platform, Switch } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button } from 'react-native-paper';
@@ -41,6 +41,7 @@ const RegisterScreen = () => {
     Platform.OS === 'android'
       ? { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }
       : null;
+  const isFocused = useIsFocused();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tab, setTab] = useState(0);
   const [formData, setFormData] = useState({
@@ -364,7 +365,7 @@ const RegisterScreen = () => {
   const fieldStyle = (field: string) => [
     styles.input,
     {
-      backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.72)',
+      backgroundColor: isDarkMode ? 'rgba(8,11,13,0.72)' : 'rgba(255,255,255,0.72)',
       borderColor: fieldErrors[field]
         ? themeColors.status.error
         : focusedField === field
@@ -381,18 +382,18 @@ const RegisterScreen = () => {
         source={isDarkMode ? require('../assets/images/login-registrasion-bg-dark.png') : require('../assets/images/login-registrasion-bg.png')}
         style={[
           styles.background,
-          { backgroundColor: isDarkMode ? '#0A0A0B' : '#F7FAFF' },
+          { backgroundColor: isDarkMode ? '#080B0D' : '#FAFBFC' },
         ]}
         fadeDuration={0}
         resizeMode="cover"
       >
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={[styles.container, androidBarsPadding]}>
           <View style={styles.content}>
-            <Logo size="xlarge" />
+            <Logo size="xlarge" active={isFocused} />
             <Text style={[styles.title, { color: themeColors.text.primary }]}>Create Your <Text style={{ color: themeColors.primary }}>Account</Text></Text>
             <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>Join our community and start connecting{'\n'}with amazing people.</Text>
 
-            <View style={[styles.tabs, { backgroundColor: isDarkMode ? 'rgba(30,31,32,0.78)' : 'rgba(255,255,255,0.6)' }]}>
+            <View style={[styles.tabs, { backgroundColor: isDarkMode ? 'rgba(25,34,37,0.78)' : 'rgba(255,255,255,0.6)' }]}>
               {TABS.map((item, index) => (
                 <TouchableOpacity key={item.key} onPress={() => handleTabPress(index)} style={[styles.tab, tab === index && { backgroundColor: themeColors.primary }]} activeOpacity={0.85} accessibilityRole="tab" accessibilityState={{ selected: tab === index }}>
                   <Text style={[styles.tabText, { color: tab === index ? themeColors.onPrimary : themeColors.text.secondary }]}>{index + 1}. {item.label}</Text>
@@ -425,7 +426,7 @@ const RegisterScreen = () => {
                     fieldStyle('DOB'),
                     {
                       backgroundColor: isDarkMode
-                        ? 'rgba(10,10,11,0.72)'
+                        ? 'rgba(8,11,13,0.72)'
                         : 'rgba(255,255,255,0.42)',
                     },
                   ]}
@@ -465,7 +466,7 @@ const RegisterScreen = () => {
                 </View>
                 <Text style={[styles.fieldError, { color: themeColors.status.error }]}>{fieldErrors.gender || ' '}</Text>
                 <Text style={[styles.label, { color: themeColors.text.secondary }]}>Language</Text>
-                <View style={[styles.input, styles.select, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.42)' }]}>
+                <View style={[styles.input, styles.select, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(8,11,13,0.72)' : 'rgba(255,255,255,0.42)' }]}>
                   <Picker
                     selectedValue={formData.language}
                     onValueChange={(value) => handleFieldChange('language', value)}
@@ -492,7 +493,7 @@ const RegisterScreen = () => {
                     style={[
                       styles.deviceRow,
                       {
-                        backgroundColor: isDarkMode ? 'rgba(10,10,11,0.72)' : 'rgba(255,255,255,0.72)',
+                        backgroundColor: isDarkMode ? 'rgba(8,11,13,0.72)' : 'rgba(255,255,255,0.72)',
                         borderColor: useDeviceLock ? themeColors.primary : glassHairline(themeColors),
                       },
                     ]}
@@ -521,7 +522,7 @@ const RegisterScreen = () => {
             )}
 
             <View style={styles.divider}><View style={[styles.dividerLine, { backgroundColor: themeColors.border.secondary }]} /><Text style={[styles.dividerText, { color: themeColors.text.secondary }]}>OR</Text><View style={[styles.dividerLine, { backgroundColor: themeColors.border.secondary }]} /></View>
-            <TouchableOpacity onPress={handleGoogleSignIn} disabled={isLoading} style={[styles.googleButton, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(30,31,32,0.75)' : 'rgba(255,255,255,0.56)' }]}>
+            <TouchableOpacity onPress={handleGoogleSignIn} disabled={isLoading} style={[styles.googleButton, { borderColor: glassHairline(themeColors), backgroundColor: isDarkMode ? 'rgba(25,34,37,0.75)' : 'rgba(255,255,255,0.56)' }]}>
               <Image
                 source={require('../assets/icons/google-logo.png')}
                 style={styles.googleLogo}

@@ -146,7 +146,7 @@ const BackgroundTestScreen: React.FC = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.actionButton, { backgroundColor: themeColors.status?.info || '#007AFF' }]}
+          style={[styles.actionButton, { backgroundColor: themeColors.status?.info || '#0790B0' }]}
           onPress={requestAllPermissions}
         >
           <Icon name="security" size={20} color="white" />
@@ -162,7 +162,7 @@ const BackgroundTestScreen: React.FC = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.secondaryActionButton, { borderColor: themeColors.border?.primary || '#E5E5EA' }]}
+          style={[styles.secondaryActionButton, { borderColor: themeColors.border?.primary || '#E1EAEE' }]}
           onPress={showTestGuide}
         >
           <Icon name="help-outline" size={20} color={themeColors.text.primary} />
@@ -172,7 +172,7 @@ const BackgroundTestScreen: React.FC = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.secondaryActionButton, { borderColor: themeColors.border?.primary || '#E5E5EA' }]}
+          style={[styles.secondaryActionButton, { borderColor: themeColors.border?.primary || '#E1EAEE' }]}
           onPress={clearResults}
         >
           <Icon name="clear" size={20} color={themeColors.text.secondary} />

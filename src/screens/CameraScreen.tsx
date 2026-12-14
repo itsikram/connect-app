@@ -36,11 +36,11 @@ const MODE_OPTIONS = [
 
 const THUMB_SIZE = 62;
 // Colorful sample shown through each filter until a photo has been taken.
-const SWATCH_COLORS = ['#ff9f43', '#ff5e7e', '#7c5cff', '#2ec4ff', '#3ddc84'];
+const SWATCH_COLORS = ['#ff9f43', '#ff5e7e', '#7c5cff', '#12c8ea', '#3ddc84'];
 
 const FilterThumb = ({ matrix, image }: { matrix: number[]; image: SkImage | null }) => {
   if (Platform.OS === 'web') {
-    return <View style={[StyleSheet.absoluteFill, { backgroundColor: '#3a3a3f' }]} />;
+    return <View style={[StyleSheet.absoluteFill, { backgroundColor: '#304249' }]} />;
   }
 
   return (
@@ -546,7 +546,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingVertical: 12,
     borderRadius: 999,
-    backgroundColor: '#0A84FF',
+    backgroundColor: '#0790B0',
   },
   primaryButtonText: {
     color: '#fff',
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(12,12,14,0.42)',
+    backgroundColor: 'rgba(10,14,16,0.42)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
@@ -684,7 +684,7 @@ const styles = StyleSheet.create({
     width: THUMB_SIZE,
     height: THUMB_SIZE,
     borderRadius: THUMB_SIZE / 2,
-    backgroundColor: '#161618',
+    backgroundColor: '#12191c',
     borderWidth: 2,
     borderColor: 'transparent',
     shadowColor: '#fff',

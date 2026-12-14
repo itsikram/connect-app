@@ -156,10 +156,10 @@ export const theme = {
 
   // Modern gradients
   gradients: {
-    primary: ['#00D4FF', '#0099CC'],
-    secondary: ['#5856D6', '#3A3A8C'],
-    background: ['#0A0A0B', '#161718'],
-    card: ['#1E1F20', '#242526'],
+    primary: ['#12C8EA', '#0790B0'],
+    secondary: ['#075F78', '#3A3A8C'],
+    background: ['#080B0D', '#12191c'],
+    card: ['#192225', '#1e282c'],
   },
 } as const;
 

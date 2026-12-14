@@ -35,7 +35,7 @@ export const REC = {
   sos: '#E5484D',
   // Deeper red for filled SOS buttons so white text is 4.8:1.
   sosFill: '#D92D3A',
-  calm: '#3987e5',
+  calm: '#0790b0',
   money: '#199e70',
   warm: '#c98500',
 };

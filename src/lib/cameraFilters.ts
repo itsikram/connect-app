@@ -124,7 +124,7 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Vivid',
     matrix: chain(saturation(1.3), contrast(1.08), exposure(0.01)),
     preview: [
-      { color: '#808080', opacity: 0.22, blend: 'overlay' },
+      { color: '#71878f', opacity: 0.22, blend: 'overlay' },
       { color: '#ff3b6b', opacity: 0.06, blend: 'soft-light' },
     ],
   },
@@ -133,7 +133,7 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Vivid Warm',
     matrix: chain(saturation(1.25), contrast(1.06), temperature(0.05, 0.01), exposure(0.005)),
     preview: [
-      { color: '#808080', opacity: 0.2, blend: 'overlay' },
+      { color: '#71878f', opacity: 0.2, blend: 'overlay' },
       { color: '#ffa640', opacity: 0.22, blend: 'soft-light' },
     ],
   },
@@ -142,8 +142,8 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Vivid Cool',
     matrix: chain(saturation(1.25), contrast(1.06), temperature(-0.06, 0.005), exposure(0.008)),
     preview: [
-      { color: '#808080', opacity: 0.2, blend: 'overlay' },
-      { color: '#4aa8ff', opacity: 0.22, blend: 'soft-light' },
+      { color: '#71878f', opacity: 0.2, blend: 'overlay' },
+      { color: '#06acce', opacity: 0.22, blend: 'soft-light' },
     ],
   },
   {
@@ -151,8 +151,8 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Dramatic',
     matrix: chain(saturation(0.9), contrast(1.32), exposure(-0.045)),
     preview: [
-      { color: '#808080', opacity: 0.1, blend: 'saturation' },
-      { color: '#3a3a3a', opacity: 0.35, blend: 'overlay' },
+      { color: '#71878f', opacity: 0.1, blend: 'saturation' },
+      { color: '#2e3f46', opacity: 0.35, blend: 'overlay' },
       { color: '#000000', opacity: 0.08, blend: 'multiply' },
     ],
   },
@@ -161,8 +161,8 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Dramatic Warm',
     matrix: chain(saturation(0.82), contrast(1.3), temperature(0.12, 0.015), exposure(-0.04)),
     preview: [
-      { color: '#808080', opacity: 0.18, blend: 'saturation' },
-      { color: '#3a3a3a', opacity: 0.3, blend: 'overlay' },
+      { color: '#71878f', opacity: 0.18, blend: 'saturation' },
+      { color: '#2e3f46', opacity: 0.3, blend: 'overlay' },
       { color: '#d9822b', opacity: 0.28, blend: 'soft-light' },
     ],
   },
@@ -171,8 +171,8 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     label: 'Dramatic Cool',
     matrix: chain(saturation(0.8), contrast(1.3), temperature(-0.12, 0.02), exposure(-0.04)),
     preview: [
-      { color: '#808080', opacity: 0.2, blend: 'saturation' },
-      { color: '#3a3a3a', opacity: 0.3, blend: 'overlay' },
+      { color: '#71878f', opacity: 0.2, blend: 'saturation' },
+      { color: '#2e3f46', opacity: 0.3, blend: 'overlay' },
       { color: '#2f7fa8', opacity: 0.3, blend: 'soft-light' },
     ],
   },
@@ -180,7 +180,7 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     id: 'mono',
     label: 'Mono',
     matrix: chain(grayscale(), contrast(1.04)),
-    preview: [{ color: '#808080', opacity: 1, blend: 'saturation' }],
+    preview: [{ color: '#71878f', opacity: 1, blend: 'saturation' }],
   },
   {
     id: 'silvertone',
@@ -188,7 +188,7 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     // Lifted, soft, slightly cool silver black & white.
     matrix: chain(grayscale(0.25, 0.68, 0.07), contrast(1.12), exposure(0.03), temperature(-0.02)),
     preview: [
-      { color: '#808080', opacity: 1, blend: 'saturation' },
+      { color: '#71878f', opacity: 1, blend: 'saturation' },
       { color: '#ffffff', opacity: 0.1, blend: 'screen' },
       { color: '#b8c4d6', opacity: 0.12, blend: 'soft-light' },
     ],
@@ -199,8 +199,8 @@ export const CAMERA_FILTERS: CameraFilter[] = [
     // Deep blacks, hard contrast, reds rendered a bit brighter like film.
     matrix: chain(grayscale(0.3, 0.62, 0.08), contrast(1.55), exposure(-0.05)),
     preview: [
-      { color: '#808080', opacity: 1, blend: 'saturation' },
-      { color: '#2a2a2a', opacity: 0.55, blend: 'overlay' },
+      { color: '#71878f', opacity: 1, blend: 'saturation' },
+      { color: '#222e32', opacity: 0.55, blend: 'overlay' },
       { color: '#000000', opacity: 0.12, blend: 'multiply' },
     ],
   },

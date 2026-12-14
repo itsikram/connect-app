@@ -1000,7 +1000,7 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     avatarWithStory: {
-        borderColor: '#5D93EB',
+        borderColor: '#06ACCE',
     },
     avatar: {
         width: '100%',
@@ -1055,7 +1055,7 @@ const styles = StyleSheet.create({
         marginLeft: 6,
     },
     primaryButton: {
-        backgroundColor: '#29b1a9', // This will be overridden dynamically
+        backgroundColor: '#06acce', // This will be overridden dynamically
     },
     secondaryButton: {
         // backgroundColor will be set dynamically

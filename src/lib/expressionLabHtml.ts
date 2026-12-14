@@ -165,7 +165,7 @@ ${EXPRESSION_CLASSIFIER_JS}
     var scale = Math.max(width / video.videoWidth, height / video.videoHeight);
     var offsetX = (width - video.videoWidth * scale) / 2;
     var offsetY = (height - video.videoHeight * scale) / 2;
-    ctx.fillStyle = reliable ? 'rgba(0, 212, 255, 0.9)' : 'rgba(248, 113, 113, 0.9)';
+    ctx.fillStyle = reliable ? 'rgba(18, 200, 234, 0.9)' : 'rgba(248, 113, 113, 0.9)';
     for (var i = 0; i < POINTS.length; i++) {
       var point = landmarks[POINTS[i]];
       if (!point) continue;

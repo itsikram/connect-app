@@ -39,21 +39,21 @@ const BAR_HEIGHT = 60;
 const ICON_SIZE = 19; // font-size: 19px -> glyph em box height
 const PALETTE = {
   dark: {
-    background: 'rgba(18, 19, 21, 0.92)',
+    background: 'rgba(16, 21, 23, 0.92)',
     border: 'rgba(255, 255, 255, 0.08)',
     inactive: '#9aa0a6',
-    active: '#00d4ff',
-    ring: '#121315',
+    active: '#12c8ea',
+    ring: '#101517',
   },
   light: {
     background: 'rgba(255, 255, 255, 0.94)',
     border: 'rgba(0, 0, 0, 0.08)',
-    inactive: '#65676b',
-    active: '#0099cc',
+    inactive: '#5c6d74',
+    active: '#0790b0',
     ring: '#FFFFFF',
   },
 };
-const ACTIVE_PILL = 'rgba(0, 212, 255, 0.14)';
+const ACTIVE_PILL = 'rgba(18, 200, 234, 0.14)';
 const BADGE_BG = '#ff4444';
 // iOS gets a floating Liquid Glass capsule (iOS 26 tab bar style); Android
 // gets the same capsule shape on an opaque themed fill (no blur).
@@ -66,15 +66,15 @@ const ANDROID_CAPSULE_BOTTOM = 6;
 // higher-contrast items than the opaque Android bar to stay legible.
 const IOS_GLASS = {
   dark: {
-    tint: 'rgba(14, 15, 17, 0.62)',
-    inactive: '#e4e6eb',
-    active: '#33ddff',
+    tint: 'rgba(12, 17, 19, 0.62)',
+    inactive: '#e1eaee',
+    active: '#58d8f0',
     labelShadow: 'rgba(0, 0, 0, 0.75)',
   },
   light: {
     tint: 'rgba(255, 255, 255, 0.66)',
-    inactive: '#2d2e30',
-    active: '#0077a8',
+    inactive: '#253338',
+    active: '#057a97',
     labelShadow: 'rgba(255, 255, 255, 0.85)',
   },
 };
@@ -274,7 +274,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
         bordered
         highlight
         // Opaque: elevation shadows show through translucent fills.
-        fallbackColor={isDarkMode ? '#161719' : '#FFFFFF'}
+        fallbackColor={isDarkMode ? '#131a1c' : '#FFFFFF'}
         style={[styles.androidCapsule, glassShadow(isDarkMode, 'high')]}
       >
         <View style={[styles.tabsContainer, styles.androidTabs]}>

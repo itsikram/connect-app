@@ -1,70 +1,36 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import {
-  compatibleImagePickerOptions,
-  normalizeImageAsset,
-} from '../../utils/imageUpload';
+import React, { useState } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useTheme } from '../../contexts/ThemeContext';
+import * as ImagePicker from 'expo-image-picker';
+import { useNavigation } from '@react-navigation/native';
 import { useSettings } from '../../contexts/SettingsContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import api from '../../lib/api';
-import {
-  SettingsSectionHeader,
-  SettingsSwitchRow,
-  SettingsSecondaryButton,
-} from './settingsUi';
 import { glassHairline } from '../../theme/glass';
+import { compatibleImagePickerOptions, normalizeImageAsset } from '../../utils/imageUpload';
+import {
+  SettingsButton,
+  SettingsCard,
+  SettingsLinkRow,
+  SettingsRow,
+  SettingsSwitchRow,
+} from './settingsUi';
+import { useSettingSaver } from './useSettingSaver';
 
 const CHAT_BG_STORAGE_KEY = '@chat_background_image';
+const MAX_BACKGROUND_BYTES = 5 * 1024 * 1024;
 
 const MessageSettings = () => {
-  const { colors: themeColors } = useTheme();
+  const { colors } = useTheme();
+  const navigation = useNavigation<any>();
   const { settings, updateSettings } = useSettings();
   const { showSuccess, showError } = useToast();
-  const [isUpdating, setIsUpdating] = useState(false);
-  const [isUploadingBackground, setIsUploadingBackground] = useState(false);
-  const [showIsTyping, setShowIsTyping] = useState(settings.showIsTyping ?? settings.showTyping ?? true);
-  const [chatBackground, setChatBackground] = useState<string | null>(settings.chatBackground ?? null);
+  const { save, statusOf } = useSettingSaver();
+  const [uploading, setUploading] = useState(false);
+  const background = settings.chatBackground || null;
 
-  useEffect(() => {
-    setShowIsTyping(settings.showIsTyping ?? settings.showTyping ?? true);
-    setChatBackground(settings.chatBackground ?? null);
-  }, [settings]);
-
-  const persistToggle = async (payload: Record<string, boolean>) => {
-    setIsUpdating(true);
-    try {
-      const success = await updateSettings(payload);
-      if (success) {
-        showSuccess('Message settings updated');
-      } else {
-        showError('Failed to update message settings');
-      }
-    } catch (error) {
-      console.error('Error updating settings:', error);
-      showError('Failed to update message settings');
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const handleShowTypingChange = async (value: boolean) => {
-    setShowIsTyping(value);
-    await persistToggle({ showIsTyping: value });
-  };
-
-  const handleShareFaceModeChange = async (value: boolean) => {
-    await persistToggle({ isShareEmotion: Boolean(value) });
-  };
-
-  const handleBackgroundChange = async () => {
+  const chooseBackground = async () => {
     try {
       const result: any = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -72,157 +38,129 @@ const MessageSettings = () => {
         selectionLimit: 1,
         quality: 0.85,
       });
-      if (result.canceled) return;
-      const asset = result.assets?.[0]
-        ? normalizeImageAsset(result.assets[0])
-        : undefined;
+      const asset =
+        result.canceled || !result.assets?.[0] ? null : normalizeImageAsset(result.assets[0]);
       if (!asset?.uri) return;
-      if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
-        showError('Image must be less than 5MB');
+      if (asset.fileSize && asset.fileSize > MAX_BACKGROUND_BYTES) {
+        showError('That picture is over 5 MB. Please choose a smaller one.');
         return;
       }
 
-      setIsUploadingBackground(true);
+      setUploading(true);
       const formData: any = new FormData();
       formData.append('chatBackground', {
         uri: asset.uri,
         name: asset.fileName || 'chat-background.jpg',
         type: asset.mimeType || 'image/jpeg',
       } as any);
-
-      const updateSetting = await api.post('setting/update', formData, {
+      const response = await api.post('setting/update', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      if (updateSetting.status === 200) {
-        const nextBackground = updateSetting.data?.chatBackground || asset.uri;
-        setChatBackground(nextBackground);
-        await updateSettings({ chatBackground: nextBackground });
-        await AsyncStorage.setItem(CHAT_BG_STORAGE_KEY, nextBackground);
-        showSuccess('Chat background updated successfully');
-      } else {
-        showError('Unexpected response from server');
-      }
-    } catch (error) {
+      const saved = response.data?.chatBackground;
+      if (!saved) throw new Error('The server sent no picture back');
+      await updateSettings({ chatBackground: saved });
+      await AsyncStorage.setItem(CHAT_BG_STORAGE_KEY, saved);
+      showSuccess('Chat background changed');
+    } catch (error: any) {
       console.error('Error uploading background:', error);
-      showError('Failed to upload chat background');
+      showError(error?.response?.data?.message || "The picture didn't upload. Please try again.");
     } finally {
-      setIsUploadingBackground(false);
+      setUploading(false);
     }
   };
 
-  const handleRemoveBackground = async () => {
-    setIsUploadingBackground(true);
-    try {
-      const success = await updateSettings({ chatBackground: null });
-      if (success) {
-        setChatBackground(null);
-        await AsyncStorage.removeItem(CHAT_BG_STORAGE_KEY);
-        showSuccess('Chat background removed');
-      } else {
-        showError('Failed to remove chat background');
-      }
-    } catch (error) {
-      console.error('Error removing background:', error);
-      showError('Failed to remove chat background');
-    } finally {
-      setIsUploadingBackground(false);
+  const removeBackground = async () => {
+    if (await save({ chatBackground: null })) {
+      await AsyncStorage.removeItem(CHAT_BG_STORAGE_KEY);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <SettingsSectionHeader
-        title="Message Settings"
-        description="Control messaging delivery and chat preferences."
-      />
+    <>
+      <SettingsCard title="In a chat">
+        <SettingsSwitchRow
+          label="Show when I'm typing"
+          tip="The other person sees that you are typing before you send your message."
+          value={settings.showIsTyping ?? settings.showTyping ?? true}
+          status={statusOf('showIsTyping')}
+          onValueChange={showIsTyping => void save({ showIsTyping })}
+        />
+        <SettingsSwitchRow
+          label="Face mode"
+          tip="While a chat is open, your camera reads your expression. The other person sees only the mood, like Smiling, never your camera."
+          value={settings.isShareEmotion === true}
+          status={statusOf('isShareEmotion')}
+          onValueChange={isShareEmotion => void save({ isShareEmotion })}
+        />
+        <SettingsLinkRow
+          label="Try face mode on your camera"
+          onPress={() => navigation.navigate('ExpressionTest')}
+        />
+      </SettingsCard>
 
-      <SettingsSwitchRow
-        label="Show Typing"
-        help="Show your typing indicator to connects before you send a message"
-        value={showIsTyping}
-        onValueChange={handleShowTypingChange}
-        disabled={isUpdating}
-      />
-      <SettingsSwitchRow
-        label="Share Face Mode"
-        help="Allow Connect to use your camera to recognize your mood during calls"
-        value={settings.isShareEmotion === true}
-        onValueChange={handleShareFaceModeChange}
-        disabled={isUpdating}
-      />
-
-      <View style={styles.backgroundSection}>
-        <Text style={[styles.backgroundLabel, { color: themeColors.text.primary }]}>Chat Background</Text>
-        <Text style={[styles.help, { color: themeColors.text.secondary }]}>
-          Upload an image to display as your chat background (Max 5MB, PNG, JPG, GIF, WebP). If you don't upload one, a default background will be used.
-        </Text>
-        <View style={styles.backgroundActions}>
-          <SettingsSecondaryButton
-            title={isUploadingBackground ? 'Uploading...' : 'Choose image'}
-            onPress={handleBackgroundChange}
-            disabled={isUploadingBackground}
-          />
-          {chatBackground ? (
-            <SettingsSecondaryButton
-              title="Remove & Use Default"
-              onPress={handleRemoveBackground}
-              disabled={isUploadingBackground}
-            />
-          ) : null}
-        </View>
-        <View style={styles.previewWrap}>
-          {chatBackground ? (
-            <Image source={{ uri: chatBackground }} style={[styles.preview, { borderColor: themeColors.primary }]} />
-          ) : (
-            <View style={[styles.preview, styles.defaultPreview, { borderColor: glassHairline(themeColors), backgroundColor: '#233336' }]} />
-          )}
-          <Text style={[styles.help, { color: themeColors.text.secondary }]}>
-            {chatBackground ? '✓ Custom background' : '📌 Default background'}
-          </Text>
-        </View>
-        {isUploadingBackground ? (
-          <Text style={[styles.help, { color: themeColors.primary }]}>Uploading...</Text>
-        ) : null}
-      </View>
-    </View>
+      <SettingsCard title="Look">
+        <SettingsRow
+          label="Chat background"
+          tip="The picture behind your messages in every chat, seen only by you. Up to 5 MB. One chat can have its own from that chat's User info."
+          status={uploading ? 'saving' : statusOf('chatBackground')}
+          stacked
+        >
+          <View style={styles.background}>
+            <View style={[styles.preview, { borderColor: glassHairline(colors) }]}>
+              {background ? (
+                <Image
+                  source={{ uri: background }}
+                  style={styles.previewImage}
+                  accessibilityLabel="Your chat background"
+                />
+              ) : null}
+            </View>
+            <View style={styles.backgroundButtons}>
+              <SettingsButton
+                title="Choose picture"
+                onPress={() => void chooseBackground()}
+                disabled={uploading}
+              />
+              {background ? (
+                <SettingsButton
+                  title="Use default"
+                  onPress={() => void removeBackground()}
+                  disabled={uploading}
+                />
+              ) : null}
+            </View>
+          </View>
+        </SettingsRow>
+      </SettingsCard>
+    </>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingBottom: 8,
+  background: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingTop: 4,
   },
-  backgroundSection: {
-    marginTop: 8,
-  },
-  backgroundLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  help: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 10,
-  },
-  backgroundActions: {
+  backgroundButtons: {
+    flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 12,
   },
-  previewWrap: {
-    maxWidth: 200,
-  },
+  // The colour chats have without a picture.
   preview: {
-    width: 200,
-    height: 150,
-    borderRadius: 4,
-    borderWidth: 2,
-    resizeMode: 'cover',
-  },
-  defaultPreview: {
+    width: 72,
+    height: 72,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
     backgroundColor: '#233336',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
   },
 });
 

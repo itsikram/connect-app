@@ -23,11 +23,11 @@ import {
   sameProfileId,
 } from '../../utils/reactTypes';
 
-const ACCENT = '#00D4FF';
-const SHEET_BG = '#1E1F20';
-const CARD_BG = '#242526';
-const TEXT = '#E4E6EA';
-const MUTED = '#B0B3B8';
+const ACCENT = '#12C8EA';
+const SHEET_BG = '#192225';
+const CARD_BG = '#1e282c';
+const TEXT = '#E0EAEE';
+const MUTED = '#A8B9C0';
 
 const isPopulatedComment = (item: any) =>
   item && typeof item === 'object' && (item._id || item.body || item.author);
@@ -463,12 +463,12 @@ const styles = StyleSheet.create({
     height: 22,
     paddingHorizontal: 6,
     borderRadius: 11,
-    backgroundColor: 'rgba(176,179,184,0.18)',
+    backgroundColor: 'rgba(168,185,192,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   countBadgeActive: {
-    backgroundColor: 'rgba(0,212,255,0.18)',
+    backgroundColor: 'rgba(18,200,234,0.18)',
   },
   countText: {
     color: MUTED,

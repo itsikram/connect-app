@@ -1,3 +1,5 @@
+<!-- The Connect logo for the status bar: its ring and symbol, one colour. The
+     lettering is left out because it cannot be read at this size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -5,11 +7,15 @@
     android:viewportHeight="24"
     android:tint="#FFFFFF">
     <path
+        android:pathData="M12,1.6a10.4,10.4 0 1,0 0,20.8a10.4,10.4 0 1,0 0,-20.8z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFF" />
+    <path
+        android:pathData="M8.7,13.8L16,8.1M8.7,13.8L13.9,17.4"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFF" />
+    <path
         android:fillColor="#FFFFFF"
-        android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.89,2 2,2zM18,16v-5c0,-3.07 -1.64,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>
+        android:pathData="M8.7,11.2a2.6,2.6 0 1,0 0,5.2a2.6,2.6 0 1,0 0,-5.2zM16,5.5a2.6,2.6 0 1,0 0,5.2a2.6,2.6 0 1,0 0,-5.2z" />
 </vector>
-
-
-
-
-

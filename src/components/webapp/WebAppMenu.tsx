@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
-  Image,
   Keyboard,
   KeyboardTypeOptions,
   LayoutChangeEvent,
@@ -18,9 +17,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import VoiceTextInput from '../VoiceTextInput';
 import { useTheme } from '../../contexts/ThemeContext';
+import AnimatedLogo from '../AnimatedLogo';
 import type { FabFrame } from './FloatingConnectButton';
-
-const LOGO = require('../../assets/images/logo.png');
 
 export type WebAppAction = {
   key: string;
@@ -170,7 +168,7 @@ export default function WebAppMenu({
     };
   }
 
-  const cardBg = isDarkMode ? '#1C1D1F' : '#FFFFFF';
+  const cardBg = isDarkMode ? '#182023' : '#FFFFFF';
   const tileBg = isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.045)';
 
   return (
@@ -351,15 +349,7 @@ export default function WebAppMenu({
                   },
                 ]}
               >
-                <Image
-                  source={LOGO}
-                  style={{
-                    width: fab.size - 8,
-                    height: fab.size - 8,
-                    borderRadius: (fab.size - 8) / 2,
-                  }}
-                  resizeMode="contain"
-                />
+                <AnimatedLogo size={fab.size - 8} />
                 <View style={[styles.mirrorClose, { backgroundColor: accentColor }]}>
                   <Icon name="close" size={12} color="#FFFFFF" />
                 </View>

@@ -30,12 +30,12 @@ export const FACE_CAPTURE_HTML = `<!DOCTYPE html>
   .mask { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
   .oval { width: 66%; height: 72%; border-radius: 50%; border: 2px dashed rgba(255,255,255,0.85);
     box-shadow: 0 0 0 999px rgba(11,15,23,0.45); }
-  .ring-active .oval { border-style: solid; border-color: #60a5fa; animation: pulse 1.1s ease-in-out infinite; }
+  .ring-active .oval { border-style: solid; border-color: #06acce; animation: pulse 1.1s ease-in-out infinite; }
   .ring-success .oval { border-style: solid; border-color: #4ade80; }
   .ring-error .oval { border-color: #f87171; }
   @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
   #cue { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: none; align-items: center;
-    gap: 8px; padding: 8px 16px; border-radius: 999px; background: rgba(37,99,235,0.92); color: #fff;
+    gap: 8px; padding: 8px 16px; border-radius: 999px; background: rgba(5,122,151,0.92); color: #fff;
     font: 700 16px/1.2 -apple-system, Roboto, sans-serif; white-space: nowrap; box-shadow: 0 6px 18px rgba(15,23,42,0.35); }
   #cue.show { display: inline-flex; animation: cue-in 0.2s ease-out; }
   @keyframes cue-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -48,7 +48,7 @@ export const FACE_CAPTURE_HTML = `<!DOCTYPE html>
   #progress { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px;
     background: rgba(255,255,255,0.25); overflow: hidden; display: none; }
   #progress.show { display: block; }
-  #bar { height: 100%; width: 0; border-radius: 3px; background: #3b82f6; transition: width 0.12s linear; }
+  #bar { height: 100%; width: 0; border-radius: 3px; background: #0790b0; transition: width 0.12s linear; }
 </style>
 </head>
 <body>

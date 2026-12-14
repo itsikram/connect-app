@@ -30,7 +30,7 @@ const ProfileDisplay: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     padding: 16,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#f2f6f8',
     margin: 8,
     borderRadius: 8,
   },
