@@ -142,6 +142,21 @@ export const matchRelationConnects = (
   return { relation, matches: [] };
 };
 
+// Spoken names often carry a relation/honorific ("রহিম ভাই", "Rina apu").
+const HONORIFICS = new Set([
+  'ভাই', 'ভাইয়া', 'ভাইজান', 'আপা', 'আপু', 'দা', 'দাদা', 'দিদি', 'সাহেব',
+  'স্যার', 'ম্যাডাম', 'মামা', 'চাচা', 'খালা', 'bhai', 'vai', 'bhaiya',
+  'vaiya', 'apa', 'apu', 'da', 'dada', 'didi', 'saheb', 'sir', 'madam',
+  'mama', 'chacha', 'khala',
+]);
+
+/** "রহিম ভাই" -> "রহিম"; a lone honorific is kept as is. */
+export const stripHonorifics = (value = '') => {
+  const words = String(value || '').trim().split(/\s+/).filter(Boolean);
+  const kept = words.filter(word => !HONORIFICS.has(word.toLowerCase()));
+  return (kept.length ? kept : words).join(' ');
+};
+
 /** Relationship tags a connection can carry (matches the relationship pickers). */
 export const RELATIONSHIP_OPTIONS = [
   'Friend', 'Best Friend', 'Family', 'Parent', 'Child', 'Sibling', 'Relative',

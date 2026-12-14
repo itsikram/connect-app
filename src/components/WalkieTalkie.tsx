@@ -19,6 +19,7 @@ import {
   showCallMicrophonePermissionAlert,
 } from '../lib/callMicrophonePermission';
 import { WALKIE_EVENTS, WALKIE_OPEN_EVENT, WalkieOpenDetail, linkLabel } from '../lib/walkie';
+import { setWalkieActive } from '../lib/walkieSession';
 
 type Session = { peerId: string; peerName: string; peerPic: string };
 type WalkieState = {
@@ -115,6 +116,13 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     queueRef.current = [];
     call('start', { peerId: session.peerId, peerName: session.peerName || 'your connect' });
   }, [session, call]);
+
+  // The AI agent neither listens nor talks while the walkie-talkie is open.
+  const inSession = Boolean(session);
+  useEffect(() => {
+    setWalkieActive(inSession);
+    return () => setWalkieActive(false);
+  }, [inSession]);
 
   // Socket -> page.
   useEffect(() => {

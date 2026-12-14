@@ -40,6 +40,7 @@ import {
   fetchAIProviderStatus,
   fetchLatestAgentChat,
   mergeRestoredAgentHistory,
+  narrateAgentResults,
   sanitizeAgentHistory,
   saveAgentChat,
   streamAgentReply,
@@ -53,10 +54,31 @@ import {
   createMobileAgentActionAdapter,
   executeAgentActions,
   getAgentActionLabel,
+  matchAgentTask,
   parseAgentIntent,
 } from '../services/agentActionCatalog';
+import {
+  AgentPerson,
+  createPersonResolver,
+  getConnectDisplayName,
+  isSamePerson,
+  matchSpokenChoice,
+  ProfileChoice,
+  toAgentPerson,
+} from '../services/agentPeople';
+import {
+  findExactPerson,
+  isExactName,
+  parseFastCommand,
+} from '../services/agentFastCommand';
+import {
+  extractPlanMessage,
+  looksLikePlanJson,
+} from '../services/agentPlanJson';
+import { AgentMemory } from '../services/agentPromptContext';
 import { Audio } from '../lib/avCompat';
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
+import { isWalkieActive, onWalkieActiveChange } from '../lib/walkieSession';
 import {
   AgentSpeechLanguage,
   createAgentSpeechController,
@@ -73,8 +95,8 @@ import {
 import {
   applyRelationshipChange,
   findRelation,
-  matchRelationConnects,
   normalizeRelationshipTypes,
+  stripHonorifics,
 } from '../services/agentRelations';
 import {
   HEALTH_COACH_ACTIONS,
@@ -82,7 +104,10 @@ import {
   isHealthAction,
   planHealthAction,
 } from '../services/agentHealth';
-import { findAgentSetting, resolveAgentSetting } from '../services/agentSettings';
+import {
+  findAgentSetting,
+  resolveAgentSetting,
+} from '../services/agentSettings';
 import { AgentActionIntent } from '../services/agentActionCatalog';
 import { RootState } from '../store';
 import api, { connectAPI, profileAPI, userAPI } from '../lib/api';
@@ -119,142 +144,8 @@ const providerLabels: Record<AIProvider, string> = {
   ollama: 'Ollama (Local)',
 };
 
-const normalizeConnectName = (value: unknown) =>
-  String(value || '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0980-\u09FF]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-const levenshteinDistance = (left: string, right: string) => {
-  if (left === right) return 0;
-  if (!left) return right.length;
-  if (!right) return left.length;
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let index = 1; index <= left.length; index += 1) {
-    const current = [index];
-    for (let j = 1; j <= right.length; j += 1) {
-      current[j] = Math.min(
-        current[j - 1] + 1,
-        previous[j] + 1,
-        previous[j - 1] + (left[index - 1] === right[j - 1] ? 0 : 1),
-      );
-    }
-    previous = current;
-  }
-  return previous[right.length];
-};
-
-const getNameSimilarity = (query: string, candidate: string) => {
-  if (!query || !candidate) return 0;
-  const queryTokens = query.split(' ').filter(Boolean);
-  const candidateTokens = candidate.split(' ').filter(Boolean);
-  const sharedTokens = queryTokens.filter(token =>
-    candidateTokens.includes(token),
-  ).length;
-  const tokenDice =
-    (2 * sharedTokens) /
-    Math.max(1, queryTokens.length + candidateTokens.length);
-  const containsScore =
-    candidate.includes(query) || query.includes(candidate)
-      ? Math.min(query.length, candidate.length) /
-        Math.max(query.length, candidate.length)
-      : 0;
-  const editScore =
-    1 -
-    levenshteinDistance(query, candidate) /
-      Math.max(query.length, candidate.length);
-  const bestTokenEdit = Math.max(
-    0,
-    ...queryTokens.flatMap(queryToken =>
-      candidateTokens.map(
-        candidateToken =>
-          1 -
-          levenshteinDistance(queryToken, candidateToken) /
-            Math.max(queryToken.length, candidateToken.length),
-      ),
-    ),
-  );
-  return Math.max(tokenDice, containsScore, editScore, bestTokenEdit);
-};
-
-const getConnectDisplayName = (connect: Record<string, unknown>) => {
-  const user =
-    connect.user && typeof connect.user === 'object'
-      ? (connect.user as Record<string, unknown>)
-      : {};
-  if (connect.fullName) return String(connect.fullName);
-  if (user.fullName) return String(user.fullName);
-  const full = `${user.firstName || connect.firstName || ''} ${
-    user.surname || connect.surname || ''
-  }`.trim();
-  return String(
-    full ||
-      connect.username ||
-      connect.displayName ||
-      user.displayName ||
-      connect.nickname ||
-      user.nickname ||
-      connect.name ||
-      user.name ||
-      user.username ||
-      'Unknown',
-  );
-};
-
-// Spoken names often carry a relation/honorific ("রহিম ভাই", "Rina apu").
-const HONORIFICS = new Set([
-  'ভাই', 'ভাইয়া', 'ভাইজান', 'আপা', 'আপু', 'দা', 'দাদা', 'দিদি', 'সাহেব',
-  'স্যার', 'ম্যাডাম', 'মামা', 'চাচা', 'খালা', 'bhai', 'vai', 'bhaiya',
-  'vaiya', 'apa', 'apu', 'da', 'dada', 'didi', 'saheb', 'sir', 'madam',
-  'mama', 'chacha', 'khala',
-]);
-const stripHonorifics = (value: string) => {
-  const words = value.split(' ').filter(Boolean);
-  const kept = words.filter(word => !HONORIFICS.has(word));
-  return (kept.length ? kept : words).join(' ');
-};
-
-type ProfileChoice = NonNullable<AgentMessage['profileChoices']>[number];
-
-const SPOKEN_ORDINALS: Array<[RegExp, number]> = [
-  [/\b(first|1st|number one|prothom|prothomjon)\b|প্রথম|এক নম্বর|১ নম্বর/i, 0],
-  [/\b(second|2nd|number two|ditiyo|ditiyojon)\b|দ্বিতীয়|দুই নম্বর|২ নম্বর/i, 1],
-  [/\b(third|3rd|number three|tritiyo)\b|তৃতীয়|তিন নম্বর|৩ নম্বর/i, 2],
-  [/\b(fourth|4th|number four)\b|চতুর্থ|চার নম্বর|৪ নম্বর/i, 3],
-  [/\b(fifth|5th|number five)\b|পঞ্চম|পাঁচ নম্বর|৫ নম্বর/i, 4],
-  [/\b(last|shesh)\b|শেষ(?:ের)?(?:জন)?/i, -1],
-];
-
-/**
- * Lets a voice user answer "which person?" out loud: by position ("the
- * second one", "দ্বিতীয়জন") or by a name part only one choice has.
- */
-const matchSpokenChoice = (
-  text: string,
-  choices: ProfileChoice[],
-): ProfileChoice | null => {
-  if (!choices.length) return null;
-  for (const [pattern, index] of SPOKEN_ORDINALS) {
-    if (pattern.test(text)) {
-      return choices[index < 0 ? choices.length - 1 : index] || null;
-    }
-  }
-  const tokensOf = (choice: ProfileChoice) =>
-    normalizeConnectName(`${choice.name} ${choice.username || ''}`).split(' ');
-  const spoken = normalizeConnectName(text).split(' ').filter(Boolean);
-  const hits = choices.filter(choice =>
-    tokensOf(choice).some(
-      token =>
-        token.length >= 3 &&
-        spoken.includes(token) &&
-        choices.filter(other => tokensOf(other).includes(token)).length === 1,
-    ),
-  );
-  return hits.length === 1 ? hits[0] : null;
-};
+/** The microphone and speaker belong to a call or the walkie-talkie. */
+const isVoiceBusy = () => isCallBusy() || isWalkieActive();
 
 // After these, the phone plays video/audio: hands-free listening pauses so the
 // agent does not transcribe the media (or itself) as new commands.
@@ -274,32 +165,6 @@ const MEDIA_ACTIONS = new Set([
 // Phrases that end a hands-free conversation.
 const STOP_CONVERSATION =
   /^(stop|stop listening|bye|goodbye|that'?s all|thank you,? that'?s all|nothing else|থামো|থামুন|থাক|বিদায়|আর কিছু না|আর কিছু লাগবে না|আপাতত এটুকুই|bas|thik ache bye|ar kichu na)[.!।\s]*$/i;
-
-const JSON_ESCAPES: Record<string, string> = {
-  n: ' ',
-  t: ' ',
-  r: '',
-  '"': '"',
-  '\\': '\\',
-  '/': '/',
-};
-
-/**
- * Pulls the user-facing "message"/"reply" out of a JSON plan while it is
- * still streaming, so the agent can start talking before the plan is done.
- */
-const extractStreamingReply = (partialJson: string) => {
-  const match = partialJson.match(
-    /"(?:message|reply)"\s*:\s*"((?:[^"\\]|\\.)*)/,
-  );
-  if (!match) return '';
-  return match[1]
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) =>
-      String.fromCharCode(parseInt(hex, 16)),
-    )
-    .replace(/\\(.)/g, (_, char) => JSON_ESCAPES[char] ?? char)
-    .replace(/\\$/, '');
-};
 
 const toList = (
   data: unknown,
@@ -345,13 +210,17 @@ const summarizeAppData = async (
     );
     if (!tasks.length) return 'You have no matching tasks.';
     const open = tasks.filter(task => !task.completed);
-    return `You have ${open.length} open of ${tasks.length} tasks:\n${bulletList(
-      tasks.map(task => `${task.completed ? '✓' : '○'} ${String(task.text || '')}`),
+    return `You have ${open.length} open of ${
+      tasks.length
+    } tasks:\n${bulletList(
+      tasks.map(
+        task => `${task.completed ? '✓' : '○'} ${String(task.text || '')}`,
+      ),
     )}`;
   }
   if (type === 'note') {
-    const notes = toList((await api.get('/notes')).data, ['notes']).filter(note =>
-      matchesQuery(`${note.title || ''} ${note.content || ''}`, query),
+    const notes = toList((await api.get('/notes')).data, ['notes']).filter(
+      note => matchesQuery(`${note.title || ''} ${note.content || ''}`, query),
     );
     if (!notes.length) return 'You have no matching notes.';
     return `You have ${notes.length} notes:\n${bulletList(
@@ -360,22 +229,27 @@ const summarizeAppData = async (
   }
   if (type === 'notification') {
     const items = toList(
-      (await api.get('/notification', { params: { receverId: ownId, limit: 20 } }))
-        .data,
+      (
+        await api.get('/notification', {
+          params: { receverId: ownId, limit: 20 },
+        })
+      ).data,
       ['notifications', 'data'],
     );
     if (!items.length) return 'You have no notifications.';
     const unseen = items.filter(item => !item.isSeen).length;
-    return `${unseen} unread of ${items.length} recent notifications:\n${bulletList(
+    return `${unseen} unread of ${
+      items.length
+    } recent notifications:\n${bulletList(
       items.map(item => String(item.text || item.message || item.title || '')),
       6,
     )}`;
   }
   if (type === 'request') {
-    const requests = toList(
-      (await connectAPI.getConnectRequest(ownId)).data,
-      ['requests', 'data'],
-    );
+    const requests = toList((await connectAPI.getConnectRequest(ownId)).data, [
+      'requests',
+      'data',
+    ]);
     if (!requests.length) return 'You have no pending connect requests.';
     return `You have ${requests.length} connect requests:\n${bulletList(
       requests.map(request => getConnectDisplayName(request)),
@@ -386,7 +260,9 @@ const summarizeAppData = async (
       matchesQuery(`${connect.name} ${connect.username || ''}`, query),
     );
     if (!connects.length) return 'No matching connects found.';
-    return `You have ${connects.length} connects${query ? ` matching "${query}"` : ''}:\n${bulletList(
+    return `You have ${connects.length} connects${
+      query ? ` matching "${query}"` : ''
+    }:\n${bulletList(
       connects.map(connect => connect.name),
       10,
     )}`;
@@ -403,7 +279,9 @@ const summarizeAppData = async (
           date && !Number.isNaN(date.getTime())
             ? date.toLocaleDateString([], { month: 'short', day: 'numeric' })
             : '';
-        return `${String(event.title || '')}${when ? ` — ${when}` : ''}${event.time ? ` ${String(event.time)}` : ''}`;
+        return `${String(event.title || '')}${when ? ` — ${when}` : ''}${
+          event.time ? ` ${String(event.time)}` : ''
+        }`;
       }),
     )}`;
   }
@@ -411,7 +289,12 @@ const summarizeAppData = async (
     const habits = toList((await api.get('/habits')).data, ['habits']);
     if (!habits.length) return 'You are not tracking any habits yet.';
     return `You are tracking ${habits.length} habits:\n${bulletList(
-      habits.map(habit => `${String(habit.name || '')}${habit.streak ? ` — ${String(habit.streak)} day streak` : ''}`),
+      habits.map(
+        habit =>
+          `${String(habit.name || '')}${
+            habit.streak ? ` — ${String(habit.streak)} day streak` : ''
+          }`,
+      ),
     )}`;
   }
   const details = [
@@ -421,11 +304,6 @@ const summarizeAppData = async (
     `Connects: ${knownConnects.length}`,
   ].filter(Boolean);
   return details.join('\n');
-};
-
-const isMachineReadableIntent = (value: string) => {
-  const trimmed = value.trimStart();
-  return trimmed.startsWith('{') || /^```(?:json)?\b/i.test(trimmed);
 };
 
 const getActionSpeechText = (action: AgentActionIntent) => {
@@ -496,7 +374,10 @@ const getActionSpeechText = (action: AgentActionIntent) => {
         parameters.setting || parameters.name || 'your settings',
       )}`;
     case 'SET_RELATIONSHIP':
-      return withTarget('Updating your relationship with', 'Updating the relationship');
+      return withTarget(
+        'Updating your relationship with',
+        'Updating the relationship',
+      );
     case 'NAVIGATE':
       return `Opening ${String(
         parameters.route || action.targetRoute || 'the requested page',
@@ -545,9 +426,6 @@ const getActionSpeechText = (action: AgentActionIntent) => {
       return `Opening ${action.action.replace(/_/g, ' ').toLowerCase()}`;
   }
 };
-
-const getIntentSpeechText = (actions: AgentActionIntent[]) =>
-  actions.map(getActionSpeechText).filter(Boolean).join('. ');
 
 const AIAgentModal: React.FC<Props> = ({
   visible,
@@ -604,17 +482,7 @@ const AIAgentModal: React.FC<Props> = ({
   const [pendingActions, setPendingActions] = React.useState<
     AgentActionIntent[]
   >([]);
-  const knownConnectsRef = React.useRef<
-    Array<{
-      id: string;
-      name: string;
-      username?: string;
-      bio?: string;
-      profilePic?: string;
-      relationshipTypes?: string[];
-      gender?: string;
-    }>
-  >([]);
+  const knownConnectsRef = React.useRef<AgentPerson[]>([]);
   const [voiceConversation, setVoiceConversation] = React.useState(false);
   const [voiceTranscript, setVoiceTranscript] = React.useState('');
   const [speechEnabled, setSpeechEnabled] = React.useState(false);
@@ -678,7 +546,10 @@ const AIAgentModal: React.FC<Props> = ({
       await minimizeForAction();
       // The Ludo menu creates the game and sends the invite.
       requestLudoInvite({ id: userId, name: userName });
-      navigateWithQueue('Menu', { screen: 'LudoGame', params: { gameId: null } });
+      navigateWithQueue('Menu', {
+        screen: 'LudoGame',
+        params: { gameId: null },
+      });
     },
     [minimizeForAction, requestLudoInvite],
   );
@@ -726,7 +597,11 @@ const AIAgentModal: React.FC<Props> = ({
           const topLimit = Math.max(56, insetsRef.current.top + 8);
           const bottomLimit = Math.max(96, insetsRef.current.bottom + 72);
           const next = {
-            x: clamp(miniOffset.current.x + gesture.dx, 8 - 16, screenW - pillW - 8 - 16),
+            x: clamp(
+              miniOffset.current.x + gesture.dx,
+              8 - 16,
+              screenW - pillW - 8 - 16,
+            ),
             y: clamp(
               miniOffset.current.y + gesture.dy,
               topLimit - baseTop,
@@ -748,26 +623,18 @@ const AIAgentModal: React.FC<Props> = ({
     typeof createAgentSpeechController
   > | null>(null);
   const requestRef = React.useRef<AbortController | null>(null);
-  const ambiguityRef = React.useRef<AgentMessage['profileChoices']>(undefined);
-  const ambiguousActionRef = React.useRef<AgentActionIntent | null>(null);
-  const ambiguityChoicesRef = React.useRef<ProfileChoice[]>([]);
+  // "Which person?": the action waiting for an answer, the people to choose
+  // from, and what was still to do after it.
+  const ambiguityRef = React.useRef<{
+    action: AgentActionIntent;
+    choices: ProfileChoice[];
+    rest: AgentActionIntent[];
+  } | null>(null);
   // Language of the user's latest request; drives dialogs and speech.
-  const lastReplyLanguageRef = React.useRef<Exclude<AgentSpeechLanguage, 'auto'>>(
-    'en-US',
-  );
+  const lastReplyLanguageRef =
+    React.useRef<Exclude<AgentSpeechLanguage, 'auto'>>('en-US');
   const generationRef = React.useRef(0);
-  const agentMemoryRef = React.useRef<{
-    activeUser?: { id?: string; name?: string };
-    activeProfile?: { id?: string; name?: string };
-    activeConversation?: { userId?: string; name?: string };
-    knownConnects?: Array<{
-      id: string;
-      name: string;
-      username?: string;
-      bio?: string;
-      profilePic?: string;
-    }>;
-  }>({});
+  const agentMemoryRef = React.useRef<AgentMemory>({});
   const listRef = React.useRef<FlatList<AgentMessage>>(null);
   const ownProfileId = String(
     (profile as Record<string, unknown> | null)?._id || '',
@@ -782,217 +649,28 @@ const AIAgentModal: React.FC<Props> = ({
     const fresh = welcome();
     welcomeIdRef.current = fresh.id;
     setMessages([fresh]);
+    setPendingActions([]);
+    ambiguityRef.current = null;
+    agentMemoryRef.current = {};
   }, []);
-  const resolveUser = React.useCallback(
-    async (query: string) => {
-      const profileId = String(
-        (profile as Record<string, unknown> | null)?._id || '',
-      );
-      if (!profileId) return null;
-      const normalizedQuery = stripHonorifics(normalizeConnectName(
-        query.normalize('NFC').replace(/\u200c|\u200d/g, ''),
-      ));
-      const searchQueries = Array.from(
-        new Set(
-          [
-            normalizedQuery,
-            normalizedQuery.replace(/(কে|কো|এর|র|তে|কে)$/u, '').trim(),
-          ].filter(Boolean),
-        ),
-      );
-      const connectMap = new Map<string, Record<string, unknown>>();
-      for (const searchQuery of searchQueries) {
-        const response = await api.get('/search', {
-          params: { input: searchQuery },
-        });
-        const data: unknown = response.data;
-        const dataRecord =
-          data && typeof data === 'object'
-            ? (data as Record<string, unknown>)
-            : {};
-        const searchPayload =
-          dataRecord.data && typeof dataRecord.data === 'object'
-            ? (dataRecord.data as Record<string, unknown>)
-            : dataRecord;
-        const users = Array.isArray(searchPayload.users)
-          ? searchPayload.users
-          : [];
-        users.forEach((user: Record<string, unknown>) => {
-          const userId = String(user._id || user.userId || '');
-          if (userId) connectMap.set(userId, user);
-        });
-      }
-      const connects: Array<Record<string, unknown>> = [
-        ...new Map(
-          [...knownConnectsRef.current, ...connectMap.values()].map(connect => [
-            String(
-              (connect as Record<string, unknown>).id ||
-                (connect as Record<string, unknown>)._id ||
-                '',
-            ),
-            connect,
-          ]),
-        ).values(),
-      ].map(connect => connect as Record<string, unknown>);
-      const normalizedNeedle = normalizeConnectName(
-        searchQueries[searchQueries.length - 1],
-      );
-      if (normalizedNeedle.replace(/\s/g, '').length < 3) return null;
-      const scored = connects
-        .map((connect: Record<string, unknown>) => {
-          const nestedUser =
-            connect.user && typeof connect.user === 'object'
-              ? (connect.user as Record<string, unknown>)
-              : {};
-          const fields = [
-            nestedUser.firstName,
-            connect.firstName,
-            nestedUser.surname,
-            connect.surname,
-            `${nestedUser.firstName || connect.firstName || ''} ${
-              nestedUser.surname || connect.surname || ''
-            }`,
-            nestedUser.displayName,
-            connect.displayName,
-            nestedUser.nickname,
-            connect.nickname,
-            connect.banglaName,
-            nestedUser.username,
-            connect.username,
-            connect.name,
-            nestedUser.name,
-            connect.fullName,
-            nestedUser.fullName,
-          ]
-            .map(value => normalizeConnectName(value))
-            .filter(Boolean);
-          const queryTokens = normalizedNeedle.split(' ').filter(Boolean);
-          let score = 0;
-          for (const candidate of fields) {
-            if (candidate === normalizedNeedle) {
-              score = Math.max(score, 1);
-              continue;
-            }
-            const candidateTokens = candidate.split(' ').filter(Boolean);
-            if (queryTokens.length === 1) {
-              const token = queryTokens[0];
-              if (candidateTokens.some(value => value === token))
-                score = Math.max(score, 1);
-              else if (
-                candidateTokens.some(
-                  value =>
-                    value.startsWith(token) &&
-                    token.length / value.length >= 0.8,
-                )
-              )
-                score = Math.max(score, 0.98);
-              else if (
-                candidateTokens.some(
-                  value =>
-                    value.includes(token) &&
-                    Math.abs(value.length - token.length) <= 1,
-                )
-              )
-                score = Math.max(
-                  score,
-                  candidateTokens.some(value => value === token) ? 0.98 : 0.9,
-                );
-            } else {
-              if (candidate.includes(normalizedNeedle))
-                score = Math.max(score, 0.99);
-              const tokenMatches = queryTokens.filter(token =>
-                candidateTokens.includes(token),
-              ).length;
-              if (tokenMatches > 0)
-                score = Math.max(
-                  score,
-                  0.85 + (tokenMatches / queryTokens.length) * 0.1,
-                );
-            }
-            if (score < 0.85)
-              score = Math.max(
-                score,
-                getNameSimilarity(normalizedNeedle, candidate) >= 0.6
-                  ? getNameSimilarity(normalizedNeedle, candidate)
-                  : 0,
-              );
-          }
-          return { connect, score };
-        })
-        .filter(item => item.score >= 0.4)
-        .sort((a, b) => b.score - a.score);
-      if (!scored.length) return null;
-      const bestScore = scored[0].score;
-      const matches = scored.filter(item => item.score === bestScore);
-      if (matches.length > 1) {
-        const names = matches
-          .slice(0, 5)
-          .map(item => getConnectDisplayName(item.connect));
-        const ambiguity = new Error(
-          `I found multiple relevant people: ${names.join(
-            ', ',
-          )}. Which one should I use?`,
-        ) as Error & {
-          profileChoices?: Array<{
-            id: string;
-            name: string;
-            username?: string;
-            profilePic?: string;
-          }>;
-        };
-        ambiguity.profileChoices = matches.slice(0, 5).map(item => {
-          const nested =
-            item.connect.user && typeof item.connect.user === 'object'
-              ? (item.connect.user as Record<string, unknown>)
-              : {};
-          return {
-            id: String(
-              item.connect._id ||
-                item.connect.id ||
-                item.connect.userId ||
-                nested._id ||
-                nested.id,
-            ),
-            name: getConnectDisplayName(item.connect),
-            username:
-              String(item.connect.username || nested.username || '') ||
-              undefined,
-            profilePic:
-              String(
-                item.connect.profilePic ||
-                  item.connect.profilePicture ||
-                  nested.profilePic ||
-                  nested.profilePicture ||
-                  nested.avatar ||
-                  '',
-              ) || undefined,
-          };
-        });
-        throw ambiguity;
-      }
-      const match = matches[0].connect;
-      const nestedUser =
-        match.user && typeof match.user === 'object'
-          ? (match.user as Record<string, unknown>)
-          : {};
-      const id = match._id || match.userId || nestedUser._id || nestedUser.id;
-      if (!id) return null;
-      const displayName = getConnectDisplayName(match);
-      return {
-        id: String(id),
-        name: String(displayName),
-        profilePic:
-          String(
-            match.profilePic ||
-              match.profilePicture ||
-              match.avatar ||
-              nestedUser.profilePic ||
-              nestedUser.profilePicture ||
-              nestedUser.avatar ||
-              '',
-          ) || undefined,
-      };
-    },
+  const resolvePerson = React.useMemo(
+    () =>
+      createPersonResolver({
+        getKnown: () => knownConnectsRef.current,
+        search: async name => {
+          const response = await api.get('/search', {
+            params: { input: name },
+          });
+          return toList(response.data, ['users', 'data']);
+        },
+        getActiveUser: () => agentMemoryRef.current.activeUser,
+        getSelf: () => {
+          const own = (profile || {}) as Record<string, unknown>;
+          return own._id
+            ? { id: String(own._id), name: getConnectDisplayName(own) }
+            : null;
+        },
+      }),
     [profile],
   );
 
@@ -1010,59 +688,18 @@ const AIAgentModal: React.FC<Props> = ({
       .then(response => {
         // A late answer for another account is dropped.
         if (ownProfileIdRef.current !== ownId) return;
-        const raw = Array.isArray(response.data)
-          ? response.data
-          : Array.isArray(response.data?.connects)
-          ? response.data.connects
-          : Array.isArray(response.data?.data?.connects)
-          ? response.data.data.connects
-          : Array.isArray(response.data?.friends)
-          ? response.data.friends
-          : Array.isArray(response.data?.data?.friends)
-          ? response.data.data.friends
-          : [];
-        knownConnectsRef.current = raw
-          .map((item: Record<string, unknown>) => {
-            const nested =
-              item.user && typeof item.user === 'object'
-                ? (item.user as Record<string, unknown>)
-                : {};
-            const id = item._id || item.userId || nested._id || nested.id;
-            const name =
-              item.fullName ||
-              item.name ||
-              nested.fullName ||
-              nested.name ||
-              item.username ||
-              nested.username;
-            return {
-              id: String(id || ''),
-              name: String(name || ''),
-              username:
-                String(item.username || nested.username || '') || undefined,
-              bio: String(item.bio || nested.bio || '') || undefined,
-              profilePic:
-                String(
-                  item.profilePic ||
-                    item.profilePicture ||
-                    item.avatar ||
-                    nested.profilePic ||
-                    nested.profilePicture ||
-                    nested.avatar ||
-                    '',
-                ) || undefined,
-              relationshipTypes: Array.isArray(item.relationshipTypes)
-                ? item.relationshipTypes
-                : [],
-              gender: String(item.gender || nested.gender || '') || undefined,
-            };
-          })
-          .filter(item => item.id && item.name);
-        agentMemoryRef.current.knownConnects = knownConnectsRef.current;
+        knownConnectsRef.current = toList(response.data, [
+          'connects',
+          'friends',
+          'data',
+        ])
+          .map(toAgentPerson)
+          .filter(person => person.id && person.name);
       })
       .catch(error => {
         // Retried on the next open.
-        if (connectsLoadedForRef.current === ownId) connectsLoadedForRef.current = '';
+        if (connectsLoadedForRef.current === ownId)
+          connectsLoadedForRef.current = '';
         if (__DEV__)
           console.warn('[AI] Failed to load connect context:', error);
       });
@@ -1106,7 +743,9 @@ const AIAgentModal: React.FC<Props> = ({
       spokenName?: string,
       profilePic?: string,
     ): Promise<{ name?: string; profilePic?: string }> => {
-      const known = knownConnectsRef.current.find(connect => connect.id === userId);
+      const known = knownConnectsRef.current.find(
+        connect => connect.id === userId,
+      );
       let name = known?.name;
       let picture = profilePic || known?.profilePic;
       if (!name || !picture) {
@@ -1120,9 +759,12 @@ const AIAgentModal: React.FC<Props> = ({
             data.profile && typeof data.profile === 'object'
               ? (data.profile as Record<string, unknown>)
               : {};
-          const record = Object.keys(nestedProfile).length ? nestedProfile : data;
+          const record = Object.keys(nestedProfile).length
+            ? nestedProfile
+            : data;
           const fetchedName = getConnectDisplayName(record);
-          if (!name && fetchedName && fetchedName !== 'Unknown') name = fetchedName;
+          if (!name && fetchedName && fetchedName !== 'Unknown')
+            name = fetchedName;
           picture =
             picture ||
             String(
@@ -1136,72 +778,62 @@ const AIAgentModal: React.FC<Props> = ({
             ).trim() ||
             undefined;
         } catch (error) {
-          if (__DEV__) console.warn('[AI] Failed to load callee profile:', error);
+          if (__DEV__)
+            console.warn('[AI] Failed to load callee profile:', error);
         }
       }
       const spoken = String(spokenName || '').trim();
       return {
-        name: name || (spoken && !findRelation(spoken) ? spoken : undefined) || spoken || undefined,
+        name:
+          name ||
+          (spoken && !findRelation(spoken) ? spoken : undefined) ||
+          spoken ||
+          undefined,
         profilePic: picture,
       };
     };
     return {
-      resolveUser: async (query: string) => {
-        const normalized = query.trim().toLowerCase();
-        const ownId = String(
-          (profile as Record<string, unknown> | null)?._id || '',
-        );
-        const ownName = String(
-          (profile as Record<string, unknown> | null)?.fullName ||
-            (profile as Record<string, unknown> | null)?.username ||
-            user?.profile?.fullName ||
-            'My profile',
-        );
-        if (
-          [
-            'me',
-            'my profile',
-            'myself',
-            'নিজের প্রোফাইল',
-            'আমার প্রোফাইল',
-          ].includes(normalized) &&
-          ownId
-        ) {
-          return { id: ownId, name: ownName };
+      resolveUser: resolvePerson,
+      isSameUser: (userId: string, userName: string) => {
+        const active = agentMemoryRef.current.activeUser;
+        return isSamePerson(userId, userName, [
+          ...knownConnectsRef.current,
+          ...(active?.id ? [{ id: active.id, name: active.name || '' }] : []),
+        ]);
+      },
+      openChat: async (
+        userId: string,
+        userName?: string,
+        profilePic?: string,
+      ) => {
+        // The chat screen needs the person, not only an id.
+        let connect = knownConnectsRef.current.find(
+          person => person.id === userId,
+        )?.raw;
+        if (!connect) {
+          const data = (await userAPI.getProfile(userId).catch(() => null))
+            ?.data;
+          const record =
+            data?.profile && typeof data.profile === 'object'
+              ? data.profile
+              : data;
+          connect = record && typeof record === 'object' ? record : {};
         }
-        if (
-          ['him', 'her', 'them', 'ওকে', 'তাকে', 'ওর', 'তার'].includes(
-            normalized,
-          )
-        ) {
-          const active = agentMemoryRef.current.activeUser;
-          if (active?.id) return { id: active.id, name: active.name };
-        }
-        // "my mom", "আম্মু", "baba", "my wife": use the relationship tags on
-        // the user's connects, never a name search (which could find a
-        // stranger called "Momin").
-        const related = matchRelationConnects(query, knownConnectsRef.current);
-        if (related) {
-          if (related.matches.length === 1) {
-            const match = related.matches[0];
-            return { id: match.id, name: match.name, profilePic: match.profilePic };
-          }
-          if (related.matches.length > 1) {
-            const ambiguity = new Error(
-              `Which ${related.relation.label} do you mean?`,
-            ) as Error & { profileChoices?: ProfileChoice[] };
-            ambiguity.profileChoices = related.matches.slice(0, 5).map(match => ({
-              id: match.id,
-              name: match.name,
-              profilePic: match.profilePic,
-            }));
-            throw ambiguity;
-          }
-          throw new Error(
-            `I couldn't find your ${related.relation.label} in your connects. Open their profile, set the relationship (for example Parent), or tell me their name.`,
-          );
-        }
-        return resolveUser(query);
+        await minimizeForAction();
+        navigateWithQueue('Message', {
+          screen: 'SingleMessage',
+          params: {
+            connect: {
+              ...connect,
+              _id: userId,
+              fullName:
+                connect?.fullName ||
+                userName ||
+                getConnectDisplayName(connect || {}),
+              profilePic: connect?.profilePic || profilePic,
+            },
+          },
+        });
       },
       startAudioCall: async (
         userId: string,
@@ -1211,16 +843,22 @@ const AIAgentModal: React.FC<Props> = ({
       ) => {
         // Never place a second call over one in progress (or live voice).
         if (isCallBusy())
-          throw new Error('You are already in a call. End it before starting another one.');
+          throw new Error(
+            'You are already in a call. End it before starting another one.',
+          );
         const callee = await getCalleeIdentity(userId, userName, profilePic);
         await minimizeForAction();
         if (isCallBusy())
-          throw new Error('You are already in a call. End it before starting another one.');
+          throw new Error(
+            'You are already in a call. End it before starting another one.',
+          );
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
         // A fresh channel for every call, whatever the agent passed.
-        const effectiveChannel = ownId ? newCallChannelName(ownId, userId) : channelName;
+        const effectiveChannel = ownId
+          ? newCallChannelName(ownId, userId)
+          : channelName;
         emitStartAudioCall({
           to: userId,
           channelName: effectiveChannel,
@@ -1236,16 +874,22 @@ const AIAgentModal: React.FC<Props> = ({
         profilePic?: string,
       ) => {
         if (isCallBusy())
-          throw new Error('You are already in a call. End it before starting another one.');
+          throw new Error(
+            'You are already in a call. End it before starting another one.',
+          );
         const callee = await getCalleeIdentity(userId, userName, profilePic);
         await minimizeForAction();
         if (isCallBusy())
-          throw new Error('You are already in a call. End it before starting another one.');
+          throw new Error(
+            'You are already in a call. End it before starting another one.',
+          );
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
         // A fresh channel for every call, whatever the agent passed.
-        const effectiveChannel = ownId ? newCallChannelName(ownId, userId) : channelName;
+        const effectiveChannel = ownId
+          ? newCallChannelName(ownId, userId)
+          : channelName;
         emitStartVideoCall({
           to: userId,
           channelName: effectiveChannel,
@@ -1283,9 +927,16 @@ const AIAgentModal: React.FC<Props> = ({
       changeSetting: async (setting: string, value: unknown) => {
         const current = settingsRef.current as Record<string, unknown>;
         const definitionKey = findAgentSetting(setting)?.key || setting;
-        const resolved = resolveAgentSetting(setting, value, current[definitionKey]);
+        const resolved = resolveAgentSetting(
+          setting,
+          value,
+          current[definitionKey],
+        );
         const saved = await updateSettingsRef.current(resolved.updates);
-        if (!saved) throw new Error(`I couldn't save ${resolved.label.toLowerCase()}. Please try again.`);
+        if (!saved)
+          throw new Error(
+            `I couldn't save ${resolved.label.toLowerCase()}. Please try again.`,
+          );
         if (resolved.key === 'themeMode') {
           setThemeRef.current(resolved.value as ExtendedThemeType);
         }
@@ -1298,7 +949,9 @@ const AIAgentModal: React.FC<Props> = ({
       ) => {
         const requested = normalizeRelationshipTypes(relationTypes);
         if (!requested.length && mode !== 'set')
-          throw new Error('Tell me which relationship to use, for example Friend or Parent.');
+          throw new Error(
+            'Tell me which relationship to use, for example Friend or Parent.',
+          );
         let current: string[] = [];
         if (mode !== 'set') {
           const response = await connectAPI.getRelationships(userId);
@@ -1310,9 +963,10 @@ const AIAgentModal: React.FC<Props> = ({
         await connectAPI.updateRelationships(userId, next);
         // Keep "call my mom" style lookups in sync with the new tags.
         knownConnectsRef.current = knownConnectsRef.current.map(connect =>
-          connect.id === userId ? { ...connect, relationshipTypes: next } : connect,
+          connect.id === userId
+            ? { ...connect, relationshipTypes: next }
+            : connect,
         );
-        agentMemoryRef.current.knownConnects = knownConnectsRef.current;
         return next;
       },
       createTask: async (text: string) => {
@@ -1325,15 +979,8 @@ const AIAgentModal: React.FC<Props> = ({
         const tasks = Array.isArray(response.data?.tasks)
           ? response.data.tasks
           : [];
-        const needle = query.trim().toLowerCase();
-        const matches = tasks.filter((task: Record<string, unknown>) =>
-          String(task.text || '')
-            .toLowerCase()
-            .includes(needle),
-        );
-        return matches.length === 1 && matches[0]?._id
-          ? { id: String(matches[0]._id) }
-          : null;
+        const task = matchAgentTask<Record<string, unknown>>(tasks, query);
+        return task?._id ? { id: String(task._id) } : null;
       },
       updateTask: async (
         taskId: string,
@@ -1349,21 +996,21 @@ const AIAgentModal: React.FC<Props> = ({
       createAutoReplyRule: async (
         triggerUserName: string,
         replyText: string,
+        userId?: string,
       ) => {
-        const resolved = await resolveUser(triggerUserName);
-        if (!resolved)
-          throw new Error('I could not uniquely resolve that connect.');
+        // Messages go out on their own from now on: only to a settled person.
+        if (!userId) throw new Error(`I couldn't find "${triggerUserName}".`);
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
         if (!ownId)
           throw new Error('You must be signed in to save an automatic reply.');
         const rules = autoReplyRulesRef.current.filter(
-          rule => rule.userId !== resolved.id,
+          rule => rule.userId !== userId,
         );
         rules.push({
-          userId: resolved.id,
-          userName: resolved.name || triggerUserName,
+          userId,
+          userName: triggerUserName,
           replyText,
         });
         autoReplyRulesRef.current = rules;
@@ -1376,9 +1023,16 @@ const AIAgentModal: React.FC<Props> = ({
         await api.delete(`/tasks/${encodeURIComponent(taskId)}`);
       },
       createNote: async (content: string, title?: string) => {
-        await api.post('/notes', { title: (title || content).slice(0, 80), content });
+        await api.post('/notes', {
+          title: (title || content).slice(0, 80),
+          content,
+        });
       },
-      createEvent: async (event: { title: string; date: string; time?: string }) => {
+      createEvent: async (event: {
+        title: string;
+        date: string;
+        time?: string;
+      }) => {
         await api.post('/calendar', event);
       },
       createHabit: async (name: string) => {
@@ -1408,7 +1062,8 @@ const AIAgentModal: React.FC<Props> = ({
           await api.post('/post/create', form);
           return true;
         } catch (error) {
-          if (__DEV__) console.warn('[AI] Direct post failed, opening draft:', error);
+          if (__DEV__)
+            console.warn('[AI] Direct post failed, opening draft:', error);
           await openDraft();
           return false;
         }
@@ -1427,14 +1082,27 @@ const AIAgentModal: React.FC<Props> = ({
         const requests = toList(response.data, ['requests', 'data']);
         if (!requests.length)
           throw new Error('You have no pending connect requests.');
-        const needle = stripHonorifics(normalizeConnectName(userName));
-        const target = needle
-          ? requests.find(request =>
-              normalizeConnectName(getConnectDisplayName(request)).includes(needle),
+        const asked = stripHonorifics(userName);
+        const named = asked
+          ? requests.filter(request =>
+              isExactName(asked, getConnectDisplayName(request)),
             )
-          : requests[0];
-        if (!target)
-          throw new Error(`No pending connect request from "${userName}".`);
+          : requests;
+        if (!named.length)
+          throw new Error(
+            `No pending connect request from "${userName}". Waiting: ${requests
+              .slice(0, 5)
+              .map(getConnectDisplayName)
+              .join(', ')}.`,
+          );
+        if (asked && named.length > 1)
+          throw new Error(
+            `Several requests match "${userName}": ${named
+              .slice(0, 5)
+              .map(getConnectDisplayName)
+              .join(', ')}. Tell me the full name.`,
+          );
+        const target = named[0];
         const requesterId = String(
           target._id || (target.user as Record<string, unknown>)?._id || '',
         );
@@ -1450,7 +1118,10 @@ const AIAgentModal: React.FC<Props> = ({
       ) => {
         if (!isHealthAction(name)) throw new Error('Unknown fitness action.');
         const plan = planHealthAction(name, parameters);
-        const open = async (route: string, params?: Record<string, unknown>) => {
+        const open = async (
+          route: string,
+          params?: Record<string, unknown>,
+        ) => {
           await minimizeForAction();
           await navigateWithQueue(route, params);
         };
@@ -1489,7 +1160,11 @@ const AIAgentModal: React.FC<Props> = ({
             throw new Error(String(body.message));
           }
           throw new Error(
-            String(body.message || error?.message || 'That did not work. Please try again.'),
+            String(
+              body.message ||
+                error?.message ||
+                'That did not work. Please try again.',
+            ),
           );
         }
       },
@@ -1498,7 +1173,7 @@ const AIAgentModal: React.FC<Props> = ({
     minimizeForAction,
     profile,
     requestLudoInvite,
-    resolveUser,
+    resolvePerson,
     socketSendMessage,
     endAudioCall,
     endVideoCall,
@@ -1525,7 +1200,9 @@ const AIAgentModal: React.FC<Props> = ({
       const text = String(message.message || '').trim();
       if (!senderId || senderId === ownId || !text) return;
       // Call logs and other system entries are not messages to answer.
-      const kind = String(message.messageType || message.type || '').toLowerCase();
+      const kind = String(
+        message.messageType || message.type || '',
+      ).toLowerCase();
       if (kind.includes('call') || kind === 'system') return;
       const rule = autoReplyRulesRef.current.find(
         item => item.userId === senderId,
@@ -1534,7 +1211,9 @@ const AIAgentModal: React.FC<Props> = ({
       const messageKey = String(
         message._id ||
           message.id ||
-          `${senderId}:${text}:${String(message.createdAt || message.timestamp || '')}`,
+          `${senderId}:${text}:${String(
+            message.createdAt || message.timestamp || '',
+          )}`,
       );
       if (!autoReplyGateRef.current(messageKey, senderId)) return;
       const room = [ownId, senderId].sort().join('_');
@@ -1572,14 +1251,14 @@ const AIAgentModal: React.FC<Props> = ({
       setVoiceTranscript(next);
       if (!voiceConversationRef.current || !visibleRef.current) return;
       clearVoiceAutoSend();
-      // A Gemini-checked final already marks the end of a spoken sentence,
-      // so act on it quickly; rough finals wait for a possible continuation.
+      // The speech server ends a sentence only when it sounds finished, so act
+      // on its final quickly; rough finals wait for a possible continuation.
       voiceAutoSendTimerRef.current = setTimeout(
         () => {
           voiceAutoSendTimerRef.current = null;
           sendRef.current(voiceInputBaseRef.current || next);
         },
-        meta?.refined ? 450 : 1200,
+        meta?.refined ? 150 : 1200,
       );
     },
     onRefining: active => setVoiceRefining(active),
@@ -1634,13 +1313,15 @@ const AIAgentModal: React.FC<Props> = ({
       voiceInactivityTimerRef.current = null;
       setVoiceConversationMode(false);
       setVoiceLanguageMenuOpen(false);
-      void stopMicRef.current({ discard: true }).then(() =>
-        speakLineRef.current(
-          lastReplyLanguageRef.current === 'bn-BD'
-            ? 'আমি একটু বিরতি নিচ্ছি। দরকার হলে মাইক চাপুন।'
-            : "I'll pause for now. Tap the mic when you need me.",
-        ),
-      );
+      void stopMicRef
+        .current({ discard: true })
+        .then(() =>
+          speakLineRef.current(
+            lastReplyLanguageRef.current === 'bn-BD'
+              ? 'আমি একটু বিরতি নিচ্ছি। দরকার হলে মাইক চাপুন।'
+              : "I'll pause for now. Tap the mic when you need me.",
+          ),
+        );
     }, VOICE_INACTIVITY_TIMEOUT_MS);
   }, [clearVoiceInactivityTimer, listening, setVoiceConversationMode]);
 
@@ -1668,17 +1349,16 @@ const AIAgentModal: React.FC<Props> = ({
         if (!active) return;
         setProviderStatus(status);
         const savedProvider = saved as AIProvider | null;
-        const available = (Object.keys(providerLabels) as AIProvider[]).find(
-          provider =>
-            status.enabled[provider] !== false && status.configured[provider],
-        );
-        const savedIsAvailable =
-          savedProvider &&
-          status.enabled[savedProvider] !== false &&
-          status.configured[savedProvider];
-        const next = savedIsAvailable
-          ? savedProvider
-          : available || status.defaultProvider || 'gemini';
+        const usable = (provider?: AIProvider | null) =>
+          Boolean(provider) &&
+          status.enabled[provider!] !== false &&
+          Boolean(status.configured[provider!]);
+        // The user's own choice, then the one set in Connect Admin.
+        const next =
+          [savedProvider, status.defaultProvider].find(usable) ||
+          (Object.keys(providerLabels) as AIProvider[]).find(usable) ||
+          status.defaultProvider ||
+          'gemini';
         setSelectedProvider(next);
       })
       .catch(error => console.warn('Failed to load AI providers', error));
@@ -1688,14 +1368,21 @@ const AIAgentModal: React.FC<Props> = ({
       const profileAtLoad = ownProfileIdRef.current;
       fetchLatestAgentChat()
         .then(data => {
-          if (historyLoadedRef.current || profileAtLoad !== ownProfileIdRef.current)
+          if (
+            historyLoadedRef.current ||
+            profileAtLoad !== ownProfileIdRef.current
+          )
             return;
           historyLoadedRef.current = true;
           const history = sanitizeAgentHistory(data?.messages);
           // A new list either way, so anything said meanwhile gets saved.
           setMessages(previous =>
             history.length
-              ? mergeRestoredAgentHistory(history, previous, welcomeIdRef.current)
+              ? mergeRestoredAgentHistory(
+                  history,
+                  previous,
+                  welcomeIdRef.current,
+                )
               : previous.length > 1
               ? [...previous]
               : previous,
@@ -1725,9 +1412,7 @@ const AIAgentModal: React.FC<Props> = ({
     setPendingActions([]);
     knownConnectsRef.current = [];
     agentMemoryRef.current = {};
-    ambiguityRef.current = undefined;
-    ambiguousActionRef.current = null;
-    ambiguityChoicesRef.current = [];
+    ambiguityRef.current = null;
   }, [ownProfileId]);
 
   React.useEffect(() => {
@@ -1789,7 +1474,9 @@ const AIAgentModal: React.FC<Props> = ({
             .filter(
               item => !(item.streaming && !item.content && !item.actionResults),
             )
-            .map(item => (item.streaming ? { ...item, streaming: false } : item))
+            .map(item =>
+              item.streaming ? { ...item, streaming: false } : item,
+            )
         : previous,
     );
   };
@@ -1809,7 +1496,8 @@ const AIAgentModal: React.FC<Props> = ({
     () => () => {
       generationRef.current += 1;
       requestRef.current?.abort();
-      if (voiceAutoSendTimerRef.current) clearTimeout(voiceAutoSendTimerRef.current);
+      if (voiceAutoSendTimerRef.current)
+        clearTimeout(voiceAutoSendTimerRef.current);
       if (voiceInactivityTimerRef.current)
         clearTimeout(voiceInactivityTimerRef.current);
       void stopAllAgentSpeech().catch(() => {});
@@ -1818,21 +1506,27 @@ const AIAgentModal: React.FC<Props> = ({
     [],
   );
 
-  // A call or live voice started: stop talking and listening and end the
-  // spoken conversation so Agora has the microphone and speaker to itself.
+  // A call, live voice or the walkie-talkie started: stop talking and
+  // listening and end the spoken conversation, so it has the microphone and
+  // speaker to itself and its voices are not taken as commands.
   React.useEffect(() => {
+    const giveWay = (active: boolean) => {
+      if (!active) return;
+      clearVoiceAutoSend();
+      setVoiceConversationMode(false);
+      setVoiceLanguageMenuOpen(false);
+      void stopAgentSpeech();
+      void stopMicRef.current({ discard: true });
+    };
     const subscription = DeviceEventEmitter.addListener(
       'communication-session-active',
-      (active: boolean) => {
-        if (!active) return;
-        clearVoiceAutoSend();
-        setVoiceConversationMode(false);
-        setVoiceLanguageMenuOpen(false);
-        void stopAgentSpeech();
-        void stopMicRef.current({ discard: true });
-      },
+      giveWay,
     );
-    return () => subscription.remove();
+    const stopWatchingWalkie = onWalkieActiveChange(giveWay);
+    return () => {
+      subscription.remove();
+      stopWatchingWalkie();
+    };
   }, [clearVoiceAutoSend, setVoiceConversationMode, stopAgentSpeech]);
 
   // The app went to the background: release the microphone and stop
@@ -1868,7 +1562,9 @@ const AIAgentModal: React.FC<Props> = ({
     updateAutoActionRunning(false);
     setMessages(previous =>
       previous
-        .filter(item => !(item.streaming && !item.content && !item.actionResults))
+        .filter(
+          item => !(item.streaming && !item.content && !item.actionResults),
+        )
         .map(item => (item.streaming ? { ...item, streaming: false } : item)),
     );
   };
@@ -1879,7 +1575,11 @@ const AIAgentModal: React.FC<Props> = ({
    */
   const stopGenerating = () => {
     interruptAgent();
-    if (voiceConversationRef.current && !transcribe.listening && !isCallBusy()) {
+    if (
+      voiceConversationRef.current &&
+      !transcribe.listening &&
+      !isVoiceBusy()
+    ) {
       void startListening(
         listenLanguage,
         { skipStop: true },
@@ -1893,7 +1593,7 @@ const AIAgentModal: React.FC<Props> = ({
   /** Speaks one line (voice output on), pausing the mic while talking. */
   const speakLine = async (text: string) => {
     // Never after close, over a call, or in the background.
-    if (!speechEnabled || !text.trim() || !visibleRef.current || isCallBusy())
+    if (!speechEnabled || !text.trim() || !visibleRef.current || isVoiceBusy())
       return;
     await stopMic({ discard: true });
     await restoreChatPlaybackAudioMode();
@@ -1917,8 +1617,11 @@ const AIAgentModal: React.FC<Props> = ({
       const parameters = action.parameters || {};
       const detail = [
         parameters.userName || action.targetName,
-        parameters.message || parameters.caption || parameters.content ||
-          parameters.text || action.messageText,
+        parameters.message ||
+          parameters.caption ||
+          parameters.content ||
+          parameters.text ||
+          action.messageText,
       ]
         .map(value => String(value || '').trim())
         .filter(Boolean)
@@ -1927,16 +1630,26 @@ const AIAgentModal: React.FC<Props> = ({
       // Read the question aloud for users who cannot read the dialog.
       void speakLine(
         bangla
-          ? `${detail ? `${detail} — ` : ''}এই কাজটি করব? করতে চাইলে হ্যাঁ চাপুন।`
-          : `${definition.label}${detail ? ` for ${detail}` : ''}. Should I do it? Tap Yes to confirm.`,
+          ? `${
+              detail ? `${detail} — ` : ''
+            }এই কাজটি করব? করতে চাইলে হ্যাঁ চাপুন।`
+          : `${definition.label}${
+              detail ? ` for ${detail}` : ''
+            }. Should I do it? Tap Yes to confirm.`,
       );
       Alert.alert(
         definition.label,
         bangla
           ? `এই কাজটি করব?${detail ? `\n\n${detail.slice(0, 220)}` : ''}`
-          : `Allow the agent to run this?${detail ? `\n\n${detail.slice(0, 220)}` : ''}`,
+          : `Allow the agent to run this?${
+              detail ? `\n\n${detail.slice(0, 220)}` : ''
+            }`,
         [
-          { text: bangla ? 'না' : 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          {
+            text: bangla ? 'না' : 'Cancel',
+            style: 'cancel',
+            onPress: () => resolve(false),
+          },
           {
             text: bangla ? 'হ্যাঁ, করুন' : 'Yes',
             style: definition.destructive ? 'destructive' : 'default',
@@ -1947,33 +1660,62 @@ const AIAgentModal: React.FC<Props> = ({
       );
     });
 
-  /**
-   * Turns raw action results (data lookups, failures) into a short, natural
-   * reply in the user's language, like a person reporting back.
-   */
-  const narrateResults = async (
-    request: string,
-    results: AgentActionResult[],
-    replyLanguage: Exclude<AgentSpeechLanguage, 'auto'>,
-    signal: AbortSignal,
+  /** Keeps what "him", "that task" and similar can mean next time. */
+  const rememberPerson = (
+    person: { id: string; name?: string },
+    action?: AgentActionIntent,
   ) => {
-    const lines = results
-      .map(result => `${result.label || result.action}: ${result.ok ? 'done' : result.cancelled ? 'cancelled' : 'failed'} — ${result.message}`)
-      .join('\n');
-    const raw = await streamAgentReply(
-      `I asked: "${request}"\nThe app ran these actions:\n${lines}\nReport back to me naturally in ${replyLanguage === 'bn-BD' ? 'Bangla' : 'English'} in one or two short spoken sentences, mentioning the important items. Do not plan any new actions.`,
-      [],
-      () => undefined,
-      signal,
-      undefined,
-      {
-        provider: selectedProvider,
-        model: providerStatus?.models[selectedProvider],
-        preferredLanguage: replyLanguage === 'bn-BD' ? 'bn' : 'eng',
-      },
-    );
-    const parsed = parseAgentIntent(raw);
-    return (parsed.ok ? parsed.intent.reply || '' : isMachineReadableIntent(raw) ? '' : raw).trim();
+    agentMemoryRef.current = {
+      ...agentMemoryRef.current,
+      activeUser: { id: person.id, name: person.name },
+      ...(action?.action === 'OPEN_CHAT' || action?.action === 'SEND_MESSAGE'
+        ? { activeConversation: { userId: person.id, name: person.name } }
+        : {}),
+    };
+  };
+  const rememberActions = (
+    actions: AgentActionIntent[],
+    results: AgentActionResult[],
+  ) => {
+    actions.forEach((action, index) => {
+      if (!results[index]?.ok) return;
+      const parameters = action.parameters || {};
+      const text = String(
+        parameters.text ||
+          parameters.title ||
+          parameters.content ||
+          action.messageText ||
+          '',
+      ).slice(0, 100);
+      if (action.action === 'CREATE_TASK')
+        agentMemoryRef.current.lastTask = text;
+      if (action.action === 'CREATE_NOTE')
+        agentMemoryRef.current.lastNote = text;
+      if (action.action === 'DOWNLOAD_YOUTUBE' && parameters.url)
+        agentMemoryRef.current.lastYoutubeUrl = String(parameters.url);
+    });
+  };
+
+  /** Asks which person an action is for; the rest of the plan waits. */
+  const describeAmbiguity = (
+    choices: ProfileChoice[],
+    action: AgentActionIntent,
+    bangla: boolean,
+  ) => {
+    if (choices.length === 1) {
+      const spoken = String(
+        action.parameters?.userName || action.targetName || '',
+      );
+      return bangla
+        ? `“${spoken}” নামে কাউকে পাইনি। আপনি কি ${choices[0].name}-এর কথা বলছেন?`
+        : `I couldn't find "${spoken}". Did you mean ${choices[0].name}?`;
+    }
+    const numbered = choices
+      .map((choice, index) => `${index + 1}. ${choice.name}`)
+      .join(', ');
+    return bangla
+      ? `একাধিক মানুষ পেয়েছি: ${numbered}। কাকে বোঝাচ্ছেন? নাম বা নম্বর বলুন।`
+      : `I found a few people: ${numbered}. Who did you mean? Say the name or number.`;
   };
 
   // One adapter for every execution path (auto-run, Run buttons, profile
@@ -1984,61 +1726,16 @@ const AIAgentModal: React.FC<Props> = ({
   ) =>
     createMobileAgentActionAdapter({
       ...callAdapter,
-      resolveUser: async (query: string) => {
-        try {
-          return await callAdapter.resolveUser(query);
-        } catch (error) {
-          const choices = (
-            error as Error & {
-              profileChoices?: AgentMessage['profileChoices'];
-            }
-          ).profileChoices;
-          if (choices?.length) ambiguityRef.current = choices;
-          throw error;
-        }
-      },
       navigate: async (route, params) => {
         await minimizeForAction();
-        const routeAliases: Record<string, string> = {
-          messages: 'Message',
-          message: 'Message',
-          home: 'Home',
-          friends: 'Connects',
-          videos: 'Videos',
-          menu: 'Menu',
-          profile: 'Menu',
-          settings: 'Menu',
-          tasks: 'Menu',
-          task: 'Menu',
-        };
-        const normalizedRoute =
-          routeAliases[String(route).trim().toLowerCase()] || route;
-        const normalizedParams =
-          String(route).trim().toLowerCase() === 'messages' ||
-          String(route).trim().toLowerCase() === 'message'
-            ? { screen: 'MessageList', ...(params || {}) }
-            : String(route).trim().toLowerCase() === 'profile'
-            ? { screen: 'MyProfile', ...(params || {}) }
-            : String(route).trim().toLowerCase() === 'settings'
-            ? { screen: 'Settings', ...(params || {}) }
-            : ['tasks', 'task'].includes(String(route).trim().toLowerCase())
-            ? { screen: 'Tasks', ...(params || {}) }
-            : params;
         const ownId = String(
           (profile as Record<string, unknown> | null)?._id || '',
         );
-        const connectId = String(
-          (normalizedParams as Record<string, unknown> | undefined)
-            ?.connectId || '',
-        );
-        if (
-          normalizedRoute === 'ConnectProfile' &&
-          ownId &&
-          connectId === ownId
-        ) {
+        const connectId = String(params?.connectId || '');
+        if (route === 'ConnectProfile' && ownId && connectId === ownId) {
           return navigateWithQueue('Menu', { screen: 'MyProfile' });
         }
-        return navigateWithQueue(normalizedRoute, normalizedParams);
+        return navigateWithQueue(route, params);
       },
       playVideo: async videoId => {
         await minimizeForAction();
@@ -2080,8 +1777,7 @@ const AIAgentModal: React.FC<Props> = ({
         audioOnly?: boolean;
       }) => {
         let url =
-          options.url ||
-          (options.videoId ? toWatchUrl(options.videoId) : null);
+          options.url || (options.videoId ? toWatchUrl(options.videoId) : null);
         let title = options.title;
         let thumbnail = options.thumbnail;
         if (!url && options.query) {
@@ -2094,9 +1790,7 @@ const AIAgentModal: React.FC<Props> = ({
           url = String(result?.url || '').trim() || null;
           title = title || String(result?.title || '').trim() || undefined;
           thumbnail =
-            thumbnail ||
-            String(result?.thumbnail || '').trim() ||
-            undefined;
+            thumbnail || String(result?.thumbnail || '').trim() || undefined;
         }
         if (!url || !extractYouTubeVideoId(url)) {
           throw new Error('I could not find a downloadable YouTube video.');
@@ -2129,8 +1823,10 @@ const AIAgentModal: React.FC<Props> = ({
         setChessGameActive(true);
       },
       startVoiceInput: async () => {
-        if (isCallBusy())
-          throw new Error('Voice input is unavailable during a call.');
+        if (isVoiceBusy())
+          throw new Error(
+            'Voice input is unavailable during a call or walkie-talkie.',
+          );
         await startListening(listenLanguage);
       },
       stopVoiceInput: async () => {
@@ -2138,7 +1834,7 @@ const AIAgentModal: React.FC<Props> = ({
         await stopMic();
       },
       speakText: async value => {
-        if (!shouldSpeak || !visibleRef.current || isCallBusy()) return;
+        if (!shouldSpeak || !visibleRef.current || isVoiceBusy()) return;
         await stopMic({ discard: true });
         await restoreChatPlaybackAudioMode();
         const reader = createAgentSpeechController(replyLanguage, {
@@ -2153,6 +1849,47 @@ const AIAgentModal: React.FC<Props> = ({
       logout,
       clearAgentChat: clearChat,
     });
+
+  /** A plan for an unmistakable command, run at once without the AI. */
+  const planFastCommand = (
+    text: string,
+    bangla: boolean,
+  ): { message: string; actions: AgentActionIntent[] } | null => {
+    const command = parseFastCommand(text);
+    if (!command) return null;
+    let action = {
+      action: command.action,
+      parameters: command.parameters,
+    } as AgentActionIntent;
+    if (command.person) {
+      const person = findExactPerson(command.person, knownConnectsRef.current);
+      if (!person) return null;
+      action = {
+        ...action,
+        userConfirmed: true,
+        targetName: person.name,
+        parameters: {
+          userId: person.id,
+          userName: person.name,
+          profilePic: person.profilePic,
+        },
+      };
+    } else if (command.parameters.route === 'notifications') {
+      // The app shows notifications in a panel on Home, not on a page.
+      action = {
+        action: 'QUERY_APP_DATA',
+        parameters: { dataType: 'notifications' },
+      };
+    }
+    return {
+      message: bangla
+        ? 'ঠিক আছে, কাজটি করছি।'
+        : action.action === 'QUERY_APP_DATA'
+        ? 'Checking your notifications.'
+        : `${getActionSpeechText(action)}.`,
+      actions: [action],
+    };
+  };
 
   const send = async (textOverride?: string) => {
     clearVoiceAutoSend();
@@ -2170,7 +1907,12 @@ const AIAgentModal: React.FC<Props> = ({
       setVoiceTranscript('');
       setMessages(previous => [
         ...previous,
-        { id: id(), type: 'user', content: text, timestamp: new Date().toISOString() },
+        {
+          id: id(),
+          type: 'user',
+          content: text,
+          timestamp: new Date().toISOString(),
+        },
       ]);
     };
 
@@ -2185,23 +1927,30 @@ const AIAgentModal: React.FC<Props> = ({
           : 'Okay. Call me whenever you need me.';
       setMessages(previous => [
         ...previous,
-        { id: id(), type: 'agent', content: goodbye, timestamp: new Date().toISOString() },
+        {
+          id: id(),
+          type: 'agent',
+          content: goodbye,
+          timestamp: new Date().toISOString(),
+        },
       ]);
       await speakLine(goodbye);
       return;
     }
 
     // Answering "which person?" out loud runs the waiting action directly.
-    const waitingAction = ambiguousActionRef.current;
-    const spokenChoice =
-      waitingAction && ambiguityChoicesRef.current.length
-        ? matchSpokenChoice(text, ambiguityChoicesRef.current)
-        : null;
+    const waiting = ambiguityRef.current;
+    const spokenChoice = waiting
+      ? matchSpokenChoice(text, waiting.choices)
+      : null;
     if (spokenChoice) {
       echoUser();
       await chooseProfileForAction(spokenChoice);
       return;
     }
+    // Anything else is a new request: the question is dropped.
+    ambiguityRef.current = null;
+    const fastPlan = planFastCommand(text, replyLanguage === 'bn-BD');
     const user: AgentMessage = {
       id: id(),
       type: 'user',
@@ -2243,71 +1992,69 @@ const AIAgentModal: React.FC<Props> = ({
     await stopAgentSpeech();
     speechControllerRef.current = speechController;
     try {
-      if (!isCurrent()) throw Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
-      const rawReply = await streamAgentReply(
-        text,
-        // `text` is appended by streamAgentReply itself; send only prior turns.
-        messages.filter(item => !item.streaming && item.content.trim()),
-        next => {
-          if (!isCurrent()) return;
-          const machineReadable = isMachineReadableIntent(next);
-          // For JSON plans, show and speak the "message" as it streams so the
-          // agent starts talking before the whole plan has arrived.
-          const shown = machineReadable ? extractStreamingReply(next) : next;
-          setMessages(previous =>
-            previous.map(item =>
-              item.id === stream.id ? { ...item, content: shown } : item,
-            ),
+      if (!isCurrent())
+        throw Object.assign(new Error('Request cancelled'), {
+          name: 'AbortError',
+        });
+      let lastShown = '';
+      let lastPaint = 0;
+      const rawReply = fastPlan
+        ? ''
+        : await streamAgentReply(
+            text,
+            // `text` is appended by streamAgentReply itself; send only prior turns.
+            messages.filter(item => !item.streaming && item.content.trim()),
+            next => {
+              if (!isCurrent()) return;
+              // For JSON plans, show and speak the "message" as it streams so the
+              // agent starts talking before the whole plan has arrived.
+              const shown = looksLikePlanJson(next)
+                ? extractPlanMessage(next)
+                : next;
+              // Nothing new while the actions stream, and not more often than the
+              // eye can follow: every update redraws the list. The final text is
+              // set after the stream.
+              if (!shown || shown === lastShown) return;
+              lastShown = shown;
+              say(shown);
+              const now = Date.now();
+              if (now - lastPaint < 60) return;
+              lastPaint = now;
+              setMessages(previous =>
+                previous.map(item =>
+                  item.id === stream.id ? { ...item, content: shown } : item,
+                ),
+              );
+            },
+            controller.signal,
+            profileContext,
+            {
+              provider: selectedProvider,
+              model: providerStatus?.models[selectedProvider],
+              memory: {
+                ...agentMemoryRef.current,
+                knownConnects: knownConnectsRef.current,
+              },
+              preferredLanguage:
+                language === 'auto'
+                  ? replyLanguage === 'bn-BD'
+                    ? 'bn'
+                    : 'eng'
+                  : settings.language === 'bn'
+                  ? 'bn'
+                  : 'eng',
+            },
           );
-          if (shown) say(shown);
-        },
-        controller.signal,
-        profileContext,
-        {
-          provider: selectedProvider,
-          model: providerStatus?.models[selectedProvider],
-          memory: agentMemoryRef.current,
-          preferredLanguage:
-            language === 'auto'
-              ? replyLanguage === 'bn-BD'
-                ? 'bn'
-                : 'eng'
-              : settings.language === 'bn'
-              ? 'bn'
-              : 'eng',
-        },
-      );
       if (generation !== generationRef.current) return;
 
-      const parsed = parseAgentIntent(rawReply);
+      const parsed: ReturnType<typeof parseAgentIntent> = fastPlan
+        ? {
+            ok: true,
+            intent: { reply: fastPlan.message, actions: fastPlan.actions },
+          }
+        : parseAgentIntent(rawReply);
       if (parsed.ok) {
         const intent = parsed.intent;
-        const contextualAction = intent.actions?.find(
-          action =>
-            action.targetName ||
-            action.parameters?.userName ||
-            action.parameters?.userId ||
-            action.parameters?.profileId,
-        );
-        if (contextualAction) {
-          const parameters = contextualAction.parameters || {};
-          const idValue =
-            String(parameters.userId || parameters.profileId || '') ||
-            undefined;
-          const nameValue =
-            String(parameters.userName || contextualAction.targetName || '') ||
-            undefined;
-          agentMemoryRef.current = {
-            ...agentMemoryRef.current,
-            activeUser: { id: idValue, name: nameValue },
-            activeProfile: { id: idValue, name: nameValue },
-            activeConversation:
-              contextualAction.action === 'OPEN_CHAT' ||
-              contextualAction.action === 'SEND_MESSAGE'
-                ? { userId: idValue, name: nameValue }
-                : agentMemoryRef.current.activeConversation,
-          };
-        }
         const visibleReply = intent.actions?.length
           ? intent.reply ||
             (replyLanguage === 'bn-BD'
@@ -2320,15 +2067,17 @@ const AIAgentModal: React.FC<Props> = ({
               item.id === stream.id ? { ...item, content: visibleReply } : item,
             ),
           );
-          if (isMachineReadableIntent(rawReply)) {
-            // Usually already spoken while streaming; update() skips repeats.
-            say(visibleReply);
-          }
+          // Usually already spoken while streaming; update() skips repeats.
+          say(visibleReply);
         }
         const adapter = buildAdapter(shouldSpeak, replyLanguage);
         // Ask mode shows Run buttons, except in a hands-free conversation
         // (as on the web): there the plan runs and sensitive steps still ask.
-        if (!autoMode && !voiceConversationRef.current && intent.actions?.length) {
+        if (
+          !autoMode &&
+          !voiceConversationRef.current &&
+          intent.actions?.length
+        ) {
           setPendingActions(intent.actions);
           if (shouldSpeak) void speechController.finish();
           setMessages(previous =>
@@ -2374,12 +2123,9 @@ const AIAgentModal: React.FC<Props> = ({
           // Auto mode skips confirmation for sensitive actions; destructive
           // ones (block, remove connect, delete, logout) always confirm.
           skipConfirmation: autoMode,
-          onResolvedUser: resolved => {
-            agentMemoryRef.current = {
-              ...agentMemoryRef.current,
-              activeUser: resolved,
-              activeProfile: resolved,
-            };
+          onResolvedUser: rememberPerson,
+          onAmbiguousUser: (action, choices, rest) => {
+            ambiguityRef.current = { action, choices, rest };
           },
           onActionStart: action =>
             setRunningActionLabel(getAgentActionLabel(action.action)),
@@ -2390,9 +2136,10 @@ const AIAgentModal: React.FC<Props> = ({
             return confirmAgentAction(definition, action);
           },
         });
+        rememberActions(intent.actions || [], results);
         if (!isCurrent()) {
           // Closed or stopped while acting: show what ran, say nothing more.
-          ambiguityRef.current = undefined;
+          ambiguityRef.current = null;
           if (results.length)
             setMessages(previous =>
               previous.map(item =>
@@ -2409,29 +2156,29 @@ const AIAgentModal: React.FC<Props> = ({
             );
           return;
         }
-        if (ambiguityRef.current?.length) {
-          const profileChoices = ambiguityRef.current;
-          ambiguityRef.current = undefined;
-          ambiguousActionRef.current =
-            intent.actions?.find(
-              action =>
-                action.targetName ||
-                action.parameters?.userName ||
-                action.parameters?.userId,
-            ) || null;
-          ambiguityChoicesRef.current = profileChoices;
+        if (ambiguityRef.current) {
+          const { action, choices: profileChoices } = ambiguityRef.current;
           setPendingActions([]);
-          const numbered = profileChoices
-            .map((choice, index) => `${index + 1}. ${choice.name}`)
-            .join(', ');
-          const question =
-            replyLanguage === 'bn-BD'
-              ? `একাধিক মানুষ পেয়েছি: ${numbered}। কাকে বোঝাচ্ছেন? নাম বা নম্বর বলুন।`
-              : `I found a few people: ${numbered}. Who did you mean? Say the name or number.`;
+          const question = describeAmbiguity(
+            profileChoices,
+            action,
+            replyLanguage === 'bn-BD',
+          );
           setMessages(previous =>
             previous.map(item =>
               item.id === stream.id
-                ? { ...item, content: question, profileChoices, streaming: false }
+                ? {
+                    ...item,
+                    content: question,
+                    profileChoices,
+                    streaming: false,
+                    ...(results.length
+                      ? {
+                          success: results.every(result => result.ok),
+                          actionResults: results,
+                        }
+                      : {}),
+                  }
                 : item,
             ),
           );
@@ -2461,15 +2208,21 @@ const AIAgentModal: React.FC<Props> = ({
             (!result.ok && !result.cancelled),
         );
         const coachAnswer = results
-          .filter(result => result.ok && HEALTH_COACH_ACTIONS.has(result.action))
+          .filter(
+            result => result.ok && HEALTH_COACH_ACTIONS.has(result.action),
+          )
           .map(result => result.message)
           .join(' ');
         if (coachAnswer) say(`${visibleReply} ${coachAnswer}`);
         if (needsReport && isCurrent()) {
-          const report = await narrateResults(
+          const report = await narrateAgentResults(
             text,
             results,
-            replyLanguage,
+            {
+              provider: selectedProvider,
+              model: providerStatus?.models[selectedProvider],
+              bangla: replyLanguage === 'bn-BD',
+            },
             controller.signal,
           ).catch(() => '');
           if (report && isCurrent()) {
@@ -2523,18 +2276,18 @@ const AIAgentModal: React.FC<Props> = ({
               : item,
           ),
         );
-      } else if (isMachineReadableIntent(rawReply)) {
+      } else {
+        const content = looksLikePlanJson(rawReply)
+          ? replyLanguage === 'bn-BD'
+            ? 'এটা শেষ করতে পারলাম না। আরেকবার বলবেন?'
+            : "I couldn't finish that. Please try again."
+          : rawReply.trim();
         setMessages(previous =>
           previous.map(item =>
-            item.id === stream.id
-              ? {
-                  ...item,
-                  content:
-                    'I could not understand the agent response. Please try again.',
-                }
-              : item,
+            item.id === stream.id ? { ...item, content } : item,
           ),
         );
+        say(content);
       }
       setMessages(previous =>
         previous.map(item =>
@@ -2626,7 +2379,8 @@ const AIAgentModal: React.FC<Props> = ({
           return sound;
         })
         .catch(error => {
-          if (__DEV__) console.warn('[AI] Failed to load listening cue:', error);
+          if (__DEV__)
+            console.warn('[AI] Failed to load listening cue:', error);
           return null;
         })
         .finally(() => {
@@ -2696,7 +2450,7 @@ const AIAgentModal: React.FC<Props> = ({
       // again after every wait since any of these can change meanwhile.
       const canListen = () =>
         visibleRef.current &&
-        !isCallBusy() &&
+        !isVoiceBusy() &&
         AppState.currentState !== 'background';
       if (!canListen()) return false;
       if (immediate) await waitForAgentSilence(120, 1500);
@@ -2722,7 +2476,7 @@ const AIAgentModal: React.FC<Props> = ({
 
   const microphoneUnavailable = React.useCallback(() => {
     // Not an error when a call took the microphone or the agent was closed.
-    if (isCallBusy() || !visibleRef.current) return;
+    if (isVoiceBusy() || !visibleRef.current) return;
     Alert.alert(
       'Microphone unavailable',
       'Allow microphone access and try again.',
@@ -2733,7 +2487,7 @@ const AIAgentModal: React.FC<Props> = ({
     async (nextLanguage: AgentSpeechLanguage) => {
       setLanguage(nextLanguage);
       setVoiceLanguageMenuOpen(false);
-      if (isCallBusy()) {
+      if (isVoiceBusy()) {
         setVoiceConversationMode(false);
         return;
       }
@@ -2777,7 +2531,7 @@ const AIAgentModal: React.FC<Props> = ({
     setMinimized(true);
     // During a call there is nothing to listen with (and the compact pill
     // keeps the call screen visible).
-    if (isCallBusy()) {
+    if (isVoiceBusy()) {
       setVoiceConversationMode(false);
       return;
     }
@@ -2811,10 +2565,12 @@ const AIAgentModal: React.FC<Props> = ({
   ]);
 
   const toggleVoice = async () => {
-    if (!transcribe.listening && isCallBusy()) {
+    if (!transcribe.listening && isVoiceBusy()) {
       Alert.alert(
         'Voice input unavailable',
-        'Voice input is unavailable during an audio, video, or live voice session.',
+        isWalkieActive()
+          ? 'The walkie-talkie is open. Close it to talk to the agent, or just type.'
+          : 'Voice input is unavailable during an audio, video, or live voice session.',
       );
       return;
     }
@@ -2859,7 +2615,7 @@ const AIAgentModal: React.FC<Props> = ({
     }
 
     if (voiceConversationRef.current && !transcribe.listening) {
-      if (isCallBusy()) {
+      if (isVoiceBusy()) {
         setVoiceConversationMode(false);
         return;
       }
@@ -2875,7 +2631,7 @@ const AIAgentModal: React.FC<Props> = ({
     minimizedRef.current = false;
     setMinimized(false);
     // During a call the agent still opens, it just does not listen.
-    if (isCallBusy()) {
+    if (isVoiceBusy()) {
       setVoiceConversationMode(false);
       return;
     }
@@ -2907,14 +2663,54 @@ const AIAgentModal: React.FC<Props> = ({
     prompt: string;
     tint: string;
   }> = [
-    { icon: 'chat', title: 'Messages', prompt: 'Open my messages', tint: '#3B82F6' },
-    { icon: 'videocam', title: 'Calls', prompt: 'Start a video call', tint: '#10B981' },
-    { icon: 'edit', title: 'Post', prompt: 'Create a post with a funny caption', tint: '#F59E0B' },
-    { icon: 'task-alt', title: 'Tasks', prompt: 'What are my open tasks?', tint: '#8B5CF6' },
-    { icon: 'ondemand-video', title: 'YouTube', prompt: 'Search YouTube for lo-fi music', tint: '#EF4444' },
-    { icon: 'sports-esports', title: 'Games', prompt: 'Start a Ludo game', tint: '#14B8A6' },
-    { icon: 'event-note', title: 'Plan', prompt: 'Add an event tomorrow at 10:00: team meeting', tint: '#EC4899' },
-    { icon: 'notifications', title: 'Updates', prompt: 'Any new notifications?', tint: '#0EA5E9' },
+    {
+      icon: 'chat',
+      title: 'Messages',
+      prompt: 'Open my messages',
+      tint: '#3B82F6',
+    },
+    {
+      icon: 'videocam',
+      title: 'Calls',
+      prompt: 'Start a video call',
+      tint: '#10B981',
+    },
+    {
+      icon: 'edit',
+      title: 'Post',
+      prompt: 'Create a post with a funny caption',
+      tint: '#F59E0B',
+    },
+    {
+      icon: 'task-alt',
+      title: 'Tasks',
+      prompt: 'What are my open tasks?',
+      tint: '#8B5CF6',
+    },
+    {
+      icon: 'ondemand-video',
+      title: 'YouTube',
+      prompt: 'Search YouTube for lo-fi music',
+      tint: '#EF4444',
+    },
+    {
+      icon: 'sports-esports',
+      title: 'Games',
+      prompt: 'Start a Ludo game',
+      tint: '#14B8A6',
+    },
+    {
+      icon: 'event-note',
+      title: 'Plan',
+      prompt: 'Add an event tomorrow at 10:00: team meeting',
+      tint: '#EC4899',
+    },
+    {
+      icon: 'notifications',
+      title: 'Updates',
+      prompt: 'Any new notifications?',
+      tint: '#0EA5E9',
+    },
   ];
 
   const [copiedMessageId, setCopiedMessageId] = React.useState<string | null>(
@@ -2932,7 +2728,8 @@ const AIAgentModal: React.FC<Props> = ({
       await Clipboard.setStringAsync(text);
       setCopiedMessageId(item.id);
       setTimeout(
-        () => setCopiedMessageId(current => (current === item.id ? null : current)),
+        () =>
+          setCopiedMessageId(current => (current === item.id ? null : current)),
         1500,
       );
     } catch (error) {
@@ -2940,7 +2737,9 @@ const AIAgentModal: React.FC<Props> = ({
     }
   }, []);
 
-  const renderActionResults = (results: NonNullable<AgentMessage['actionResults']>) => (
+  const renderActionResults = (
+    results: NonNullable<AgentMessage['actionResults']>,
+  ) => (
     <View
       style={[
         styles.resultCard,
@@ -2968,7 +2767,13 @@ const AIAgentModal: React.FC<Props> = ({
             ]}
           >
             <Icon
-              name={result.ok ? 'check-circle' : result.cancelled ? 'block' : 'error'}
+              name={
+                result.ok
+                  ? 'check-circle'
+                  : result.cancelled
+                  ? 'block'
+                  : 'error'
+              }
               size={18}
               color={tone}
               style={styles.resultIcon}
@@ -2990,7 +2795,13 @@ const AIAgentModal: React.FC<Props> = ({
     </View>
   );
 
-  const renderMessage = ({ item, index }: { item: AgentMessage; index: number }) => {
+  const renderMessage = ({
+    item,
+    index,
+  }: {
+    item: AgentMessage;
+    index: number;
+  }) => {
     const isUser = item.type === 'user';
     const isLast = index === messages.length - 1;
     const hasResults = Boolean(item.actionResults?.length);
@@ -3000,7 +2811,8 @@ const AIAgentModal: React.FC<Props> = ({
         ? 'videocam'
         : item.choiceAction === 'START_AUDIO_CALL'
         ? 'call'
-        : item.choiceAction === 'SEND_MESSAGE' || item.choiceAction === 'OPEN_CHAT'
+        : item.choiceAction === 'SEND_MESSAGE' ||
+          item.choiceAction === 'OPEN_CHAT'
         ? 'chat'
         : item.choiceAction === 'INVITE_LUDO_PLAYER'
         ? 'sports-esports'
@@ -3043,7 +2855,12 @@ const AIAgentModal: React.FC<Props> = ({
                 runningActionLabel && isLast ? (
                   <View style={styles.runningRow}>
                     <ActivityIndicator size="small" color={colors.primary} />
-                    <Text style={[styles.runningText, { color: colors.text.secondary }]}>
+                    <Text
+                      style={[
+                        styles.runningText,
+                        { color: colors.text.secondary },
+                      ]}
+                    >
                       {runningActionLabel}…
                     </Text>
                   </View>
@@ -3098,7 +2915,10 @@ const AIAgentModal: React.FC<Props> = ({
                   <View style={styles.profileChoiceText}>
                     <Text
                       numberOfLines={1}
-                      style={[styles.profileChoiceName, { color: colors.text.primary }]}
+                      style={[
+                        styles.profileChoiceName,
+                        { color: colors.text.primary },
+                      ]}
                     >
                       {choice.name}
                     </Text>
@@ -3130,7 +2950,12 @@ const AIAgentModal: React.FC<Props> = ({
             style={[
               styles.time,
               isUser && styles.userTime,
-              { color: copiedMessageId === item.id ? colors.primary : colors.text.tertiary },
+              {
+                color:
+                  copiedMessageId === item.id
+                    ? colors.primary
+                    : colors.text.tertiary,
+              },
             ]}
           >
             {copiedMessageId === item.id
@@ -3156,7 +2981,9 @@ const AIAgentModal: React.FC<Props> = ({
         <Icon name="auto-awesome" size={30} color="#fff" />
       </LinearGradient>
       <Text style={[styles.heroTitle, { color: colors.text.primary }]}>
-        {settings.language === 'bn' ? 'কী করতে পারি?' : 'What can I do for you?'}
+        {settings.language === 'bn'
+          ? 'কী করতে পারি?'
+          : 'What can I do for you?'}
       </Text>
       <Text style={[styles.heroSubtitle, { color: colors.text.secondary }]}>
         {settings.language === 'bn'
@@ -3170,7 +2997,10 @@ const AIAgentModal: React.FC<Props> = ({
         disabled={!transcribe.supported}
         style={({ pressed }) => [
           styles.heroTalk,
-          { opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] },
+          {
+            opacity: pressed ? 0.85 : 1,
+            transform: [{ scale: pressed ? 0.97 : 1 }],
+          },
         ]}
         accessibilityRole="button"
         accessibilityLabel={bn ? 'কথা বলতে চাপুন' : 'Tap to talk'}
@@ -3218,12 +3048,17 @@ const AIAgentModal: React.FC<Props> = ({
             >
               <Icon name={capability.icon} size={18} color={capability.tint} />
             </View>
-            <Text style={[styles.capabilityTitle, { color: colors.text.primary }]}>
+            <Text
+              style={[styles.capabilityTitle, { color: colors.text.primary }]}
+            >
               {capability.title}
             </Text>
             <Text
               numberOfLines={2}
-              style={[styles.capabilityPrompt, { color: colors.text.secondary }]}
+              style={[
+                styles.capabilityPrompt,
+                { color: colors.text.secondary },
+              ]}
             >
               {capability.prompt}
             </Text>
@@ -3302,7 +3137,10 @@ const AIAgentModal: React.FC<Props> = ({
     ? 'Auto-runs actions'
     : 'Asks before acting';
 
-  const runPendingAction = async (action: AgentActionIntent) => {
+  const runPendingAction = async (
+    action: AgentActionIntent,
+    rest: AgentActionIntent[] = [],
+  ) => {
     const startsCall =
       action.action === 'START_AUDIO_CALL' ||
       action.action === 'START_VIDEO_CALL';
@@ -3328,23 +3166,28 @@ const AIAgentModal: React.FC<Props> = ({
         skipConfirmation: true,
         confirm: confirmAgentAction,
         shouldContinue: isCurrent,
+        onResolvedUser: rememberPerson,
+        onAmbiguousUser: (waitingAction, choices) => {
+          ambiguityRef.current = { action: waitingAction, choices, rest };
+        },
       });
+      rememberActions([action], results);
       mediaStarted = results.some(
         result => result.ok && MEDIA_ACTIONS.has(result.action),
       );
       setPendingActions(previous => previous.filter(item => item !== action));
       if (!isCurrent()) {
-        ambiguityRef.current = undefined;
+        ambiguityRef.current = null;
         return;
       }
-      if (ambiguityRef.current?.length) {
-        const profileChoices = ambiguityRef.current;
-        ambiguityRef.current = undefined;
-        ambiguousActionRef.current = action;
-        ambiguityChoicesRef.current = profileChoices;
-        const question = `I found a few people: ${profileChoices
-          .map((choice, index) => `${index + 1}. ${choice.name}`)
-          .join(', ')}. Who did you mean?`;
+      if (ambiguityRef.current) {
+        const { action: waitingAction, choices: profileChoices } =
+          ambiguityRef.current;
+        const question = describeAmbiguity(
+          profileChoices,
+          waitingAction,
+          lastReplyLanguageRef.current === 'bn-BD',
+        );
         setMessages(previous => [
           ...previous,
           {
@@ -3395,7 +3238,7 @@ const AIAgentModal: React.FC<Props> = ({
       } else if (
         voiceConversationRef.current &&
         !startsCall &&
-        !isCallBusy() &&
+        !isVoiceBusy() &&
         isCurrent()
       ) {
         const started = await startListening(listenLanguage);
@@ -3403,20 +3246,40 @@ const AIAgentModal: React.FC<Props> = ({
       }
     }
   };
+  /** Runs actions one after the other until one needs an answer. */
+  const runActionsInOrder = async (actions: AgentActionIntent[]) => {
+    const generation = generationRef.current;
+    for (const [index, action] of actions.entries()) {
+      // Sequential on purpose: later actions may depend on earlier ones.
+      await runPendingAction(action, actions.slice(index + 1));
+      if (
+        ambiguityRef.current ||
+        generation !== generationRef.current ||
+        !visibleRef.current
+      )
+        return;
+    }
+  };
   const chooseProfileForAction = async (choice: ProfileChoice) => {
-    const action = ambiguousActionRef.current;
-    if (!action) return;
-    ambiguousActionRef.current = null;
-    ambiguityChoicesRef.current = [];
-    await runPendingAction({
-      ...action,
-      parameters: {
-        ...(action.parameters || {}),
-        userId: choice.id,
-        userName: choice.name,
+    const waiting = ambiguityRef.current;
+    // Buttons of an older question do nothing once it is answered or dropped.
+    if (!waiting?.choices.some(item => item.id === choice.id)) return;
+    // A second tap must not run it again.
+    ambiguityRef.current = null;
+    await runActionsInOrder([
+      {
+        ...waiting.action,
+        userConfirmed: true,
+        parameters: {
+          ...(waiting.action.parameters || {}),
+          userId: choice.id,
+          userName: choice.name,
+          profilePic: choice.profilePic,
+        },
+        targetName: choice.name,
       },
-      targetName: choice.name,
-    });
+      ...waiting.rest,
+    ]);
   };
 
   const availableProviders = providerStatus
@@ -3446,12 +3309,7 @@ const AIAgentModal: React.FC<Props> = ({
         .join(' · ') || 'Tap Run to continue'
     );
   };
-  const runAllPendingActions = async () => {
-    for (const action of [...pendingActions]) {
-      // Sequential on purpose: later actions may depend on earlier ones.
-      await runPendingAction(action);
-    }
-  };
+  const runAllPendingActions = () => runActionsInOrder([...pendingActions]);
 
   return (
     <>
@@ -3501,14 +3359,24 @@ const AIAgentModal: React.FC<Props> = ({
                   <Icon name="auto-awesome" size={20} color="#fff" />
                 </LinearGradient>
                 <View style={styles.title}>
-                  <Text style={[styles.heading, { color: colors.text.primary }]}>
+                  <Text
+                    style={[styles.heading, { color: colors.text.primary }]}
+                  >
                     Connect AI
                   </Text>
                   <View style={styles.statusLine}>
-                    <View style={[styles.statusDot, { backgroundColor: statusTone }]} />
+                    <View
+                      style={[
+                        styles.statusDot,
+                        { backgroundColor: statusTone },
+                      ]}
+                    />
                     <Text
                       numberOfLines={1}
-                      style={[styles.statusText, { color: colors.text.secondary }]}
+                      style={[
+                        styles.statusText,
+                        { color: colors.text.secondary },
+                      ]}
                     >
                       {statusLabel}
                     </Text>
@@ -3526,7 +3394,9 @@ const AIAgentModal: React.FC<Props> = ({
                   onPress={() => setAutoMode(value => !value)}
                   accessibilityRole="switch"
                   accessibilityState={{ checked: autoMode }}
-                  accessibilityLabel={`Auto-run actions ${autoMode ? 'on' : 'off'}`}
+                  accessibilityLabel={`Auto-run actions ${
+                    autoMode ? 'on' : 'off'
+                  }`}
                   hitSlop={6}
                 >
                   <Icon
@@ -3537,7 +3407,11 @@ const AIAgentModal: React.FC<Props> = ({
                   <Text
                     style={[
                       styles.modeText,
-                      { color: autoMode ? colors.primary : colors.text.secondary },
+                      {
+                        color: autoMode
+                          ? colors.primary
+                          : colors.text.secondary,
+                      },
                     ]}
                   >
                     {autoMode ? 'Auto' : 'Ask'}
@@ -3551,13 +3425,17 @@ const AIAgentModal: React.FC<Props> = ({
                   onPress={() => {
                     void toggleSpeech();
                   }}
-                  accessibilityLabel={speechEnabled ? 'Turn speaking off' : 'Turn speaking on'}
+                  accessibilityLabel={
+                    speechEnabled ? 'Turn speaking off' : 'Turn speaking on'
+                  }
                   hitSlop={4}
                 >
                   <Icon
                     name={speechEnabled ? 'volume-up' : 'volume-off'}
                     size={20}
-                    color={speechEnabled ? colors.primary : colors.text.secondary}
+                    color={
+                      speechEnabled ? colors.primary : colors.text.secondary
+                    }
                   />
                 </Pressable>
                 <Pressable
@@ -3566,7 +3444,11 @@ const AIAgentModal: React.FC<Props> = ({
                   accessibilityLabel="Minimize AI Agent"
                   hitSlop={4}
                 >
-                  <Icon name="minimize" size={20} color={colors.text.secondary} />
+                  <Icon
+                    name="minimize"
+                    size={20}
+                    color={colors.text.secondary}
+                  />
                 </Pressable>
                 <Pressable
                   style={styles.headerButton}
@@ -3596,7 +3478,12 @@ const AIAgentModal: React.FC<Props> = ({
                   accessibilityLabel="Select AI provider"
                 >
                   <Icon name="psychology" size={15} color={colors.primary} />
-                  <Text style={[styles.toolbarChipText, { color: colors.text.primary }]}>
+                  <Text
+                    style={[
+                      styles.toolbarChipText,
+                      { color: colors.text.primary },
+                    ]}
+                  >
                     {providerLabels[selectedProvider]}
                   </Text>
                   {availableProviders.length > 1 ? (
@@ -3620,8 +3507,17 @@ const AIAgentModal: React.FC<Props> = ({
                   ]}
                   accessibilityLabel="Clear AI chat"
                 >
-                  <Icon name="delete-outline" size={15} color={colors.text.secondary} />
-                  <Text style={[styles.toolbarChipText, { color: colors.text.secondary }]}>
+                  <Icon
+                    name="delete-outline"
+                    size={15}
+                    color={colors.text.secondary}
+                  />
+                  <Text
+                    style={[
+                      styles.toolbarChipText,
+                      { color: colors.text.secondary },
+                    ]}
+                  >
                     Clear
                   </Text>
                 </Pressable>
@@ -3642,7 +3538,9 @@ const AIAgentModal: React.FC<Props> = ({
                       onPress={() => chooseProvider(provider)}
                       style={({ pressed }) => [
                         styles.providerOption,
-                        pressed && { backgroundColor: glassFill(colors.surface.secondary) },
+                        pressed && {
+                          backgroundColor: glassFill(colors.surface.secondary),
+                        },
                       ]}
                     >
                       <Icon
@@ -3659,16 +3557,24 @@ const AIAgentModal: React.FC<Props> = ({
                         }
                       />
                       <Text
-                        style={[styles.providerOptionText, { color: colors.text.primary }]}
+                        style={[
+                          styles.providerOptionText,
+                          { color: colors.text.primary },
+                        ]}
                       >
                         {providerLabels[provider]}
                       </Text>
                       {providerStatus?.models[provider] ? (
                         <Text
                           numberOfLines={1}
-                          style={[styles.providerModel, { color: colors.text.tertiary }]}
+                          style={[
+                            styles.providerModel,
+                            { color: colors.text.tertiary },
+                          ]}
                         >
-                          {String(providerStatus.models[provider]).split('/').pop()}
+                          {String(providerStatus.models[provider])
+                            .split('/')
+                            .pop()}
                         </Text>
                       ) : null}
                     </Pressable>
@@ -3708,7 +3614,12 @@ const AIAgentModal: React.FC<Props> = ({
                   ]}
                 >
                   <View style={styles.actionTrayHeader}>
-                    <Text style={[styles.actionTrayTitle, { color: colors.text.secondary }]}>
+                    <Text
+                      style={[
+                        styles.actionTrayTitle,
+                        { color: colors.text.secondary },
+                      ]}
+                    >
                       {pendingActions.length === 1
                         ? 'Ready to run'
                         : `${pendingActions.length} actions ready`}
@@ -3719,7 +3630,12 @@ const AIAgentModal: React.FC<Props> = ({
                         hitSlop={6}
                         accessibilityLabel="Dismiss suggested actions"
                       >
-                        <Text style={[styles.actionTrayLink, { color: colors.text.secondary }]}>
+                        <Text
+                          style={[
+                            styles.actionTrayLink,
+                            { color: colors.text.secondary },
+                          ]}
+                        >
                           Dismiss
                         </Text>
                       </Pressable>
@@ -3732,7 +3648,12 @@ const AIAgentModal: React.FC<Props> = ({
                           hitSlop={6}
                           accessibilityLabel="Run all suggested actions"
                         >
-                          <Text style={[styles.actionTrayLink, { color: colors.primary }]}>
+                          <Text
+                            style={[
+                              styles.actionTrayLink,
+                              { color: colors.primary },
+                            ]}
+                          >
                             Run all
                           </Text>
                         </Pressable>
@@ -3759,7 +3680,12 @@ const AIAgentModal: React.FC<Props> = ({
                         <Icon name="bolt" size={16} color={colors.primary} />
                       </View>
                       <View style={styles.actionCardBody}>
-                        <Text style={[styles.actionCardTitle, { color: colors.text.primary }]}>
+                        <Text
+                          style={[
+                            styles.actionCardTitle,
+                            { color: colors.text.primary },
+                          ]}
+                        >
                           {getAgentActionLabel(action.action)}
                         </Text>
                         <Text
@@ -3781,10 +3707,16 @@ const AIAgentModal: React.FC<Props> = ({
                           styles.runButton,
                           {
                             backgroundColor: colors.primary,
-                            opacity: autoActionRunning ? 0.5 : pressed ? 0.8 : 1,
+                            opacity: autoActionRunning
+                              ? 0.5
+                              : pressed
+                              ? 0.8
+                              : 1,
                           },
                         ]}
-                        accessibilityLabel={`Run ${getAgentActionLabel(action.action)}`}
+                        accessibilityLabel={`Run ${getAgentActionLabel(
+                          action.action,
+                        )}`}
                       >
                         <Icon name="play-arrow" size={16} color="#fff" />
                         <Text style={styles.runText}>Run</Text>
@@ -3795,40 +3727,56 @@ const AIAgentModal: React.FC<Props> = ({
               )}
               {voiceConversation && voiceLanguageMenuOpen && (
                 <View
-                  style={[styles.voiceLanguageBar, { backgroundColor: glassFill(colors.surface.primary) }]}
+                  style={[
+                    styles.voiceLanguageBar,
+                    { backgroundColor: glassFill(colors.surface.primary) },
+                  ]}
                 >
-                  <Text style={[styles.voiceLanguageLabel, { color: colors.text.secondary }]}>
+                  <Text
+                    style={[
+                      styles.voiceLanguageLabel,
+                      { color: colors.text.secondary },
+                    ]}
+                  >
                     Voice
                   </Text>
-                  {(['auto', 'bn-BD', 'en-US'] as AgentSpeechLanguage[]).map(option => (
-                    <Pressable
-                      key={option}
-                      onPress={() => {
-                        void selectVoiceLanguage(option);
-                      }}
-                      style={[
-                        styles.voiceLanguageOption,
-                        {
-                          backgroundColor:
-                            language === option
-                              ? `${colors.primary}20`
-                              : colors.surface.secondary,
-                        },
-                      ]}
-                    >
-                      <Text
+                  {(['auto', 'bn-BD', 'en-US'] as AgentSpeechLanguage[]).map(
+                    option => (
+                      <Pressable
+                        key={option}
+                        onPress={() => {
+                          void selectVoiceLanguage(option);
+                        }}
                         style={[
-                          styles.language,
+                          styles.voiceLanguageOption,
                           {
-                            color:
-                              language === option ? colors.primary : colors.text.secondary,
+                            backgroundColor:
+                              language === option
+                                ? `${colors.primary}20`
+                                : colors.surface.secondary,
                           },
                         ]}
                       >
-                        {option === 'bn-BD' ? 'বাংলা' : option === 'en-US' ? 'English' : 'Auto'}
-                      </Text>
-                    </Pressable>
-                  ))}
+                        <Text
+                          style={[
+                            styles.language,
+                            {
+                              color:
+                                language === option
+                                  ? colors.primary
+                                  : colors.text.secondary,
+                            },
+                          ]}
+                        >
+                          {option === 'bn-BD'
+                            ? 'বাংলা'
+                            : option === 'en-US'
+                            ? 'English'
+                            : 'Auto'}
+                        </Text>
+                      </Pressable>
+                    ),
+                  )}
                 </View>
               )}
               {voiceConversation ? (
@@ -3857,7 +3805,9 @@ const AIAgentModal: React.FC<Props> = ({
                     />
                   </Pressable>
                   <View style={styles.voicePanelText}>
-                    <Text style={[styles.voicePhase, { color: voicePhase.color }]}>
+                    <Text
+                      style={[styles.voicePhase, { color: voicePhase.color }]}
+                    >
                       {agentTalking && !voicePhase.busy
                         ? bn
                           ? 'বলছি…'
@@ -3883,14 +3833,19 @@ const AIAgentModal: React.FC<Props> = ({
                       onPress={stopGenerating}
                       style={({ pressed }) => [
                         styles.voiceStop,
-                        { backgroundColor: colors.status.error, opacity: pressed ? 0.8 : 1 },
+                        {
+                          backgroundColor: colors.status.error,
+                          opacity: pressed ? 0.8 : 1,
+                        },
                       ]}
                       accessibilityRole="button"
                       accessibilityLabel={bn ? 'থামান' : 'Stop'}
                       hitSlop={8}
                     >
                       <Icon name="stop" size={20} color="#fff" />
-                      <Text style={styles.voiceStopText}>{bn ? 'থামান' : 'Stop'}</Text>
+                      <Text style={styles.voiceStopText}>
+                        {bn ? 'থামান' : 'Stop'}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -3926,7 +3881,9 @@ const AIAgentModal: React.FC<Props> = ({
                     name={transcribe.listening ? 'mic' : 'mic-none'}
                     size={22}
                     color={
-                      transcribe.listening ? colors.status.error : colors.text.secondary
+                      transcribe.listening
+                        ? colors.status.error
+                        : colors.text.secondary
                     }
                   />
                 </Pressable>
@@ -3963,10 +3920,17 @@ const AIAgentModal: React.FC<Props> = ({
                 {loading || agentTalking || autoActionRunning ? (
                   <Pressable
                     onPress={stopGenerating}
-                    style={[styles.send, { backgroundColor: colors.text.primary }]}
+                    style={[
+                      styles.send,
+                      { backgroundColor: colors.text.primary },
+                    ]}
                     accessibilityLabel="Stop"
                   >
-                    <Icon name="stop" size={20} color={colors.background.primary} />
+                    <Icon
+                      name="stop"
+                      size={20}
+                      color={colors.background.primary}
+                    />
                   </Pressable>
                 ) : (
                   <Pressable
@@ -4068,12 +4032,18 @@ const AIAgentModal: React.FC<Props> = ({
             </View>
           </Pressable>
           <View
-            style={[styles.agentMiniDivider, { backgroundColor: colors.border.primary }]}
+            style={[
+              styles.agentMiniDivider,
+              { backgroundColor: colors.border.primary },
+            ]}
           />
           <View style={styles.agentMiniControls}>
             {loading || agentTalking || autoActionRunning ? (
               <Pressable
-                style={[styles.agentMiniMic, { backgroundColor: colors.status.error }]}
+                style={[
+                  styles.agentMiniMic,
+                  { backgroundColor: colors.status.error },
+                ]}
                 onPress={stopGenerating}
                 accessibilityLabel="Stop"
                 hitSlop={4}
@@ -4098,7 +4068,9 @@ const AIAgentModal: React.FC<Props> = ({
               <Icon
                 name={transcribe.listening ? 'mic' : 'mic-none'}
                 size={17}
-                color={transcribe.listening ? colors.status.error : colors.primary}
+                color={
+                  transcribe.listening ? colors.status.error : colors.primary
+                }
               />
             </Pressable>
             <Pressable
@@ -4113,7 +4085,9 @@ const AIAgentModal: React.FC<Props> = ({
               onPress={() => {
                 void toggleSpeech();
               }}
-              accessibilityLabel={speechEnabled ? 'Turn speaking off' : 'Turn speaking on'}
+              accessibilityLabel={
+                speechEnabled ? 'Turn speaking off' : 'Turn speaking on'
+              }
               hitSlop={4}
             >
               <Icon
@@ -4133,31 +4107,44 @@ const AIAgentModal: React.FC<Props> = ({
                 },
               ]}
             >
-              {(['auto', 'bn-BD', 'en-US'] as AgentSpeechLanguage[]).map(option => (
-                <Pressable
-                  key={`mini-${option}`}
-                  onPress={() => {
-                    setVoiceLanguageMenuOpen(false);
-                    void selectVoiceLanguage(option);
-                  }}
-                  style={[
-                    styles.agentMiniMenuOption,
-                    {
-                      backgroundColor:
-                        language === option ? `${colors.primary}20` : colors.surface.secondary,
-                    },
-                  ]}
-                >
-                  <Text
+              {(['auto', 'bn-BD', 'en-US'] as AgentSpeechLanguage[]).map(
+                option => (
+                  <Pressable
+                    key={`mini-${option}`}
+                    onPress={() => {
+                      setVoiceLanguageMenuOpen(false);
+                      void selectVoiceLanguage(option);
+                    }}
                     style={[
-                      styles.language,
-                      { color: language === option ? colors.primary : colors.text.secondary },
+                      styles.agentMiniMenuOption,
+                      {
+                        backgroundColor:
+                          language === option
+                            ? `${colors.primary}20`
+                            : colors.surface.secondary,
+                      },
                     ]}
                   >
-                    {option === 'bn-BD' ? 'বাংলা' : option === 'en-US' ? 'English' : 'Auto'}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={[
+                        styles.language,
+                        {
+                          color:
+                            language === option
+                              ? colors.primary
+                              : colors.text.secondary,
+                        },
+                      ]}
+                    >
+                      {option === 'bn-BD'
+                        ? 'বাংলা'
+                        : option === 'en-US'
+                        ? 'English'
+                        : 'Auto'}
+                    </Text>
+                  </Pressable>
+                ),
+              )}
             </View>
           )}
         </Animated.View>
@@ -4187,8 +4174,16 @@ const PulseMic = ({
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 900,
+          useNativeDriver: true,
+        }),
       ]),
     );
     loop.start();
@@ -4201,9 +4196,17 @@ const PulseMic = ({
           styles.pulseRing,
           {
             backgroundColor: `${color}33`,
-            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.9] }),
+            opacity: pulse.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.35, 0.9],
+            }),
             transform: [
-              { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.12] }) },
+              {
+                scale: pulse.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.85, 1.12],
+                }),
+              },
             ],
           },
         ]}
@@ -4217,14 +4220,24 @@ const PulseMic = ({
 
 /** Three softly pulsing dots used while the agent is thinking. */
 const TypingDots = ({ color }: { color: string }) => {
-  const values = React.useRef([0, 1, 2].map(() => new Animated.Value(0.3))).current;
+  const values = React.useRef(
+    [0, 1, 2].map(() => new Animated.Value(0.3)),
+  ).current;
   React.useEffect(() => {
     const loops = values.map((value, index) =>
       Animated.loop(
         Animated.sequence([
           Animated.delay(index * 150),
-          Animated.timing(value, { toValue: 1, duration: 320, useNativeDriver: true }),
-          Animated.timing(value, { toValue: 0.3, duration: 320, useNativeDriver: true }),
+          Animated.timing(value, {
+            toValue: 1,
+            duration: 320,
+            useNativeDriver: true,
+          }),
+          Animated.timing(value, {
+            toValue: 0.3,
+            duration: 320,
+            useNativeDriver: true,
+          }),
           Animated.delay((2 - index) * 150),
         ]),
       ),
@@ -4277,7 +4290,12 @@ const styles = StyleSheet.create({
   },
   title: { flex: 1, marginLeft: 4 },
   heading: { fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
-  statusLine: { flexDirection: 'row', alignItems: 'center', marginTop: 2, gap: 6 },
+  statusLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+    gap: 6,
+  },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusText: { fontSize: 12, flexShrink: 1 },
   headerButton: {
@@ -4346,7 +4364,11 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   voiceLanguageLabel: { fontSize: 12, fontWeight: '600', marginRight: 2 },
-  voiceLanguageOption: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 10 },
+  voiceLanguageOption: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
   voicePanel: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4370,7 +4392,12 @@ const styles = StyleSheet.create({
   voiceStopText: { color: '#fff', fontSize: 15, fontWeight: '800' },
   voicePhase: { fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
   voiceTranscript: { fontSize: 15, lineHeight: 21, marginTop: 3 },
-  pulseWrap: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center' },
+  pulseWrap: {
+    width: 64,
+    height: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pulseRing: { position: 'absolute', width: 64, height: 64, borderRadius: 32 },
   pulseCore: {
     width: 52,
@@ -4405,7 +4432,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   transcriptText: { flex: 1, fontSize: 13, fontStyle: 'italic' },
-  messages: { paddingHorizontal: 14, paddingTop: 16, paddingBottom: 20, gap: 16 },
+  messages: {
+    paddingHorizontal: 14,
+    paddingTop: 16,
+    paddingBottom: 20,
+    gap: 16,
+  },
   messagesEmpty: { flexGrow: 1, justifyContent: 'center' },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   userMessageRow: { justifyContent: 'flex-end' },
@@ -4437,7 +4469,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
-  resultRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10, gap: 10 },
+  resultRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
   resultIcon: { marginTop: 1 },
   resultBody: { flex: 1 },
   resultLabel: {
@@ -4493,7 +4530,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 14,
   },
-  heroTitle: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+  },
   heroSubtitle: {
     fontSize: 14,
     lineHeight: 20,
@@ -4538,7 +4580,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  actionTrayTitle: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  actionTrayTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
   actionTrayButtons: { flexDirection: 'row', gap: 16 },
   actionTrayLink: { fontSize: 13, fontWeight: '700' },
   actionCard: {
@@ -4645,7 +4692,11 @@ const styles = StyleSheet.create({
   agentMiniTextWrap: { flexShrink: 1, minWidth: 64, maxWidth: 120 },
   agentMiniTitle: { fontSize: 13, fontWeight: '700', lineHeight: 17 },
   agentMiniStatus: { fontSize: 11, lineHeight: 14 },
-  agentMiniDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', marginVertical: 4 },
+  agentMiniDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    marginVertical: 4,
+  },
   agentMiniControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   agentMiniMic: {
     width: 34,
@@ -4669,6 +4720,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 8,
   },
-  agentMiniMenuOption: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
+  agentMiniMenuOption: {
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
 });
 export default AIAgentModal;

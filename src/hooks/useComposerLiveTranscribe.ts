@@ -21,8 +21,8 @@ const FINAL_FLUSH_MS = 320;
 const PING_INTERVAL_MS = 15000;
 const MIN_PCM_BYTES = 320;
 const MIN_AAC_BYTES = 64;
-// After "stop" the server re-transcribes the last sentence with Gemini
-// (~2s); wait this long for that corrected final before closing.
+// After "stop" the server sends the checked text of the last sentence,
+// normally within a second; wait this long for it before closing.
 const REFINED_FINAL_WAIT_MS = 4500;
 
 type ActiveTranscription = {
@@ -33,11 +33,10 @@ type ActiveTranscription = {
 let activeTranscription: ActiveTranscription | null = null;
 
 type TranscribeHandlers = {
-  // refined: the text was checked by the server's Gemini pass and marks the
-  // end of a spoken sentence.
+  // refined: the server's checked text, which marks the end of a sentence.
   onFinal?: (text: string, meta?: { refined: boolean }) => void;
   onInterim?: (text: string) => void;
-  /** true while the server re-checks an utterance with Gemini, false after. */
+  /** true while the server checks an unclear sentence again, false after. */
   onRefining?: (active: boolean) => void;
   // Agora owns the audio session during calls; do not reconfigure it.
   preserveAudioSession?: boolean;
@@ -335,7 +334,7 @@ export default function useComposerLiveTranscribe({
   const lastPartialRef = useRef('');
   const lastFinalRef = useRef('');
   const ownerTokenRef = useRef<object | null>(null);
-  // Server reports whether it re-checks each sentence with Gemini.
+  // The server sends a checked text for each sentence.
   const refineRef = useRef(false);
   const finalWaiterRef = useRef<(() => void) | null>(null);
 
@@ -505,8 +504,7 @@ export default function useComposerLiveTranscribe({
       if (payload?.type === 'final' || payload?.type === 'utterance-end') {
         if (payload?.type === 'final' && !isTerminalSpeechResult(payload))
           return;
-        // Gemini heard no speech, or the draft was a stale tail: the rough
-        // live text must not be used instead.
+        // Nothing was said: the rough live text must not be used instead.
         if (payload?.empty || (refineRef.current && !payload.text)) {
           lastPartialRef.current = '';
           return;
@@ -534,7 +532,7 @@ export default function useComposerLiveTranscribe({
       const started = sendJson({
         type: 'start',
         language,
-        // Which language the Gemini pass should expect first in Auto mode.
+        // Which language Auto mode prefers when a sentence could be either.
         hint: settings.language === 'bn' ? 'bn' : 'en',
         mimeType: pcm ? 'audio/l16' : 'audio/aac',
         encoding: pcm ? 'linear16' : '',
