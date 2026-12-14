@@ -267,7 +267,7 @@ const SinglePost = () => {
   const feed = useFeedTokens();
   const myProfile = useSelector((state: RootState) => state.profile);
   const { showToast } = useModernToast();
-  const commentBubbleBg = isDarkMode ? '#2a2a2a' : '#f1f3f4';
+  const commentBubbleBg = isDarkMode ? '#222e32' : '#eff4f6';
   const commentActionColor = isDarkMode ? '#a1a1aa' : '#5f6368';
 
   const handleHashtagPress = (hashtag: string) => {
@@ -862,7 +862,7 @@ const SinglePost = () => {
       width: 40,
       height: 4,
       borderRadius: 2,
-      backgroundColor: '#E5E5E5',
+      backgroundColor: '#E1E7E9',
     },
     optionMenuItem: {
       flexDirection: 'row',
@@ -870,7 +870,7 @@ const SinglePost = () => {
       paddingVertical: 16,
       paddingHorizontal: 20,
       borderBottomWidth: 1,
-      borderBottomColor: '#F0F0F0',
+      borderBottomColor: '#ECF2F4',
       backgroundColor: 'transparent',
     },
     optionMenuItemDanger: {
@@ -1036,7 +1036,7 @@ const SinglePost = () => {
     cancelBtn: {
       backgroundColor: 'transparent',
       borderWidth: 1.5,
-      borderColor: '#E5E5E5',
+      borderColor: '#E1E7E9',
     },
     deleteBtn: {
       backgroundColor: '#FF4444',
@@ -2358,9 +2358,9 @@ const SinglePost = () => {
                   ]}
                 >
                   {isSharing ? (
-                    <ActivityIndicator color="#FFFFFF" />
+                    <ActivityIndicator color={themeColors.onPrimary} />
                   ) : (
-                    <Text style={styles.sharePrimaryText}>Share</Text>
+                    <Text style={[styles.sharePrimaryText, { color: themeColors.onPrimary }]}>Share</Text>
                   )}
                 </TouchableOpacity>
               </View>

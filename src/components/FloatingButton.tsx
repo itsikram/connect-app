@@ -96,7 +96,7 @@ export default function FloatingButton({
       icon: 'message',
       label: 'Messages',
       onPress: () => console.log('Messages pressed'),
-      color: '#2196F3',
+      color: '#06ACCE',
     },
     {
       id: 'camera',
@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#29B1A9',
+    backgroundColor: '#057a97',
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 6,

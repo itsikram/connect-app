@@ -2667,7 +2667,7 @@ const AIAgentModal: React.FC<Props> = ({
       icon: 'chat',
       title: 'Messages',
       prompt: 'Open my messages',
-      tint: '#3B82F6',
+      tint: '#0790B0',
     },
     {
       icon: 'videocam',
@@ -2709,7 +2709,7 @@ const AIAgentModal: React.FC<Props> = ({
       icon: 'notifications',
       title: 'Updates',
       prompt: 'Any new notifications?',
-      tint: '#0EA5E9',
+      tint: '#06ACCE',
     },
   ];
 
@@ -3947,7 +3947,7 @@ const AIAgentModal: React.FC<Props> = ({
                     ]}
                     accessibilityLabel="Send"
                   >
-                    <Icon name="arrow-upward" size={21} color="#fff" />
+                    <Icon name="arrow-upward" size={21} color={colors.onPrimary} />
                   </Pressable>
                 )}
               </View>

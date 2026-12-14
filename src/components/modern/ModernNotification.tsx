@@ -104,7 +104,7 @@ const ModernNotification: React.FC<ModernNotificationProps> = ({
         return {
           icon: 'info',
           iconColor: colors.status.info,
-          gradientColors: [colors.status.info, '#0056B3'],
+          gradientColors: [colors.status.info, '#075F78'],
         };
     }
   };

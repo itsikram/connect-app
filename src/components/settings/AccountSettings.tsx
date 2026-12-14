@@ -1,12 +1,5 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import Icon from 'react-native-vector-icons/MaterialIcons';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../store';
@@ -14,18 +7,16 @@ import { updateProfileField } from '../../reducers/profileReducer';
 import { AuthContext } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
-import api, { authAPI, clearTokenCache, userAPI } from '../../lib/api';
+import api, { authAPI, clearTokenCache } from '../../lib/api';
 import {
-  SettingsSectionHeader,
-  SettingsField,
-  SettingsInput,
-  SettingsPrimaryButton,
+  SettingsButton,
+  SettingsButtons,
+  SettingsCard,
+  SettingsRow,
   SettingsSwitchRow,
-  SettingsDangerButton,
-  SettingsSecondaryButton,
+  SettingsTextRow,
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
-import { glassHairline } from '../../theme/glass';
 import {
   authenticateWithDevice,
   confirmWithDeviceLock,
@@ -43,6 +34,9 @@ const getProfileEmail = (profile: any) => {
 
 const isValidEmail = (email: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+
+const MIN_PASSWORD_LENGTH = 6;
+const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
 const AccountSettings = () => {
   const { colors: themeColors } = useTheme();
@@ -145,16 +139,11 @@ const AccountSettings = () => {
   const currentEmail = getProfileEmail(currentProfile);
   const emailFetchAttempted = useRef(false);
 
-  const [data, setData] = useState({
-    userEmail: currentEmail,
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  });
-  const [banglaName, setBanglaName] = useState(currentProfile?.banglaName || '');
-  const [editEmail, setEditEmail] = useState(false);
+  const [email, setEmail] = useState('');
+  const [passwords, setPasswords] = useState(EMPTY_PASSWORDS);
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [editing, setEditing] = useState<'email' | 'password' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isSavingBangla, setIsSavingBangla] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRegisteringFace, setIsRegisteringFace] = useState(false);
   const [isRemovingFace, setIsRemovingFace] = useState(false);
@@ -165,13 +154,6 @@ const AccountSettings = () => {
         (user as any)?.faceLoginEnabled,
     ),
   );
-
-  useEffect(() => {
-    setBanglaName(currentProfile?.banglaName || '');
-    if (!editEmail) {
-      setData((prev) => ({ ...prev, userEmail: currentEmail }));
-    }
-  }, [currentProfile?.banglaName, currentEmail, editEmail]);
 
   useEffect(() => {
     setIsFaceRegistered(
@@ -232,26 +214,6 @@ const AccountSettings = () => {
     (user as any)?.faceLoginEnabled,
     (user as any)?.profile,
   ]);
-
-  const handleSaveBanglaName = async () => {
-    const trimmedName = banglaName.trim();
-    if (!trimmedName) {
-      showError('Bengali name cannot be empty');
-      return;
-    }
-    setIsSavingBangla(true);
-    try {
-      const res = await api.post('/profile/update/bangla-name', { banglaName: trimmedName });
-      if (res.status === 200) {
-        dispatch(updateProfileField({ field: 'banglaName', value: trimmedName }));
-        showSuccess('Bengali name updated successfully');
-      }
-    } catch (error: any) {
-      showError(error?.response?.data?.message || 'Failed to update Bengali name');
-    } finally {
-      setIsSavingBangla(false);
-    }
-  };
 
   const handleFaceCapture = async (frames: string[]) => {
     setIsRegisteringFace(true);
@@ -371,70 +333,67 @@ const AccountSettings = () => {
     );
   };
 
-  const handleSubmit = async () => {
+  const edit = (what: 'email' | 'password' | null) => {
+    setEmail(currentEmail);
+    setPasswords(EMPTY_PASSWORDS);
+    setShowPasswords(false);
+    setEditing(what);
+  };
+
+  const saveEmail = async () => {
+    const nextEmail = email.trim().toLowerCase();
+    if (!isValidEmail(nextEmail)) {
+      showError('Please enter a valid email address');
+      return;
+    }
+    if (nextEmail === currentEmail.toLowerCase()) {
+      edit(null);
+      return;
+    }
     setIsSaving(true);
     try {
-      const nextEmail = String(data.userEmail || '').trim().toLowerCase();
-      if (nextEmail && nextEmail !== currentEmail.toLowerCase()) {
-        if (!isValidEmail(nextEmail)) {
-          showError('Please enter a valid email address');
-          return;
-        }
-        if (!(await confirmWithDeviceLock('Unlock to change your email', 'Change email'))) return;
-        const emailChangeRes = await api.post('auth/changeEmail', { email: nextEmail });
-        if (emailChangeRes.status === 200) {
-          const savedEmail = emailChangeRes.data?.email || nextEmail;
-          await persistAuthPayload(emailChangeRes.data, savedEmail);
-          applyEmailToProfile(savedEmail);
-          setData((prev) => ({ ...prev, userEmail: savedEmail }));
-          setEditEmail(false);
-          showSuccess('Email updated successfully');
-          return;
-        }
-      }
-
-      if (!data.newPassword && !data.confirmPassword && !data.currentPassword) {
-        return;
-      }
-
-      if (!data.currentPassword || !data.newPassword || !data.confirmPassword) {
-        showError('Please fill in all password fields');
-        return;
-      }
-
-      if (data.newPassword.length < 6) {
-        showError('New password must be at least 6 characters');
-        return;
-      }
-
-      if (data.newPassword !== data.confirmPassword) {
-        showError('Your new password and confirm password do not match');
-        return;
-      }
-
-      if (!(await confirmWithDeviceLock('Unlock to change your password', 'Change password'))) return;
-      const res = await api.post('auth/changePass', data);
-      if (res.status === 400) {
-        showError('Your current password is invalid');
-        return;
-      }
-      if (res.status === 200 || res.status === 202) {
-        await persistAuthPayload(res.data);
-        // The server ends device sign-in on every phone when the password
-        // changes; set it up again on this one, which the user is holding.
-        if (deviceLoginOn) {
-          enableDeviceLogin({ alreadyUnlocked: true }).catch(() => {});
-        }
-        showSuccess('Password updated successfully');
-        setData((prev) => ({
-          ...prev,
-          currentPassword: '',
-          newPassword: '',
-          confirmPassword: '',
-        }));
-      }
+      if (!(await confirmWithDeviceLock('Unlock to change your email', 'Change email'))) return;
+      const response = await api.post('auth/changeEmail', { email: nextEmail });
+      const savedEmail = response.data?.email || nextEmail;
+      await persistAuthPayload(response.data, savedEmail);
+      applyEmailToProfile(savedEmail);
+      edit(null);
+      showSuccess('Email changed');
     } catch (error: any) {
-      showError(error?.response?.data?.message || 'Failed to update account settings');
+      showError(error?.response?.data?.message || "Your email didn't change. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const savePassword = async () => {
+    const { currentPassword, newPassword, confirmPassword } = passwords;
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      showError('Please fill in all three boxes');
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      showError(`Your new password needs at least ${MIN_PASSWORD_LENGTH} characters`);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showError('The two new passwords are not the same');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      if (!(await confirmWithDeviceLock('Unlock to change your password', 'Change password'))) return;
+      const response = await api.post('auth/changePass', passwords);
+      await persistAuthPayload(response.data);
+      // The server ends device sign-in on every phone when the password
+      // changes; set it up again on this one, which the user is holding.
+      if (deviceLoginOn) {
+        enableDeviceLogin({ alreadyUnlocked: true }).catch(() => {});
+      }
+      edit(null);
+      showSuccess('Password changed');
+    } catch (error: any) {
+      showError(error?.response?.data?.message || "Your password didn't change. Please try again.");
     } finally {
       setIsSaving(false);
     }
@@ -470,232 +429,179 @@ const AccountSettings = () => {
     );
   }, [deviceLoginOn, disableDeviceLogin, logout, showError, showSuccess]);
 
-  return (
-    <View style={styles.container}>
-      <SettingsSectionHeader
-        title="Account Settings"
-        description="Manage your email, password, and Bengali name."
+  const faceBusy = isRegisteringFace || isRemovingFace;
+  const lockName = (deviceStatus?.label || 'screen lock').toLowerCase();
+  const noLock = "Set up a fingerprint, face, PIN or pattern in this phone's own settings first.";
+
+  const passwordRow = (id: keyof typeof EMPTY_PASSWORDS, label: string, tip?: string) => (
+    <SettingsTextRow
+      label={label}
+      tip={tip}
+      value={passwords[id]}
+      onChangeText={value => setPasswords(prev => ({ ...prev, [id]: value }))}
+      secureTextEntry={!showPasswords}
+      autoCapitalize="none"
+      voiceEnabled={false}
+    />
+  );
+
+  const formButtons = (title: string, onSave: () => Promise<void>) => (
+    <SettingsButtons>
+      <SettingsButton title="Cancel" onPress={() => edit(null)} disabled={isSaving} />
+      <SettingsButton
+        title={isSaving ? 'Saving…' : title}
+        tone="primary"
+        onPress={onSave}
+        disabled={isSaving}
       />
+    </SettingsButtons>
+  );
+
+  return (
+    <>
+      <SettingsCard title="Sign in">
+        {editing === 'email' ? (
+          <View>
+            <SettingsTextRow
+              label="New email"
+              tip="You sign in with this address, and password resets go there."
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+            {formButtons('Save email', saveEmail)}
+          </View>
+        ) : (
+          <SettingsRow
+            label="Email"
+            tip="You sign in with this address, and password resets go there."
+            note={currentEmail || 'Not set'}
+          >
+            <SettingsButton
+              title="Change"
+              accessibilityLabel="Change email"
+              onPress={() => edit('email')}
+            />
+          </SettingsRow>
+        )}
+
+        {editing === 'password' ? (
+          <View>
+            {passwordRow('currentPassword', 'Current password')}
+            {passwordRow(
+              'newPassword',
+              'New password',
+              `At least ${MIN_PASSWORD_LENGTH} characters. A few words together are easy to remember and hard to guess.`,
+            )}
+            {passwordRow('confirmPassword', 'New password again')}
+            <SettingsSwitchRow
+              label="Show passwords"
+              value={showPasswords}
+              onValueChange={setShowPasswords}
+            />
+            {formButtons('Save password', savePassword)}
+          </View>
+        ) : (
+          <SettingsRow
+            label="Password"
+            tip="You need your current password to change it. If you forgot it, sign out and choose Forgot password."
+          >
+            <SettingsButton
+              title="Change"
+              accessibilityLabel="Change password"
+              onPress={() => edit('password')}
+            />
+          </SettingsRow>
+        )}
+
+        <SettingsRow
+          label="Face login"
+          tip="Sign in by looking at your camera instead of typing a password. One face works for one Connect account only."
+        >
+          <View style={styles.pair}>
+            {isFaceRegistered && !showFaceCapture ? (
+              <SettingsButton
+                title={isRemovingFace ? 'Removing…' : 'Remove'}
+                accessibilityLabel="Remove face login"
+                onPress={handleRemoveFace}
+                disabled={faceBusy}
+              />
+            ) : null}
+            <SettingsButton
+              title={showFaceCapture ? 'Close camera' : isFaceRegistered ? 'Scan again' : 'Set up'}
+              accessibilityLabel={
+                showFaceCapture ? 'Close camera' : isFaceRegistered ? 'Scan face again' : 'Set up face login'
+              }
+              onPress={toggleFaceCapture}
+              disabled={faceBusy}
+            />
+          </View>
+        </SettingsRow>
+        {showFaceCapture ? (
+          <View style={styles.face}>
+            <FaceCapture
+              mode="register"
+              onCapture={handleFaceCapture}
+              disabled={faceBusy}
+              actionLabel={isFaceRegistered ? 'Update my face' : 'Register my face'}
+            />
+          </View>
+        ) : null}
+      </SettingsCard>
 
       {deviceStatus?.supported ? (
-        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
-          <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>
-            Device sign-in ({deviceStatus.label})
-          </Text>
-          <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
-            {!deviceStatus.hasLock
-              ? 'Set up a screen lock (fingerprint, face, PIN, pattern or password) on this phone to sign in with it. Secure messages also need a screen lock to open.'
-              : deviceLoginOn
-                ? `On. You can sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of your password. Changing your password turns it off on other phones.`
-                : `Sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of typing your password. Secure messages always ask for it before they open.`}
-          </Text>
-          {deviceStatus.hasLock ? (
-            deviceLoginOn ? (
-              <SettingsDangerButton
-                title={isTogglingDevice ? 'Turning off…' : 'Turn off device sign-in'}
-                onPress={handleToggleDeviceLogin}
-                disabled={isTogglingDevice}
-                loading={isTogglingDevice}
-              />
-            ) : (
-              <SettingsPrimaryButton
-                title={`Turn on ${deviceStatus.label} sign-in`}
-                loadingTitle="Turning on…"
-                onPress={handleToggleDeviceLogin}
-                loading={isTogglingDevice}
-              />
-            )
-          ) : null}
-        </View>
-      ) : null}
-
-      {deviceStatus?.supported ? (
-        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
+        <SettingsCard title="This phone">
           <SettingsSwitchRow
-            label="Lock Connect with this phone's lock"
-            help="Ask for your fingerprint, face or PIN when Connect opens, and after 30 seconds away from it. Calls still ring and can be answered."
+            label={`Sign in with ${lockName}`}
+            tip="Use this phone's lock instead of typing your password. Changing your password turns this off on your other phones."
+            value={deviceLoginOn}
+            onValueChange={() => void handleToggleDeviceLogin()}
+            disabled={isTogglingDevice || (!deviceStatus.hasLock && !deviceLoginOn)}
+          />
+          <SettingsSwitchRow
+            label="Lock Connect"
+            tip="Asks for your fingerprint, face or PIN when Connect opens, and after 30 seconds away from it. Calls still ring and can be answered."
             value={appLockOn}
             onValueChange={handleAppLockToggle}
             disabled={appLockBusy}
           />
-        </View>
+          {!deviceStatus.hasLock ? (
+            <Text style={[styles.note, { color: themeColors.text.secondary }]}>{noLock}</Text>
+          ) : null}
+        </SettingsCard>
       ) : null}
 
-      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
-        <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
-        <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
-          {isFaceRegistered
-            ? 'Face login is enabled. Capture again to replace it, or remove it below.'
-            : 'Register your face to sign in without a password. Your face can only belong to one Connect account.'}
-        </Text>
-        <View style={styles.faceActions}>
-          <SettingsPrimaryButton
-            title={showFaceCapture ? 'Close face camera' : isFaceRegistered ? 'Improve face login' : 'Register face login'}
-            onPress={toggleFaceCapture}
-            disabled={isRegisteringFace || isRemovingFace}
+      <SettingsCard>
+        <SettingsRow
+          label="Delete account"
+          tip="Removes your profile, posts and chats for good. This can't be undone."
+        >
+          <SettingsButton
+            title={isDeleting ? 'Deleting…' : 'Delete'}
+            accessibilityLabel="Delete account"
+            tone="danger"
+            onPress={deleteAccount}
+            disabled={isDeleting}
           />
-          {isFaceRegistered ? (
-            <SettingsDangerButton
-              title={isRemovingFace ? 'Removing…' : 'Remove face login'}
-              onPress={handleRemoveFace}
-              disabled={isRegisteringFace || isRemovingFace}
-              loading={isRemovingFace}
-            />
-          ) : null}
-        </View>
-        {showFaceCapture ? (
-          <FaceCapture
-            mode="register"
-            onCapture={handleFaceCapture}
-            disabled={isRegisteringFace || isRemovingFace}
-            actionLabel={isFaceRegistered ? 'Update my face' : 'Register my face'}
-          />
-        ) : null}
-      </View>
-
-      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
-        <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Bengali Name (বাংলা নাম)</Text>
-        <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
-          Add your name in Bengali script to make it easier for Bengali speakers to find you.
-        </Text>
-        <SettingsField label="Bengali Name">
-          <SettingsInput
-            value={banglaName}
-            onChangeText={setBanglaName}
-            placeholder="আপনার বাংলা নাম লিখুন"
-          />
-        </SettingsField>
-        <View style={styles.row}>
-          <View style={styles.rowItem}>
-            <SettingsPrimaryButton
-              title="Save Bengali Name"
-              loadingTitle="Saving Bengali Name…"
-              onPress={handleSaveBanglaName}
-              loading={isSavingBangla}
-              disabled={!banglaName.trim()}
-            />
-          </View>
-          {banglaName ? (
-            <SettingsSecondaryButton
-              title="Clear"
-              onPress={() => setBanglaName('')}
-              disabled={isSavingBangla}
-            />
-          ) : null}
-        </View>
-      </View>
-
-      <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Change Password & Email</Text>
-      <SettingsField label="Email">
-        <View style={styles.emailRow}>
-          <View style={styles.emailInput}>
-            <SettingsInput
-              value={data.userEmail}
-              onChangeText={(text) => setData((prev) => ({ ...prev, userEmail: text }))}
-              placeholder="Email"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              editable={editEmail}
-            />
-          </View>
-          <TouchableOpacity
-            style={[styles.editEmailBtn, { backgroundColor: themeColors.status.error }]}
-            onPress={() => {
-              setEditEmail((prev) => {
-                if (prev) {
-                  setData((current) => ({ ...current, userEmail: currentEmail }));
-                }
-                return !prev;
-              });
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={editEmail ? 'Cancel email edit' : 'Edit email'}
-          >
-            <Icon name={editEmail ? 'close' : 'edit'} size={16} color={themeColors.text.inverse} />
-          </TouchableOpacity>
-        </View>
-      </SettingsField>
-      <SettingsField label="Current Password">
-        <SettingsInput
-          value={data.currentPassword}
-          onChangeText={(text) => setData((prev) => ({ ...prev, currentPassword: text }))}
-          placeholder="Current Password"
-          secureTextEntry
-        />
-      </SettingsField>
-      <SettingsField label="New Password">
-        <SettingsInput
-          value={data.newPassword}
-          onChangeText={(text) => setData((prev) => ({ ...prev, newPassword: text }))}
-          placeholder="New Password"
-          secureTextEntry
-        />
-      </SettingsField>
-      <SettingsField label="Confirm Password">
-        <SettingsInput
-          value={data.confirmPassword}
-          onChangeText={(text) => setData((prev) => ({ ...prev, confirmPassword: text }))}
-          placeholder="Confirm Password"
-          secureTextEntry
-        />
-      </SettingsField>
-
-      <SettingsPrimaryButton title="Save Settings" onPress={handleSubmit} loading={isSaving} />
-      <SettingsDangerButton
-        title={isDeleting ? 'Deleting…' : 'Delete My Account'}
-        onPress={deleteAccount}
-        loading={isDeleting}
-      />
-    </View>
+        </SettingsRow>
+      </SettingsCard>
+    </>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    paddingBottom: 8,
-  },
-  banglaBlock: {
-    marginBottom: 20,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
-  },
-  faceActions: {
-    gap: 10,
-    marginBottom: 12,
-  },
-  subTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  muted: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  row: {
+  pair: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  rowItem: {
-    flexGrow: 1,
-  },
-  emailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
   },
-  emailInput: {
-    flex: 1,
+  face: {
+    paddingVertical: 12,
   },
-  editEmailBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+  note: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingVertical: 12,
   },
 });
 

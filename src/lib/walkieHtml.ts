@@ -87,7 +87,7 @@ const PAGE_SCRIPT = String.raw`
 
 const CSS = `
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: #111b21; color: #e9edef;
+html, body { margin: 0; height: 100%; background: #111b21; color: #e7eef1;
   font-family: -apple-system, system-ui, Roboto, sans-serif; overflow: hidden;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .wrap { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 18px; }
@@ -95,7 +95,7 @@ html, body { margin: 0; height: 100%; background: #111b21; color: #e9edef;
 .status-ready { color: #7ee2b8; opacity: 1; }
 .status-error { color: #ff9b9b; opacity: 1; }
 .ptt { width: 210px; height: 210px; border-radius: 50%; border: 5px solid rgba(255,255,255,0.12);
-  background: radial-gradient(circle at 35% 30%, #3b82f6, #1d4ed8); color: #fff;
+  background: radial-gradient(circle at 35% 30%, #0790b0, #075f78); color: #fff;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   font-size: 17px; font-weight: 700; touch-action: none; outline: none;
   transition: transform 120ms ease, background 120ms ease, box-shadow 120ms ease; }

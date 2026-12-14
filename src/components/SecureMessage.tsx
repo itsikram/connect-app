@@ -130,7 +130,7 @@ export function SecureMessageViewer({
         <View style={styles.card}>
           <View style={styles.head}>
             <View style={styles.badge}>
-              <Icon name="lock" size={13} color="#67e8f9" />
+              <Icon name="lock" size={13} color="#9be6f6" />
               <Text style={styles.badgeText}>Secure message</Text>
             </View>
             {senderName ? (
@@ -144,7 +144,7 @@ export function SecureMessageViewer({
               accessibilityRole="button"
               accessibilityLabel="Close"
             >
-              <Icon name="close" size={20} color="#f1f5f9" />
+              <Icon name="close" size={20} color="#f2f6f8" />
             </TouchableOpacity>
           </View>
 
@@ -161,7 +161,7 @@ export function SecureMessageViewer({
                 />
               ) : (
                 <View style={styles.file}>
-                  <Icon name="insert-drive-file" size={18} color="#67e8f9" />
+                  <Icon name="insert-drive-file" size={18} color="#9be6f6" />
                   <Text style={styles.fileText}>Attachment</Text>
                 </View>
               )
@@ -404,10 +404,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(0,212,255,0.14)',
+    backgroundColor: 'rgba(18,200,234,0.14)',
   },
   badgeText: {
-    color: '#67e8f9',
+    color: '#9be6f6',
     fontSize: 12,
     fontWeight: '700',
     marginLeft: 5,
@@ -415,7 +415,7 @@ const styles = StyleSheet.create({
   from: {
     flex: 1,
     marginLeft: 10,
-    color: 'rgba(241,245,249,0.7)',
+    color: 'rgba(242,246,248,0.7)',
     fontSize: 13,
   },
   close: {
@@ -436,8 +436,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   file: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  fileText: { color: '#67e8f9', marginLeft: 8 },
-  text: { color: '#f1f5f9', fontSize: 17, lineHeight: 25 },
+  fileText: { color: '#9be6f6', marginLeft: 8 },
+  text: { color: '#f2f6f8', fontSize: 17, lineHeight: 25 },
   foot: {
     paddingHorizontal: 16,
     paddingTop: 12,
@@ -451,6 +451,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
   },
-  fill: { height: '100%', backgroundColor: '#22d3ee' },
-  timer: { marginTop: 8, fontSize: 12, color: 'rgba(241,245,249,0.6)' },
+  fill: { height: '100%', backgroundColor: '#12c8ea' },
+  timer: { marginTop: 8, fontSize: 12, color: 'rgba(242,246,248,0.6)' },
 });

@@ -4,7 +4,7 @@ import { GLASS } from './glass';
 
 export const getFeedTokens = (colors: any, isDarkMode: boolean) => {
   const primary = String(colors.primary || '').toLowerCase();
-  const isCyanAccent = primary === '#00d4ff';
+  const isCyanAccent = primary === '#12c8ea';
   // Posts are repeated list rows: tinted "lite" glass (no blur) + hairline.
   const glass = isDarkMode ? GLASS.dark : GLASS.light;
   return {
@@ -21,8 +21,8 @@ export const getFeedTokens = (colors: any, isDarkMode: boolean) => {
     cardBorder: colors.border.primary,
     ctaText: isDarkMode || isCyanAccent ? '#04222a' : '#FFFFFF',
     promptCardBg: isDarkMode ? 'rgba(0, 40, 54, 0.96)' : `${colors.primary}10`,
-    kicker: isDarkMode ? '#7ce7ff' : colors.primary,
-    mediaBg: isDarkMode ? '#111111' : colors.background.tertiary,
+    kicker: isDarkMode ? '#9be6f6' : colors.primary,
+    mediaBg: isDarkMode ? '#0e1214' : colors.background.tertiary,
     chipBg: isDarkMode ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
     inputBg: isDarkMode ? 'rgba(255, 255, 255, 0.05)' : colors.background.tertiary,
     shadowOpacity: isDarkMode ? 0.22 : 0.08,
@@ -37,11 +37,11 @@ export const useFeedTokens = () => {
 /** Dark defaults for static styles that do not need live theme. */
 export const FEED = getFeedTokens(
   {
-    primary: '#00D4FF',
-    surface: { primary: 'rgba(22, 24, 28, 0.96)', secondary: 'rgba(36, 37, 38, 0.98)', elevated: '#393a3a' },
-    text: { primary: '#f2f4f7', secondary: '#a8b0bb' },
+    primary: '#12C8EA',
+    surface: { primary: 'rgba(20, 27, 30, 0.96)', secondary: 'rgba(30, 40, 44, 0.98)', elevated: '#2e3e45' },
+    text: { primary: '#f2f6f7', secondary: '#a8b0bb' },
     border: { primary: 'rgba(255, 255, 255, 0.08)', subtle: 'rgba(255, 255, 255, 0.07)' },
-    background: { tertiary: '#393a3a' },
+    background: { tertiary: '#2e3e45' },
   },
   true,
 );

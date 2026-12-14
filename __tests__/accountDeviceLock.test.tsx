@@ -52,16 +52,17 @@ jest.mock('../src/lib/api', () => ({
 }));
 jest.mock('../src/components/FaceCapture', () => 'FaceCapture');
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
-jest.mock('../src/theme/glass', () => ({ glassHairline: () => '#222' }));
-jest.mock('../src/components/settings/settingsUi', () => ({
-  SettingsSectionHeader: 'Header',
-  SettingsField: ({ children }: any) => children,
-  SettingsInput: 'SettingsInput',
-  SettingsPrimaryButton: 'Btn',
-  SettingsDangerButton: 'Btn',
-  SettingsSecondaryButton: 'Btn',
-  SettingsSwitchRow: 'SwitchRow',
-}));
+jest.mock('../src/components/settings/settingsUi', () => {
+  const Plain = ({ children }: any) => children;
+  return {
+    SettingsCard: Plain,
+    SettingsRow: Plain,
+    SettingsButtons: Plain,
+    SettingsButton: 'Btn',
+    SettingsSwitchRow: 'SwitchRow',
+    SettingsTextRow: 'TextRow',
+  };
+});
 
 import AccountSettings from '../src/components/settings/AccountSettings';
 import { AuthContext } from '../src/contexts/AuthContext';
@@ -74,9 +75,11 @@ const updateUser = jest.fn(async () => {});
 
 const byProp = (key: string, value: string) =>
   tree.root.findAll((n) => typeof n.type === 'string' && n.props?.[key] === value)[0];
-const press = (title: string) => act(async () => { await byProp('title', title).props.onPress(); });
-const type = (placeholder: string, text: string) =>
-  act(async () => { byProp('placeholder', placeholder).props.onChangeText(text); });
+const press = (name: string) => act(async () => {
+  await (byProp('accessibilityLabel', name) || byProp('title', name)).props.onPress();
+});
+const type = (label: string, text: string) =>
+  act(async () => { byProp('label', label).props.onChangeText(text); });
 /** Presses a button of the last Alert. */
 const choose = (text: string) => act(async () => {
   const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
@@ -100,33 +103,36 @@ beforeEach(async () => {
 afterEach(() => act(async () => tree.unmount()));
 
 const fillPassword = async () => {
-  await type('Current Password', 'old-pass');
-  await type('New Password', 'new-pass');
-  await type('Confirm Password', 'new-pass');
+  await press('Change password');
+  await type('Current password', 'old-pass');
+  await type('New password', 'new-pass');
+  await type('New password again', 'new-pass');
 };
 
 it('asks before changing the password and sends nothing when cancelled', async () => {
   await fillPassword();
   mockLock.answer = cancelled;
-  await press('Save Settings');
+  await press('Save password');
   expect(mockLock.prompts).toEqual(['Unlock to change your password']);
   expect(mockPost).not.toHaveBeenCalled();
   mockLock.answer = { success: true };
-  await press('Save Settings');
+  await press('Save password');
   expect(mockPost).toHaveBeenCalledWith('auth/changePass', expect.objectContaining({ newPassword: 'new-pass' }));
 });
 
 it('checks the form before asking for the lock', async () => {
-  await type('New Password', 'abc');
-  await press('Save Settings');
-  expect(mockToast.showError).toHaveBeenCalledWith('Please fill in all password fields');
+  await press('Change password');
+  await type('New password', 'abc');
+  await press('Save password');
+  expect(mockToast.showError).toHaveBeenCalledWith('Please fill in all three boxes');
   expect(mockLock.prompts).toHaveLength(0);
 });
 
 it('asks before changing the email', async () => {
   mockLock.answer = cancelled;
-  await type('Email', 'new@example.com');
-  await press('Save Settings');
+  await press('Change email');
+  await type('New email', 'new@example.com');
+  await press('Save email');
   expect(mockLock.prompts).toEqual(['Unlock to change your email']);
   expect(mockPost).not.toHaveBeenCalled();
 });
@@ -136,20 +142,20 @@ it('asks before removing face login and before opening its camera', async () => 
   await press('Remove face login');
   await choose('Remove');
   expect(mockFaceRemove).not.toHaveBeenCalled();
-  await press('Improve face login');
+  await press('Scan face again');
   expect(tree.root.findAll((n) => (n.type as any) === 'FaceCapture')).toHaveLength(0);
   mockLock.answer = { success: true };
-  await press('Improve face login');
+  await press('Scan face again');
   expect(tree.root.findAll((n) => (n.type as any) === 'FaceCapture')).toHaveLength(1);
 });
 
 it('asks before deleting the account', async () => {
   mockLock.answer = cancelled;
-  await press('Delete My Account');
+  await press('Delete account');
   await choose('Delete');
   expect(mockPost).not.toHaveBeenCalled();
   mockLock.answer = { success: true };
-  await press('Delete My Account');
+  await press('Delete account');
   await choose('Delete');
   expect(mockPost).toHaveBeenCalledWith('auth/delete');
   expect(logout).toHaveBeenCalled();
@@ -158,13 +164,13 @@ it('asks before deleting the account', async () => {
 it('still allows changes on a phone with no screen lock', async () => {
   mockLock.level = 0;
   await fillPassword();
-  await press('Save Settings');
+  await press('Save password');
   expect(mockLock.prompts).toHaveLength(0);
   expect(mockPost).toHaveBeenCalledWith('auth/changePass', expect.anything());
 });
 
 describe('app lock switch', () => {
-  const row = () => byProp('label', "Lock Connect with this phone's lock");
+  const row = () => byProp('label', 'Lock Connect');
   const flip = (value: boolean) => act(async () => { await row().props.onValueChange(value); });
 
   it('turns on and off only after the lock is passed', async () => {

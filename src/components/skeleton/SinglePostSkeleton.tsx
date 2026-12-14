@@ -6,7 +6,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 
 const CommentBone = ({ nameWidth = 88, lineWidth = 160, shortWidth = 92 }: { nameWidth?: number; lineWidth?: number; shortWidth?: number }) => {
   const { isDarkMode } = useTheme();
-  const bubbleBg = isDarkMode ? '#2a2a2a' : '#f1f3f4';
+  const bubbleBg = isDarkMode ? '#222e32' : '#eff4f6';
 
   return (
     <View style={styles.commentRow}>

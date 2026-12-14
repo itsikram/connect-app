@@ -242,7 +242,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   permissionButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#0790B0',
     paddingHorizontal: 30,
     paddingVertical: 15,
     borderRadius: 25,

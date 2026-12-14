@@ -1,24 +1,40 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking, Switch, Text, View } from 'react-native';
-import api from '../../lib/api';
+import { Alert, AppState, Linking, StyleSheet, Text } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../../contexts/ThemeContext';
-import { SettingsPrimaryButton, SettingsSectionHeader } from './settingsUi';
+import { useToast } from '../../contexts/ToastContext';
+import api from '../../lib/api';
+import { SettingsButton, SettingsCard, SettingsRow, SettingsSwitchRow } from './settingsUi';
 
-type StorageStatus = { available: boolean; connected: boolean; enabled: boolean; email: string | null };
+type StorageStatus = {
+  available: boolean;
+  connected: boolean;
+  enabled: boolean;
+  email: string | null;
+};
 
-export default function StorageSettings() {
+const DRIVE_TIP =
+  'New chat photos, files and voice notes are kept in your own Google Drive. Through Connect, only you and the person you sent them to can open them.';
+
+const StorageSettings = () => {
   const { colors } = useTheme();
+  const { showSuccess, showError } = useToast();
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [clearing, setClearing] = useState(false);
 
   const refresh = useCallback(async () => {
     const { data } = await api.get<StorageStatus>('/personal-drive');
     setStorage(data);
   }, []);
 
+  // Also when the person comes back from Google.
   useEffect(() => {
-    const load = () => refresh().catch(() => setMessage('Could not load storage settings.'));
+    const load = () =>
+      refresh().catch(() =>
+        setMessage('Could not check Google Drive. Please try again later.'),
+      );
     load();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') load();
@@ -31,56 +47,129 @@ export default function StorageSettings() {
     setMessage('');
     try {
       await action();
-      if (action !== refresh) await refresh();
+      await refresh();
     } catch (error: any) {
-      setMessage(error?.response?.data?.error || 'Could not update storage settings.');
+      setMessage(error?.response?.data?.error || "That didn't work. Please try again.");
     } finally {
       setBusy(false);
     }
   };
 
-  const disconnect = () => Alert.alert(
-    'Disconnect Google Drive?',
-    'Existing Drive attachments will become unavailable in Connect. The files will stay in Drive.',
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Disconnect', style: 'destructive', onPress: () => { void run(() => api.delete('/personal-drive')); } },
-    ],
-  );
+  const connect = () =>
+    run(async () => {
+      const { data } = await api.post('/personal-drive/connect');
+      await Linking.openURL(data.authorizationUrl);
+      setMessage('Finish in Google, then come back to Connect.');
+    });
+
+  const disconnect = () =>
+    Alert.alert(
+      'Disconnect Google Drive?',
+      'Chat files kept there can no longer be opened in Connect. They stay in your Drive.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: () => void run(() => api.delete('/personal-drive')),
+        },
+      ],
+    );
+
+  // Only the phone's temporary folder: downloads and saved media are kept
+  // in the app's own documents folder.
+  const clearTemporaryFiles = async () => {
+    setClearing(true);
+    try {
+      const folder = FileSystem.cacheDirectory;
+      const names = folder ? await FileSystem.readDirectoryAsync(folder) : [];
+      // One file in use must not stop the rest from being cleared.
+      await Promise.allSettled(
+        names.map(name => FileSystem.deleteAsync(`${folder}${name}`, { idempotent: true })),
+      );
+      showSuccess('Temporary files cleared');
+    } catch (error) {
+      console.error('Error clearing temporary files:', error);
+      showError("That didn't work. Please try again.");
+    } finally {
+      setClearing(false);
+    }
+  };
 
   return (
-    <View>
-      <SettingsSectionHeader
-        title="Google Drive"
-        description="Use your Google Drive for new chat photos, files, and voice notes. Through Connect, only you and the chat recipient can open them."
-      />
-      {storage?.connected ? (
-        <>
-          <Text style={{ color: colors.text.primary }}>{storage.email}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 12 }}>
-            <Text style={{ color: colors.text.primary, flex: 1 }}>Use Google Drive for new chat uploads</Text>
-            <Switch
-              accessibilityLabel="Use Google Drive for new chat uploads"
-              value={storage.enabled}
-              disabled={busy || (!storage.available && !storage.enabled)}
-              onValueChange={enabled => { void run(() => api.put('/personal-drive', { enabled })); }}
+    <>
+      <SettingsCard title="Google Drive">
+        {storage?.connected ? (
+          <SettingsSwitchRow
+            label="Keep new chat files here"
+            tip={DRIVE_TIP}
+            value={storage.enabled}
+            disabled={busy || (!storage.available && !storage.enabled)}
+            onValueChange={enabled => void run(() => api.put('/personal-drive', { enabled }))}
+          />
+        ) : (
+          <SettingsRow
+            label="Keep chat files here"
+            tip={DRIVE_TIP}
+            note={storage ? (storage.available ? undefined : 'Not available') : message ? undefined : 'Checking…'}
+          >
+            {storage?.available ? (
+              <SettingsButton
+                title="Connect"
+                accessibilityLabel="Connect Google Drive"
+                tone="primary"
+                disabled={busy}
+                onPress={() => void connect()}
+              />
+            ) : null}
+          </SettingsRow>
+        )}
+        {storage?.connected ? (
+          <SettingsRow
+            label={storage.email || 'Connected'}
+            tip="Disconnecting means chat files kept in this Drive can't be opened in Connect any more. Nothing is deleted from your Drive."
+          >
+            <SettingsButton
+              title="Disconnect"
+              accessibilityLabel="Disconnect Google Drive"
+              disabled={busy}
+              onPress={disconnect}
             />
-          </View>
-          <SettingsPrimaryButton title="Disconnect" disabled={busy} onPress={disconnect} />
-        </>
-      ) : storage?.available ? (
-        <SettingsPrimaryButton title="Connect Google Drive" disabled={busy} onPress={() => {
-          void run(async () => {
-            const { data } = await api.post('/personal-drive/connect');
-            await Linking.openURL(data.authorizationUrl);
-            setMessage('Finish in Google, then return to Connect.');
-          });
-        }} />
-      ) : (
-        <Text style={{ color: colors.text.secondary }}>{storage ? 'Google Drive is unavailable on this server.' : 'Loading storage settings…'}</Text>
-      )}
-      <SettingsPrimaryButton title="Refresh" disabled={busy} onPress={() => { void run(refresh); }} />
-      {message ? <Text accessibilityLiveRegion="polite" style={{ color: colors.text.secondary }}>{message}</Text> : null}
-    </View>
+          </SettingsRow>
+        ) : null}
+        {message ? (
+          <Text
+            style={[styles.message, { color: colors.text.secondary }]}
+            accessibilityLiveRegion="polite"
+          >
+            {message}
+          </Text>
+        ) : null}
+      </SettingsCard>
+
+      <SettingsCard title="This phone">
+        <SettingsRow
+          label="Temporary files"
+          tip="Frees space, and helps if something looks old or stuck. You stay signed in. Your chats, downloads and saved videos are kept."
+        >
+          <SettingsButton
+            title={clearing ? 'Clearing…' : 'Clear'}
+            accessibilityLabel="Clear temporary files"
+            disabled={clearing}
+            onPress={() => void clearTemporaryFiles()}
+          />
+        </SettingsRow>
+      </SettingsCard>
+    </>
   );
-}
+};
+
+const styles = StyleSheet.create({
+  message: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingVertical: 12,
+  },
+});
+
+export default StorageSettings;

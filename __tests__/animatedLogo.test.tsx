@@ -62,6 +62,29 @@ describe('AnimatedLogo', () => {
     act(() => tree.unmount());
   });
 
+  it('replays the entrance on screens that ask for it, but not on return', () => {
+    const tree = render(<AnimatedLogo replay />);
+    expect(timing).toHaveBeenCalledTimes(1);
+    expect(timing.mock.calls[0][1].duration).toBe(1200);
+    act(() => finishers[0]({ finished: true }));
+    act(() => tree.update(<AnimatedLogo replay active={false} />));
+    act(() => tree.update(<AnimatedLogo replay active />));
+    act(() => jest.advanceTimersByTime(3500));
+    expect(timing).toHaveBeenCalledTimes(2);
+    expect(timing.mock.calls[1][1].duration).toBe(3600);
+    act(() => tree.unmount());
+  });
+
+  it('keeps moving without a rest while loading', () => {
+    const tree = render(<AnimatedLogo busy />);
+    for (let i = 0; i < 4; i += 1) {
+      act(() => finishers[i]({ finished: true }));
+      act(() => jest.advanceTimersByTime(1));
+    }
+    expect(timing).toHaveBeenCalledTimes(5);
+    act(() => tree.unmount());
+  });
+
   it('stays still with Reduce Motion on', async () => {
     const listeners: Array<(value: boolean) => void> = [];
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);

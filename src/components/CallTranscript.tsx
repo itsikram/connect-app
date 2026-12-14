@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   container: { alignItems: 'center', width: '100%', gap: 8 },
   panel: { width: '92%', maxHeight: 150, padding: 10, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.72)' },
   line: { color: '#fff', fontSize: 13, marginBottom: 3 },
-  interim: { color: '#b9f2ee', fontSize: 13, fontStyle: 'italic' },
+  interim: { color: '#cbf1fa', fontSize: 13, fontStyle: 'italic' },
   sender: { fontWeight: '700' },
 });
 

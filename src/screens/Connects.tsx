@@ -575,7 +575,7 @@ const Connects = () => {
 const styles = StyleSheet.create({
   connectsContent: {
     flex: 1,
-    backgroundColor: '#f7f7f7',
+    backgroundColor: '#f5f8f9',
     padding: 12,
   },
   sectionContainer: {
@@ -601,7 +601,7 @@ const styles = StyleSheet.create({
     color: '#222',
   },
   viewMoreBtn: {
-    color: '#007bff',
+    color: '#0790b0',
     fontSize: 15,
     fontWeight: '500',
   },
@@ -629,7 +629,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(127, 127, 127, 0.18)',
+    borderColor: 'rgba(112, 134, 142, 0.18)',
   },
   profilePictureWrapper: {
     width: 60,

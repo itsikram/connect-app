@@ -1,110 +1,55 @@
-import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { useTheme, ExtendedThemeType } from '../../contexts/ThemeContext';
+import React from 'react';
+import { useTheme, type ExtendedThemeType } from '../../contexts/ThemeContext';
 import { useSettings } from '../../contexts/SettingsContext';
-import { useToast } from '../../contexts/ToastContext';
-import {
-  SettingsSectionHeader,
-  SettingsField,
-  SettingsPicker,
-  SettingsPrimaryButton,
-} from './settingsUi';
+import RingtoneRow from './RingtoneRow';
+import { SettingsCard, SettingsChoiceRow } from './settingsUi';
+import { useSettingSaver } from './useSettingSaver';
 
-const THEME_OPTIONS = [
-  { label: 'Default', value: 'default' },
-  { label: 'Dark', value: 'dark' },
-  { label: 'Light', value: 'light' },
-  { label: 'Blue', value: 'blue' },
-  { label: 'Green', value: 'green' },
-  { label: 'Purple', value: 'purple' },
+const THEMES = [
+  { value: 'default', label: 'Automatic' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'blue', label: 'Blue' },
+  { value: 'green', label: 'Green' },
+  { value: 'purple', label: 'Purple' },
 ];
-
-const LANGUAGE_OPTIONS = [
-  { label: 'English', value: 'eng' },
-  { label: 'Bangla', value: 'bn' },
-];
-
-const toWebTheme = (mode?: string) => {
-  if (
-    mode === 'light' ||
-    mode === 'dark' ||
-    mode === 'default' ||
-    mode === 'blue' ||
-    mode === 'green' ||
-    mode === 'purple'
-  ) {
-    return mode;
-  }
-  return 'dark';
-};
 
 const PreferenceSettings = () => {
+  // The theme in use on this phone, which may differ from another device's.
   const { currentTheme, setTheme } = useTheme();
-  const { settings, updateSettings } = useSettings();
-  const { showSuccess, showError } = useToast();
-  const [isSaving, setIsSaving] = useState(false);
-  const [themeMode, setThemeMode] = useState(toWebTheme(settings.themeMode || currentTheme));
-  const [language, setLanguage] = useState(settings.language || 'eng');
+  const { settings } = useSettings();
+  const { save, statusOf } = useSettingSaver();
 
-  React.useEffect(() => {
-    setThemeMode(toWebTheme(settings.themeMode || currentTheme));
-    setLanguage(settings.language || 'eng');
-  }, [settings.themeMode, settings.language, currentTheme]);
-
-  const handleThemeChange = (value: string) => {
-    setThemeMode(value);
-    setTheme(value as ExtendedThemeType);
-  };
-
-  const handleSave = async () => {
-    setIsSaving(true);
-    try {
-      const success = await updateSettings({ themeMode, language });
-      if (success) {
-        setTheme(themeMode as ExtendedThemeType);
-        showSuccess('Preference settings saved');
-      } else {
-        showError('Failed to save preference settings');
-      }
-    } catch (error) {
-      console.error('Error saving preference settings:', error);
-      showError('Failed to save preference settings');
-    } finally {
-      setIsSaving(false);
-    }
+  const changeTheme = async (themeMode: string) => {
+    const before = currentTheme;
+    void setTheme(themeMode as ExtendedThemeType);
+    if (!(await save({ themeMode }))) void setTheme(before);
   };
 
   return (
-    <View style={styles.container}>
-      <SettingsSectionHeader
-        title="Preference Settings"
-        description="Customize how Connect looks and feels for you."
+    <SettingsCard>
+      <SettingsChoiceRow
+        label="Theme"
+        tip="Automatic follows your phone, so Connect turns dark when your phone does."
+        value={currentTheme}
+        status={statusOf('themeMode')}
+        options={THEMES}
+        onChange={value => void changeTheme(value)}
       />
-      <SettingsField label="Theme Mode">
-        <SettingsPicker
-          value={themeMode}
-          onValueChange={handleThemeChange}
-          options={THEME_OPTIONS}
-          variant="list"
-        />
-      </SettingsField>
-      <SettingsField label="Language">
-        <SettingsPicker
-          value={language}
-          onValueChange={setLanguage}
-          options={LANGUAGE_OPTIONS}
-          variant="list"
-        />
-      </SettingsField>
-      <SettingsPrimaryButton title="Save Settings" onPress={handleSave} loading={isSaving} />
-    </View>
+      <SettingsChoiceRow
+        label="Voice language"
+        tip="The language Connect listens for in voice typing and the AI assistant. Menus stay in English."
+        value={settings.language === 'bn' ? 'bn' : 'eng'}
+        status={statusOf('language')}
+        options={[
+          { value: 'eng', label: 'English' },
+          { value: 'bn', label: 'বাংলা' },
+        ]}
+        onChange={language => void save({ language })}
+      />
+      <RingtoneRow />
+    </SettingsCard>
   );
 };
-
-const styles = StyleSheet.create({
-  container: {
-    paddingBottom: 8,
-  },
-});
 
 export default PreferenceSettings;

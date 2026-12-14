@@ -1,275 +1,153 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  Suspense,
-  useTransition,
-} from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  StatusBar,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
   Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
   type ScrollViewInstance,
 } from 'react-native';
-import { useRoute } from '@react-navigation/native';
-import { useTheme } from '../contexts/ThemeContext';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTheme } from '../contexts/ThemeContext';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
-import { SettingsScrollContext } from '../components/settings/settingsUi';
 import { BelowGlassHeader, useGlassHeaderInset } from '../components/glass';
+import {
+  SettingsButton,
+  SettingsCard,
+  SettingsSaveBarContext,
+  SettingsScrollContext,
+  type SettingsSaveBar,
+} from '../components/settings/settingsUi';
+import {
+  findSettingsSection,
+  SETTINGS_SECTIONS,
+  type SettingsSectionId,
+} from '../components/settings/sections';
 import { glassFill, glassHairline } from '../theme/glass';
 
-const ProfileSettings = React.lazy(
-  () => import('../components/settings/ProfileSettings'),
-);
-const PrivacySettings = React.lazy(
-  () => import('../components/settings/PrivacySettings'),
-);
-const NotificationSettings = React.lazy(
-  () => import('../components/settings/NotificationSettings'),
-);
-const AccountSettings = React.lazy(
-  () => import('../components/settings/AccountSettings'),
-);
-const PreferenceSettings = React.lazy(
-  () => import('../components/settings/PreferenceSettings'),
-);
-const MessageSettings = React.lazy(
-  () => import('../components/settings/MessageSettings'),
-);
-const SoundSettings = React.lazy(
-  () => import('../components/settings/SoundSettings'),
-);
-const StorageSettings = React.lazy(
-  () => import('../components/settings/StorageSettings'),
-);
-const CacheSettings = React.lazy(
-  () => import('../components/settings/CacheSettings'),
-);
-const PermissionsSettings = React.lazy(
-  () => import('../components/settings/PermissionsSettings'),
-);
-
-const TAB_COMPONENTS: Record<
-  string,
-  React.LazyExoticComponent<React.ComponentType<any>>
-> = {
-  profile: ProfileSettings,
-  privacy: PrivacySettings,
-  notification: NotificationSettings,
-  account: AccountSettings,
-  preference: PreferenceSettings,
-  message: MessageSettings,
-  sound: SoundSettings,
-  storage: StorageSettings,
-  cache: CacheSettings,
-  permissions: PermissionsSettings,
+// Loaded when first opened, and then at once: no loading state in between.
+const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
+  profile: () => require('../components/settings/ProfileSettings').default,
+  account: () => require('../components/settings/AccountSettings').default,
+  privacy: () => require('../components/settings/PrivacySettings').default,
+  notification: () => require('../components/settings/NotificationSettings').default,
+  message: () => require('../components/settings/MessageSettings').default,
+  preference: () => require('../components/settings/PreferenceSettings').default,
+  permissions: () => require('../components/settings/PermissionsSettings').default,
+  storage: () => require('../components/settings/StorageSettings').default,
 };
 
-const SETTINGS_NAV = [
-  { id: 'profile', title: 'Profile', icon: 'person' },
-  { id: 'privacy', title: 'Privacy', icon: 'security' },
-  { id: 'notification', title: 'Notifications', icon: 'notifications' },
-  { id: 'permissions', title: 'Permissions', icon: 'verified-user' },
-  { id: 'account', title: 'Account', icon: 'account-box' },
-  { id: 'preference', title: 'Preferences', icon: 'tune' },
-  { id: 'message', title: 'Messaging', icon: 'chat' },
-  { id: 'sound', title: 'Sounds', icon: 'volume-up' },
-  { id: 'storage', title: 'Storage', icon: 'cloud' },
-  { id: 'cache', title: 'Cache', icon: 'storage' },
-];
-
+/**
+ * The list of sections, or one section: navigate('Settings', { tab: 'privacy' }).
+ * A section opens as its own page, so back always returns to the list.
+ */
 const Settings = () => {
-  const { colors: themeColors, isDarkMode } = useTheme();
+  const { colors, isDarkMode } = useTheme();
   const headerInset = useGlassHeaderInset();
-  // navigate('Settings', { tab: 'permissions' }) opens a section directly.
+  const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const requestedTab = route?.params?.tab;
-  const [activeTab, setActiveTab] = useState(
-    requestedTab && TAB_COMPONENTS[requestedTab] ? requestedTab : 'profile',
-  );
+  const section = findSettingsSection(route?.params?.tab);
+  const Page = section ? PAGES[section.id]() : null;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [saveBar, setSaveBar] = useState<SettingsSaveBar | null>(null);
+
+  // Another section opened in the same page starts at its top.
   useEffect(() => {
-    if (requestedTab && TAB_COMPONENTS[requestedTab])
-      setActiveTab(requestedTab);
-  }, [requestedTab]);
-  const [isPending, startTransition] = useTransition();
-  const pageScrollRef = useRef<ScrollViewInstance>(null);
-  const navScrollRef = useRef<ScrollViewInstance>(null);
-  const navViewportWidth = useRef(0);
-  const tabLayouts = useRef<Record<string, { x: number; width: number }>>({});
+    setSaveBar(null);
+    scrollRef.current?.scrollTo?.({ y: 0, animated: false });
+  }, [section?.id]);
 
-  // Keep the selected tab visible in the one-line strip (also covers
-  // navigate('Settings', { tab }) deep links to tabs past the screen edge).
-  const scrollTabIntoView = useCallback((tabId: string, animated = true) => {
-    const layout = tabLayouts.current[tabId];
-    if (!layout || !navScrollRef.current) return;
-    const viewport = navViewportWidth.current;
-    const x = Math.max(0, layout.x - (viewport - layout.width) / 2);
-    navScrollRef.current.scrollTo({ x, animated });
-  }, []);
-
-  useEffect(() => {
-    scrollTabIntoView(activeTab);
-  }, [activeTab, scrollTabIntoView]);
-
-  const activeLabel = useMemo(
-    () => SETTINGS_NAV.find(tab => tab.id === activeTab)?.title || 'Settings',
-    [activeTab],
+  const open = useCallback(
+    (tab: SettingsSectionId) => navigation.push('Settings', { tab }),
+    [navigation],
   );
 
-  const handleTabPress = useCallback(
-    (tabId: string) => {
-      if (tabId === activeTab) return;
-      startTransition(() => setActiveTab(tabId));
-    },
-    [activeTab, startTransition],
-  );
-
-  const ActiveComponent = TAB_COMPONENTS[activeTab] || ProfileSettings;
+  const title = section?.title || 'Settings';
 
   return (
-    <BelowGlassHeader style={{ backgroundColor: themeColors.background.primary }}>
-    <SafeAreaView
-      style={[
-        styles.container,
-        { backgroundColor: themeColors.background.primary },
-      ]}
-    >
-      <KeyboardSafeView nested extraOffset={Platform.OS === 'ios' ? 57 : 45}>
-        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-
-        <View style={styles.shell}>
-          {/* The app header has its own back button and title. */}
-          {headerInset === 0 ? (
-            <ScreenHeader title="Settings" style={styles.header} />
-          ) : null}
-          <View
-            style={[
-              styles.navPanel,
-              {
-                backgroundColor: glassFill(themeColors.surface.primary),
-                borderColor: glassHairline(themeColors),
-              },
-            ]}
-          >
-            <ScrollView
-              ref={navScrollRef}
-              horizontal
-              onLayout={e => {
-                navViewportWidth.current = e.nativeEvent.layout.width;
-              }}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.navScrollContent}
-              accessibilityRole="tablist"
-            >
-              {SETTINGS_NAV.map(tab => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <TouchableOpacity
-                    key={tab.id}
-                    onLayout={e => {
-                      const { x, width } = e.nativeEvent.layout;
-                      tabLayouts.current[tab.id] = { x, width };
-                      if (tab.id === activeTab)
-                        scrollTabIntoView(tab.id, false);
-                    }}
-                    style={[
-                      styles.navItem,
-                      isActive && {
-                        backgroundColor: themeColors.primary + '1F',
-                      },
-                      isPending && isActive && { opacity: 0.6 },
-                    ]}
-                    onPress={() => handleTabPress(tab.id)}
-                    activeOpacity={0.75}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: isActive }}
-                    accessibilityLabel={tab.title}
-                  >
-                    <Icon
-                      name={tab.icon}
-                      size={22}
-                      color={
-                        isActive
-                          ? themeColors.primary
-                          : themeColors.text.secondary
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.navLabel,
-                        {
-                          color: isActive
-                            ? themeColors.primary
-                            : themeColors.text.secondary,
-                          fontWeight: isActive ? '700' : '500',
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {tab.title}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
+    <BelowGlassHeader style={{ backgroundColor: colors.background.primary }}>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+        <KeyboardSafeView nested extraOffset={Platform.OS === 'ios' ? 57 : 45}>
+          <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+          {/* The app header has its own back button and says "Settings". */}
+          {headerInset === 0 ? <ScreenHeader title={title} style={styles.header} /> : null}
 
           <ScrollView
-            ref={pageScrollRef}
-            style={styles.pageScroll}
-            contentContainerStyle={styles.pageScrollContent}
+            ref={scrollRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
           >
-            <View
-              style={[
-                styles.contentPanel,
-                {
-                  backgroundColor: glassFill(themeColors.surface.primary),
-                  borderColor: glassHairline(themeColors),
-                  opacity: isPending ? 0.85 : 1,
-                },
-              ]}
-              accessibilityLabel={activeLabel}
-            >
-              <SettingsScrollContext.Provider value={pageScrollRef}>
-                <Suspense
-                  fallback={
-                    <View style={styles.suspenseFallback}>
-                      <ActivityIndicator
-                        size="small"
-                        color={themeColors.primary}
-                      />
-                      <Text
-                        style={{
-                          marginTop: 8,
-                          color: themeColors.text.secondary,
-                        }}
-                      >
-                        Loading {activeLabel} settings...
+            {section && headerInset > 0 ? (
+              <Text style={[styles.title, { color: colors.text.primary }]} accessibilityRole="header">
+                {title}
+              </Text>
+            ) : null}
+
+            {Page ? (
+              <SettingsScrollContext.Provider value={scrollRef}>
+                <SettingsSaveBarContext.Provider value={setSaveBar}>
+                  <Page />
+                </SettingsSaveBarContext.Provider>
+              </SettingsScrollContext.Provider>
+            ) : (
+              <SettingsCard>
+                {SETTINGS_SECTIONS.map(item => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.item}
+                    onPress={() => open(item.id)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.title}. ${item.hint}`}
+                  >
+                    <Icon name={item.icon} size={22} color={colors.primary} />
+                    <View style={styles.itemText}>
+                      <Text style={[styles.itemTitle, { color: colors.text.primary }]}>
+                        {item.title}
+                      </Text>
+                      <Text style={[styles.itemHint, { color: colors.text.secondary }]}>
+                        {item.hint}
                       </Text>
                     </View>
-                  }
-                >
-                  <ActiveComponent />
-                </Suspense>
-              </SettingsScrollContext.Provider>
-            </View>
+                    <Icon name="chevron-right" size={22} color={colors.text.secondary} />
+                  </TouchableOpacity>
+                ))}
+              </SettingsCard>
+            )}
           </ScrollView>
-        </View>
-      </KeyboardSafeView>
-    </SafeAreaView>
+
+          {saveBar ? (
+            <View
+              style={[
+                styles.saveBar,
+                {
+                  backgroundColor: glassFill(colors.surface.elevated),
+                  borderColor: glassHairline(colors),
+                },
+              ]}
+            >
+              <Text style={[styles.saveBarText, { color: colors.text.secondary }]}>
+                Changes not saved
+              </Text>
+              <SettingsButton title="Undo" onPress={saveBar.onUndo} disabled={saveBar.saving} />
+              <SettingsButton
+                title={saveBar.saving ? 'Saving…' : 'Save'}
+                tone="primary"
+                onPress={saveBar.onSave}
+                disabled={saveBar.saving}
+              />
+            </View>
+          ) : null}
+        </KeyboardSafeView>
+      </SafeAreaView>
     </BelowGlassHeader>
   );
 };
@@ -278,59 +156,57 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  shell: {
-    flex: 1,
-    paddingHorizontal: 10,
-    paddingTop: 10,
-    paddingBottom: 8,
-  },
   header: {
-    marginBottom: 8,
-    paddingHorizontal: 2,
+    marginHorizontal: 12,
+    marginVertical: 8,
   },
-  navPanel: {
-    borderRadius: 16,
-    borderWidth: 1,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  navScrollContent: {
-    flexDirection: 'row',
-    padding: 6,
-    gap: 4,
-  },
-  navItem: {
-    // One scrollable line; each tab sized to its label.
-    minWidth: 76,
-    minHeight: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-  },
-  navLabel: {
-    fontSize: 12,
-  },
-  pageScroll: {
+  scroll: {
     flex: 1,
   },
-  pageScrollContent: {
-    flexGrow: 0,
-    paddingBottom: 320,
-  },
-  contentPanel: {
-    borderRadius: 16,
-    borderWidth: 1,
+  content: {
     paddingHorizontal: 12,
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingTop: 12,
+    // Clear of the tab bar and the floating buttons.
+    paddingBottom: 140,
   },
-  suspenseFallback: {
-    paddingVertical: 24,
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    marginBottom: 12,
+    marginLeft: 2,
+  },
+  item: {
+    minHeight: 62,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 8,
+  },
+  itemText: {
+    flex: 1,
+    marginHorizontal: 14,
+  },
+  itemTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  itemHint: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  saveBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  saveBarText: {
+    flex: 1,
+    fontSize: 14,
   },
 });
 

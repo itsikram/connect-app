@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
   filterText: { fontSize: 13, fontWeight: '600' },
   taskList: { gap: 10, marginBottom: 18 },
   taskItem: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 12, padding: 14 },
-  checkbox: { width: 21, height: 21, borderRadius: 6, borderWidth: 2, borderColor: '#8E8E93', alignItems: 'center', justifyContent: 'center' },
+  checkbox: { width: 21, height: 21, borderRadius: 6, borderWidth: 2, borderColor: '#83969E', alignItems: 'center', justifyContent: 'center' },
   taskText: { flex: 1, fontSize: 16 },
   taskDetails: { flex: 1, gap: 3 },
   reminderMeta: { fontSize: 12 },

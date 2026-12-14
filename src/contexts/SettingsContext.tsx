@@ -70,7 +70,14 @@ interface SettingsContextType {
   settings: SettingsData;
   loading: boolean;
   updateSetting: (key: string, value: any) => Promise<boolean>;
-  updateSettings: (newSettings: Partial<SettingsData>) => Promise<boolean>;
+  /**
+   * Shows and stores the change at once, then saves it to the account.
+   * `undoOnFailure` puts the old values back if the account save fails.
+   */
+  updateSettings: (
+    newSettings: Partial<SettingsData>,
+    options?: { undoOnFailure?: boolean },
+  ) => Promise<boolean>;
   loadSettings: () => Promise<void>;
   resetSettings: () => Promise<void>;
 }
@@ -86,13 +93,16 @@ const normalizeBoolean = (value: unknown, fallback = false): boolean => {
   return fallback;
 };
 
-const normalizeSettings = (value: Record<string, any>): Record<string, any> => ({
-  ...value,
-  isShareEmotion:
-    normalizeBoolean(value.isShareEmotion) ||
-    normalizeBoolean(value.isShareFaceMode) ||
-    normalizeBoolean(value.shareFaceMode),
-});
+const FACE_MODE_KEYS = ['isShareEmotion', 'isShareFaceMode', 'shareFaceMode'];
+
+const normalizeSettings = (value: Record<string, any>): Record<string, any> => {
+  // A change to another setting must not carry "face mode off" with it.
+  if (!FACE_MODE_KEYS.some((key) => value[key] !== undefined)) return value;
+  return {
+    ...value,
+    isShareEmotion: FACE_MODE_KEYS.some((key) => normalizeBoolean(value[key])),
+  };
+};
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
@@ -157,6 +167,8 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
   const profile = useSelector((state: RootState) => state.profile);
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(false);
+  // Per setting being saved: the value that is really saved, to go back to.
+  const unsavedRef = useRef<Record<string, { changes: number; saved: any }>>({});
   const settingsRevisionRef = useRef(0);
   // Latest settings, so back-to-back updates (e.g. several AI agent changes
   // in one command) build on each other instead of a stale render's copy.
@@ -260,7 +272,13 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
   };
 
   // Update multiple settings
-  const updateSettings = async (newSettings: Partial<SettingsData>): Promise<boolean> => {
+  const updateSettings = async (
+    newSettings: Partial<SettingsData>,
+    options: { undoOnFailure?: boolean } = {},
+  ): Promise<boolean> => {
+    const before = latestSettingsRef.current as Record<string, any>;
+    const unsaved = unsavedRef.current;
+    let sent: Record<string, any> = {};
     try {
       settingsRevisionRef.current += 1;
       const syncedSettings = normalizeSettings({ ...newSettings });
@@ -269,6 +287,11 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       } else if (syncedSettings.showTyping !== undefined) {
         syncedSettings.showIsTyping = syncedSettings.showTyping;
       }
+      sent = syncedSettings;
+      Object.keys(sent).forEach((key) => {
+        unsaved[key] = unsaved[key] || { changes: 0, saved: before[key] };
+        unsaved[key].changes += 1;
+      });
       const updatedSettings = { ...latestSettingsRef.current, ...syncedSettings };
       latestSettingsRef.current = updatedSettings;
       setSettings(updatedSettings);
@@ -290,13 +313,34 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
             profileId: profile._id,
             isShareEmotion: syncedSettings.isShareEmotion,
           });
-          return true;
         }
       }
+      Object.keys(sent).forEach((key) => {
+        unsaved[key].saved = sent[key];
+      });
       return true;
     } catch (error) {
       console.error('Error updating settings:', error);
+      if (options.undoOnFailure) {
+        const current = latestSettingsRef.current as Record<string, any>;
+        // Leave alone anything changed again while this was being saved.
+        const undone = Object.fromEntries(
+          Object.keys(sent)
+            .filter((key) => current[key] === sent[key])
+            .map((key) => [key, unsaved[key].saved]),
+        );
+        const restored = { ...current, ...undone };
+        latestSettingsRef.current = restored;
+        setSettings(restored);
+        await AsyncStorage.setItem(settingsStorageKey(profile?._id), JSON.stringify(restored)).catch(() => {});
+        if ('ringtone' in undone) await persistRingtonePreference(undone.ringtone);
+      }
       return false;
+    } finally {
+      Object.keys(sent).forEach((key) => {
+        unsaved[key].changes -= 1;
+        if (!unsaved[key].changes) delete unsaved[key];
+      });
     }
   };
 

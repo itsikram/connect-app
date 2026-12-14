@@ -202,7 +202,7 @@ const BackgroundNotificationTester: React.FC = () => {
       backgroundColor: '#F44336',
     },
     infoButton: {
-      backgroundColor: '#2196F3',
+      backgroundColor: '#057a97',
     },
     infoText: {
       fontSize: 14,

@@ -346,13 +346,13 @@ const AboutScreen = () => {
             <View style={styles.switches}>
               <SettingsSwitchRow
                 label="Update automatically"
-                help="Download and install new versions by itself, also while Connect is closed. When off, Connect asks before updating."
+                tip="Download and install new versions by itself, also while Connect is closed. When off, Connect asks before updating."
                 value={update.prefs.autoUpdate}
                 onValueChange={value => setUpdatePrefs({ autoUpdate: value })}
               />
               <SettingsSwitchRow
                 label="Download on Wi-Fi only"
-                help="Never use mobile data for automatic updates. When off, opening Connect may start an update on mobile data too."
+                tip="Never use mobile data for automatic updates. When off, opening Connect may start an update on mobile data too."
                 value={update.prefs.wifiOnly}
                 onValueChange={value => setUpdatePrefs({ wifiOnly: value })}
                 disabled={!update.prefs.autoUpdate}

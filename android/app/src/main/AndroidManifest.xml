@@ -126,6 +126,14 @@
       <meta-data
         android:name="com.google.firebase.messaging.default_notification_channel_id"
         android:value="@string/default_notification_channel_id" />
+      <!-- Pushes Android draws by itself: without these it uses the launcher
+           icon, which the status bar shows as a blank square. -->
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_notification" />
+      <meta-data
+        android:name="expo.modules.notifications.default_notification_icon"
+        android:resource="@drawable/ic_notification" />
       <activity
         android:name="com.connect.app.MainActivity"
         android:label="@string/app_name"

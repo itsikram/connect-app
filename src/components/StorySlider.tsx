@@ -50,7 +50,7 @@ interface StorySliderProps {
   refreshKey?: number;
 }
 
-const parseStoryGradient = (bg?: string, fallback: string[] = ['#242526', '#1a1c1e']) => {
+const parseStoryGradient = (bg?: string, fallback: string[] = ['#1e282c', '#161e22']) => {
   if (!bg) return fallback;
   const matches = bg.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g);
   if (matches && matches.length >= 2) return matches.slice(0, 2);
@@ -70,7 +70,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
   const [viewportWidth, setViewportWidth] = useState(0);
   const { colors: themeColors, isDarkMode } = useTheme();
   const storyFallback = isDarkMode
-    ? ['#242526', '#1a1c1e']
+    ? ['#1e282c', '#161e22']
     : [themeColors.surface.secondary, themeColors.background.tertiary];
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const requestIdRef = useRef(0);

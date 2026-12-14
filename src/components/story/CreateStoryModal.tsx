@@ -23,7 +23,7 @@ import {
 } from '../../utils/imageUpload';
 import { glassFill, glassHairline } from '../../theme/glass';
 
-const FALLBACK_BG = 'linear-gradient(135deg, #00D4FF 0%, #6366F1 100%)';
+const FALLBACK_BG = 'linear-gradient(135deg, #12C8EA 0%, #6366F1 100%)';
 
 const AUDIENCE_OPTIONS = [
   { id: 1, icon: 'public', title: 'Public', desc: 'Anyone can see this story' },

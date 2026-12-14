@@ -145,7 +145,7 @@ export default function AppLock() {
   const screen = (
     <View style={styles.overlay} accessibilityViewIsModal>
       <View style={styles.badge}>
-        <Icon name="lock" size={36} color="#67e8f9" />
+        <Icon name="lock" size={36} color="#9be6f6" />
       </View>
       <Text style={styles.title}>Connect is locked</Text>
       <Text style={styles.body}>
@@ -207,14 +207,14 @@ const styles = StyleSheet.create({
     width: 76,
     height: 76,
     borderRadius: 38,
-    backgroundColor: 'rgba(0,212,255,0.14)',
+    backgroundColor: 'rgba(18,200,234,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 18,
   },
-  title: { color: '#f1f5f9', fontSize: 20, fontWeight: '700' },
+  title: { color: '#f2f6f8', fontSize: 20, fontWeight: '700' },
   body: {
-    color: 'rgba(241,245,249,0.7)',
+    color: 'rgba(242,246,248,0.7)',
     fontSize: 14,
     textAlign: 'center',
     marginTop: 8,
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 24,
     borderRadius: 999,
-    backgroundColor: '#22d3ee',
+    backgroundColor: '#12c8ea',
     alignItems: 'center',
   },
   buttonText: { color: '#0b1220', fontSize: 15, fontWeight: '800' },

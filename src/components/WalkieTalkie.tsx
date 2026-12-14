@@ -262,7 +262,7 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
               style={styles.iconBtn}
               accessibilityLabel="Minimize walkie-talkie"
             >
-              <Icon name="expand-more" size={26} color="#e9edef" />
+              <Icon name="expand-more" size={26} color="#e7eef1" />
             </TouchableOpacity>
             <TouchableOpacity onPress={stop} style={[styles.iconBtn, styles.leave]} accessibilityLabel="Leave walkie-talkie">
               <Icon name="close" size={24} color="#fff" />
@@ -334,8 +334,8 @@ const styles = StyleSheet.create({
   },
   avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#2a3942' },
   headerText: { flex: 1, minWidth: 0 },
-  name: { color: '#e9edef', fontSize: 16, fontWeight: '600' },
-  sub: { color: 'rgba(233,237,239,0.7)', fontSize: 12, marginTop: 2 },
+  name: { color: '#e7eef1', fontSize: 16, fontWeight: '600' },
+  sub: { color: 'rgba(231,238,241,0.7)', fontSize: 12, marginTop: 2 },
   iconBtn: {
     width: 38,
     height: 38,

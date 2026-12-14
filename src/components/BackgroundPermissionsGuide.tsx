@@ -160,7 +160,7 @@ const BackgroundPermissionsGuide: React.FC = () => {
             styles.secondaryButton,
             { 
               backgroundColor: 'transparent',
-              borderColor: themeColors.border?.primary || '#E5E5EA'
+              borderColor: themeColors.border?.primary || '#E1EAEE'
             }
           ]}
           onPress={handleShowGuide}

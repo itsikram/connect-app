@@ -327,7 +327,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const isAuth = sameId(post.author, myProfileId);
   const authorId = getProfileId(post.author);
   const postType = post.type || type || 'post';
-  const commentBubbleBg = isDarkMode ? '#2a2a2a' : '#f1f3f4';
+  const commentBubbleBg = isDarkMode ? '#222e32' : '#eff4f6';
   const commentActionColor = isDarkMode ? '#a1a1aa' : '#5f6368';
   const commentTimeColor = '#8b93a1';
 
@@ -1505,7 +1505,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                     { backgroundColor: feed.postAccentSoft },
                   ]}
                 >
-                  <Icon name="check" size={9} color="#7ce7ff" />
+                  <Icon name="check" size={9} color="#9be6f6" />
                 </View>
               ) : null}
               {post.feelings ? (
@@ -2493,9 +2493,9 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                   ]}
                 >
                   {isSharing ? (
-                    <ActivityIndicator color="#FFFFFF" />
+                    <ActivityIndicator color={themeColors.onPrimary} />
                   ) : (
-                    <Text style={styles.sharePrimaryText}>Share</Text>
+                    <Text style={[styles.sharePrimaryText, { color: themeColors.onPrimary }]}>Share</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -2646,8 +2646,8 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(0, 212, 255, 0.35)',
-    backgroundColor: 'rgba(0, 212, 255, 0.10)',
+    borderColor: 'rgba(18, 200, 234, 0.35)',
+    backgroundColor: 'rgba(18, 200, 234, 0.10)',
   },
   seeMoreInline: {
     position: 'absolute',
@@ -2658,7 +2658,7 @@ const styles = StyleSheet.create({
     paddingRight: 4,
     paddingVertical: 2,
     borderRadius: 4,
-    backgroundColor: '#1d1d1f',
+    backgroundColor: '#182124',
   },
   seeMoreText: {
     fontSize: 12,
@@ -2738,7 +2738,7 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1d1d1f',
+    backgroundColor: '#182124',
   },
   postGalleryCollapseText: {
     color: '#fff',
@@ -2800,7 +2800,7 @@ const styles = StyleSheet.create({
 
   reactText: {
     fontWeight: 'bold',
-    color: '#007bff',
+    color: '#0790b0',
   },
   selectedReact: {
     fontWeight: 'bold',
@@ -2899,7 +2899,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    borderColor: '#F1F3F4',
+    borderColor: '#EFF4F6',
   },
   optionMenuItem: {
     flexDirection: 'row',
@@ -2907,7 +2907,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F3F4',
+    borderBottomColor: '#EFF4F6',
     backgroundColor: 'transparent',
   },
   optionMenuItemDanger: {
@@ -3022,7 +3022,7 @@ const styles = StyleSheet.create({
     elevation: 8,
     zIndex: 20,
     borderWidth: 1,
-    borderColor: '#F1F3F4',
+    borderColor: '#EFF4F6',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.15,
@@ -3050,7 +3050,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '45deg' }],
     marginTop: -8,
     backgroundColor: '#FFFFFF',
-    borderColor: '#F1F3F4',
+    borderColor: '#EFF4F6',
   },
   reactionButton: {
     width: 44,
@@ -3148,11 +3148,11 @@ const styles = StyleSheet.create({
   },
   commentBody: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: '#F7FAFB',
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#F1F3F4',
+    borderColor: '#EFF4F6',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -3244,7 +3244,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#00bcd4',
+    backgroundColor: '#057a97',
   },
   commentAttachmentRemove: {
     position: 'absolute',
@@ -3330,7 +3330,7 @@ const styles = StyleSheet.create({
   cancelBtn: {
     backgroundColor: 'transparent',
     borderWidth: 1.5,
-    borderColor: '#F1F3F4',
+    borderColor: '#EFF4F6',
   },
   deleteBtn: {
     backgroundColor: '#FF3B30',
@@ -3388,7 +3388,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingLeft: 12,
     borderLeftWidth: 2,
-    borderLeftColor: 'rgba(41, 177, 169, 0.2)',
+    borderLeftColor: 'rgba(6, 172, 206, 0.2)',
   },
   replyItem: {
     flexDirection: 'row',
@@ -3529,8 +3529,8 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(0, 212, 255, 0.35)',
-    backgroundColor: 'rgba(0, 212, 255, 0.10)',
+    borderColor: 'rgba(18, 200, 234, 0.35)',
+    backgroundColor: 'rgba(18, 200, 234, 0.10)',
   },
   moreCommentsText: {
     fontSize: 12,
