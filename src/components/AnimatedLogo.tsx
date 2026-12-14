@@ -172,27 +172,19 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({ size = 40, active = true })
   });
 
   const signalMove = { inputRange: [0.08, 0.34], ...clamp };
-  const signalStyle = {
-    opacity: loop.interpolate({
-      inputRange: [0, 0.08, 0.34, 0.42],
-      outputRange: [0, 1, 1, 0],
-      ...clamp,
-    }),
-    transform: [
-      {
-        translateX: loop.interpolate({
-          ...signalMove,
-          outputRange: [0, (FAR.x - MAIN.x) * u],
-        }),
-      },
-      {
-        translateY: loop.interpolate({
-          ...signalMove,
-          outputRange: [0, (FAR.y - MAIN.y) * u],
-        }),
-      },
-    ],
-  };
+  const signalOpacity = loop.interpolate({
+    inputRange: [0, 0.08, 0.34, 0.42],
+    outputRange: [0, 1, 1, 0],
+    ...clamp,
+  });
+  const signalX = loop.interpolate({
+    ...signalMove,
+    outputRange: [0, (FAR.x - MAIN.x) * u],
+  });
+  const signalY = loop.interpolate({
+    ...signalMove,
+    outputRange: [0, (FAR.y - MAIN.y) * u],
+  });
   const rippleStyle = {
     opacity: loop.interpolate({
       inputRange: [0.32, 0.36, 0.62],
@@ -209,18 +201,11 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({ size = 40, active = true })
       },
     ],
   };
-  const shineStyle = {
-    transform: [
-      {
-        translateX: loop.interpolate({
-          inputRange: [0.6, 1],
-          outputRange: [-size, size * 1.4],
-          ...clamp,
-        }),
-      },
-      { rotate: '20deg' },
-    ],
-  };
+  const shineX = loop.interpolate({
+    inputRange: [0.6, 1],
+    outputRange: [-size, size * 1.4],
+    ...clamp,
+  });
 
   return (
     <View
@@ -245,7 +230,7 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({ size = 40, active = true })
         style={[
           styles.shine,
           { top: -size * 0.2, width: size * 0.36, height: size * 1.4 },
-          shineStyle,
+          { transform: [{ translateX: shineX }, { rotate: '20deg' }] },
         ]}
       >
         <Svg width="100%" height="100%">
@@ -280,7 +265,14 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({ size = 40, active = true })
         ]}
       />
       <Animated.View
-        style={[dot(MAIN.x, MAIN.y, SIGNAL_R), styles.signal, signalStyle]}
+        style={[
+          dot(MAIN.x, MAIN.y, SIGNAL_R),
+          styles.signal,
+          {
+            opacity: signalOpacity,
+            transform: [{ translateX: signalX }, { translateY: signalY }],
+          },
+        ]}
       />
     </View>
   );
