@@ -1,0 +1,153 @@
+name: Android release APK
+
+# Builds the release APK on GitHub (no EAS quota needed) when a version tag is
+# pushed, e.g.  git tag v2.4.4 && git push origin v2.4.4
+#
+#   build  compiles the APK; it has no access to any secret
+#   sign   signs it with the app's key, and refuses any other key
+#   draft  puts it in a draft GitHub release, visible only to repo admins
+#
+# Phones get it only after an admin publishes that release and copies its
+# download link into admin -> Settings -> APK.
+#
+# Needs the repository secret ANDROID_SIGNING (see .github/scripts/sign-apk.sh).
+# If the secret is missing only `sign` fails: add it, then "Re-run failed jobs".
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions: {}
+
+# Moving a tag to a newer commit drops the build of the older one.
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        id: version
+        run: |
+          name=$(sed -nE 's/^ *versionName "([^"]+)".*/\1/p' android/app/build.gradle)
+          code=$(sed -nE 's/^ *versionCode ([0-9]+).*/\1/p' android/app/build.gradle)
+          app=$(node -p "require('./app.json').expo.version")
+          echo "tag=$GITHUB_REF_NAME versionName=$name versionCode=$code app.json=$app"
+          if [ "$GITHUB_REF_NAME" != "v$name" ] || [ "$app" != "$name" ]; then
+            echo "::error title=Version mismatch::tag $GITHUB_REF_NAME, build.gradle $name and app.json $app must match"
+            exit 1
+          fi
+          echo "version=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore the Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            android/.gradle
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" > sdk.log 2>&1 \
+            || echo "::warning title=sdkmanager::$(tail -c 1500 sdk.log | tr '\n' ' ')"
+
+      # Job logs need a GitHub sign-in; annotations do not, so errors go there too.
+      - name: Build the APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee ../gradle.log || {
+            echo "::error title=assembleRelease::$(grep -E 'What went wrong|FAILURE|error:|> ' ../gradle.log | tail -c 3000 | tr '\n' ' ')"
+            exit 1
+          }
+
+      # Signed with the public debug key at this point; `sign` replaces that.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-apk
+
+      - name: Sign and verify
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash .github/scripts/sign-apk.sh app-release.apk "connect-app-$VERSION.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk
+          path: connect-app-*.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  draft:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apk
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          apk="connect-app-$VERSION.apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --draft --verify-tag \
+            --title "Connect $VERSION" \
+            --notes "Android APK. Test it on a phone before publishing this release." \
+            || gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          echo "Draft release ready: ${{ github.server_url }}/$GH_REPO/releases" >> "$GITHUB_STEP_SUMMARY"
