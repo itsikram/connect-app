@@ -15,8 +15,7 @@ import {
   type ViewInstance,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Modal from '../SystemBarsModal';
+import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import VoiceTextInput from '../VoiceTextInput';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { FabFrame } from './FloatingConnectButton';
@@ -75,7 +74,9 @@ export default function WebAppMenu({
   search,
 }: Props) {
   const { colors, isDarkMode } = useTheme();
-  const insets = useSafeAreaInsets();
+  // The modal covers the whole window, while the app shell around this
+  // component has already padded the bars and reports 0 for them.
+  const insets = useRealSafeAreaInsets();
   const [area, setArea] = useState({ width: 0, height: 0 });
   // Where this modal's area starts in the window. The button reports its
   // frame in window coordinates; measuring both the same way keeps the menu
@@ -171,7 +172,6 @@ export default function WebAppMenu({
 
   const cardBg = isDarkMode ? '#1C1D1F' : '#FFFFFF';
   const tileBg = isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.045)';
-  const cellWidth = (cardWidth - 24) / COLUMNS;
 
   return (
     <Modal
@@ -309,7 +309,7 @@ export default function WebAppMenu({
                             accessibilityLabel={action.label}
                             style={[
                               styles.cell,
-                              { width: cellWidth, opacity: action.disabled ? 0.35 : 1 },
+                              { opacity: action.disabled ? 0.35 : 1 },
                             ]}
                           >
                             <View style={[styles.iconTile, { backgroundColor: tileBg }]}>
@@ -333,7 +333,8 @@ export default function WebAppMenu({
               </ScrollView>
             </Animated.View>
 
-            {anchor ? (
+            {/* The card moves to the top for the keyboard, over a high button. */}
+            {anchor && !keyboardOpen ? (
               <TouchableOpacity
                 onPress={onClose}
                 accessibilityLabel="Close menu"
@@ -470,6 +471,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   cell: {
+    // A share of the row, so the card's border never pushes the last one out.
+    width: `${100 / COLUMNS}%`,
     alignItems: 'center',
     paddingVertical: 8,
   },

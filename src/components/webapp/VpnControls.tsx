@@ -11,8 +11,7 @@ import {
   View,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Modal from '../SystemBarsModal';
+import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { useTheme } from '../../contexts/ThemeContext';
 import { countryName, flagOf, VpnLocation, VpnState } from '../../lib/vpnProxy';
 
@@ -210,7 +209,9 @@ export function VpnSheet({
   onNextServer,
 }: SheetProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
+  // The modal covers the whole window, while the app shell around this
+  // component has already padded the bars and reports 0 for them.
+  const insets = useRealSafeAreaInsets();
   const connected = enabled && vpn.status === 'on' && vpn.server;
 
   const renderLocation = (code: string | null, name: string, detail: string) => {

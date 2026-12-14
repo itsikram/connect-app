@@ -80,6 +80,11 @@ jest.mock('react-native-webview', () => {
 });
 
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import {
+  PaddedEdgesInsetsProvider,
+  RealSafeAreaInsetsProvider,
+} from '../src/components/SystemBarsModal';
 import { ThemeProvider } from '../src/contexts/ThemeContext';
 import YouTubeScreen from '../src/screens/YouTubeScreen';
 import GoogleMapsScreen from '../src/screens/GoogleMapsScreen';
@@ -270,6 +275,39 @@ describe('web app screens', () => {
     const cardStyle = Object.assign({}, ...[].concat(card.props.style));
     expect(cardStyle.bottom).toBeDefined();
     expect(cardStyle.top).toBeUndefined();
+  });
+
+  it('keeps the menu clear of the status and navigation bars', async () => {
+    // The app shell pads the bars and reports 0 insets to its screens, while
+    // the menu covers the whole window and has to leave room for them itself.
+    const bars = { top: 24, right: 0, bottom: 48, left: 0 };
+    const tree = await mount(
+      <SafeAreaInsetsContext.Provider value={bars}>
+        <RealSafeAreaInsetsProvider>
+          <PaddedEdgesInsetsProvider edges={['top', 'bottom', 'left', 'right']}>
+            <YouTubeScreen />
+          </PaddedEdgesInsetsProvider>
+        </RealSafeAreaInsetsProvider>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    const cardStyle = () => {
+      const card = tree.root.find(
+        node =>
+          typeof node.type !== 'string' &&
+          [].concat(node.props.style).some((s: any) => s && s.maxHeight !== undefined),
+      );
+      return Object.assign({}, ...[].concat(card.props.style)) as any;
+    };
+
+    await openMenu(tree);
+    const above = cardStyle();
+    expect(AREA.height - above.bottom - above.maxHeight).toBeGreaterThanOrEqual(bars.top);
+    await press(tree, 'Copy link');
+
+    await drag(tree, 0, -2000);
+    await openMenu(tree);
+    const below = cardStyle();
+    expect(below.top + below.maxHeight).toBeLessThanOrEqual(AREA.height - bars.bottom);
   });
 
   it('shortcuts open their page in the WebView and page controls drive it', async () => {
