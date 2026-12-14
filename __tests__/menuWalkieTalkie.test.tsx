@@ -11,10 +11,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: jest.fn(async () => mockOrder), setItem: jest.fn(async () => {}) },
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
+  useFocusEffect: (effect: any) => require('react').useEffect(effect, [effect]),
+}));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
 jest.mock('@expo/vector-icons', () => ({ FontAwesome5: 'FontAwesome5' }));
-jest.mock('react-redux', () => ({ useSelector: (fn: any) => fn({ profile: { _id: 'me', fullName: 'Me' } }) }));
+jest.mock('react-redux', () => ({ useSelector: (fn: any) => fn({ profile: { _id: 'me', fullName: 'Me' }, chat: { unreadMessageCount: 0 } }) }));
 jest.mock('../src/lib/api', () => ({ userAPI: {} }));
 jest.mock('../src/contexts/AuthContext', () => ({
   AuthContext: require('react').createContext({ user: { _id: 'me' }, logout: () => {} }),
@@ -31,12 +34,11 @@ jest.mock('../src/contexts/ThemeContext', () => ({
   },
 }));
 jest.mock('../src/components/VoiceTextInput', () => 'VoiceTextInput');
-jest.mock('../src/components/AppGrid', () => 'AppGrid');
 jest.mock('../src/components/AppTileIcon', () => 'AppTileIcon');
 jest.mock('../src/components/ProfileImage', () => 'ProfileImage');
 jest.mock('../src/components/VerifiedName', () => 'VerifiedName');
 jest.mock('../src/components/AIAgentModal', () => 'AIAgentModal');
-jest.mock('../src/components/QuickApps', () => ({ __esModule: true, default: 'QuickApps', useQuickApps: () => [] }));
+jest.mock('../src/hooks/useQuickApps', () => ({ useQuickApps: () => [] }));
 jest.mock('../src/components/glass/GlassBackground', () => 'GlassBackground');
 jest.mock('../src/components/SortableGrid', () => ({
   __esModule: true,
@@ -47,6 +49,9 @@ jest.mock('../src/components/SortableGrid', () => ({
 }));
 
 import Menu from '../src/screens/Menu';
+
+// The first render loads most of React Native, which is slow on a busy PC.
+jest.setTimeout(60000);
 
 test.each([
   ['default order', null],

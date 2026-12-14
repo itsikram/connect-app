@@ -1,14 +1,15 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   ScrollView,
-  TextInput,
   Alert,
+  Platform,
   StatusBar,
   Pressable,
+  Vibration,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
@@ -20,32 +21,110 @@ import { RootState } from '../store';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../components/VoiceTextInput';
-import AppGrid from '../components/AppGrid';
-import SortableGrid, { type SortableDragHandlers } from '../components/SortableGrid';
+import SortableGrid from '../components/SortableGrid';
 import ProfileImage from '../components/ProfileImage';
 import VerifiedName from '../components/VerifiedName';
 import AIAgentModal from '../components/AIAgentModal';
+import MenuTile, { type MenuTileItem } from '../components/MenuTile';
+import MenuRowGroup, { type MenuRowItem } from '../components/MenuRow';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
-import { sampleApps, AppItem } from '../data/appData';
-import { WEB_MENU_STYLE } from '../data/menuAppStyle';
-import AppTileIcon from '../components/AppTileIcon';
-import QuickApps, { useQuickApps } from '../components/QuickApps';
-import { FontAwesome5 } from '@expo/vector-icons';
+import {
+  APP_ONLY_MENU_STYLE,
+  MENU_SEARCH_WORDS,
+  WEB_MENU_STYLE,
+  type MenuAppStyle,
+} from '../data/menuAppStyle';
+import { quickAppTile, useQuickApps } from '../hooks/useQuickApps';
+import useRecentMenuTiles from '../hooks/useRecentMenuTiles';
+import { searchMenu } from '../utils/menuSearch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
-import { glassFill, glassHairline } from '../theme/glass';
+import { glassFill, glassHairline, withAlpha } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
 
-const WORKING_APP_IDS = new Set([
+// The tile grid follows the web /menu page (web/src/pages/Menu.js): the same
+// sections, icons, colours and short labels, on the same 3-column grid
+// (4/5/6 on wider screens). Tiles only the phone app has sit with the ones
+// they belong to, and the last section (Web & Google) is the app's own.
+
+const APP_MENU_ORDER_KEY = 'appMenuOrder';
+
+// Tile id -> key in the saved app-menu order (shared with the web).
+const ORDER_KEY_ALIASES: Record<string, string> = {
+  Ludu: 'ludo',
+  Chess: 'chess',
+  mediaPlayer: 'video-player',
+  downloads: 'saved-videos',
+};
+const orderKeyOf = (id: string) => ORDER_KEY_ALIASES[id] || id;
+
+// Tile id -> web /menu tile style key, where the two differ (data/menuAppStyle.ts).
+const WEB_STYLE_KEY: Record<string, string> = {
+  mediaPlayer: 'media-player',
+  downloads: 'saved-videos',
+  Ludu: 'ludo',
+  Chess: 'chess',
+  'calendar-events': 'calendar',
+  fitness: 'health',
+};
+
+// App-only first: 'calendar' there is Google Calendar, while the web's
+// 'calendar' is the planner ('calendar-events' here).
+const styleFor = (id: string): MenuAppStyle | undefined =>
+  APP_ONLY_MENU_STYLE[id] ?? WEB_MENU_STYLE[WEB_STYLE_KEY[id] ?? id];
+
+type SectionDef = { id: string; title: string; ids: string[] };
+
+const SECTIONS: SectionDef[] = [
+  { id: 'people', title: 'Chat & friends', ids: ['messages', 'connects', 'walkie-talkie'] },
+  {
+    id: 'watch',
+    title: 'Watch & play',
+    ids: [
+      'videos', 'mediaPlayer', 'downloads',
+      'camera', 'gallery', 'youtube',
+      'Ludu', 'Chess', 'cricbuzz',
+    ],
+  },
+  {
+    id: 'tools',
+    title: 'Daily tools',
+    ids: ['notes', 'tasks', 'timer', 'calendar-events', 'habits', 'flashcards'],
+  },
+  {
+    id: 'more',
+    title: 'More',
+    ids: ['fitness', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'settings'],
+  },
+  {
+    id: 'internet',
+    title: 'Web & Google',
+    ids: ['facebook', 'vpnBrowser', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
+  },
+];
+
+const COMING_SOON_IDS = [
+  'whatsapp',
+  'instagram',
+  'twitter',
+  'music',
+  'calculator',
+  'weather',
+  'phone',
+  'files',
+  'clock',
+];
+
+// Tiles that work without an account. The rest need one, or live in a tab
+// that only exists once you are logged in.
+const GUEST_IDS = new Set([
+  'mediaPlayer',
+  'downloads',
   'Ludu',
   'Chess',
-  'cricbuzz',
-  'mediaPlayer',
-  'camera',
-  'gallery',
-  'downloads',
-  'facebook',
   'youtube',
+  'cricbuzz',
+  'facebook',
   'vpnBrowser',
   'maps',
   'contacts',
@@ -53,140 +132,34 @@ const WORKING_APP_IDS = new Set([
   'calendar',
   'drive',
   'photos',
+  'about',
 ]);
 
-const APP_SECTIONS: { title: string; ids: string[] }[] = [
-  { title: 'Games', ids: ['Ludu', 'Chess', 'cricbuzz'] },
-  { title: 'Media', ids: ['mediaPlayer', 'youtube', 'camera', 'gallery', 'downloads', 'facebook'] },
-  { title: 'Tools', ids: ['vpnBrowser', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'] },
-];
-const APP_HINTS: Record<string, string> = {
-  Ludu: 'Play Ludo with friends',
-  Chess: 'Classic strategy game',
-  cricbuzz: 'Live cricket scores',
-  mediaPlayer: 'Play videos & music',
-  youtube: 'Watch videos',
-  camera: 'Take photos & videos',
-  gallery: 'Your photos & videos',
-  downloads: 'Saved videos',
-  facebook: 'Browse Facebook',
-  vpnBrowser: 'Browse privately',
-  maps: 'Find places & routes',
-  contacts: 'Your Google contacts',
-  gmail: 'Read your email',
-  calendar: 'Events & schedule',
-  drive: 'Files in the cloud',
-  photos: 'Google Photos library',
-};
-const APP_MENU_ORDER_KEY = 'appMenuOrder';
-const APP_ORDER_ALIASES: Record<string, string> = {
-  Ludu: 'ludo',
-  Chess: 'chess',
-  mediaPlayer: 'video-player',
-  downloads: 'saved-videos',
-};
-const getAppOrderKey = (id: string) => APP_ORDER_ALIASES[id] || id;
+// Never listed under Recent, where anyone glancing at the phone would see it.
+const PRIVATE_IDS = new Set(['recovery']);
+const RECENT_SHOWN = 4;
+const RECENT_MIN = 3; // fewer looks like an empty card
 
-// App / shortcut id -> web /menu tile key, so both menus show the same
-// title, icon and colours (see data/menuAppStyle.ts).
-const WEB_STYLE_KEY: Record<string, string> = {
-  Ludu: 'ludo',
-  Chess: 'chess',
-  mediaPlayer: 'media-player',
-  camera: 'camera',
-  downloads: 'saved-videos',
-  youtube: 'youtube',
-  notes: 'notes',
-  settings: 'settings',
-  connects: 'connects',
-  messages: 'messages',
-  'walkie-talkie': 'walkie-talkie',
-  tasks: 'tasks',
-  timer: 'timer',
-  'calendar-events': 'calendar',
-  habits: 'habits',
-  flashcards: 'flashcards',
-  fitness: 'health',
-  'heart-rate': 'heart-rate',
-  'blood-pressure': 'blood-pressure',
-  recovery: 'recovery',
-  wallet: 'wallet',
+// Same breakpoints as the web grid (Menu.css).
+const columnsFor = (width: number) => {
+  if (width >= 992) return 6;
+  if (width >= 768) return 5;
+  if (width >= 560) return 4;
+  return 3;
 };
-// "Calendar" now names the planner shortcut (as on the web), so the
-// Google Calendar app gets its full name.
-const APP_NAME_OVERRIDES: Record<string, string> = {
-  calendar: 'Google Calendar',
-};
-const webStyleFor = (id: string) => {
-  const style = WEB_MENU_STYLE[WEB_STYLE_KEY[id]];
-  return style
-    ? { title: style.title, faIcon: style.faIcon, brand: style.brand, colors: style.colors }
-    : null;
-};
-
-interface ShortcutItem {
-  id: string;
-  label: string;
-  hint: string;
-  icon: string;
-  color: string;
-  faIcon?: string;
-  brand?: boolean;
-  colors?: [string, string];
-  onPress: () => void;
-}
-
-const ShortcutCard = ({
-  item,
-  themeColors,
-  dragHandlers,
-}: {
-  item: ShortcutItem;
-  themeColors: any;
-  dragHandlers?: SortableDragHandlers;
-}) => (
-  <Pressable
-    onPress={item.onPress}
-    {...dragHandlers}
-    accessibilityRole="button"
-    accessibilityLabel={item.label}
-    accessibilityHint="Long press and drag to reorder"
-    style={({ pressed }) => [
-      styles.shortcutCard,
-      styles.shortcutCardContent,
-      {
-        backgroundColor: glassFill(themeColors.surface.primary),
-        borderColor: glassHairline(themeColors),
-        opacity: pressed ? 0.88 : 1,
-      },
-    ]}
-  >
-    <AppTileIcon
-      icon={item.icon}
-      faIcon={item.faIcon}
-      brand={item.brand}
-      colors={item.colors}
-      color={item.color}
-      size={20}
-      style={styles.shortcutIcon}
-    />
-    <Text style={[styles.shortcutLabel, { color: themeColors.text.primary }]}>
-      {item.label}
-    </Text>
-    <Text style={[styles.shortcutHint, { color: themeColors.text.tertiary }]} numberOfLines={1}>
-      {item.hint}
-    </Text>
-  </Pressable>
-);
+const TILE_GAP = 10;
 
 const Menu = () => {
   const { user, logout } = useContext(AuthContext);
   const navigation = useNavigation();
   const myProfile = useSelector((state: RootState) => state.profile);
+  const unreadMessages = useSelector((state: RootState) => state.chat.unreadMessageCount);
   const { colors: themeColors, isDarkMode } = useTheme();
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
   const { isChessGameActive, setChessGameActive } = useChessGame();
+  const { width: windowWidth } = useWindowDimensions();
+  const columns = columnsFor(windowWidth);
   const [query, setQuery] = useState('');
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [aiAgentVisible, setAiAgentVisible] = useState(false);
@@ -195,17 +168,11 @@ const Menu = () => {
   const [appOrder, setAppOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const quickApps = useQuickApps();
+  const { recent, remember } = useRecentMenuTiles(user ? myProfile?._id : undefined);
 
   const profileConnects = myProfile?.connects ?? myProfile?.friends;
   const connectsCount = Array.isArray(profileConnects) ? profileConnects.length : 0;
-  const normalizedQuery = query.trim().toLowerCase();
-  const visibleQuickApps = useMemo(
-    () =>
-      normalizedQuery
-        ? quickApps.filter((app) => app.name.toLowerCase().includes(normalizedQuery))
-        : quickApps,
-    [quickApps, normalizedQuery],
-  );
+  const searching = query.trim().length > 0;
 
   useEffect(() => {
     let active = true;
@@ -230,119 +197,143 @@ const Menu = () => {
     }
   }, [myProfile?.appMenuOrder]);
 
-  const goToProfile = () => {
-    (navigation as any).navigate('MyProfile');
-  };
-
-  const goToSettings = () => {
-    (navigation as any).navigate('Settings');
-  };
-
-  const goToWallet = () => {
-    (navigation as any).navigate('Wallet');
-  };
-
-  const handleAppPress = useCallback((app: AppItem) => {
-    if (app.id === 'Ludu') {
-      (navigation as any).navigate('LudoGame', { gameId: null });
-      return;
-    }
-    if (app.id === 'Chess') {
-      setChessGameActive(true);
-      return;
-    }
-    if (app.id === 'camera') {
-      (navigation as any).navigate('Home', { screen: 'Camera' });
-      return;
-    }
-    if (app.id === 'gallery') {
-      (navigation as any).navigate('Home', { screen: 'Gallery' });
-      return;
-    }
-    if (app.id === 'mediaPlayer') {
-      (navigation as any).navigate('Menu', { screen: 'MediaPlayer' });
-      return;
-    }
-    if (app.id === 'facebook') {
-      (navigation as any).navigate('Menu', { screen: 'Facebook' });
-      return;
-    }
-    if (app.id === 'youtube') {
-      (navigation as any).navigate('Menu', { screen: 'YouTube' });
-      return;
-    }
-    if (app.id === 'vpnBrowser') {
-      (navigation as any).navigate('VpnBrowser');
-      return;
-    }
-    if (app.id === 'maps') {
-      (navigation as any).navigate('Menu', { screen: 'GoogleMaps' });
-      return;
-    }
-    if (app.id === 'contacts') {
-      (navigation as any).navigate('Menu', { screen: 'GoogleContacts' });
-      return;
-    }
-    if (app.id === 'gmail') {
-      (navigation as any).navigate('Menu', { screen: 'GoogleMail' });
-      return;
-    }
-    if (app.id === 'calendar') {
-      (navigation as any).navigate('Menu', { screen: 'GoogleCalendar' });
-      return;
-    }
-    if (app.id === 'drive') {
-      (navigation as any).navigate('Menu', { screen: 'GoogleDrive' });
-      return;
-    }
-    if (app.id === 'photos') {
-      (navigation as any).navigate('Menu', { screen: 'GooglePhotos' });
-      return;
-    }
-    if (app.id === 'cricbuzz') {
-      (navigation as any).navigate('Menu', { screen: 'Cricbuzz' });
-      return;
-    }
-    if (app.id === 'downloads') {
-      (navigation as any).navigate('Menu', { screen: 'Downloads' });
-      return;
-    }
-    if (app.id === 'settings') {
-      (navigation as any).navigate('Settings');
-      return;
-    }
-    Alert.alert('Coming soon', `${app.name} is not available in Connect yet.`);
-  }, [navigation, setChessGameActive]);
-
-  const appsWithActions = useMemo(
-    () =>
-      sampleApps.map((app) => {
-        const web = webStyleFor(app.id);
-        return {
-          ...app,
-          name: web?.title ?? APP_NAME_OVERRIDES[app.id] ?? app.name,
-          ...(web ? { faIcon: web.faIcon, brand: web.brand, colors: web.colors } : null),
-          hint: app.hint ?? (WORKING_APP_IDS.has(app.id) ? APP_HINTS[app.id] : 'Coming soon'),
-          onPress: () => handleAppPress(app),
-        };
-      }),
-    [handleAppPress]
+  const go = useCallback(
+    (name: string, params?: object) => (navigation as any).navigate(name, params),
+    [navigation],
   );
 
-  const matchesQuery = (app: AppItem) =>
-    !normalizedQuery || app.name.toLowerCase().includes(normalizedQuery);
+  // What each tile opens.
+  const actions = useMemo<Record<string, () => void>>(() => {
+    const menu = (screen: string) => () => go('Menu', { screen });
+    return {
+      messages: () => go('Message'),
+      connects: () => go('Connects'),
+      'walkie-talkie': menu('WalkieTalkie'),
+      videos: () => go('Videos'),
+      mediaPlayer: menu('MediaPlayer'),
+      downloads: menu('Downloads'),
+      camera: () => go('Home', { screen: 'Camera' }),
+      Ludu: () => go('LudoGame', { gameId: null }),
+      Chess: () => setChessGameActive(true),
+      youtube: menu('YouTube'),
+      notes: menu('Notes'),
+      tasks: menu('Tasks'),
+      timer: menu('FocusTimer'),
+      'calendar-events': menu('MyCalendar'),
+      habits: menu('Habits'),
+      flashcards: menu('Flashcards'),
+      fitness: menu('FitnessDashboard'),
+      'heart-rate': menu('HeartRate'),
+      'blood-pressure': menu('BloodPressure'),
+      recovery: menu('RecoveryHome'),
+      wallet: () => go('Wallet'),
+      settings: () => go('Settings'),
+      gallery: () => go('Home', { screen: 'Gallery' }),
+      cricbuzz: menu('Cricbuzz'),
+      facebook: menu('Facebook'),
+      vpnBrowser: () => go('VpnBrowser'),
+      maps: menu('GoogleMaps'),
+      contacts: menu('GoogleContacts'),
+      gmail: menu('GoogleMail'),
+      calendar: menu('GoogleCalendar'),
+      drive: menu('GoogleDrive'),
+      photos: menu('GooglePhotos'),
+      permissions: () => go('Settings', { tab: 'permissions' }),
+      'expression-test': menu('ExpressionTest'),
+      about: menu('About'),
+    };
+  }, [go, setChessGameActive]);
 
-  const orderedApps = useMemo(() => {
-    const orderIndex = new Map(appOrder.map((id, index) => [id, index]));
-    return [...appsWithActions].sort(
-      (a, b) =>
-        (orderIndex.get(getAppOrderKey(a.id)) ?? Number.MAX_SAFE_INTEGER) -
-        (orderIndex.get(getAppOrderKey(b.id)) ?? Number.MAX_SAFE_INTEGER),
-    );
-  }, [appsWithActions, appOrder]);
+  const isAvailable = useCallback(
+    (id: string) => {
+      if (id === 'wallet' && !walletEnabled) return false;
+      if (id === 'recovery' && !recoveryEnabled) return false;
+      return Boolean(user) || GUEST_IDS.has(id);
+    },
+    [user, walletEnabled, recoveryEnabled],
+  );
+
+  const tilesFor = useCallback(
+    (ids: string[]): MenuTileItem[] =>
+      ids.flatMap((id) => {
+        const style = styleFor(id);
+        const action = actions[id];
+        if (!style || (action && !isAvailable(id))) return [];
+        return [
+          {
+            id,
+            label: style.title,
+            faIcon: style.faIcon,
+            brand: style.brand,
+            colors: style.colors,
+            badge: id === 'messages' ? unreadMessages : 0,
+            searchWords: MENU_SEARCH_WORDS[id],
+            onPress: action
+              ? () => {
+                  if (!PRIVATE_IDS.has(id)) void remember(id);
+                  action();
+                }
+              : () =>
+                  Alert.alert('Coming soon', `${style.title} is not available in Connect yet.`),
+          },
+        ];
+      }),
+    [actions, isAvailable, remember, unreadMessages],
+  );
+
+  const sortByOrder = useCallback(
+    (tiles: MenuTileItem[]) => {
+      const orderIndex = new Map(appOrder.map((key, index) => [key, index]));
+      const slot = (tile: MenuTileItem) =>
+        orderIndex.get(orderKeyOf(tile.id)) ?? Number.MAX_SAFE_INTEGER;
+      return [...tiles].sort((a, b) => slot(a) - slot(b));
+    },
+    [appOrder],
+  );
+
+  const sections = useMemo(
+    () =>
+      SECTIONS.map((section) => ({ ...section, tiles: sortByOrder(tilesFor(section.ids)) })).filter(
+        (section) => section.tiles.length > 0,
+      ),
+    [sortByOrder, tilesFor],
+  );
+  const quickTiles = useMemo(
+    () => quickApps.map((app) => quickAppTile(app, navigation)),
+    [quickApps, navigation],
+  );
+  const comingSoonTiles = useMemo(
+    () => sortByOrder(tilesFor(COMING_SOON_IDS)),
+    [sortByOrder, tilesFor],
+  );
+  const recentTiles = useMemo(
+    () => tilesFor(recent).slice(0, RECENT_SHOWN),
+    [tilesFor, recent],
+  );
+
+  // Search looks at everything the Menu can open, not only what is on screen.
+  const results = useMemo(
+    () =>
+      searching
+        ? searchMenu(
+            [
+              ...sections.flatMap((section) => section.tiles),
+              ...quickTiles,
+              ...tilesFor(['permissions', 'expression-test', 'about']),
+            ],
+            query,
+          )
+        : [],
+    [searching, sections, quickTiles, tilesFor, query],
+  );
+  const comingSoonResults = useMemo(
+    () => (searching ? searchMenu(comingSoonTiles, query) : []),
+    [searching, comingSoonTiles, query],
+  );
 
   const persistMenuOrder = useCallback(async (nextOrder: string[]) => {
     await AsyncStorage.setItem(APP_MENU_ORDER_KEY, JSON.stringify(nextOrder));
+    if (!user) return; // no account to save it to
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         await userAPI.updateProfile({ appMenuOrder: nextOrder });
@@ -364,46 +355,31 @@ const Menu = () => {
         await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
       }
     }
-  }, []);
+  }, [user]);
 
-  const reorderApps = useCallback((sectionIds: string[], fromIndex: number, toIndex: number) => {
-    setAppOrder((currentOrder) => {
-      const appIds = orderedApps.map((app) => getAppOrderKey(app.id));
-      const current = [
-        ...appOrder.filter((id) => !appIds.includes(id)),
-        ...appIds,
-      ];
-      const normalizedSectionIds = sectionIds.map(getAppOrderKey);
-      const sectionOrder = normalizedSectionIds.filter((id) => current.includes(id));
-      const [moved] = sectionOrder.splice(fromIndex, 1);
-      sectionOrder.splice(toIndex, 0, moved);
-      const slots = current.reduce<number[]>((result, id, index) => {
-        if (normalizedSectionIds.includes(id)) result.push(index);
-        return result;
-      }, []);
-      const nextOrder = [...current];
-      slots.forEach((slot, index) => {
-        nextOrder[slot] = sectionOrder[index];
-      });
+  // Move one tile inside its section. The section's keys keep the slots they
+  // already hold in the saved order, so other sections (and keys the web
+  // added) stay where they were.
+  const reorderSection = useCallback(
+    (tiles: MenuTileItem[], fromIndex: number, toIndex: number) => {
+      const moved = tiles.map((tile) => orderKeyOf(tile.id));
+      const sectionKeys = new Set(moved);
+      const current = [...appOrder, ...moved.filter((key) => !appOrder.includes(key))];
+      const [picked] = moved.splice(fromIndex, 1);
+      moved.splice(toIndex, 0, picked);
+      let next = 0;
+      const nextOrder = current.map((key) => (sectionKeys.has(key) ? moved[next++] : key));
+      setAppOrder(nextOrder);
       void persistMenuOrder(nextOrder);
-      return nextOrder;
-    });
-  }, [appOrder, orderedApps, persistMenuOrder]);
-
-  const sectionApps = useMemo(() => {
-    return APP_SECTIONS.map((section) => ({
-      ...section,
-      apps: orderedApps.filter((app) => section.ids.includes(app.id) && matchesQuery(app)),
-    })).filter((section) => section.apps.length > 0);
-  }, [orderedApps, normalizedQuery]);
-
-  const comingSoonApps = useMemo(
-    () =>
-      orderedApps.filter(
-        (app) => !WORKING_APP_IDS.has(app.id) && app.id !== 'settings' && matchesQuery(app)
-      ),
-    [orderedApps, normalizedQuery]
+    },
+    [appOrder, persistMenuOrder],
   );
+
+  const handleDragActive = useCallback((active: boolean) => {
+    setIsDragging(active);
+    // A short tick says the tile is lifted (iOS only has a long buzz here).
+    if (active && Platform.OS === 'android') Vibration.vibrate(15);
+  }, []);
 
   const handleLogout = () => {
     Alert.alert('Log out', 'You will need to sign in again to use your account.', [
@@ -427,58 +403,168 @@ const Menu = () => {
     ]);
   };
 
-  const rawShortcuts: ShortcutItem[] = [
-    { id: 'settings', label: 'Settings', hint: 'Privacy & account', icon: 'settings', color: '#607D8B', onPress: goToSettings },
-    { id: 'permissions', label: 'Permissions', hint: 'Microphone, camera, calls', icon: 'verified-user', color: '#0EA5E9', onPress: () => (navigation as any).navigate('Settings', { tab: 'permissions' }) },
-    { id: 'expression-test', label: 'Expression test', hint: 'Check live expression detection', icon: 'tag-faces', color: '#F59E0B', onPress: () => (navigation as any).navigate('Menu', { screen: 'ExpressionTest' }) },
-    { id: 'connects', label: 'Connects', hint: 'People you know', icon: 'people', color: '#1E88E5', onPress: () => (navigation as any).navigate('Connects') },
-    { id: 'messages', label: 'Messages', hint: 'Chats & calls', icon: 'chat', color: '#8E24AA', onPress: () => (navigation as any).navigate('Message') },
-    { id: 'walkie-talkie', label: 'Walkie-talkie', hint: 'Hold to talk with a connect', icon: 'settings-voice', color: '#F59E0B', onPress: () => (navigation as any).navigate('Menu', { screen: 'WalkieTalkie' }) },
-    { id: 'downloads', label: 'Downloads', hint: 'Saved videos', icon: 'download', color: '#00897B', onPress: () => (navigation as any).navigate('Menu', { screen: 'Downloads' }) },
-    { id: 'tasks', label: 'Tasks', hint: 'Keep track of work', icon: 'checklist', color: '#059669', onPress: () => (navigation as any).navigate('Menu', { screen: 'Tasks' }) },
-    { id: 'notes', label: 'Notes', hint: 'Capture ideas and thoughts', icon: 'edit-note', color: '#6366F1', onPress: () => (navigation as any).navigate('Menu', { screen: 'Notes' }) },
-    { id: 'timer', label: 'Focus Timer', hint: 'Stay in flow with timed sessions', icon: 'timer', color: '#A855F7', onPress: () => (navigation as any).navigate('Menu', { screen: 'FocusTimer' }) },
-    { id: 'calendar-events', label: 'My Calendar', hint: "See what's ahead at a glance", icon: 'event', color: '#F43F5E', onPress: () => (navigation as any).navigate('Menu', { screen: 'MyCalendar' }) },
-    { id: 'habits', label: 'Habits', hint: 'Build streaks every day', icon: 'trending-up', color: '#65A30D', onPress: () => (navigation as any).navigate('Menu', { screen: 'Habits' }) },
-    { id: 'flashcards', label: 'Flashcards', hint: 'Memorize faster', icon: 'style', color: '#0891B2', onPress: () => (navigation as any).navigate('Menu', { screen: 'Flashcards' }) },
-    { id: 'fitness', label: 'Fitness', hint: 'Workouts & nutrition', icon: 'fitness-center', color: '#16A34A', onPress: () => (navigation as any).navigate('Menu', { screen: 'FitnessDashboard' }) },
-    { id: 'heart-rate', label: 'Heart rate', hint: 'Check your pulse with the camera', icon: 'favorite', color: '#F43F5E', onPress: () => (navigation as any).navigate('Menu', { screen: 'HeartRate' }) },
-    { id: 'blood-pressure', label: 'Blood pressure', hint: 'Track readings from your cuff', icon: 'monitor-heart', color: '#8B5CF6', onPress: () => (navigation as any).navigate('Menu', { screen: 'BloodPressure' }) },
-    ...(recoveryEnabled
-      ? [{ id: 'recovery', label: 'Recovery', hint: 'Quit smoking & drugs', icon: 'spa', color: '#0D9488', onPress: () => (navigation as any).navigate('Menu', { screen: 'RecoveryHome' }) }]
-      : []),
-    ...(walletEnabled
-      ? [{ id: 'wallet', label: 'Wallet', hint: 'View your coins', icon: 'monetization-on', color: '#D97706', onPress: goToWallet }]
-      : []),
-    { id: 'about', label: 'About', hint: 'Version & updates', icon: 'info', color: '#0284C7', onPress: () => (navigation as any).navigate('Menu', { screen: 'About' }) },
-  ];
-  const shortcuts: ShortcutItem[] = rawShortcuts.map((item) => {
-    const web = webStyleFor(item.id);
-    return web
-      ? { ...item, label: web.title, faIcon: web.faIcon, brand: web.brand, colors: web.colors }
-      : item;
-  });
-  const orderedShortcuts = useMemo(() => {
-    const orderIndex = new Map(appOrder.map((id, index) => [id, index]));
-    return [...shortcuts].sort(
-      (a, b) =>
-        (orderIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-        (orderIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+  const helpRows: MenuRowItem[] = [
+    { id: 'permissions', label: 'Permissions', hint: 'Microphone, camera, calls', faIcon: 'shield-alt' },
+    { id: 'expression-test', label: 'Expression test', hint: 'Check live expression detection', faIcon: 'smile' },
+    { id: 'about', label: 'About', hint: 'Version and updates', faIcon: 'info-circle' },
+  ]
+    .filter((row) => isAvailable(row.id))
+    .map((row) => ({ ...row, onPress: actions[row.id] }));
+
+  const card = {
+    backgroundColor: glassFill(themeColors.surface.primary),
+    borderColor: glassHairline(themeColors),
+  };
+  const tint = withAlpha(themeColors.primary, 0.14);
+  const tileWidth = `${100 / columns}%` as `${number}%`;
+
+  const renderGrid = (tiles: MenuTileItem[], reorderable = false) => (
+    <SortableGrid
+      items={tiles}
+      keyExtractor={(tile) => tile.id}
+      onReorder={
+        reorderable ? (fromIndex, toIndex) => reorderSection(tiles, fromIndex, toIndex) : undefined
+      }
+      onDragActiveChange={handleDragActive}
+      style={styles.grid}
+      itemStyle={[styles.gridCell, { width: tileWidth }]}
+      renderItem={(tile, { dragHandlers }) => <MenuTile item={tile} dragHandlers={dragHandlers} />}
+    />
+  );
+
+  const renderSection = (id: string, title: string, content: React.ReactNode, dimmed = false) => (
+    <View key={id} style={[styles.section, dimmed && styles.dimmed]}>
+      <Text
+        style={[styles.sectionTitle, { color: themeColors.text.secondary }]}
+        accessibilityRole="header"
+      >
+        {title}
+      </Text>
+      {content}
+    </View>
+  );
+
+  const renderSearchResults = () => {
+    if (results.length === 0 && comingSoonResults.length === 0) {
+      return (
+        <View style={[styles.emptySearch, card]}>
+          <Icon name="search-off" size={32} color={themeColors.text.tertiary} />
+          <Text style={[styles.emptySearchTitle, { color: themeColors.text.primary }]}>
+            Nothing called “{query.trim()}”
+          </Text>
+          <Text style={[styles.emptySearchText, { color: themeColors.text.secondary }]}>
+            Try another word, like camera, pulse or todo.
+          </Text>
+          <Pressable
+            onPress={() => setQuery('')}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.emptySearchButton,
+              { backgroundColor: tint, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Text style={[styles.emptySearchButtonText, { color: themeColors.primary }]}>
+              Show the whole menu
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+    return (
+      <>
+        {results.length > 0 && renderSection('results', 'Results', renderGrid(results))}
+        {comingSoonResults.length > 0 &&
+          renderSection('soon-results', 'Coming soon', renderGrid(comingSoonResults), true)}
+      </>
     );
-  }, [appOrder, walletEnabled, recoveryEnabled]);
+  };
 
-  const reorderShortcuts = useCallback((fromIndex: number, toIndex: number) => {
-    const nextShortcuts = [...orderedShortcuts];
-    const [moved] = nextShortcuts.splice(fromIndex, 1);
-    nextShortcuts.splice(toIndex, 0, moved);
-    const shortcutIds = new Set(shortcuts.map((shortcut) => shortcut.id));
-    const nextOrder = [...appOrder].filter((id) => !shortcutIds.has(id));
-    nextOrder.push(...nextShortcuts.map((shortcut) => shortcut.id));
-    setAppOrder(nextOrder);
-    void persistMenuOrder(nextOrder);
-  }, [appOrder, orderedShortcuts, persistMenuOrder, shortcuts]);
+  const renderProfileCard = () => (
+    <Pressable
+      onPress={() => go('MyProfile')}
+      accessibilityRole="button"
+      accessibilityLabel="View your profile"
+      style={({ pressed }) => [
+        styles.profileCard,
+        card,
+        { transform: [{ scale: pressed ? 0.985 : 1 }], opacity: pressed ? 0.88 : 1 },
+      ]}
+    >
+      <View style={[styles.profileAvatarRing, { borderColor: themeColors.primary }]}>
+        <View style={styles.profileAvatarWrap}>
+          {myProfile?.profilePic ? (
+            <ProfileImage uri={myProfile.profilePic} pixelSize={112} style={styles.avatar} />
+          ) : (
+            <View
+              style={[
+                styles.avatar,
+                styles.avatarPlaceholder,
+                { backgroundColor: glassFill(themeColors.surface.secondary) },
+              ]}
+            >
+              <Icon name="person" size={28} color={themeColors.text.secondary} />
+            </View>
+          )}
+        </View>
+      </View>
+      <View style={styles.profileBody}>
+        <VerifiedName
+          name={myProfile?.fullName || 'My Profile'}
+          verified={myProfile?.isVerified}
+          verifiedColor={themeColors.primary}
+          textStyle={[styles.profileName, { color: themeColors.text.primary }]}
+          numberOfLines={1}
+        />
+        <Text style={[styles.profileHint, { color: themeColors.text.secondary }]}>
+          {connectsCount > 0
+            ? `See your profile · ${connectsCount} ${connectsCount === 1 ? 'connect' : 'connects'}`
+            : 'See your profile'}
+        </Text>
+      </View>
+      <Icon name="chevron-right" size={24} color={themeColors.text.tertiary} />
+    </Pressable>
+  );
 
-  const showComingSoonSection = comingSoonApps.length > 0 && (showComingSoon || Boolean(normalizedQuery));
+  const renderWelcomeCard = () => (
+    <View style={[styles.welcomeCard, card]}>
+      <View style={[styles.welcomeIcon, { backgroundColor: tint }]}>
+        <Icon name="favorite" size={22} color={themeColors.primary} />
+      </View>
+      <Text style={[styles.welcomeTitle, { color: themeColors.text.primary }]}>
+        Welcome to Connect
+      </Text>
+      <Text style={[styles.welcomeText, { color: themeColors.text.secondary }]}>
+        Log in to see your profile, chat with connects, and sync your settings.
+      </Text>
+      <View style={styles.welcomeActions}>
+        <Pressable
+          onPress={() => go('Login')}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.welcomeButton,
+            { backgroundColor: themeColors.primary, opacity: pressed ? 0.85 : 1 },
+          ]}
+        >
+          <Text style={[styles.welcomeButtonText, { color: themeColors.onPrimary }]}>Log in</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => go('Register')}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.welcomeButton,
+            {
+              backgroundColor: withAlpha(themeColors.text.primary, 0.08),
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.welcomeButtonText, { color: themeColors.text.primary }]}>
+            Create account
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 
   if (isChessGameActive) {
     const ChessGame = require('./ChessGame').default;
@@ -487,7 +573,7 @@ const Menu = () => {
 
   return (
     <GlassBackground>
-    <SafeAreaView style={[styles.safe, { backgroundColor: 'transparent' }]} edges={[]}>
+    <SafeAreaView style={styles.safe} edges={[]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         style={styles.container}
@@ -497,236 +583,117 @@ const Menu = () => {
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.header}>
-          <View style={styles.headerCopy}>
-            <Text style={[styles.title, { color: themeColors.text.primary }]}>Menu</Text>
-            <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>
-              Profile, shortcuts, and apps
-            </Text>
-          </View>
+          <Text
+            style={[styles.title, { color: themeColors.text.primary }]}
+            accessibilityRole="header"
+          >
+            Menu
+          </Text>
           <Pressable
             onPress={() => openAiAgentWithVoice()}
             onLongPress={chooseAiVoiceLanguage}
             accessibilityRole="button"
             accessibilityLabel="Open AI Agent"
-            hitSlop={8}
+            accessibilityHint="Long press to choose the voice language"
+            hitSlop={6}
             style={({ pressed }) => [
-              styles.headerButton,
-              {
-                backgroundColor: glassFill(themeColors.surface.secondary),
-                opacity: pressed ? 0.72 : 1,
-              },
+              styles.aiButton,
+              { backgroundColor: tint, opacity: pressed ? 0.72 : 1 },
             ]}
           >
-            <Icon name="psychology" size={22} color={themeColors.text.primary} />
+            <Icon name="psychology" size={20} color={themeColors.primary} />
+            <Text style={[styles.aiButtonText, { color: themeColors.primary }]}>Ask AI</Text>
           </Pressable>
         </View>
 
-        <View
-          style={[
-            styles.searchBar,
-            {
-              backgroundColor: glassFill(themeColors.surface.primary),
-              borderColor: glassHairline(themeColors),
-            },
-          ]}
-        >
+        <View style={[styles.searchBar, card]}>
           <Icon name="search" size={20} color={themeColors.text.tertiary} />
           <VoiceTextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search apps"
+            placeholder="Search the menu"
             placeholderTextColor={themeColors.text.tertiary}
             style={[styles.searchInput, { color: themeColors.text.primary }]}
             autoCapitalize="none"
             autoCorrect={false}
-            returnKeyType="search"
-            accessibilityLabel="Search apps"
+            returnKeyType="go"
+            onSubmitEditing={() => results[0]?.onPress()}
+            accessibilityLabel="Search the menu"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Icon name="close" size={18} color={themeColors.text.secondary} />
-            </TouchableOpacity>
+            <Pressable
+              onPress={() => setQuery('')}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <Icon name="close" size={20} color={themeColors.text.secondary} />
+            </Pressable>
           )}
         </View>
 
-        {!user && (
-          <View
-            style={[
-              styles.welcomeCard,
-              {
-                backgroundColor: glassFill(themeColors.surface.primary),
-                borderColor: glassHairline(themeColors),
-              },
-            ]}
-          >
-            <View style={[styles.welcomeIcon, { backgroundColor: themeColors.primary + '22' }]}>
-              <Icon name="favorite" size={22} color={themeColors.primary} />
-            </View>
-            <Text style={[styles.welcomeTitle, { color: themeColors.text.primary }]}>
-              Welcome to Connect
-            </Text>
-            <Text style={[styles.welcomeText, { color: themeColors.text.secondary }]}>
-              Log in to see your profile, chat with connects, and sync your settings.
-            </Text>
-            <View style={styles.welcomeActions}>
-              <TouchableOpacity
-                style={[styles.primaryBtn, { backgroundColor: themeColors.primary }]}
-                onPress={() => (navigation as any).navigate('Login')}
-                accessibilityRole="button"
-              >
-                <Text style={styles.primaryBtnText}>Log in</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
-                onPress={() => (navigation as any).navigate('Register')}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.secondaryBtnText, { color: themeColors.text.primary }]}>
-                  Create account
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-
-        {user && !normalizedQuery && (
-          <>
-            <Pressable
-              onPress={goToProfile}
-              accessibilityRole="button"
-              accessibilityLabel="View your profile"
-              style={({ pressed }) => [
-                styles.profileCard,
-                {
-                  backgroundColor: glassFill(themeColors.surface.primary),
-                  borderColor: glassHairline(themeColors),
-                  opacity: pressed ? 0.88 : 1,
-                },
-              ]}
-            >
-              <View style={styles.profileAvatarWrap}>
-                {myProfile?.profilePic ? (
-                  <ProfileImage uri={myProfile.profilePic} pixelSize={112} style={styles.avatar} />
-                ) : (
-                  <View style={[styles.avatarPlaceholder, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
-                    <Icon name="person" size={28} color={themeColors.text.secondary} />
-                  </View>
-                )}
-              </View>
-              <View style={styles.profileBody}>
-                <VerifiedName
-                  name={myProfile?.fullName || 'My Profile'}
-                  verified={myProfile?.isVerified}
-                  verifiedColor={themeColors.primary}
-                  textStyle={[styles.profileName, { color: themeColors.text.primary }]}
-                  numberOfLines={1}
-                />
-                <Text style={[styles.profileHint, { color: themeColors.text.secondary }]}>
-                  {connectsCount > 0 ? `See your profile · ${connectsCount} connects` : 'See your profile'}
-                </Text>
-              </View>
-              <Icon name="chevron-right" size={22} color={themeColors.text.tertiary} />
-            </Pressable>
-
-            <SortableGrid
-              items={orderedShortcuts}
-              keyExtractor={(item) => item.id}
-              onReorder={reorderShortcuts}
-              onDragActiveChange={setIsDragging}
-              style={styles.shortcutGrid}
-              itemStyle={styles.shortcutCardWrapper}
-              renderItem={(item, { dragHandlers }) => (
-                <ShortcutCard item={item} themeColors={themeColors} dragHandlers={dragHandlers} />
-              )}
-            />
-          </>
-        )}
-
-        <QuickApps apps={visibleQuickApps} navigation={navigation} themeColors={themeColors} />
-
-        {sectionApps.length === 0 && comingSoonApps.length === 0 && visibleQuickApps.length === 0 && normalizedQuery ? (
-          <View
-            style={[
-              styles.emptySearch,
-              {
-                backgroundColor: glassFill(themeColors.surface.primary),
-                borderColor: glassHairline(themeColors),
-              },
-            ]}
-          >
-            <Icon name="search" size={28} color={themeColors.text.tertiary} />
-            <Text style={[styles.emptySearchTitle, { color: themeColors.text.primary }]}>No matching apps</Text>
-            <Text style={[styles.emptySearchText, { color: themeColors.text.secondary }]}>
-              Try a different name, like Camera or Chess.
-            </Text>
-          </View>
+        {searching ? (
+          renderSearchResults()
         ) : (
-          <View style={styles.appsPanel}>
-            {sectionApps.map((section) => (
-              <AppGrid
-                key={section.title}
-                title={section.title}
-                apps={section.apps}
-                variant="card"
-                onDragActiveChange={setIsDragging}
-                onReorder={(fromIndex, toIndex) =>
-                  reorderApps(section.apps.map((app) => app.id), fromIndex, toIndex)
-                }
-              />
+          <>
+            {user ? renderProfileCard() : renderWelcomeCard()}
+
+            {recentTiles.length >= RECENT_MIN &&
+              renderSection(
+                'recent',
+                'Recent',
+                <View style={[styles.recentCard, card]}>
+                  {recentTiles.map((tile) => (
+                    <View key={tile.id} style={styles.recentCell}>
+                      <MenuTile item={tile} compact />
+                    </View>
+                  ))}
+                </View>,
+              )}
+
+            {sections.map((section) => (
+              <React.Fragment key={section.id}>
+                {section.id === 'internet' &&
+                  quickTiles.length > 0 &&
+                  renderSection('quick', 'Quick apps', renderGrid(quickTiles))}
+                {renderSection(section.id, section.title, renderGrid(section.tiles, true))}
+              </React.Fragment>
             ))}
 
-            {comingSoonApps.length > 0 && !normalizedQuery && (
-              <TouchableOpacity
-                style={styles.moreToggle}
-                onPress={() => setShowComingSoon((open) => !open)}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.moreToggleText, { color: themeColors.primary }]}>
-                  {showComingSoon ? 'Hide more apps' : `More apps (${comingSoonApps.length})`}
-                </Text>
-                <Icon
-                  name={showComingSoon ? 'expand-less' : 'expand-more'}
-                  size={22}
-                  color={themeColors.primary}
-                />
-              </TouchableOpacity>
+            <Text style={[styles.reorderHint, { color: themeColors.text.tertiary }]}>
+              Hold a tile and drag it to move it.
+            </Text>
+
+            <Pressable
+              onPress={() => setShowComingSoon((open) => !open)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showComingSoon }}
+              style={({ pressed }) => [styles.moreToggle, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Text style={[styles.moreToggleText, { color: themeColors.primary }]}>
+                {showComingSoon ? 'Hide coming soon' : `Coming soon (${comingSoonTiles.length})`}
+              </Text>
+              <Icon
+                name={showComingSoon ? 'expand-less' : 'expand-more'}
+                size={22}
+                color={themeColors.primary}
+              />
+            </Pressable>
+            {showComingSoon && (
+              <View style={styles.dimmed}>{renderGrid(comingSoonTiles, true)}</View>
             )}
 
-            {showComingSoonSection && (
-              <View style={styles.comingSoonWrap}>
-                <AppGrid
-                  title={normalizedQuery ? 'Other apps' : 'Coming soon'}
-                  apps={comingSoonApps}
-                  variant="card"
-                  onDragActiveChange={setIsDragging}
-                onReorder={(fromIndex, toIndex) =>
-                    reorderApps(comingSoonApps.map((app) => app.id), fromIndex, toIndex)
-                  }
+            <View style={styles.rows}>
+              <MenuRowGroup items={helpRows} />
+              {user && (
+                <MenuRowGroup
+                  items={[
+                    { id: 'logout', label: 'Log out', faIcon: 'sign-out-alt', danger: true, onPress: handleLogout },
+                  ]}
                 />
-              </View>
-            )}
-          </View>
-        )}
-
-        {user && (
-          <Pressable
-            onPress={handleLogout}
-            accessibilityRole="button"
-            accessibilityLabel="Log out"
-            style={({ pressed }) => [
-              styles.logoutRow,
-              {
-                backgroundColor: glassFill(themeColors.surface.primary),
-                borderColor: glassHairline(themeColors),
-                opacity: pressed ? 0.88 : 1,
-              },
-            ]}
-          >
-            <View style={[styles.logoutIcon, { backgroundColor: themeColors.status.error + '22' }]}>
-              <FontAwesome5 name="sign-out-alt" size={18} color={themeColors.status.error} solid />
+              )}
             </View>
-            <Text style={[styles.logoutText, { color: themeColors.status.error }]}>Log out</Text>
-          </Pressable>
+          </>
         )}
       </ScrollView>
       <AIAgentModal
@@ -746,52 +713,52 @@ const Menu = () => {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+    backgroundColor: 'transparent',
   },
   container: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 10,
-    paddingTop: 6,
+    paddingHorizontal: 14,
+    paddingTop: 10,
     paddingBottom: 120,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
-    paddingHorizontal: 0,
+    marginBottom: 12,
+    marginLeft: 2,
     gap: 12,
   },
-  headerCopy: {
-    flex: 1,
-  },
-  headerButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   title: {
+    flex: 1,
     fontSize: 28,
     fontWeight: '800',
     letterSpacing: -0.6,
   },
-  subtitle: {
-    marginTop: 2,
-    fontSize: 13,
-    lineHeight: 18,
+  aiButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 38,
+    paddingLeft: 11,
+    paddingRight: 14,
+    borderRadius: 19,
+  },
+  aiButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 16,
     paddingHorizontal: 12,
-    minHeight: 44,
-    marginBottom: 8,
+    minHeight: 48,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
@@ -800,14 +767,13 @@ const styles = StyleSheet.create({
   },
   welcomeCard: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 20,
     padding: 16,
-    marginBottom: 14,
   },
   welcomeIcon: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
@@ -826,161 +792,141 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  primaryBtn: {
+  welcomeButton: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
+    minHeight: 46,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: {
-    color: '#041018',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  secondaryBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryBtnText: {
+  welcomeButtonText: {
     fontWeight: '700',
     fontSize: 15,
   },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 14,
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-    marginTop: 10,
-    marginBottom: 12,
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  profileAvatarRing: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   profileAvatarWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     overflow: 'hidden',
-    marginRight: 12,
   },
   avatar: {
     width: '100%',
     height: '100%',
   },
   avatarPlaceholder: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileBody: {
     flex: 1,
+    minWidth: 0,
   },
   profileName: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
     marginBottom: 2,
     textTransform: 'capitalize',
   },
   profileHint: {
-    fontSize: 13,
+    fontSize: 14,
   },
-  shortcutGrid: {
+  section: {
+    marginTop: 22,
+  },
+  sectionTitle: {
+    marginBottom: 10,
+    marginHorizontal: 2,
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  recentCard: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+  },
+  recentCell: {
+    flex: 1,
+    paddingHorizontal: 3,
+  },
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 14,
+    margin: -TILE_GAP / 2,
   },
-  shortcutCard: {
-    width: '48%',
-    flexGrow: 1,
-    flexBasis: '47%',
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
+  gridCell: {
+    padding: TILE_GAP / 2,
   },
-  shortcutCardWrapper: {
-    width: '48%',
-    flexGrow: 1,
-    flexBasis: '47%',
+  dimmed: {
+    opacity: 0.7,
   },
-  shortcutCardContent: {
-    width: '100%',
-    flexGrow: 0,
-    flexBasis: 'auto',
-  },
-  shortcutIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  shortcutLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  shortcutHint: {
-    marginTop: 2,
-    fontSize: 12,
-  },
-  appsPanel: {
-    marginBottom: 14,
+  reorderHint: {
+    marginTop: 16,
+    fontSize: 13,
+    textAlign: 'center',
   },
   moreToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingVertical: 8,
-    marginBottom: 4,
+    minHeight: 48,
   },
   moreToggleText: {
     fontSize: 14,
     fontWeight: '700',
   },
-  comingSoonWrap: {
-    opacity: 0.72,
+  rows: {
+    marginTop: 14,
+    gap: 12,
   },
   emptySearch: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 20,
     padding: 24,
     alignItems: 'center',
-    marginBottom: 14,
+    marginTop: 12,
     gap: 6,
   },
   emptySearchTitle: {
     fontSize: 16,
     fontWeight: '700',
     marginTop: 4,
-  },
-  emptySearchText: {
-    fontSize: 13,
     textAlign: 'center',
   },
-  logoutRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-    minHeight: 56,
+  emptySearchText: {
+    fontSize: 14,
+    textAlign: 'center',
   },
-  logoutIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+  emptySearchButton: {
+    minHeight: 44,
+    marginTop: 10,
+    paddingHorizontal: 22,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoutText: {
-    fontSize: 16,
+  emptySearchButtonText: {
+    fontSize: 14,
     fontWeight: '700',
   },
 });
