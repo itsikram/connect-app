@@ -375,6 +375,13 @@ describe('web app screens', () => {
     await flush(80);
     expect(mockWebView.props.source).toEqual({ uri: 'https://example.com/path' });
   });
+
+  it('the browser still works, and says so, without the native VPN part', async () => {
+    const tree = await mount(<VpnBrowserScreen />);
+    await flush(5);
+    expect(mockWebView.props.source).toEqual({ uri: 'https://www.google.com' });
+    expect(texts(tree).join(' ')).toMatch(/VPN (needs a newer version|is not available)/);
+  });
 });
 
 describe('browserInputToUrl', () => {

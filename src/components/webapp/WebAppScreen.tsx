@@ -82,6 +82,15 @@ export type WebAppScreenProps = {
   footer?: React.ReactNode;
   /** Receives a function that runs JavaScript in the page (e.g. on a button press). */
   webViewRefCallback?: (inject: (js: string) => void) => void;
+  /** A bar above the page. */
+  header?: React.ReactNode;
+  /**
+   * Shown instead of the page, which is closed while this is set. The last
+   * address opens again afterwards.
+   */
+  cover?: React.ReactNode;
+  /** Receives a function that loads the page again. */
+  reloadRef?: React.RefObject<(() => void) | null>;
 };
 
 function hostOf(url: string): string {
@@ -111,6 +120,9 @@ export default function WebAppScreen({
   children,
   footer,
   webViewRefCallback,
+  header,
+  cover,
+  reloadRef,
 }: WebAppScreenProps) {
   const { colors } = useTheme();
   const { showToast } = useToast();
@@ -133,6 +145,27 @@ export default function WebAppScreen({
   useEffect(() => {
     webViewRefCallback?.(js => webViewRef.current?.injectJavaScript(js));
   }, [webViewRefCallback]);
+
+  useEffect(() => {
+    if (!reloadRef) return undefined;
+    reloadRef.current = () => webViewRef.current?.reload();
+    return () => {
+      reloadRef.current = null;
+    };
+  }, [reloadRef]);
+
+  // The page is closed while covered; afterwards it opens where it was.
+  const covered = cover != null;
+  const lastUrl = useRef(homeUrl);
+  useEffect(() => {
+    lastUrl.current = nav.url;
+  }, [nav.url]);
+  useEffect(() => {
+    if (!covered) return;
+    const uri = lastUrl.current;
+    setSource(prev => (prev.uri === uri ? prev : { uri }));
+    setLoading(true);
+  }, [covered]);
 
   const open = useCallback(
     (url: string) => {
@@ -316,60 +349,65 @@ export default function WebAppScreen({
       edges={['left', 'right', 'bottom']}
       style={[styles.container, { backgroundColor: colors.background.primary }]}
     >
+      {header}
       <View style={styles.page}>
-        <WebView
-          ref={webViewRef}
-          source={source}
-          style={styles.webview}
-          javaScriptEnabled
-          domStorageEnabled
-          cacheEnabled
-          cacheMode={Platform.OS === 'android' ? 'LOAD_DEFAULT' : undefined}
-          incognito={false}
-          sharedCookiesEnabled
-          thirdPartyCookiesEnabled
-          pullToRefreshEnabled={Platform.OS === 'android'}
-          allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
-          setSupportMultipleWindows={false}
-          allowFileAccess
-          startInLoadingState
-          scalesPageToFit
-          allowsInlineMediaPlayback
-          mediaPlaybackRequiresUserAction={false}
-          mixedContentMode="compatibility"
-          automaticallyAdjustContentInsets={false}
-          contentInsetAdjustmentBehavior="never"
-          userAgent={userAgent}
-          originWhitelist={['*']}
-          onFileDownload={({ nativeEvent }) => {
-            if (nativeEvent.downloadUrl) {
-              Linking.openURL(nativeEvent.downloadUrl).catch(() => {});
-            }
-          }}
-          onError={e => console.warn('WebView error: ', e.nativeEvent)}
-          onHttpError={e => console.warn('WebView HTTP error: ', e.nativeEvent)}
-          {...webViewProps}
-          onNavigationStateChange={handleNavigationStateChange}
-          onLoadStart={e => {
-            setLoading(true);
-            progress.setValue(0.05);
-            webViewProps?.onLoadStart?.(e);
-          }}
-          onLoadProgress={e => {
-            Animated.timing(progress, {
-              toValue: e.nativeEvent.progress,
-              duration: 150,
-              useNativeDriver: false,
-            }).start();
-            webViewProps?.onLoadProgress?.(e);
-          }}
-          onLoadEnd={e => {
-            setLoading(false);
-            webViewProps?.onLoadEnd?.(e);
-          }}
-        />
+        {covered ? (
+          cover
+        ) : (
+          <WebView
+            ref={webViewRef}
+            source={source}
+            style={styles.webview}
+            javaScriptEnabled
+            domStorageEnabled
+            cacheEnabled
+            cacheMode={Platform.OS === 'android' ? 'LOAD_DEFAULT' : undefined}
+            incognito={false}
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            pullToRefreshEnabled={Platform.OS === 'android'}
+            allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
+            setSupportMultipleWindows={false}
+            allowFileAccess
+            startInLoadingState
+            scalesPageToFit
+            allowsInlineMediaPlayback
+            mediaPlaybackRequiresUserAction={false}
+            mixedContentMode="compatibility"
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="never"
+            userAgent={userAgent}
+            originWhitelist={['*']}
+            onFileDownload={({ nativeEvent }) => {
+              if (nativeEvent.downloadUrl) {
+                Linking.openURL(nativeEvent.downloadUrl).catch(() => {});
+              }
+            }}
+            onError={e => console.warn('WebView error: ', e.nativeEvent)}
+            onHttpError={e => console.warn('WebView HTTP error: ', e.nativeEvent)}
+            {...webViewProps}
+            onNavigationStateChange={handleNavigationStateChange}
+            onLoadStart={e => {
+              setLoading(true);
+              progress.setValue(0.05);
+              webViewProps?.onLoadStart?.(e);
+            }}
+            onLoadProgress={e => {
+              Animated.timing(progress, {
+                toValue: e.nativeEvent.progress,
+                duration: 150,
+                useNativeDriver: false,
+              }).start();
+              webViewProps?.onLoadProgress?.(e);
+            }}
+            onLoadEnd={e => {
+              setLoading(false);
+              webViewProps?.onLoadEnd?.(e);
+            }}
+          />
+        )}
 
-        {loading ? (
+        {loading && !covered ? (
           <Animated.View
             pointerEvents="none"
             style={[

@@ -134,6 +134,8 @@ android {
 dependencies {
     implementation("com.facebook.react:react-android")
     implementation("androidx.multidex:multidex:2.0.1")
+    // ProxyController for the VPN Browser; same version as react-native-webview.
+    implementation("androidx.webkit:webkit:1.14.0")
 
     implementation(platform("com.google.firebase:firebase-bom:34.2.0"))
     implementation("com.google.firebase:firebase-messaging")

@@ -1,5 +1,17 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
+import { VpnBar, VpnCover, VpnPageError, VpnSheet } from '../components/webapp/VpnControls';
+import {
+  connectVpn,
+  disconnectVpn,
+  loadVpnPreferences,
+  nextVpnServer,
+  releaseVpn,
+  saveVpnEnabled,
+  setVpnLocation,
+  useVpn,
+} from '../lib/vpnProxy';
 
 const DEFAULT_URL = 'https://www.google.com';
 const BROWSER_USER_AGENT =
@@ -27,20 +39,154 @@ const SHORTCUTS: WebAppShortcut[] = [
   { key: 'translate', label: 'Translate', icon: 'translate', url: 'https://translate.google.com' },
 ];
 
-const VpnBrowserScreen = () => (
-  <WebAppScreen
-    title="Browser"
-    homeUrl={DEFAULT_URL}
-    userAgent={BROWSER_USER_AGENT}
-    shortcuts={SHORTCUTS}
-    shortcutsTitle="Quick links"
-    search={{
-      placeholder: 'Search or type a web address',
-      toUrl: browserInputToUrl,
-      prefillCurrentUrl: true,
-    }}
-    webViewProps={{ geolocationEnabled: true }}
-  />
-);
+// WebRTC asks for the phone's own address outside the proxy. This covers the
+// page itself, not frames inside it (the WebView only runs it in the page).
+const HIDE_WEBRTC = `
+  ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'].forEach(function (name) {
+    try { Object.defineProperty(window, name, { value: undefined, configurable: false }); } catch (e) {}
+  });
+  true;`;
+
+/** Errors another server may fix, unlike a blocked http:// address. */
+export function isConnectionError(description: string): boolean {
+  if (/CLEARTEXT|BLOCKED_BY|UNKNOWN_URL_SCHEME|ABORTED/i.test(description)) return false;
+  return /ERR_(PROXY|TUNNEL|CONNECTION|TIMED_OUT|EMPTY_RESPONSE|SSL|CERT|HTTP2|NETWORK)|^SSL error/i.test(
+    description,
+  );
+}
+
+const VpnBrowserScreen = () => {
+  const vpn = useVpn();
+  // null until the saved choice is read.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const reloadRef = useRef<(() => void) | null>(null);
+  // Pages already moved to another server once; a second failure is shown.
+  const retriedUrls = useRef(new Set<string>());
+
+  useEffect(() => {
+    let mounted = true;
+    loadVpnPreferences().then(saved => mounted && setEnabled(saved.enabled));
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // The proxy covers every WebView in the app, so it is only on while this
+  // screen is the one in front.
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      if (enabled) connectVpn();
+      else if (enabled === false) disconnectVpn();
+      return () => {
+        setFocused(false);
+        if (enabled) releaseVpn();
+      };
+    }, [enabled]),
+  );
+
+  const reloadWhenOn = useCallback((on: boolean) => {
+    if (on) reloadRef.current?.();
+  }, []);
+
+  const changeEnabled = useCallback((next: boolean) => {
+    retriedUrls.current.clear();
+    saveVpnEnabled(next);
+    setEnabled(next);
+  }, []);
+
+  const changeLocation = useCallback(
+    (code: string | null) => {
+      setSheetVisible(false);
+      retriedUrls.current.clear();
+      setVpnLocation(code);
+      if (!enabled) changeEnabled(true);
+      else connectVpn({ restart: true }).then(reloadWhenOn);
+    },
+    [changeEnabled, enabled, reloadWhenOn],
+  );
+
+  const changeServer = useCallback(
+    (broken = false) => {
+      setSheetVisible(false);
+      nextVpnServer({ broken }).then(reloadWhenOn);
+    },
+    [reloadWhenOn],
+  );
+
+  const unsupported = vpn.status === 'unsupported';
+  const vpnOn = enabled === true && vpn.active;
+  // With the VPN on, a page only exists while the proxy carries it.
+  const pageAllowed =
+    unsupported ||
+    (enabled === false
+      ? !vpn.active && !vpn.stopping
+      : vpnOn && focused && vpn.status !== 'failed');
+
+  return (
+    <WebAppScreen
+      title="Browser"
+      homeUrl={DEFAULT_URL}
+      userAgent={BROWSER_USER_AGENT}
+      shortcuts={SHORTCUTS}
+      shortcutsTitle="Quick links"
+      search={{
+        placeholder: 'Search or type a web address',
+        toUrl: browserInputToUrl,
+        prefillCurrentUrl: true,
+      }}
+      reloadRef={reloadRef}
+      header={
+        <VpnBar
+          vpn={vpn}
+          enabled={enabled !== false}
+          onPress={() => (enabled === false ? changeEnabled(true) : setSheetVisible(true))}
+        />
+      }
+      cover={
+        pageAllowed ? undefined : (
+          <VpnCover
+            vpn={vpn}
+            onRetry={() => connectVpn({ restart: true })}
+            onAnyLocation={() => changeLocation(null)}
+            onWithoutVpn={() => changeEnabled(false)}
+          />
+        )
+      }
+      webViewProps={{
+        // A page could otherwise ask for the real position.
+        geolocationEnabled: !vpnOn,
+        injectedJavaScriptBeforeContentLoaded: vpnOn ? HIDE_WEBRTC : undefined,
+        onError: ({ nativeEvent }) => {
+          const { url, description } = nativeEvent;
+          if (!vpnOn || !isConnectionError(description) || retriedUrls.current.has(url)) return;
+          retriedUrls.current.add(url);
+          changeServer(true);
+        },
+        renderError: (_domain, _code, description) => (
+          <VpnPageError
+            description={description}
+            vpnOn={vpnOn}
+            onRetry={() => reloadRef.current?.()}
+            onNextServer={() => changeServer()}
+          />
+        ),
+      }}
+      footer={
+        <VpnSheet
+          visible={sheetVisible}
+          onClose={() => setSheetVisible(false)}
+          vpn={vpn}
+          enabled={enabled !== false}
+          onToggle={changeEnabled}
+          onLocation={changeLocation}
+          onNextServer={() => changeServer()}
+        />
+      }
+    />
+  );
+};
 
 export default VpnBrowserScreen;

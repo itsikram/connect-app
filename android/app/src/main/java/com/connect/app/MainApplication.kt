@@ -11,6 +11,7 @@ import com.connect.app.CallNotificationPackage
 import com.connect.app.overlay.FloatingOverlayPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.update.AppUpdatePackage
+import com.connect.app.vpn.VpnProxyPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -86,6 +87,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(CallNotificationPackage())
     packages.add(AppUpdatePackage())
     packages.add(ShareIntentPackage())
+    packages.add(VpnProxyPackage())
     return packages
   }
 
