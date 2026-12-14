@@ -46,6 +46,16 @@ type GlassPalette = {
   shadow: string;
   /** Dimmed scrim behind sheets and modals. */
   scrim: string;
+  /** Tint for floating bars over photos, strong enough to keep icons legible. */
+  barTint: string;
+  /** The same on Android, whose blur already comes with a strong tint. */
+  barTintAndroid: string;
+  /** Opaque floating bar (Android elevation shows through translucent fills). */
+  barSolid: string;
+  /** Top-to-bottom light on a floating bar where the system draws no glass. */
+  barSheen: [string, string, string];
+  /** The sheen over real glass, light enough to keep it see-through. */
+  barSheenGlass: [string, string, string];
 };
 
 export const GLASS: Record<'dark' | 'light', GlassPalette> = {
@@ -82,6 +92,11 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
     pressedWash: 'rgba(255, 255, 255, 0.06)',
     shadow: '#000000',
     scrim: 'rgba(0, 0, 0, 0.55)',
+    barTint: 'rgba(14, 15, 17, 0.62)',
+    barTintAndroid: 'rgba(14, 15, 17, 0.3)',
+    barSolid: '#161719',
+    barSheen: ['rgba(255, 255, 255, 0.10)', 'rgba(255, 255, 255, 0.02)', 'rgba(255, 255, 255, 0.05)'],
+    barSheenGlass: ['rgba(255, 255, 255, 0.14)', 'rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.06)'],
   },
   light: {
     fallback: {
@@ -113,6 +128,11 @@ export const GLASS: Record<'dark' | 'light', GlassPalette> = {
     pressedWash: 'rgba(0, 0, 0, 0.04)',
     shadow: '#1B2433',
     scrim: 'rgba(15, 18, 24, 0.35)',
+    barTint: 'rgba(255, 255, 255, 0.66)',
+    barTintAndroid: 'rgba(255, 255, 255, 0.12)',
+    barSolid: '#FFFFFF',
+    barSheen: ['rgba(255, 255, 255, 0.9)', 'rgba(228, 236, 246, 0.45)', 'rgba(255, 255, 255, 0.6)'],
+    barSheenGlass: ['rgba(255, 255, 255, 0.6)', 'rgba(255, 255, 255, 0)', 'rgba(255, 255, 255, 0.25)'],
   },
 };
 

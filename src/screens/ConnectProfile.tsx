@@ -24,6 +24,7 @@ import { setProfile } from '../reducers/profileReducer'
 import RelationshipPickerModal from '../components/RelationshipPickerModal'
 import EditConnectionModal from '../components/EditConnectionModal'
 import { GlassBackground, useGlassHeaderInset } from '../components/glass'
+import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext'
 import { glassFill, glassHairline } from '../theme/glass'
 
 function formatMonthYear(dateInput: any): string {
@@ -129,6 +130,7 @@ interface ConnectProfileRouteParams {
 
 const ConnectProfile = () => {
     const headerInset = useGlassHeaderInset();
+    const { onScroll } = useHeaderVisibility();
     const navigation = useNavigation();
     const route = useRoute();
     const routeParams = (route.params || {}) as Partial<ConnectProfileRouteParams>;
@@ -736,7 +738,7 @@ const ConnectProfile = () => {
     if (isLoading) {
         return (
             <View style={{ flex: 1, paddingTop: headerInset }}>
-                <ProfileSkeleton showBackHeader />
+                <ProfileSkeleton showBackHeader={headerInset === 0} />
             </View>
         );
     }
@@ -745,6 +747,8 @@ const ConnectProfile = () => {
         <GlassBackground>
         <ScrollView 
             style={[styles.container, { backgroundColor: 'transparent' }]} 
+            onScroll={onScroll}
+            scrollEventThrottle={16}
             contentContainerStyle={[styles.contentContainer, { paddingTop: headerInset }]}
             scrollIndicatorInsets={{ top: headerInset }}
             refreshControl={
@@ -758,16 +762,21 @@ const ConnectProfile = () => {
             }
         >
 
+            {/* The app header has its own back button and title. */}
+            {headerInset === 0 && (
             <View style={[styles.header, { backgroundColor: 'transparent', borderBottomColor: glassHairline(themeColors) }]}>
                 <TouchableOpacity
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
                 >
                     <Icon name="arrow-back" size={24} color={themeColors.text.primary} />
                 </TouchableOpacity>
                 <Text style={[styles.headerTitle, { color: themeColors.text.primary }]}>Profile</Text>
 
             </View>
+            )}
             
 
             

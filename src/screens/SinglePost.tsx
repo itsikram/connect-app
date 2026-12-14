@@ -1749,25 +1749,29 @@ const SinglePost = () => {
     );
   };
 
+  // Only where the app header, which has its own back button, isn't shown.
+  const ownHeader =
+    headerInset > 0 ? null : (
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Icon name="arrow-back" size={24} color={themeColors.text.primary} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Post</Text>
+      </View>
+    );
+
   if (loading || !myProfile) {
     return (
       <SafeAreaView style={styles.container} edges={['left', 'right']}>
         <StatusBar
           barStyle={isDarkMode ? 'light-content' : 'dark-content'}
         />
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backButton}
-          >
-            <Icon
-              name="arrow-back"
-              size={24}
-              color={themeColors.text.primary}
-            />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Post</Text>
-        </View>
+        {ownHeader}
         <SinglePostSkeleton />
       </SafeAreaView>
     );
@@ -1803,20 +1807,7 @@ const SinglePost = () => {
         barStyle={isDarkMode ? 'light-content' : 'dark-content'}
       />
       <KeyboardSafeView nested extraOffset={Platform.OS === 'ios' ? 8 : 0}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={styles.backButton}
-          >
-            <Icon
-              name="arrow-back"
-              size={24}
-              color={themeColors.text.primary}
-            />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Post</Text>
-        </View>
+        {ownHeader}
 
         <ScrollView
           ref={scrollViewRef}

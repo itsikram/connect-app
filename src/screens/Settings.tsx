@@ -25,7 +25,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
 import { SettingsScrollContext } from '../components/settings/settingsUi';
-import { BelowGlassHeader } from '../components/glass';
+import { BelowGlassHeader, useGlassHeaderInset } from '../components/glass';
 import { glassFill, glassHairline } from '../theme/glass';
 
 const ProfileSettings = React.lazy(
@@ -90,6 +90,7 @@ const SETTINGS_NAV = [
 
 const Settings = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
+  const headerInset = useGlassHeaderInset();
   // navigate('Settings', { tab: 'permissions' }) opens a section directly.
   const route = useRoute<any>();
   const requestedTab = route?.params?.tab;
@@ -147,7 +148,10 @@ const Settings = () => {
         <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
 
         <View style={styles.shell}>
-          <ScreenHeader title="Settings" style={styles.header} />
+          {/* The app header has its own back button and title. */}
+          {headerInset === 0 ? (
+            <ScreenHeader title="Settings" style={styles.header} />
+          ) : null}
           <View
             style={[
               styles.navPanel,

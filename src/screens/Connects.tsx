@@ -25,6 +25,7 @@ import { profileDisplayName } from '../utils/reactTypes';
 import { setProfile } from '../reducers/profileReducer';
 import RelationshipPickerModal from '../components/RelationshipPickerModal';
 import { useSocket } from '../contexts/SocketContext';
+import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { GlassBackground, glassLite, glassPalette, glassShadow, useGlassHeaderInset } from '../components/glass';
 
 const uniqueById = (items: any[]) => {
@@ -41,6 +42,7 @@ const Connects = () => {
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
   const headerInset = useGlassHeaderInset();
+  const { onScroll } = useHeaderVisibility();
   const glass = glassPalette(isDarkMode);
   // Sections are tinted glass cards; the tiles inside them a lighter chip tint.
   const sectionGlass = [glassLite(isDarkMode, 20), glassShadow(isDarkMode)];
@@ -291,6 +293,8 @@ const Connects = () => {
     <GlassBackground>
     <ScrollView
       style={[styles.connectsContent, { backgroundColor: 'transparent' }]}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       contentContainerStyle={{ paddingTop: headerInset }}
       scrollIndicatorInsets={{ top: headerInset }}
       refreshControl={

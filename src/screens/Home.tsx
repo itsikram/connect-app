@@ -33,6 +33,8 @@ import {
 } from '../components/tabBarLayout';
 import { useFeedTokens } from '../theme/feedTokens';
 import { GlassBackground, useGlassHeaderInset } from '../components/glass';
+import { HOME_SCROLL_TOP_EVENT } from '../components/FacebookHeader';
+import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { POST_UPDATED_EVENT, mergeUpdatedPost } from '../utils/postEvents';
 import { glassHairline } from '../theme/glass';
 
@@ -72,6 +74,20 @@ const Home = () => {
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
   const headerInset = useGlassHeaderInset();
+  const { onScroll } = useHeaderVisibility();
+  const listRef = useRef<FlatList<any>>(null);
+
+  // Tapping the logo while already here brings the feed back to the top.
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      HOME_SCROLL_TOP_EVENT,
+      () => {
+        (navigation as any).navigate('HomeMain');
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      },
+    );
+    return () => subscription.remove();
+  }, [navigation]);
   const feed = useFeedTokens();
   const myProfile = useSelector((state: RootState) => state.profile);
   const isFirstLoadRef = useRef(true);
@@ -449,6 +465,9 @@ const Home = () => {
   return (
     <GlassBackground>
       <FlatList
+        ref={listRef}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         data={uniquePosts}
         keyExtractor={keyExtractor}
         ListHeaderComponent={listHeaderComponent}

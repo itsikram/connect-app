@@ -11,11 +11,13 @@ import {
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { GLASS, GLASS_BLUR_INTENSITY, type GlassVariant } from '../../theme/glass';
+import { ANDROID_CAN_BLUR } from './GlassBlurTarget';
 
 /**
  * A surface that renders as iOS 26 Liquid Glass where the system supports it,
  * as a system material blur on older iOS, and as a solid themed colour on
- * Android, web and when the user turned on "Reduce Transparency".
+ * Android, web and when the user turned on "Reduce Transparency". A surface
+ * given a `blurTarget` also blurs on Android 12+.
  *
  * The native modules are required lazily inside try/catch: expo-glass-effect
  * resolves its native view when the module is first evaluated, so a client
@@ -46,13 +48,19 @@ export function getGlassMode(): GlassMode {
     // Fall through to the blur fallback.
   }
 
-  try {
-    BlurView = require('expo-blur').BlurView;
-    resolvedMode = 'blur';
-  } catch (_) {
-    resolvedMode = 'solid';
-  }
+  resolvedMode = loadBlurView() ? 'blur' : 'solid';
   return resolvedMode;
+}
+
+function loadBlurView() {
+  if (!BlurView) {
+    try {
+      BlurView = require('expo-blur').BlurView;
+    } catch (_) {
+      // Stays solid.
+    }
+  }
+  return BlurView;
 }
 
 // One shared "Reduce Transparency" subscription for every glass surface.
@@ -86,11 +94,16 @@ export function useReduceTransparency(): boolean {
   return value;
 }
 
-/** Which look the current device gets: 'liquid', 'blur' or 'solid'. */
-export function useGlassMode(): GlassMode {
+/**
+ * Which look the current device gets: 'liquid', 'blur' or 'solid'. Say
+ * whether the surface has a `blurTarget`, which is what Android needs to blur.
+ */
+export function useGlassMode(hasBlurTarget = false): GlassMode {
   const reduce = useReduceTransparency();
   const mode = getGlassMode();
-  return reduce ? 'solid' : mode;
+  if (reduce) return 'solid';
+  if (hasBlurTarget && ANDROID_CAN_BLUR && loadBlurView()) return 'blur';
+  return mode;
 }
 
 export type GlassSurfaceProps = ViewProps & {
@@ -103,6 +116,8 @@ export type GlassSurfaceProps = ViewProps & {
   tintColor?: ColorValue;
   /** Overrides the solid fallback colour (Android, web, Reduce Transparency). */
   fallbackColor?: ColorValue;
+  /** Android 12+: the content to blur behind this surface (see useGlassBlurTarget). */
+  blurTarget?: React.RefObject<React.ComponentRef<typeof View> | null>;
   /** Draw a hairline border on the blur / solid fallbacks. */
   bordered?: boolean;
   /** Draw the top specular highlight on the blur / solid fallbacks. */
@@ -122,6 +137,7 @@ const GlassSurface = React.forwardRef<
       glassStyle = 'regular',
       tintColor,
       fallbackColor,
+      blurTarget,
       bordered = false,
       highlight = false,
       style,
@@ -131,7 +147,7 @@ const GlassSurface = React.forwardRef<
     ref,
   ) => {
     const { isDarkMode } = useTheme();
-    const mode = useGlassMode();
+    const mode = useGlassMode(Boolean(blurTarget));
     const palette = isDarkMode ? GLASS.dark : GLASS.light;
 
     // Repeated rows never get a real blur or glass view (too costly in lists).
@@ -166,6 +182,9 @@ const GlassSurface = React.forwardRef<
             pointerEvents="none"
             tint={palette.blurTint}
             intensity={GLASS_BLUR_INTENSITY[variant]}
+            {...(blurTarget && ANDROID_CAN_BLUR
+              ? { blurTarget, blurMethod: 'dimezisBlurViewSdk31Plus' }
+              : null)}
             style={StyleSheet.absoluteFill}
           />
           <View

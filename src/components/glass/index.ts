@@ -1,5 +1,6 @@
 export { default as GlassSurface, getGlassMode, useGlassMode, useReduceTransparency } from './GlassSurface';
 export type { GlassSurfaceProps } from './GlassSurface';
+export { useGlassBlurTarget, withGlassBlur } from './GlassBlurTarget';
 export { default as GlassBackground } from './GlassBackground';
 export { default as GlassCard } from './GlassCard';
 export { default as GlassButton } from './GlassButton';

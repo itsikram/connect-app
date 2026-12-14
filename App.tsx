@@ -136,6 +136,8 @@ import {
 import ErrorBoundary from './src/components/ErrorBoundary';
 import LoadingScreen from './src/components/LoadingScreen';
 import FacebookHeader from './src/components/FacebookHeader';
+import { withGlassBlur } from './src/components/glass';
+import { getHeaderPage } from './src/components/header/headerPages';
 import AIAgentModal from './src/components/AIAgentModal';
 import { type AgentSpeechLanguage } from './src/services/agentSpeechService';
 import { HeaderVisibilityProvider } from './src/contexts/HeaderVisibilityContext';
@@ -236,12 +238,19 @@ function MessageStack() {
   );
 }
 
+// Pages the header blurs on Android as they scroll under it. Pages that play
+// video (profiles, the Videos tab) keep the solid header there.
+const HomeFeed = withGlassBlur('Home', Home);
+const HomePost = withGlassBlur('Home', SinglePost);
+const ConnectsList = withGlassBlur('Connects', Connects);
+const ConnectsPost = withGlassBlur('Connects', SinglePost);
+
 // Stack navigator for Home tab
 function HomeStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="HomeMain" component={Home} />
-      <Stack.Screen name="SinglePost" component={SinglePost} />
+      <Stack.Screen name="HomeMain" component={HomeFeed} />
+      <Stack.Screen name="SinglePost" component={HomePost} />
       <Stack.Screen name="SingleWatch" component={SingleWatch} />
       <Stack.Screen name="EditPost" component={EditPost} />
       <Stack.Screen name="ConnectProfile" component={ConnectProfile} />
@@ -270,9 +279,9 @@ function VideosStack() {
 function ConnectsStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="ConnectsMain" component={Connects} />
+      <Stack.Screen name="ConnectsMain" component={ConnectsList} />
       <Stack.Screen name="ConnectProfile" component={ConnectProfile} />
-      <Stack.Screen name="SinglePost" component={SinglePost} />
+      <Stack.Screen name="SinglePost" component={ConnectsPost} />
       <Stack.Screen name="EditPost" component={EditPost} />
       <Stack.Screen name="SingleWatch" component={SingleWatch} />
     </Stack.Navigator>
@@ -1501,6 +1510,17 @@ function AppContentInner({
       ? ([...appSafeAreaEdges, 'bottom'] as const)
       : ([] as const);
 
+  const openAIAgent = () => {
+    setPendingAiVoiceLanguage(null);
+    setAiRestoreRequest(request => request + 1);
+    setAiAgentVisible(true);
+  };
+  const openAIAgentVoice = () => {
+    setPendingAiVoiceLanguage('auto');
+    setAiVoiceStartRequest(request => request + 1);
+    setAiAgentVisible(true);
+  };
+
   return (
     <ThemeContext.Consumer>
       {themeContext => {
@@ -1538,41 +1558,28 @@ function AppContentInner({
                       : undefined
                   }
                   screenOptions={({ route }) => {
-                    const nestedRouteName =
-                      getDeepestRouteName(
-                        (route as unknown as { state?: unknown }).state,
-                      ) || deepestRoute;
-                    const showFacebookHeader =
-                      nestedRouteName !== 'EditPost' &&
-                      (route.name === 'Home' ||
-                        route.name === 'Connects' ||
-                        route.name === 'Videos');
+                    const page = getHeaderPage(
+                      route.name,
+                      getFocusedRouteNameFromRoute(route),
+                    );
 
                     return {
                       tabBarStyle:
                         route.name === 'Login' || route.name === 'Register'
                           ? { display: 'none', height: 0 }
                           : undefined,
-                      headerShown: showFacebookHeader,
+                      headerShown: page.show,
                       // The glass header floats over the content; screens
                       // pad by useGlassHeaderInset() so nothing hides under it.
                       headerTransparent: true,
-                      header: showFacebookHeader
-                        ? () => (
-                            <FacebookHeader
-                              onOpenAIAgent={() => {
-                                setPendingAiVoiceLanguage(null);
-                                setAiRestoreRequest(request => request + 1);
-                                setAiAgentVisible(true);
-                              }}
-                              onLongPressAIAgent={() => {
-                                setPendingAiVoiceLanguage('auto');
-                                setAiVoiceStartRequest(request => request + 1);
-                                setAiAgentVisible(true);
-                              }}
-                            />
-                          )
-                        : () => null,
+                      header: () => (
+                        <FacebookHeader
+                          title={page.title}
+                          blurTab={route.name}
+                          onOpenAIAgent={openAIAgent}
+                          onLongPressAIAgent={openAIAgentVoice}
+                        />
+                      ),
                     };
                   }}
                 >
@@ -1581,35 +1588,17 @@ function AppContentInner({
                       <Tab.Screen
                         name="Home"
                         component={HomeStack}
-                        options={({ route }) => ({
-                          tabBarLabel: 'Home',
-                          headerShown:
-                            getDeepestRouteName(
-                              (route as unknown as { state?: unknown }).state,
-                            ) !== 'EditPost',
-                        })}
+                        options={{ tabBarLabel: 'Home' }}
                       />
                       <Tab.Screen
                         name="Connects"
                         component={ConnectsStack}
-                        options={({ route }) => ({
-                          tabBarLabel: 'Connects',
-                          headerShown:
-                            getDeepestRouteName(
-                              (route as unknown as { state?: unknown }).state,
-                            ) !== 'EditPost',
-                        })}
+                        options={{ tabBarLabel: 'Connects' }}
                       />
                       <Tab.Screen
                         name="Videos"
                         component={VideosStack}
-                        options={({ route }) => ({
-                          tabBarLabel: 'Videos',
-                          headerShown:
-                            getDeepestRouteName(
-                              (route as unknown as { state?: unknown }).state,
-                            ) !== 'EditPost',
-                        })}
+                        options={{ tabBarLabel: 'Videos' }}
                       />
                       <Tab.Screen
                         name="Message"
@@ -1641,35 +1630,7 @@ function AppContentInner({
                       <Tab.Screen
                         name="Menu"
                         component={MenuStack}
-                        options={({ route }) => {
-                          const nested =
-                            getFocusedRouteNameFromRoute(route) ?? 'MenuHome';
-                          const showHeader = nested === 'Settings';
-
-                          return {
-                            tabBarLabel: 'Menu',
-                            headerShown: showHeader,
-                            headerTransparent: true,
-                            header: showHeader
-                              ? () => (
-                                  <FacebookHeader
-                                    onOpenAIAgent={() => {
-                                      setPendingAiVoiceLanguage(null);
-                                      setAiRestoreRequest(request => request + 1);
-                                      setAiAgentVisible(true);
-                                    }}
-                                    onLongPressAIAgent={() => {
-                                      setPendingAiVoiceLanguage('auto');
-                                      setAiVoiceStartRequest(
-                                        request => request + 1,
-                                      );
-                                      setAiAgentVisible(true);
-                                    }}
-                                  />
-                                )
-                              : undefined,
-                          };
-                        }}
+                        options={{ tabBarLabel: 'Menu' }}
                       />
                     </>
                   ) : (

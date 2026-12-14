@@ -1,56 +1,93 @@
-import React, { createContext, useContext, useMemo, useRef } from 'react';
-import { Animated, Easing } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useRef } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { useReduceMotion } from '../components/glass/motion';
+
+/** Height the floating app header takes at the top of a screen. */
+export const APP_HEADER_HEIGHT = 56;
+
+// Past the header's own height, so its shadow leaves the screen too.
+const HIDDEN_OFFSET = -(APP_HEADER_HEIGHT + 12);
+// Distance the list must travel one way before the header reacts.
+const SCROLL_THRESHOLD = 10;
+
+type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
 type HeaderVisibilityContextType = {
   translateY: Animated.Value;
-  spacerHeight: Animated.AnimatedInterpolation<string | number>;
   hide: () => void;
   show: () => void;
-  handleScroll: (offsetY: number) => void;
+  /** Give this to a list's onScroll: scrolling down hides the header, up shows it. */
+  onScroll: (event: ScrollEvent) => void;
 };
-
-const HEADER_BODY_HEIGHT = 56;
 
 const HeaderVisibilityContext = createContext<HeaderVisibilityContextType | undefined>(undefined);
 
 export const HeaderVisibilityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // The app shell reserves the status bar space on iOS and Android.
-  const topInset = 0;
-  const headerHeight = HEADER_BODY_HEIGHT + topInset;
   const translateY = useRef(new Animated.Value(0)).current;
-  const lastOffsetRef = useRef(0);
+  const reduceMotion = useReduceMotion();
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
+  const screenReaderRef = useRef(false);
 
-  const animateTo = (toValue: number) => {
-    Animated.timing(translateY, {
-      toValue,
-      duration: 180,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: false, // Changed to false because we're animating height
-    }).start();
-  };
+  useEffect(() => {
+    let mounted = true;
+    const update = (enabled: boolean) => {
+      if (mounted) screenReaderRef.current = enabled;
+    };
+    AccessibilityInfo.isScreenReaderEnabled().then(update, () => {});
+    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', update);
+    return () => {
+      mounted = false;
+      subscription?.remove?.();
+    };
+  }, []);
 
-  const hide = () => animateTo(-headerHeight);
-  const show = () => animateTo(0);
+  const value = useMemo(() => {
+    let hidden = false;
+    // Scroll position where the list last changed direction.
+    let anchor: number | null = null;
 
-  const spacerHeight = translateY.interpolate({
-    inputRange: [-headerHeight, 0],
-    outputRange: [0, headerHeight],
-    extrapolate: 'clamp',
-  });
+    const setHidden = (next: boolean) => {
+      if (hidden === next) return;
+      hidden = next;
+      Animated.timing(translateY, {
+        toValue: next ? HIDDEN_OFFSET : 0,
+        duration: reduceMotionRef.current ? 0 : 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    };
+    const show = () => {
+      anchor = null;
+      setHidden(false);
+    };
+    const hide = () => setHidden(true);
 
-  const handleScroll = (offsetY: number) => {
-    const last = lastOffsetRef.current;
-    const delta = offsetY - last;
-    const threshold = 8;
-    if (delta > threshold && offsetY > 0) {
-      hide();
-    } else if (delta < -threshold) {
-      show();
-    }
-    lastOffsetRef.current = offsetY;
-  };
+    const onScroll = (event: ScrollEvent) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const end = Math.max(0, contentSize.height - layoutMeasurement.height);
+      // Clamped, so the iOS bounce at either end doesn't count as scrolling.
+      const y = Math.min(Math.max(0, contentOffset.y), end);
+      if (y <= APP_HEADER_HEIGHT || screenReaderRef.current) {
+        setHidden(false);
+        anchor = y;
+        return;
+      }
+      if (anchor === null) anchor = y;
+      const travelled = y - anchor;
+      if (Math.abs(travelled) < SCROLL_THRESHOLD) return;
+      setHidden(travelled > 0);
+      anchor = y;
+    };
 
-  const value = useMemo(() => ({ translateY, spacerHeight, hide, show, handleScroll }), [translateY, spacerHeight]);
+    return { translateY, hide, show, onScroll };
+  }, [translateY]);
 
   return (
     <HeaderVisibilityContext.Provider value={value}>{children}</HeaderVisibilityContext.Provider>
@@ -62,5 +99,3 @@ export const useHeaderVisibility = () => {
   if (!ctx) throw new Error('useHeaderVisibility must be used within HeaderVisibilityProvider');
   return ctx;
 };
-
-

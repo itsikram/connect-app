@@ -1,49 +1,122 @@
 import React from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
+  Alert,
+  Animated,
+  DeviceEventEmitter,
+  Platform,
   Pressable,
   StyleSheet,
-  FlatList,
-  Animated,
-  Dimensions,
-  DeviceEventEmitter,
-  Alert,
-  Platform,
+  Text,
+  View,
+  useWindowDimensions,
+  type AccessibilityState,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useTheme } from '../contexts/ThemeContext';
-import GlassSurface from './glass/GlassSurface';
-import { GLASS, glassFill, glassHairline } from '../theme/glass';
-import Logo from './Logo';
-import { useNavigation } from '@react-navigation/native';
-import { useFocusEffect } from '@react-navigation/native';
+import {
+  useFocusEffect,
+  useNavigation,
+} from '@react-navigation/native';
 import { useSelector } from 'react-redux';
-import { RootState } from '../store';
+import { useTheme } from '../contexts/ThemeContext';
 import { useSocket } from '../contexts/SocketContext';
-import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
-import SearchModal from './SearchModal';
-import moment from 'moment';
+import {
+  APP_HEADER_HEIGHT,
+  useHeaderVisibility,
+} from '../contexts/HeaderVisibilityContext';
+import { RootState } from '../store';
 import api from '../lib/api';
 import type { LudoInvite } from '../lib/ludo/types';
+import { glassPalette, glassShadow, withAlpha } from '../theme/glass';
+import { useGlassBlurTarget } from './glass/GlassBlurTarget';
+import GlassSurface, { useGlassMode } from './glass/GlassSurface';
+import { usePressScale } from './glass/motion';
+import Logo from './Logo';
+import NotificationPanel from './header/NotificationPanel';
+import { goBackInTab } from './header/goBackInTab';
+import ProfileImage from './ProfileImage';
+import SearchModal from './SearchModal';
 
 interface FacebookHeaderProps {
+  /** Set on inner pages: a back button and this title replace the logo. */
   title?: string;
+  /** Tab whose screens (see withGlassBlur) the bar can blur on Android. */
+  blurTab?: string;
   onOpenAIAgent?: () => void;
   onLongPressAIAgent?: () => void;
 }
 
-const { width: screenWidth } = Dimensions.get('window');
+/** Sent when the logo is tapped on Home, which then scrolls back to the top. */
+export const HOME_SCROLL_TOP_EVENT = 'home-scroll-to-top';
+
 const IS_IOS = Platform.OS === 'ios';
+const BAR_HEIGHT = 48;
+const BAR_GAP = (APP_HEADER_HEIGHT - BAR_HEIGHT) / 2;
+
+let LinearGradient: React.ComponentType<any> | null = null;
+try {
+  LinearGradient = require('expo-linear-gradient').LinearGradient;
+} catch (_) {
+  // The bar just goes without its sheen.
+}
+
+/** A 44pt header action that shrinks a little and lights up while pressed. */
+function HeaderButton({
+  label,
+  hint,
+  state,
+  onPress,
+  onLongPress,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  state?: AccessibilityState;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  children: React.ReactNode;
+}) {
+  const { isDarkMode } = useTheme();
+  const press = usePressScale(0.88);
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      hitSlop={{ top: 4, bottom: 4 }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={state}
+      {...press.handlers}
+    >
+      {({ pressed }) => (
+        <Animated.View
+          style={[
+            styles.button,
+            press.style,
+            (pressed || state?.expanded) && {
+              backgroundColor: glassPalette(isDarkMode).activeLens,
+            },
+          ]}
+        >
+          {children}
+        </Animated.View>
+      )}
+    </Pressable>
+  );
+}
 
 const FacebookHeader: React.FC<FacebookHeaderProps> = ({
-  title = 'Connect',
+  title,
+  blurTab,
   onOpenAIAgent,
   onLongPressAIAgent,
 }) => {
   const { colors: themeColors, isDarkMode } = useTheme();
+  const blurTarget = useGlassBlurTarget(blurTab);
+  const glassMode = useGlassMode(Boolean(blurTarget));
+  const isNarrow = useWindowDimensions().width < 350;
   const navigation = useNavigation();
+  const { translateY, show: showHeader } = useHeaderVisibility();
   const myProfile = useSelector((state: RootState) => state.profile);
   const { isConnected, emit, on, off } = useSocket();
   const [notifications, setNotifications] = React.useState<any[]>([]);
@@ -53,7 +126,6 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const [searchInitialQuery, setSearchInitialQuery] = React.useState('');
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [isConnectPlus, setIsConnectPlus] = React.useState(false);
-  const dropdownAnimation = React.useRef(new Animated.Value(0)).current;
   const badgeAnimation = React.useRef(new Animated.Value(1)).current;
 
   const loadSubscription = React.useCallback(async () => {
@@ -78,6 +150,16 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     }, [loadSubscription]),
   );
 
+  // All tabs share one scroll state: always start a tab with its header
+  // showing, and never leave the panel open behind another tab.
+  useFocusEffect(
+    React.useCallback(() => {
+      showHeader();
+      return () => setNotifOpen(false);
+    }, [showHeader]),
+  );
+  React.useEffect(() => showHeader(), [title, showHeader]);
+
   React.useEffect(() => {
     let mounted = true;
     const refresh = () => {
@@ -101,13 +183,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     return () => subscription.remove();
   }, []);
 
-  const backgroundColor = glassFill(themeColors.surface.primary);
   const iconColor = themeColors.text.primary;
-  const textColor = themeColors.text.primary;
-
-  const handleSearchPress = () => {
-    setSearchOpen(true);
-  };
 
   const isMessageNotification = (notification: any) => {
     const type = String(
@@ -199,70 +275,6 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     [emit, resolveLudoInviteNotification],
   );
 
-  const handleNotificationsPress = () => {
-    const newState = !notifOpen;
-    setNotifOpen(newState);
-
-    if (newState) {
-      // Animate dropdown in
-      Animated.spring(dropdownAnimation, {
-        toValue: 1,
-        useNativeDriver: true,
-        tension: 100,
-        friction: 8,
-      }).start();
-    } else {
-      // Animate dropdown out
-      Animated.timing(dropdownAnimation, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
-    }
-  };
-
-  const getNotificationIcon = (type: string) => {
-    switch (type) {
-      case 'connect_request':
-        return 'person-add';
-      case 'message':
-        return 'message';
-      case 'post':
-        return 'post-add';
-      case 'story':
-        return 'auto-stories';
-      case 'watch':
-        return 'play-circle';
-      case 'like':
-        return 'favorite';
-      case 'comment':
-        return 'comment';
-      default:
-        return 'notifications';
-    }
-  };
-
-  const getNotificationColor = (type: string) => {
-    switch (type) {
-      case 'connect_request':
-        return themeColors.primary;
-      case 'message':
-        return '#4CAF50';
-      case 'post':
-        return '#FF9800';
-      case 'story':
-        return '#9C27B0';
-      case 'watch':
-        return '#F44336';
-      case 'like':
-        return '#E91E63';
-      case 'comment':
-        return '#2196F3';
-      default:
-        return themeColors.primary;
-    }
-  };
-
   const OBJECT_ID = /([a-f0-9]{24})/i;
   const extractId = (value: any): string => {
     if (value == null || value === '') return '';
@@ -297,28 +309,35 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   };
 
   const deleteNotification = (notification: any) => {
-    Alert.alert('Delete notification', 'Remove this notification?', [
+    setNotifications(prev => prev.filter(n => n._id !== notification._id));
+    if (!notification.isSeen && shouldCountNotification(notification)) {
+      setUnreadCount(prev => Math.max(0, prev - 1));
+    }
+    api
+      .post('/notification/delete', { notificationId: notification._id })
+      .catch(err => console.warn('Failed to delete notification', err));
+  };
+
+  const showNotificationOptions = (notification: any) => {
+    Alert.alert('Notification', String(notification.text || ''), [
       { text: 'Cancel', style: 'cancel' },
+      ...(notification.isSeen
+        ? []
+        : [
+            {
+              text: 'Mark as read',
+              onPress: () => markNotificationAsRead(notification._id),
+            },
+          ]),
       {
         text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          setNotifications(prev => prev.filter(n => n._id !== notification._id));
-          if (!notification.isSeen && shouldCountNotification(notification)) {
-            setUnreadCount(prev => Math.max(0, prev - 1));
-          }
-          api
-            .post('/notification/delete', { notificationId: notification._id })
-            .catch(err => console.warn('Failed to delete notification', err));
-        },
+        style: 'destructive' as const,
+        onPress: () => deleteNotification(notification),
       },
     ]);
   };
 
-  const closeNotifications = () => {
-    setNotifOpen(false);
-    dropdownAnimation.setValue(0);
-  };
+  const closeNotifications = () => setNotifOpen(false);
 
   /** Same targets as the web's getNotificationLink, mapped to app screens. */
   const handleNotificationPress = (notification: any) => {
@@ -396,23 +415,20 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     ]);
   };
 
-  const handleSettingsPress = () => {
-    (navigation as any).navigate('Menu', {
-      screen: 'Settings',
-    } as any);
-  };
+  const handleBack = () => goBackInTab(navigation);
 
   const handleLogoPress = () => {
-    try {
-      // Reset navigation stack to the root Home screen so logo always returns home
-      (navigation as any).reset({
-        index: 0,
-        routes: [{ name: 'Home' }],
-      });
-    } catch (err) {
-      // Fallback to navigate if reset isn't supported by this navigator instance
-      (navigation as any).navigate('Home');
+    const nav = navigation as any;
+    const tabs = nav.getState?.();
+    if (tabs?.routes?.[tabs.index]?.name === 'Home') {
+      DeviceEventEmitter.emit(HOME_SCROLL_TOP_EVENT);
+      return;
     }
+    nav.navigate('Home', { screen: 'HomeMain' });
+  };
+
+  const handleProfilePress = () => {
+    (navigation as any).navigate('Menu', { screen: 'MyProfile' });
   };
 
   React.useEffect(() => {
@@ -486,431 +502,179 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     };
   }, [myProfile?._id, isConnected, emit, on, off, notificationToLudoInvite]);
 
-  const { translateY } = useHeaderVisibility();
-  // The app shell reserves the status bar space on iOS and Android.
-  const topInset = 0;
-  const notificationUnreadCount = unreadCount + ludoInvites.length;
+  const badgeCount = unreadCount + ludoInvites.length;
+  const palette = glassPalette(isDarkMode);
 
   return (
     <Animated.View
-      style={[
-        styles.container,
-        {
-          // The bar floats over the content: the glass below draws it.
-          backgroundColor: 'transparent',
-          borderBottomColor: (isDarkMode ? GLASS.dark : GLASS.light).hairline,
-          paddingTop: topInset,
-          height: 56 + topInset,
-          transform: [{ translateY }],
-        },
-      ]}
+      pointerEvents="box-none"
+      style={[styles.container, { transform: [{ translateY }] }]}
     >
-      <GlassSurface
-        variant="bar"
-        pointerEvents="none"
-        fallbackColor={backgroundColor}
-        style={StyleSheet.absoluteFill}
-      />
-      <TouchableOpacity
-        style={styles.leftSection}
-        onPress={handleLogoPress}
-        accessibilityRole="button"
-        accessibilityLabel="Go to Home"
-      >
-        <Logo size="small" />
-        <Text
-          style={{
-            color: themeColors.primary,
-            fontWeight: '700',
-            fontSize: 28,
-            marginLeft: 3,
-            marginTop: 0,
-          }}
-        >
-          Connect
-        </Text>
-        {isConnectPlus ? (
-          <View
-            style={[styles.connectPlusBadge, { backgroundColor: themeColors.primary }]}
-            accessibilityLabel="Connect Plus active"
-          >
-            <Icon name="workspace-premium" size={13} color="#FFFFFF" />
-            <Text style={styles.connectPlusText}>+</Text>
-          </View>
-        ) : null}
-      </TouchableOpacity>
-
-      {IS_IOS ? (
-        // iOS 26 style: the header actions share one Liquid Glass capsule.
+      {LinearGradient && glassMode === 'solid' ? (
+        // Softens whatever scrolls through the gap around the bar. Real
+        // glass goes without: it needs the content behind it.
+        <LinearGradient
+          pointerEvents="none"
+          colors={[
+            withAlpha(themeColors.background.primary, 0.9),
+            withAlpha(themeColors.background.primary, 0),
+          ]}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View style={[styles.barShadow, IS_IOS && glassShadow(isDarkMode, 'high')]}>
         <GlassSurface
-          variant="chip"
-          interactive
+          variant="bar"
           bordered
-          style={styles.iosActionCapsule}
-        >
-          <Pressable
-            onPress={handleSearchPress}
-            style={styles.iosActionButton}
-            accessibilityRole="button"
-            accessibilityLabel="Search"
-          >
-            {({ pressed }) => (
-              <Icon
-                name="search"
-                size={21}
-                color={pressed ? themeColors.primary : iconColor}
-              />
-            )}
-          </Pressable>
-          <Pressable
-            onPress={onOpenAIAgent}
-            onLongPress={onLongPressAIAgent}
-            style={styles.iosActionButton}
-            accessibilityRole="button"
-            accessibilityLabel="Open AI Agent"
-          >
-            {({ pressed }) => (
-              <Icon
-                name="psychology"
-                size={22}
-                color={pressed ? themeColors.primary : iconColor}
-              />
-            )}
-          </Pressable>
-          <Pressable
-            onPress={handleNotificationsPress}
-            style={styles.iosActionButton}
-            accessibilityRole="button"
-            accessibilityLabel={
-              notificationUnreadCount > 0
-                ? `Notifications, ${notificationUnreadCount} unread`
-                : 'Notifications'
-            }
-          >
-            <View style={styles.notificationButtonContainer}>
-              <Icon name="notifications" size={21} color={iconColor} />
-              {notificationUnreadCount > 0 && (
-                <Animated.View
-                  style={[
-                    styles.notificationBadge,
-                    {
-                      backgroundColor: themeColors.status.error,
-                      transform: [{ scale: badgeAnimation }],
-                    },
-                  ]}
-                >
-                  <Text style={styles.badgeText}>
-                    {notificationUnreadCount > 99
-                      ? '99+'
-                      : notificationUnreadCount}
-                  </Text>
-                </Animated.View>
-              )}
-            </View>
-          </Pressable>
-        </GlassSurface>
-      ) : (
-        <View style={styles.rightSection}>
-          <Pressable
-            onPress={handleSearchPress}
-            style={({ pressed }) => [
-              styles.actionButton,
-              styles.searchButton,
-              {
-                backgroundColor: isDarkMode
-                  ? 'rgba(36, 37, 38, 0.55)'
-                  : 'rgba(248, 249, 250, 0.9)',
-                borderColor: pressed
-                  ? themeColors.primary + '66'
-                  : isDarkMode
-                  ? 'rgba(255, 255, 255, 0.08)'
-                  : 'rgba(0, 0, 0, 0.06)',
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Search"
-          >
-            {({ pressed }) => (
-              <>
-                <View style={styles.searchButtonHighlight} />
-                <Icon
-                  name="search"
-                  size={20}
-                  color={
-                    pressed ? themeColors.primary : themeColors.text.secondary
-                  }
-                />
-              </>
-            )}
-          </Pressable>
-          <TouchableOpacity
-            onPress={onOpenAIAgent}
-            onLongPress={onLongPressAIAgent}
-            accessibilityRole="button"
-            accessibilityLabel="Open AI Agent"
-            style={[
-              styles.actionButton,
-              { backgroundColor: glassFill(themeColors.surface.secondary) },
-            ]}
-          >
-            <Icon name="psychology" size={22} color={iconColor} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={handleNotificationsPress}
-            style={[
-              styles.actionButton,
-              { backgroundColor: glassFill(themeColors.surface.secondary) },
-            ]}
-          >
-            <View style={styles.notificationButtonContainer}>
-              <Icon name="notifications" size={20} color={iconColor} />
-              {notificationUnreadCount > 0 && (
-                <Animated.View
-                  style={[
-                    styles.notificationBadge,
-                    {
-                      backgroundColor: themeColors.status.error,
-                      transform: [{ scale: badgeAnimation }],
-                    },
-                  ]}
-                >
-                  <Text style={styles.badgeText}>
-                    {notificationUnreadCount > 99 ? '99+' : notificationUnreadCount}
-                  </Text>
-                </Animated.View>
-              )}
-            </View>
-          </TouchableOpacity>
-          {/* <TouchableOpacity onPress={handleSettingsPress} style={[styles.actionButton, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
-            <Icon name="settings" size={20} color={iconColor} />
-          </TouchableOpacity> */}
-        </View>
-      )}
-      {notifOpen && (
-        <Animated.View
+          highlight
+          tintColor={
+            glassMode === 'solid'
+              ? undefined
+              : IS_IOS
+                ? palette.barTint
+                : palette.barTintAndroid
+          }
+          fallbackColor={palette.barSolid}
+          blurTarget={blurTarget}
+          // Android shadows need an opaque view, so only the solid bar has one.
           style={[
-            styles.notificationsMenu,
-            {
-              backgroundColor: IS_IOS
-                ? 'transparent'
-                : themeColors.surface.elevated,
-              borderColor: glassHairline(themeColors),
-              top: 60 + topInset,
-              transform: [
-                {
-                  scale: dropdownAnimation.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.8, 1],
-                  }),
-                },
-                {
-                  translateY: dropdownAnimation.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [-20, 0],
-                  }),
-                },
-              ],
-              opacity: dropdownAnimation,
-            },
+            styles.bar,
+            !IS_IOS && glassMode === 'solid' && glassShadow(isDarkMode, 'high'),
           ]}
         >
-          {IS_IOS ? (
-            <GlassSurface
-              variant="sheet"
+          {LinearGradient && glassMode !== 'liquid' ? (
+            <LinearGradient
               pointerEvents="none"
-              style={StyleSheet.absoluteFill}
+              colors={
+                glassMode === 'solid'
+                  ? palette.barSheen
+                  : palette.barSheenGlass
+              }
+              locations={[0, 0.5, 1]}
+              style={[StyleSheet.absoluteFill, styles.sheen]}
             />
           ) : null}
-          <View
-            style={[
-              styles.notificationHeader,
-              { borderBottomColor: glassHairline(themeColors) },
-            ]}
-          >
-            <Text
-              style={[styles.notificationHeaderTitle, { color: textColor }]}
-            >
-              Notifications
-            </Text>
-            {unreadCount > 0 && (
-              <TouchableOpacity
-                onPress={markAllNotificationsRead}
-                style={styles.clearAllButton}
-              >
-                <Text
-                  style={[styles.clearAllText, { color: themeColors.primary }]}
-                >
-                  Mark all read
-                </Text>
-              </TouchableOpacity>
-            )}
-            {notifications.length > 0 && (
-              <TouchableOpacity
-                onPress={clearAllNotifications}
-                style={styles.clearAllButton}
-              >
-                <Text
-                  style={[styles.clearAllText, { color: themeColors.primary }]}
-                >
-                  Clear All
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {notifications.length === 0 && ludoInvites.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Icon
-                name="notifications-none"
-                size={48}
-                color={themeColors.gray[400]}
-              />
+          {title ? (
+            <View style={styles.leading}>
+              <HeaderButton label="Go back" onPress={handleBack}>
+                <Icon name="arrow-back" size={23} color={iconColor} />
+              </HeaderButton>
               <Text
-                style={[
-                  styles.emptyStateText,
-                  { color: themeColors.text.secondary },
-                ]}
+                numberOfLines={1}
+                accessibilityRole="header"
+                style={[styles.title, { color: themeColors.text.primary }]}
               >
-                No notifications yet
-              </Text>
-              <Text
-                style={[
-                  styles.emptyStateSubtext,
-                  { color: themeColors.text.tertiary },
-                ]}
-              >
-                We'll notify you when something new happens
+                {title}
               </Text>
             </View>
           ) : (
-            <View>
-              {ludoInvites.map((invite) => (
-                <View
-                  key={invite.inviteId || `${invite.gameId}-${invite.by || invite.from}`}
-                  style={[
-                    styles.ludoInviteRow,
-                    {
-                      backgroundColor: themeColors.primary + '08',
-                      borderLeftColor: themeColors.primary,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.notificationIconContainer,
-                      { backgroundColor: themeColors.primary + '15' },
-                    ]}
-                  >
-                    <Icon name="casino" size={20} color={themeColors.primary} />
-                  </View>
-                  <View style={styles.notificationContent}>
-                    <Text style={[styles.notificationText, { color: textColor, fontWeight: '600' }]}>
-                      {invite.name || 'A connect'} invited you to play Ludo
-                    </Text>
-                    <View style={styles.ludoInviteActions}>
-                      <TouchableOpacity
-                        onPress={() => acceptLudoInvite(invite)}
-                        style={[styles.ludoInviteButton, { backgroundColor: themeColors.primary }]}
-                        accessibilityRole="button"
-                        accessibilityLabel="Accept Ludo invitation"
-                      >
-                        <Text style={styles.ludoInviteAcceptText}>Accept</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        onPress={() => rejectLudoInvite(invite)}
-                        style={[
-                          styles.ludoInviteButton,
-                          styles.ludoInviteRejectButton,
-                          { borderColor: glassHairline(themeColors) },
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel="Reject Ludo invitation"
-                      >
-                        <Text style={[styles.ludoInviteRejectText, { color: textColor }]}>Reject</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-              ))}
-              <FlatList
-                data={notifications}
-                keyExtractor={(item: any, idx) => item._id || String(idx)}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[
-                      styles.notificationRow,
-                      {
-                        backgroundColor: !item.isSeen
-                          ? themeColors.primary + '08'
-                          : 'transparent',
-                        borderLeftColor: !item.isSeen
-                          ? getNotificationColor(item.type || 'default')
-                          : 'transparent',
-                      },
-                    ]}
-                    onPress={() => handleNotificationPress(item)}
-                    onLongPress={() => deleteNotification(item)}
-                    accessibilityHint="Long press to delete"
-                    activeOpacity={0.7}
-                  >
-                    <View
-                      style={[
-                        styles.notificationIconContainer,
-                        {
-                          backgroundColor:
-                            getNotificationColor(item.type || 'default') + '15',
-                        },
-                      ]}
-                    >
-                      <Icon
-                        name={getNotificationIcon(item.type || 'default')}
-                        size={20}
-                        color={getNotificationColor(item.type || 'default')}
-                      />
-                    </View>
-                    <View style={styles.notificationContent}>
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          styles.notificationText,
-                          {
-                            color: textColor,
-                            fontWeight: !item.isSeen ? '600' : '400',
-                          },
-                        ]}
-                      >
-                        {item.text}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.notificationTime,
-                          { color: themeColors.text.tertiary },
-                        ]}
-                      >
-                        {moment(item.timestamp || item.createdAt).fromNow()}
-                      </Text>
-                    </View>
-                    {!item.isSeen && (
-                      <View
-                        style={[
-                          styles.unreadDot,
-                          {
-                            backgroundColor: getNotificationColor(
-                              item.type || 'default',
-                            ),
-                          },
-                        ]}
-                      />
-                    )}
-                  </TouchableOpacity>
-                )}
-                style={{ maxHeight: 320 }}
-                showsVerticalScrollIndicator={false}
-              />
-            </View>
+            <Pressable
+              style={({ pressed }) => [
+                styles.leading,
+                styles.brand,
+                pressed && styles.pressed,
+              ]}
+              onPress={handleLogoPress}
+              accessibilityRole="button"
+              accessibilityLabel="Connect, go to the top of Home"
+            >
+              <View style={styles.logo}>
+                <Logo size="small" />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.wordmark,
+                  isNarrow && styles.wordmarkNarrow,
+                  { color: themeColors.primary },
+                ]}
+              >
+                Connect
+              </Text>
+            </Pressable>
           )}
-        </Animated.View>
-      )}
+          <HeaderButton label="Search" onPress={() => setSearchOpen(true)}>
+            <Icon name="search" size={24} color={iconColor} />
+          </HeaderButton>
+          <HeaderButton
+            label="Open AI Agent"
+            hint="Hold to talk"
+            onPress={onOpenAIAgent}
+            onLongPress={onLongPressAIAgent}
+          >
+            <Icon name="auto-awesome" size={21} color={themeColors.primary} />
+          </HeaderButton>
+          <HeaderButton
+            label={
+              badgeCount > 0
+                ? `Notifications, ${badgeCount} unread`
+                : 'Notifications'
+            }
+            state={{ expanded: notifOpen }}
+            onPress={() => setNotifOpen(true)}
+          >
+            <Icon
+              name={badgeCount > 0 ? 'notifications' : 'notifications-none'}
+              size={24}
+              color={iconColor}
+            />
+            {badgeCount > 0 ? (
+              <Animated.View
+                style={[
+                  styles.badge,
+                  {
+                    borderColor: palette.barSolid,
+                    transform: [{ scale: badgeAnimation }],
+                  },
+                ]}
+              >
+                <Text style={styles.badgeText}>
+                  {badgeCount > 99 ? '99+' : badgeCount}
+                </Text>
+              </Animated.View>
+            ) : null}
+          </HeaderButton>
+          <HeaderButton
+            label={
+              isConnectPlus ? 'Your profile, Connect Plus active' : 'Your profile'
+            }
+            onPress={handleProfilePress}
+          >
+            <ProfileImage
+              uri={myProfile?.profilePic}
+              pixelSize={96}
+              style={[
+                styles.avatar,
+                {
+                  borderColor: isConnectPlus
+                    ? CONNECT_PLUS_COLOR
+                    : withAlpha(themeColors.text.primary, 0.18),
+                },
+              ]}
+            />
+            {isConnectPlus ? (
+              <View style={[styles.plusBadge, { borderColor: palette.barSolid }]}>
+                <Icon name="star" size={9} color="#3A2A00" />
+              </View>
+            ) : null}
+          </HeaderButton>
+        </GlassSurface>
+      </View>
+      <NotificationPanel
+        visible={notifOpen}
+        notifications={notifications}
+        ludoInvites={ludoInvites}
+        onClose={closeNotifications}
+        onOpen={handleNotificationPress}
+        onMore={showNotificationOptions}
+        onMarkAllRead={markAllNotificationsRead}
+        onClearAll={clearAllNotifications}
+        onAcceptInvite={invite => {
+          closeNotifications();
+          acceptLudoInvite(invite);
+        }}
+        onRejectInvite={rejectLudoInvite}
+      />
       <SearchModal
         visible={searchOpen}
         initialQuery={searchInitialQuery}
@@ -920,233 +684,100 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   );
 };
 
+const CONNECT_PLUS_COLOR = '#F5B301';
+
 const styles = StyleSheet.create({
-  iosActionCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 44,
-    borderRadius: 22,
-    paddingHorizontal: 4,
-  },
-  iosActionButton: {
-    width: 40,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   container: {
-    height: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    height: APP_HEADER_HEIGHT,
+    paddingVertical: BAR_GAP,
+    // Lines up with the floating tab bar below.
+    paddingHorizontal: IS_IOS ? 14 : 12,
   },
-  leftSection: {
-    display: 'flex',
+  barShadow: { borderRadius: BAR_HEIGHT / 2 },
+  bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    paddingLeft: 5,
+    paddingRight: 4,
+  },
+  sheen: { borderRadius: BAR_HEIGHT / 2 },
+  leading: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  brand: { gap: 7 },
+  pressed: { opacity: 0.7 },
+  logo: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  rightSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  connectPlusBadge: {
-    alignItems: 'center',
-    borderRadius: 10,
-    flexDirection: 'row',
-    gap: 3,
-    marginLeft: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  connectPlusText: {
-    color: '#FFFFFF',
-    fontSize: 11,
+  wordmark: {
+    flexShrink: 1,
+    fontSize: 22,
     fontWeight: '800',
+    letterSpacing: -0.4,
   },
-  actionButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
+  wordmarkNarrow: { fontSize: 17 },
+  title: {
+    flexShrink: 1,
+    marginLeft: 2,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
-  searchButton: {
+  button: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  searchButtonHighlight: {
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1.5,
+  },
+  badge: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  notificationButtonContainer: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notificationBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+    right: -1,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
     paddingHorizontal: 4,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E5323B',
   },
   badgeText: {
     color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '800',
+    lineHeight: 12,
     textAlign: 'center',
   },
-  notificationsMenu: {
+  plusBadge: {
     position: 'absolute',
-    top: 60,
-    right: 12,
-    width: Math.min(screenWidth - 24, 340),
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 12,
-    overflow: 'hidden',
-  },
-  notificationHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  notificationHeaderTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  clearAllButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  clearAllText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 24,
-  },
-  emptyStateText: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  emptyStateSubtext: {
-    fontSize: 14,
-    marginTop: 4,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  notificationRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderLeftWidth: 3,
-    position: 'relative',
-  },
-  ludoInviteRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderLeftWidth: 3,
-  },
-  ludoInviteActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
-  ludoInviteButton: {
+    right: 1,
+    bottom: 1,
+    width: 15,
+    height: 15,
     borderRadius: 8,
-    minWidth: 72,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  ludoInviteRejectButton: {
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  ludoInviteAcceptText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  ludoInviteRejectText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  notificationIconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
-  },
-  notificationContent: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  notificationText: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 2,
-  },
-  notificationTime: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  unreadDot: {
-    position: 'absolute',
-    top: 16,
-    right: 16,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    backgroundColor: CONNECT_PLUS_COLOR,
   },
 });
 
