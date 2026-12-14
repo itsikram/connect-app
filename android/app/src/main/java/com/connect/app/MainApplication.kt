@@ -12,6 +12,7 @@ import com.connect.app.adblock.AdBlockPackage
 import com.connect.app.overlay.FloatingOverlayPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.update.AppUpdatePackage
+import com.connect.app.update.AppUpdater
 import com.connect.app.vpn.VpnProxyPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
@@ -95,6 +96,8 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // Updates install by themselves only while the app is off the screen.
+    AppUpdater.watch(this)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = getSystemService(NotificationManager::class.java)
       manager.createNotificationChannel(

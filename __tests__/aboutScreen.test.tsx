@@ -11,6 +11,7 @@ jest.mock('@react-native-community/netinfo', () => ({
   default: { fetch: jest.fn(async () => ({ type: 'wifi' })), addEventListener: jest.fn(() => () => {}) },
 }));
 jest.mock('../src/lib/config', () => ({ config: { API_BASE_URL: 'https://server.test/api' } }));
+jest.mock('../src/lib/serverUrl', () => ({ resolveApiBaseUrl: async () => 'https://server.test/api' }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
 jest.mock('@react-navigation/native', () => ({
@@ -28,6 +29,9 @@ jest.mock('../src/lib/appUpdate', () => ({
   getInstalledVersion: async () => '2.1.9',
   canInstallPackages: async () => false,
   downloadAndInstall: jest.fn(async () => true),
+  configureAutoUpdate: jest.fn(async () => true),
+  downloadInBackground: jest.fn(async () => true),
+  getUpdateStatus: async () => ({ readyVersion: null, silent: false, refused: null, refusedReason: null }),
   getAppInfo: async () => ({
     packageName: 'com.connect.app',
     versionName: '2.1.9',

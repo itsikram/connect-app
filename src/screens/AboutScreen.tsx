@@ -168,10 +168,8 @@ const AboutScreen = () => {
   const constants = Platform.constants as any;
   const version = info?.versionName || BUNDLED_VERSION;
   const androidVersion = Number(Platform.Version) || 0;
-  const installedBySelf = !!info && info.installer === info.packageName;
-  const silentUpdates = androidVersion >= 31 && installedBySelf;
-  const downloading =
-    update.visible && (update.phase === 'downloading' || update.phase === 'installing');
+  const installing = update.visible && update.phase === 'installing';
+  const downloading = update.downloading || installing;
 
   const appRows: Row[] = useMemo(() => {
     const rows: Row[] = [{ label: 'Version', value: version }];
@@ -262,13 +260,15 @@ const AboutScreen = () => {
     statusIcon = 'sync';
   } else if (downloading) {
     statusText =
-      update.phase === 'installing'
+      installing
         ? `Installing ${update.version}…`
         : `Downloading ${update.version}… ${Math.round(update.progress * 100)}%`;
     statusColor = colors.primary;
     statusIcon = 'downloading';
   } else if (update.check === 'available') {
-    statusText = `Version ${update.version} is available`;
+    statusText = update.ready
+      ? `Version ${update.version} is ready to install`
+      : `Version ${update.version} is available`;
     statusColor = colors.status.warning;
     statusIcon = 'system-update';
   } else if (update.check === 'up_to_date') {
@@ -325,9 +325,15 @@ const AboutScreen = () => {
               <Text style={[styles.note, { color: colors.status.error }]}>{update.error}</Text>
             ) : null}
 
-            {update.check === 'available' && !downloading ? (
+            {update.check === 'available' && update.ready && update.silent && update.prefs.autoUpdate ? (
+              <Text style={[styles.note, { color: colors.text.secondary }]}>
+                It installs by itself a few minutes after you leave Connect.
+              </Text>
+            ) : null}
+
+            {update.check === 'available' && !installing ? (
               <SettingsPrimaryButton
-                title={`Update to ${update.version}`}
+                title={update.ready ? `Install ${update.version} now` : `Update to ${update.version}`}
                 onPress={updateNow}
               />
             ) : null}
@@ -340,13 +346,13 @@ const AboutScreen = () => {
             <View style={styles.switches}>
               <SettingsSwitchRow
                 label="Update automatically"
-                help="Download and install new versions by itself. When off, Connect asks before updating."
+                help="Download and install new versions by itself, also while Connect is closed. When off, Connect asks before updating."
                 value={update.prefs.autoUpdate}
                 onValueChange={value => setUpdatePrefs({ autoUpdate: value })}
               />
               <SettingsSwitchRow
                 label="Download on Wi-Fi only"
-                help="Wait for Wi-Fi before downloading an update automatically, to save mobile data."
+                help="Never use mobile data for automatic updates. When off, opening Connect may start an update on mobile data too."
                 value={update.prefs.wifiOnly}
                 onValueChange={value => setUpdatePrefs({ wifiOnly: value })}
                 disabled={!update.prefs.autoUpdate}
@@ -362,11 +368,12 @@ const AboutScreen = () => {
                 },
                 {
                   label: 'Updates install',
-                  value: silentUpdates
-                    ? 'Without a tap'
-                    : androidVersion >= 31
-                      ? 'After you confirm (silent from the next update)'
-                      : 'After you confirm',
+                  value:
+                    androidVersion < 31
+                      ? 'After you confirm'
+                      : canInstall === false
+                        ? 'After you allow it below'
+                        : 'By itself, without a tap',
                 },
               ]}
             />

@@ -29,10 +29,19 @@ jest.mock('@react-native-community/netinfo', () => ({
 const mockApiGet = jest.fn();
 jest.mock('../src/lib/api', () => ({ __esModule: true, default: { get: (...a: any[]) => mockApiGet(...a) } }));
 
+jest.mock('../src/lib/serverUrl', () => ({
+  resolveApiBaseUrl: async () => 'https://server.test/api',
+}));
+
+const noUpdate = { readyVersion: null, silent: true, refused: null, refusedReason: null };
 const mockNative = {
   installed: '2.1.9',
   canInstall: true,
+  status: { ...noUpdate } as Record<string, any>,
+  onStatus: (_status: string, _message?: string) => {},
   downloadAndInstall: jest.fn(async () => true),
+  downloadInBackground: jest.fn(async () => true),
+  configure: jest.fn(async () => true),
 };
 jest.mock('../src/lib/appUpdate', () => {
   const actual = jest.requireActual('../src/lib/appUpdate');
@@ -43,16 +52,28 @@ jest.mock('../src/lib/appUpdate', () => {
     canInstallPackages: async () => mockNative.canInstall,
     openInstallPermissionSettings: async () => true,
     downloadAndInstall: (...a: any[]) => (mockNative.downloadAndInstall as any)(...a),
+    downloadInBackground: () => mockNative.downloadInBackground(),
+    configureAutoUpdate: (...a: any[]) => (mockNative.configure as any)(...a),
+    getUpdateStatus: async () => mockNative.status,
     addProgressListener: () => () => {},
-    addStatusListener: () => () => {},
+    addStatusListener: (cb: any) => {
+      mockNative.onStatus = cb;
+      return () => {};
+    },
   };
 });
 
 type Mod = typeof import('../src/hooks/useAutoUpdate');
 
+// The React and renderer that belong to the module loaded last.
+let React: any;
+let renderer: any;
+
 const load = (): Mod => {
   let mod: Mod;
   jest.isolateModules(() => {
+    React = require('react');
+    renderer = require('react-test-renderer');
     mod = require('../src/hooks/useAutoUpdate');
   });
   return mod!;
@@ -71,7 +92,10 @@ beforeEach(() => {
   mockApiGet.mockReset();
   mockNative.installed = '2.1.9';
   mockNative.canInstall = true;
+  mockNative.status = { ...noUpdate };
   mockNative.downloadAndInstall.mockClear();
+  mockNative.downloadInBackground.mockClear();
+  mockNative.configure.mockClear();
   mockNetType = 'wifi';
 });
 
@@ -86,13 +110,81 @@ test('reports up to date when the server version is not newer', async () => {
   expect(mockNative.downloadAndInstall).not.toHaveBeenCalled();
 });
 
-test('downloads a newer version automatically by default', async () => {
+test('downloads a newer version quietly by default', async () => {
   const mod = load();
   mockApiGet.mockResolvedValue(config('2.2.0'));
   await mod.checkForUpdatesNow();
   await flush();
+  expect(mockNative.configure).toHaveBeenCalledWith('https://server.test/api', true, false);
+  expect(mockNative.downloadInBackground).toHaveBeenCalledTimes(1);
+  expect(mockNative.downloadAndInstall).not.toHaveBeenCalled();
+  const s = stateOf(mod);
+  expect(s.check).toBe('available');
+  expect(s.visible).toBe(false);
+});
+
+test('leaves a downloaded update to Android when it installs without a tap', async () => {
+  const mod = load();
+  mockNative.status = { ...noUpdate, readyVersion: '2.2.0' };
+  mockApiGet.mockResolvedValue(config('2.2.0'));
+  await mod.checkForUpdatesNow();
+  await flush();
+  expect(mockNative.downloadInBackground).not.toHaveBeenCalled();
+  expect(stateOf(mod)).toMatchObject({ ready: true, silent: true, visible: false });
+
+  // "Install now" on the About screen still works.
+  await mod.updateNow();
+  await flush();
   expect(mockNative.downloadAndInstall).toHaveBeenCalledTimes(1);
-  expect(stateOf(mod).check).toBe('available');
+});
+
+test('asks to install a downloaded update when Android needs a tap', async () => {
+  const mod = load();
+  mockNative.status = { ...noUpdate, readyVersion: '2.2.0', silent: false };
+  mockApiGet.mockResolvedValue(config('2.2.0'));
+  await mod.checkForUpdatesNow();
+  await flush();
+  expect(stateOf(mod)).toMatchObject({ phase: 'ready', visible: true });
+  expect(mockNative.downloadAndInstall).not.toHaveBeenCalled();
+});
+
+test('an older downloaded version is not offered', async () => {
+  const mod = load();
+  mockNative.status = { ...noUpdate, readyVersion: '2.2.0', silent: false };
+  mockApiGet.mockResolvedValue(config('2.3.0'));
+  await mod.checkForUpdatesNow();
+  await flush();
+  expect(stateOf(mod)).toMatchObject({ ready: false, visible: false });
+  expect(mockNative.downloadInBackground).toHaveBeenCalledTimes(1);
+});
+
+test('explains an update that cannot be installed, and stops downloading it', async () => {
+  const mod = load();
+  mockNative.status = {
+    ...noUpdate,
+    refused: '2.2.0|https://example.test/Connect.apk',
+    refusedReason: 'The signatures do not match the installed app',
+  };
+  mockApiGet.mockResolvedValue(config('2.2.0'));
+  await mod.checkForUpdatesNow();
+  await flush();
+  expect(mockNative.downloadInBackground).not.toHaveBeenCalled();
+  expect(stateOf(mod)).toMatchObject({ phase: 'failed', visible: true });
+  expect(stateOf(mod).error).toMatch(/signed differently/);
+});
+
+test('an APK that is not newer counts as up to date', async () => {
+  const mod = load();
+  mockNative.status = {
+    ...noUpdate,
+    refused: '2.2.0|https://example.test/Connect.apk',
+    refusedReason: 'not_newer',
+  };
+  mockApiGet.mockResolvedValue(config('2.2.0'));
+  await mod.checkForUpdatesNow();
+  await flush();
+  expect(mockNative.downloadInBackground).not.toHaveBeenCalled();
+  expect(stateOf(mod)).toMatchObject({ check: 'up_to_date', visible: false });
 });
 
 test('asks instead of downloading when automatic updates are off', async () => {
@@ -118,18 +210,19 @@ test('waits for Wi-Fi when Wi-Fi only is on', async () => {
   mockApiGet.mockResolvedValue(config('2.2.0'));
   await mod.checkForUpdatesNow();
   await flush();
-  expect(mockNative.downloadAndInstall).not.toHaveBeenCalled();
+  expect(mockNative.downloadInBackground).not.toHaveBeenCalled();
   expect(stateOf(mod).check).toBe('available');
 });
 
-test('asks for the install permission before downloading', async () => {
+test('asks for the install permission while it downloads', async () => {
   const mod = load();
   mockNative.canInstall = false;
   mockApiGet.mockResolvedValue(config('2.2.0'));
   await mod.checkForUpdatesNow();
   await flush();
   expect(mockNative.downloadAndInstall).not.toHaveBeenCalled();
-  expect(stateOf(mod).phase).toBe('permission');
+  expect(mockNative.downloadInBackground).toHaveBeenCalledTimes(1);
+  expect(stateOf(mod)).toMatchObject({ phase: 'permission', visible: true });
 });
 
 test('explains a failed download', async () => {
@@ -139,6 +232,8 @@ test('explains a failed download', async () => {
   );
   mockApiGet.mockResolvedValue(config('2.2.0'));
   await mod.checkForUpdatesNow();
+  await flush();
+  await mod.updateNow();
   await flush();
   const s = stateOf(mod);
   expect(s.phase).toBe('failed');
@@ -158,9 +253,35 @@ test('saves the preferences', async () => {
   const mod = load();
   await mod.setUpdatePrefs({ autoUpdate: false, wifiOnly: true });
   await flush();
+  // Android's own check is told too, or it would go on while the app is closed.
+  expect(mockNative.configure).toHaveBeenLastCalledWith('https://server.test/api', false, true);
   const fresh = load();
   await flush();
   expect(stateOf(fresh).prefs).toEqual({ autoUpdate: false, wifiOnly: true });
+});
+
+test('asks the server again when Android finished a download', async () => {
+  const mod = load();
+  mockApiGet.mockResolvedValue(config('2.2.0'));
+  let tree: any;
+  await renderer.act(async () => {
+    tree = renderer.create(React.createElement(() => (mod.useAutoUpdate(), null)));
+    await flush();
+  });
+  expect(mockApiGet).toHaveBeenCalledTimes(1);
+
+  // 2.3.0 was published meanwhile, and that is what Android downloaded.
+  mockApiGet.mockResolvedValue(config('2.3.0'));
+  mockNative.status = { ...noUpdate, readyVersion: '2.3.0' };
+  await renderer.act(async () => {
+    mockNative.onStatus('ready');
+    await flush();
+    await flush();
+  });
+  expect(mockApiGet).toHaveBeenCalledTimes(2);
+  expect(stateOf(mod)).toMatchObject({ version: '2.3.0', ready: true });
+  expect(mockNative.downloadInBackground).toHaveBeenCalledTimes(1);
+  await renderer.act(async () => tree.unmount());
 });
 
 test('describeUpdateError explains common install failures', () => {

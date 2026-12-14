@@ -1,10 +1,7 @@
 package com.connect.app.update
 
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -18,18 +15,12 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
-import java.io.FileInputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Self-update for the sideloaded APK: downloads the APK set in admin
- * (Settings → General → APK URL) and installs it with PackageInstaller.
- *
- * On Android 12+ an update of an app that installed itself needs no tap, so
- * after the first self-update later ones install silently. Otherwise Android
- * shows its own install confirmation.
+ * (Settings → General → APK URL) and installs it. The work is in [AppUpdater];
+ * [AppUpdateJobService] does the same by itself, also while the app is closed.
  */
 class AppUpdateModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
@@ -43,10 +34,10 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun getInstalledVersion(promise: Promise) {
     try {
-      val info = installedPackageInfo(reactContext)
+      val info = AppUpdater.installedPackageInfo(reactContext)
       val map = Arguments.createMap()
       map.putString("versionName", info.versionName ?: "")
-      map.putDouble("versionCode", versionCodeOf(info).toDouble())
+      map.putDouble("versionCode", AppUpdater.versionCodeOf(info).toDouble())
       promise.resolve(map)
     } catch (e: Exception) {
       promise.reject("version_error", e)
@@ -57,12 +48,12 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun getAppInfo(promise: Promise) {
     try {
-      val info = installedPackageInfo(reactContext)
+      val info = AppUpdater.installedPackageInfo(reactContext)
       val app = reactContext.applicationInfo
       val map = Arguments.createMap()
       map.putString("packageName", reactContext.packageName)
       map.putString("versionName", info.versionName ?: "")
-      map.putDouble("versionCode", versionCodeOf(info).toDouble())
+      map.putDouble("versionCode", AppUpdater.versionCodeOf(info).toDouble())
       map.putDouble("firstInstallTime", info.firstInstallTime.toDouble())
       map.putDouble("lastUpdateTime", info.lastUpdateTime.toDouble())
       map.putInt("targetSdk", app.targetSdkVersion)
@@ -96,12 +87,7 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
   /** Whether the user allowed this app to install apps ("Install unknown apps"). */
   @ReactMethod
   fun canInstallPackages(promise: Promise) {
-    val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      reactContext.packageManager.canRequestPackageInstalls()
-    } else {
-      true
-    }
-    promise.resolve(allowed)
+    promise.resolve(AppUpdater.mayInstall(reactContext))
   }
 
   @ReactMethod
@@ -123,8 +109,46 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Downloads [url] and starts installing it. Resolves once the install
-   * session is committed; the outcome arrives as an "AppUpdateStatus" event.
+   * Settings for updates that happen by themselves; also starts or stops the
+   * regular check that runs while the app is closed.
+   */
+  @ReactMethod
+  fun configure(apiBaseUrl: String, automatic: Boolean, wifiOnly: Boolean, promise: Promise) {
+    try {
+      AppUpdater.configure(reactContext, apiBaseUrl, automatic, wifiOnly)
+      AppUpdateJobService.apply(reactContext)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("configure_error", e)
+    }
+  }
+
+  /**
+   * Downloads the new version without showing anything. "AppUpdateStatus"
+   * says "ready" when it is there; where Android allows it, it is installed
+   * after the user left the app.
+   */
+  @ReactMethod
+  fun downloadInBackground(promise: Promise) {
+    AppUpdateJobService.downloadNow(reactContext)
+    promise.resolve(true)
+  }
+
+  /** What the automatic update has done so far. */
+  @ReactMethod
+  fun getUpdateStatus(promise: Promise) {
+    val map = Arguments.createMap()
+    map.putString("readyVersion", AppUpdater.readyVersion(reactContext))
+    map.putBoolean("silent", AppUpdater.installsSilently(reactContext))
+    // "version|url" of an update that cannot go on this phone, and why.
+    map.putString("refused", AppUpdater.refusedKey(reactContext))
+    map.putString("refusedReason", AppUpdater.refusedReason(reactContext))
+    promise.resolve(map)
+  }
+
+  /**
+   * Downloads [url] (unless it is already there) and installs it now. Resolves
+   * once Android has it; the outcome arrives as an "AppUpdateStatus" event.
    * Rejects with "not_newer" when the APK is not a newer build of this app.
    */
   @ReactMethod
@@ -135,12 +159,12 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
     }
     Thread {
       try {
-        val apk = download(url, version)
-        checkIsNewerBuild(apk)
+        val release = AppUpdater.Release(version, url)
+        val apk = AppUpdater.fetch(reactContext, release) { emitDownloadProgress(it) }
         emitStatus("installing", null)
-        install(apk)
+        AppUpdater.install(reactContext, release, apk, background = false)
         promise.resolve(true)
-      } catch (e: NotNewerException) {
+      } catch (e: AppUpdater.NotNewerException) {
         promise.reject("not_newer", e.message)
       } catch (e: Exception) {
         Log.e(TAG, "Update failed", e)
@@ -157,148 +181,6 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
 
   @ReactMethod
   fun removeListeners(count: Double) {}
-
-  private fun download(url: String, version: String): File {
-    val dir = File(reactContext.cacheDir, "updates").apply { mkdirs() }
-    val safeVersion = version.replace(Regex("[^0-9A-Za-z._-]"), "").ifEmpty { "latest" }
-    val target = File(dir, "Connect-$safeVersion.apk")
-    // Drop APKs of older updates.
-    dir.listFiles()?.forEach { if (it != target) it.delete() }
-
-    // Already downloaded on an earlier launch.
-    if (target.exists() && archiveInfo(target) != null) {
-      emitProgress(1.0)
-      return target
-    }
-
-    val part = File(dir, target.name + ".part")
-    val connection = openFollowingRedirects(url)
-    try {
-      val total = connection.contentLengthLong
-      var written = 0L
-      var lastEmit = 0L
-      connection.inputStream.use { input ->
-        part.outputStream().use { output ->
-          val buffer = ByteArray(64 * 1024)
-          while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            output.write(buffer, 0, read)
-            written += read
-            val now = System.currentTimeMillis()
-            if (total > 0 && now - lastEmit > 250) {
-              lastEmit = now
-              emitProgress(written.toDouble() / total)
-            }
-          }
-        }
-      }
-      if (total > 0 && written != total) {
-        throw IllegalStateException("Download incomplete ($written of $total bytes)")
-      }
-    } catch (e: Exception) {
-      part.delete()
-      throw e
-    } finally {
-      connection.disconnect()
-    }
-
-    if (!part.renameTo(target)) {
-      part.delete()
-      throw IllegalStateException("Could not save the update")
-    }
-    emitProgress(1.0)
-    return target
-  }
-
-  // HttpURLConnection does not follow redirects between http and https, and
-  // APK hosts (GitHub releases, Drive, CDNs) usually redirect.
-  private fun openFollowingRedirects(url: String): HttpURLConnection {
-    var current = URL(url)
-    repeat(MAX_REDIRECTS) {
-      val connection = (current.openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        instanceFollowRedirects = false
-      }
-      val code = connection.responseCode
-      if (code in 300..399) {
-        val location = connection.getHeaderField("Location")
-        connection.disconnect()
-        if (location.isNullOrEmpty()) throw IllegalStateException("Redirect without location")
-        current = URL(current, location)
-        return@repeat
-      }
-      if (code != HttpURLConnection.HTTP_OK) {
-        connection.disconnect()
-        throw IllegalStateException("Download failed (HTTP $code)")
-      }
-      return connection
-    }
-    throw IllegalStateException("Too many redirects")
-  }
-
-  /** Guards against a wrong APK URL or an admin version newer than the APK. */
-  private fun checkIsNewerBuild(apk: File) {
-    val archive = archiveInfo(apk)
-    if (archive == null) {
-      apk.delete()
-      throw IllegalStateException("The downloaded file is not a valid APK")
-    }
-    if (archive.packageName != reactContext.packageName) {
-      apk.delete()
-      throw IllegalStateException("The APK is for another app (${archive.packageName})")
-    }
-    val installed = installedPackageInfo(reactContext)
-    val archiveCode = versionCodeOf(archive)
-    val installedCode = versionCodeOf(installed)
-    val sameBuild = archiveCode == installedCode && archive.versionName == installed.versionName
-    if (archiveCode < installedCode || sameBuild) {
-      apk.delete()
-      throw NotNewerException(
-        "APK is ${archive.versionName} ($archiveCode), installed is ${installed.versionName} ($installedCode)"
-      )
-    }
-  }
-
-  private fun install(apk: File) {
-    val installer = reactContext.packageManager.packageInstaller
-    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-      setAppPackageName(reactContext.packageName)
-      setSize(apk.length())
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-      }
-    }
-    val sessionId = installer.createSession(params)
-    try {
-      installer.openSession(sessionId).use { session ->
-        FileInputStream(apk).use { input ->
-          session.openWrite("base.apk", 0, apk.length()).use { output ->
-            input.copyTo(output)
-            session.fsync(output)
-          }
-        }
-        val intent = Intent(reactContext, AppUpdateInstallReceiver::class.java)
-          .setAction(AppUpdateInstallReceiver.ACTION)
-        // The system adds the status extras, so the intent must be mutable.
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-          (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-        val pending = PendingIntent.getBroadcast(reactContext, sessionId, intent, flags)
-        session.commit(pending.intentSender)
-      }
-    } catch (e: Exception) {
-      try {
-        installer.abandonSession(sessionId)
-      } catch (_: Exception) {
-      }
-      throw e
-    }
-  }
-
-  private fun archiveInfo(apk: File): PackageInfo? =
-    @Suppress("DEPRECATION")
-    reactContext.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
 
   private fun emitProgress(progress: Double) {
     val map = Arguments.createMap()
@@ -327,15 +209,16 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  private class NotNewerException(message: String) : Exception(message)
-
   companion object {
     private const val TAG = "AppUpdate"
-    private const val MAX_REDIRECTS = 6
     private val running = AtomicBoolean(false)
 
     @Volatile
     private var instance: AppUpdateModule? = null
+
+    fun emitDownloadProgress(progress: Double) {
+      instance?.emitProgress(progress)
+    }
 
     fun emitInstallStatus(status: String, message: String?, code: Int? = null) {
       instance?.emitStatus(status, message, code)
@@ -350,17 +233,5 @@ class AppUpdateModule(private val reactContext: ReactApplicationContext) :
         context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       }
     }
-
-    private fun installedPackageInfo(context: Context): PackageInfo =
-      @Suppress("DEPRECATION")
-      context.packageManager.getPackageInfo(context.packageName, 0)
-
-    private fun versionCodeOf(info: PackageInfo): Long =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        info.longVersionCode
-      } else {
-        @Suppress("DEPRECATION")
-        info.versionCode.toLong()
-      }
   }
 }

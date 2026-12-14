@@ -15,7 +15,12 @@ export type InstallStatus =
   | 'installing'
   | 'pending_user_action'
   | 'success'
-  | 'failed';
+  | 'failed'
+  // Automatic update in the background: downloaded; interrupted, goes on
+  // later; or the APK cannot be installed on this phone.
+  | 'ready'
+  | 'paused'
+  | 'refused';
 
 export const isAppUpdateSupported = (): boolean => !!AppUpdate;
 
@@ -78,6 +83,36 @@ export const canInstallPackages = (): Promise<boolean> =>
 
 export const openInstallPermissionSettings = (): Promise<boolean> =>
   AppUpdate.openInstallPermissionSettings();
+
+/**
+ * Passes the automatic-update settings to Android and starts or stops its
+ * regular check, which also runs while the app is closed.
+ */
+export const configureAutoUpdate = (
+  apiBaseUrl: string,
+  automatic: boolean,
+  wifiOnly: boolean,
+): Promise<boolean> => AppUpdate.configure(apiBaseUrl, automatic, wifiOnly);
+
+/**
+ * Downloads the new version quietly; a "ready" status follows. Where Android
+ * allows it, it is then installed after the user left the app.
+ */
+export const downloadInBackground = (): Promise<boolean> =>
+  AppUpdate.downloadInBackground();
+
+export type UpdateStatus = {
+  /** Version that is downloaded and waiting to be installed. */
+  readyVersion: string | null;
+  /** Android installs updates of Connect without a tap. */
+  silent: boolean;
+  /** "version|url" of an update that cannot be installed on this phone. */
+  refused: string | null;
+  refusedReason: string | null;
+};
+
+export const getUpdateStatus = (): Promise<UpdateStatus> =>
+  AppUpdate.getUpdateStatus();
 
 /**
  * Downloads the APK and starts installing it. Rejects with code "not_newer"
