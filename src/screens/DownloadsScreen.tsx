@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, StyleSheet, FlatList, Text, TouchableOpacity, Alert, Platform, ActivityIndicator, Image } from 'react-native';
+import { View, StyleSheet, FlatList, Text, TouchableOpacity, Alert, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
@@ -8,6 +8,7 @@ import { getWatchSavedMetaMap, parseWatchIdFromFileName, removeWatchSavedMeta, s
 import { subscribeWatchDownloads, WatchDownloadJob } from '../utils/watchDownloadProgress';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { Thumbnail } from '../components/Thumbnail';
 import { getStageLabel } from '../lib/ytDownload';
 import {
   BackgroundDownloadJob,
@@ -94,6 +95,7 @@ const DownloadsScreen = () => {
       items.forEach((item) => {
         const watchId = parseWatchIdFromFileName(item.name);
         if (watchId && meta[watchId]?.title) nextTitles[item.path] = meta[watchId].title;
+        if (watchId && !item.thumbnail) item.thumbnail = meta[watchId]?.thumbnail || '';
       });
       setTitles(nextTitles);
       setFiles(items);
@@ -138,6 +140,7 @@ const DownloadsScreen = () => {
         type: item.kind,
         uri: item.uri,
         title: titles[item.path] || item.name,
+        poster: item.thumbnail,
       },
     });
   };
@@ -259,6 +262,11 @@ const DownloadsScreen = () => {
           size={28}
           color={themeColors.primary}
         />
+        <Thumbnail
+          uri={item.thumbnail}
+          style={[styles.thumbPreview, StyleSheet.absoluteFill]}
+          resizeMode="cover"
+        />
       </View>
       <View style={styles.info}>
         <Text style={[styles.name, { color: themeColors.text.primary }]} numberOfLines={2}>
@@ -313,8 +321,8 @@ const DownloadsScreen = () => {
             >
               <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
                 {thumb ? (
-                  <Image
-                    source={{ uri: thumb }}
+                  <Thumbnail
+                    uri={thumb}
                     style={styles.thumbPreview}
                     resizeMode="cover"
                   />

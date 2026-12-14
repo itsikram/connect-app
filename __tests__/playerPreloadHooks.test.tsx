@@ -79,3 +79,25 @@ it('plays the next track from the phone and falls back to streaming', async () =
 
   await act(async () => { tree.unmount(); });
 });
+
+it('changes source with the mode, and steps down to the video when the sound fails', async () => {
+  const own = (name: string) => `https://api.test/api/media/drive-1/${name.repeat(12)}/${name}.mp4`;
+  const Switched = ({ name, audioOnly }: { name: string; audioOnly: boolean }) => {
+    seen = usePlayableUri(own(name), name, audioOnly);
+    return null;
+  };
+  let tree: any;
+  await act(async () => { tree = renderer.create(<Switched name="x" audioOnly={false} />); });
+  expect(seen.uri).toBe(own('x'));
+  await act(async () => { tree.update(<Switched name="x" audioOnly />); });
+  expect(seen.uri).toBe(`${own('x')}?audio=1`);
+  await act(async () => { seen.onPlaybackError(); });
+  expect(seen.uri).toBe(own('x'));
+  await act(async () => { seen.onPlaybackError(); });
+  expect(seen.uri).toBe(own('x'));
+  await act(async () => { tree.update(<Switched name="y" audioOnly />); });
+  expect(seen.uri).toBe(`${own('y')}?audio=1`);
+  await act(async () => { tree.update(<Switched name="x" audioOnly />); });
+  expect(seen.uri).toBe(`${own('x')}?audio=1`);
+  await act(async () => { tree.unmount(); });
+});

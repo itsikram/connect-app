@@ -51,6 +51,8 @@ import {
 import { usePlayableUri, useTrackPreload } from '../lib/playerPreload';
 import { usePlayerMode } from '../lib/playerMode';
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
+import { Thumbnail } from '../components/Thumbnail';
+import { useNowPlaying } from '../lib/mediaCover';
 import { useAudioEqualizer } from '../hooks/useAudioEqualizer';
 import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
@@ -437,8 +439,13 @@ const MediaPlayer = ({ route, navigation }: any) => {
     looping: isLooping,
     enabled: !isThisPip,
     playing: isPlaying && mediaReady,
+    audioOnly: audioMode,
   });
-  const { uri: playableUri, onPlaybackError } = usePlayableUri(currentVideo?.url, currentTrackKey);
+  const { uri: playableUri, onPlaybackError } = usePlayableUri(
+    currentVideo?.url,
+    currentTrackKey,
+    audioMode,
+  );
 
   useEffect(() => {
     setPlaylistOrder((prev) => {
@@ -1487,6 +1494,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
     [watchVideos.length, savedVideos.length, customVideos.length, allVideos.length],
   );
 
+  // Audio/video switched: the same track loads from its other source.
+  useEffect(() => {
+    setMediaReady(false);
+  }, [playableUri]);
+
+  const nowPlaying = useNowPlaying(currentVideo?.title, currentVideo?.thumbnail, !!currentVideo);
   const videoSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -1666,13 +1679,15 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         }
                         onPlaybackStatusUpdate={onPlaybackStatusUpdate}
                         keepScreenOn={!audioMode}
+                        trackKey={currentTrackKey}
+                        nowPlaying={nowPlaying}
                       /> : null}
                       {audioMode ? (
                         <PlayerArtwork thumbnail={currentVideo.thumbnail} loading={!mediaReady} />
                       ) : !isFullscreen && !mediaReady ? (
                         <View style={styles.cover} pointerEvents="none">
                           {currentVideo.thumbnail ? (
-                            <Image source={{ uri: currentVideo.thumbnail }} style={styles.coverImg} />
+                            <Thumbnail uri={currentVideo.thumbnail} style={styles.coverImg} />
                           ) : null}
                           <View style={styles.coverSpinner}>
                             <ActivityIndicator color="#fff" />
@@ -1839,6 +1854,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       useNativeControls={false}
                       progressUpdateIntervalMillis={500}
                       onPlaybackStatusUpdate={onPlaybackStatusUpdate}
+                      nowPlaying={nowPlaying}
                     />
                     <View style={styles.fullscreenTopBar}>
                       <Pressable style={styles.fullscreenIconBtn} onPress={toggleFullscreen} hitSlop={8}>
@@ -1978,7 +1994,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           : null}
                         <View style={[styles.thumb, { backgroundColor: t.chipBg }]}>
                           {item.thumbnail ? (
-                            <Image source={{ uri: item.thumbnail }} style={styles.coverImg} />
+                            <Thumbnail uri={item.thumbnail} style={styles.coverImg} />
                           ) : (
                             <Icon name="movie" size={20} color={t.muted} />
                           )}
@@ -2263,7 +2279,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           : null}
                         <View style={[styles.thumbWide, { backgroundColor: t.chipBg }]}>
                           {video.thumbnail ? (
-                            <Image source={{ uri: video.thumbnail }} style={styles.coverImg} />
+                            <Thumbnail uri={video.thumbnail} style={styles.coverImg} />
                           ) : (
                             <Icon name="movie" size={20} color={t.muted} />
                           )}
@@ -2465,7 +2481,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           >
                             <View style={[styles.resultThumb, { backgroundColor: t.chipBg }]}>
                               {video.thumbnail ? (
-                                <Image source={{ uri: video.thumbnail }} style={styles.coverImg} />
+                                <Thumbnail uri={video.thumbnail} style={styles.coverImg} />
                               ) : (
                                 <Icon name="movie" size={20} color={t.muted} />
                               )}

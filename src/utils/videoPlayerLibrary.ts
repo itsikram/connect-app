@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
 import { listDownloads } from '../lib/downloads';
+import { saveThumbnails } from '../lib/mediaThumbnails';
 import { getWatchSavedMetaMap, parseWatchIdFromFileName } from '../lib/saveWatchVideo';
 
 const PLAYLIST_STORAGE_KEY = 'videoPlayerCustomPlaylist';
@@ -259,13 +260,15 @@ export const loadSavedPlaylistItems = async (): Promise<PlaylistItem[]> => {
           url: f.uri,
           title: saved?.title || f.name.replace(/\.[^.]+$/, '') || f.name,
           type: 'saved',
-          thumbnail: saved?.thumbnail || '',
+          thumbnail: saved?.thumbnail || f.thumbnail || '',
           sourceId: watchId || f.path,
           online: false,
         });
       })
       .filter(Boolean) as PlaylistItem[];
     await setCachedSavedPlaylist(items);
+    // Videos saved by an older version don't have their picture on the phone yet.
+    saveThumbnails(items.map((item) => item.thumbnail)).catch(() => {});
     return items;
   } catch (err) {
     console.error('Failed to load saved videos for video player:', err);

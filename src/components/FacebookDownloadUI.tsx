@@ -183,6 +183,7 @@ export function FacebookDownloadSheet({ visible, onClose, video, error }: Props)
         videoId: video.videoId,
         caption: text,
         title: captionTitle(text, video.author ? `${video.author} video` : 'Facebook video'),
+        thumbnail,
         saveToDevice,
         postAsWatch,
       });

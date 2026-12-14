@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useThumbnail } from '../lib/mediaThumbnails';
 import { PlayerMode, setPlayerMode } from '../lib/playerMode';
 
 const MODES: { id: PlayerMode; label: string; icon: string }[] = [
@@ -39,16 +40,15 @@ export function PlayerModeSwitch({ mode }: { mode: PlayerMode }) {
  * service, and the music would stop when the screen locks.
  */
 export function PlayerArtwork({ thumbnail, loading }: { thumbnail?: string; loading?: boolean }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [thumbnail]);
-  const source = thumbnail && !failed ? { uri: thumbnail } : null;
+  const { uri, onError } = useThumbnail(thumbnail);
+  const source = uri ? { uri } : null;
 
   return (
     <View style={styles.artwork} pointerEvents="none" testID="player-artwork">
       {source ? <Image source={source} style={styles.backdrop} blurRadius={22} /> : null}
       <View style={styles.sleeve}>
         {source ? (
-          <Image source={source} style={styles.cover} onError={() => setFailed(true)} />
+          <Image source={source} style={styles.cover} onError={onError} />
         ) : (
           <Icon name="music-note" size={48} color="rgba(255,255,255,0.75)" />
         )}

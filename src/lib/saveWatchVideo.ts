@@ -8,6 +8,7 @@ import {
   sanitizeFileName,
   toFileUri,
 } from './downloads';
+import { saveThumbnail } from './mediaThumbnails';
 import {
   completeWatchDownload,
   failWatchDownload,
@@ -124,6 +125,7 @@ export const saveWatchVideoFromUrl = async (watch: {
   const localPath = await getLocalWatchDownloadPath(id);
   if (localPath) {
     await putWatchSavedMeta(id, meta);
+    await saveThumbnail(thumbnail);
     await saveWatchToBackend(id, watch, url);
     return { ok: true, reason: 'already-saved' as const, title, uri: toFileUri(localPath) };
   }
@@ -134,6 +136,7 @@ export const saveWatchVideoFromUrl = async (watch: {
     const uri = await downloadVideoAndSave(url, watchFileName(id).replace(/\.mp4$/i, ''), {
       extension: 'mp4',
       exactName: true,
+      thumbnail,
       onProgress: (percent) => {
         updateWatchDownload(id, { percent, status: 'downloading' });
       },

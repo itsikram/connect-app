@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
+import { saveThumbnail } from './mediaThumbnails';
 
 export const GALLERY_ALBUM_NAME = 'Connect';
 
@@ -22,7 +24,36 @@ export type DownloadItem = {
   size: number;
   mtime?: Date;
   kind: DownloadKind;
+  /** Address of its picture, which is also on the phone (mediaThumbnails.ts). */
+  thumbnail: string;
 };
+
+const THUMBNAILS_KEY = '@download_thumbnails'; // file name -> thumbnail address
+
+async function readThumbnails(): Promise<Record<string, string>> {
+  try {
+    const parsed = JSON.parse((await AsyncStorage.getItem(THUMBNAILS_KEY)) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// One change at a time: downloads can finish together.
+let thumbnailsChange: Promise<void> = Promise.resolve();
+
+function rememberThumbnail(name: string, url: string | null): Promise<void> {
+  thumbnailsChange = thumbnailsChange
+    .then(async () => {
+      const all = await readThumbnails();
+      if ((all[name] || null) === url) return;
+      if (url) all[name] = url;
+      else delete all[name];
+      await AsyncStorage.setItem(THUMBNAILS_KEY, JSON.stringify(all));
+    })
+    .catch(() => {});
+  return thumbnailsChange;
+}
 
 export function toFileUri(path: string): string {
   if (!path) return '';
@@ -50,6 +81,8 @@ export type DownloadSaveOptions = {
   isCancelled?: () => boolean;
   silent?: boolean;
   exactName?: boolean;
+  /** The video's or song's picture, saved with it. */
+  thumbnail?: string;
 };
 
 export function sanitizeFileName(name: string): string {
@@ -170,6 +203,10 @@ export async function downloadVideoAndSave(
     if (result && result.status === 200) {
       options.onProgress?.(100, 0, 0);
       const savedUri = toFileUri(result.uri);
+      if (options.thumbnail) {
+        await rememberThumbnail(toFile.slice(DOWNLOADS_DIR.length), options.thumbnail);
+        await saveThumbnail(options.thumbnail);
+      }
       if (Platform.OS !== 'web') {
         try {
           await saveToDeviceGallery(savedUri);
@@ -284,7 +321,10 @@ export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
 export async function listDownloads(): Promise<DownloadItem[]> {
   await ensureDownloadsDir();
   try {
-    const files = await FileSystem.readDirectoryAsync(DOWNLOADS_DIR);
+    const [files, thumbnails] = await Promise.all([
+      FileSystem.readDirectoryAsync(DOWNLOADS_DIR),
+      readThumbnails(),
+    ]);
     const mediaFiles = files.filter((name) => /\.(mp4|mp3|m4a|mov|webm)$/i.test(name));
 
     const fileInfos = await Promise.all(
@@ -298,6 +338,7 @@ export async function listDownloads(): Promise<DownloadItem[]> {
           size: (info as any).size || 0,
           mtime: (info as any).modificationTime ? new Date((info as any).modificationTime) : undefined,
           kind: mediaKindFromName(name),
+          thumbnail: thumbnails[name] || '',
         };
       })
     );
@@ -312,6 +353,7 @@ export async function listDownloads(): Promise<DownloadItem[]> {
 export async function deleteDownload(path: string): Promise<void> {
   try { 
     await FileSystem.deleteAsync(path);
+    await rememberThumbnail(path.split('/').pop() || '', null);
   } catch (_) {}
 }
 

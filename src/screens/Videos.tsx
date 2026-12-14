@@ -27,6 +27,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Ionicons';
 import VoiceTextInput from '../components/VoiceTextInput';
 import { Video as ExpoVideo, ResizeMode } from '../lib/avCompat';
+import { useNowPlaying } from '../lib/mediaCover';
 import { useDispatch, useSelector } from 'react-redux';
 import api, { profileAPI } from '../lib/api';
 import { useFocusEffect } from '@react-navigation/native';
@@ -48,6 +49,7 @@ import { useGlassHeaderInset } from '../components/glass';
 type Video = {
   _id: string;
   videoUrl?: string;
+  thumbnail?: string;
   caption?: string;
   photos?: string;
   type?: string;
@@ -313,6 +315,7 @@ const VideoItem = ({
     }
   }, [isActive]);
 
+  const nowPlaying = useNowPlaying(post?.caption || authorName, post?.thumbnail, isActive);
   const shouldPlayVideo = isActive && !isManuallyPaused && !isPipActive;
 
   return (
@@ -332,6 +335,7 @@ const VideoItem = ({
           >
             <ExpoVideo
               source={{ uri: sourceUri }}
+              nowPlaying={nowPlaying}
               style={[
                 styles.video,
                 videoBox,
@@ -668,6 +672,7 @@ const Videos = () => {
       videoUrl: uri,
       watchId: post._id,
       title: post.caption || post?.author?.fullName || 'Watch',
+      thumbnail: post.thumbnail || '',
       playing: true,
       source: 'watch',
     });
