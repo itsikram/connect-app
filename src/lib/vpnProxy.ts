@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from 'react';
 import { DeviceEventEmitter, NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { COUNTRY_NAMES } from '../data/countryNames';
 
 export type VpnServer = {
   /** "http://host:port" or "socks5://host:port". */
@@ -223,7 +224,9 @@ export function locationsOf(candidates: Candidate[]): VpnLocation[] {
   candidates.forEach(({ country, name }) => {
     if (!/^[A-Z]{2}$/.test(country)) return;
     const entry = byCode.get(country);
-    if (!entry) byCode.set(country, { code: country, name: name || country, servers: 1 });
+    if (!entry) {
+      byCode.set(country, { code: country, name: name || COUNTRY_NAMES[country] || country, servers: 1 });
+    }
     else {
       entry.servers += 1;
       // The lists differ on "The Netherlands" / "Netherlands".
@@ -270,7 +273,8 @@ export function flagOf(code: string): string {
 }
 
 export function countryName(code: string): string {
-  return state.locations.find(l => l.code === code)?.name ?? code;
+  // A server can come out in a country no list mentions.
+  return state.locations.find(l => l.code === code)?.name ?? COUNTRY_NAMES[code] ?? code;
 }
 
 // --- Connection ----------------------------------------------------------
