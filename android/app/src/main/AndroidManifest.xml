@@ -65,8 +65,10 @@
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_SIP" tools:node="remove" />
 
-    <!-- Self-update: install the newer APK set in admin (see update/AppUpdateModule.kt) -->
+    <!-- Self-update: install the newer APK set in admin (see update/AppUpdater.kt) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: without this Android asks for a tap at every update. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     
     <!-- Background TTS and notification permissions -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -264,10 +266,19 @@
         </intent-filter>
       </receiver>
 
-      <!-- Result of a self-update install session -->
+      <!-- Looks for, downloads and installs new versions while the app is closed -->
+      <service
+        android:name="com.connect.app.update.AppUpdateJobService"
+        android:permission="android.permission.BIND_JOB_SERVICE"
+        android:exported="false" />
+      <!-- Result of a self-update install session, and "the new version is in place" -->
       <receiver
         android:name="com.connect.app.update.AppUpdateInstallReceiver"
-        android:exported="false" />
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        </intent-filter>
+      </receiver>
 
       <service
         android:name="com.connect.app.overlay.FloatingOverlayService"

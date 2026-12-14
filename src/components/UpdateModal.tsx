@@ -52,8 +52,8 @@ export default function UpdateModal({
     title = 'Update available';
     body = (
       <Text>
-        Connect{versionLabel} is ready. Allow Connect to install apps so it can
-        update itself automatically.
+        Connect{versionLabel} is available. Allow Connect to install apps so it
+        can update itself automatically.
       </Text>
     );
     actions = (
@@ -61,6 +61,22 @@ export default function UpdateModal({
         <Button onPress={onDismiss}>Later</Button>
         <Button mode="contained" onPress={onAllow}>
           Allow
+        </Button>
+      </>
+    );
+  } else if (phase === 'ready') {
+    title = 'Update ready';
+    body = (
+      <Text>
+        Connect{versionLabel} has been downloaded. Installing it takes a few
+        seconds and closes Connect.
+      </Text>
+    );
+    actions = (
+      <>
+        <Button onPress={onDismiss}>Later</Button>
+        <Button mode="contained" onPress={onUpdate}>
+          Install
         </Button>
       </>
     );
