@@ -30,7 +30,7 @@ import { glassPalette, glassShadow, withAlpha } from '../theme/glass';
 import { useGlassBlurTarget } from './glass/GlassBlurTarget';
 import GlassSurface, { useGlassMode } from './glass/GlassSurface';
 import { usePressScale } from './glass/motion';
-import Logo from './Logo';
+import AnimatedLogo from './AnimatedLogo';
 import NotificationPanel from './header/NotificationPanel';
 import { goBackInTab } from './header/goBackInTab';
 import ProfileImage from './ProfileImage';
@@ -121,6 +121,8 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const { isConnected, emit, on, off } = useSocket();
   const [notifications, setNotifications] = React.useState<any[]>([]);
   const [ludoInvites, setLudoInvites] = React.useState<LudoInvite[]>([]);
+  // Every tab keeps its own header mounted; only the visible logo animates.
+  const [focused, setFocused] = React.useState(false);
   const [notifOpen, setNotifOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = React.useState('');
@@ -155,7 +157,11 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   useFocusEffect(
     React.useCallback(() => {
       showHeader();
-      return () => setNotifOpen(false);
+      setFocused(true);
+      return () => {
+        setNotifOpen(false);
+        setFocused(false);
+      };
     }, [showHeader]),
   );
   React.useEffect(() => showHeader(), [title, showHeader]);
@@ -578,9 +584,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Connect, go to the top of Home"
             >
-              <View style={styles.logo}>
-                <Logo size="small" />
-              </View>
+              <AnimatedLogo size={38} active={focused} />
               <Text
                 numberOfLines={1}
                 style={[
@@ -712,14 +716,6 @@ const styles = StyleSheet.create({
   },
   brand: { gap: 7 },
   pressed: { opacity: 0.7 },
-  logo: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   wordmark: {
     flexShrink: 1,
     fontSize: 22,
