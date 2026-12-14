@@ -155,7 +155,7 @@ const CameraScreenSimple = () => {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#000" />
+      <StatusBar barStyle="light-content" />
 
       <CameraView
         ref={camera}

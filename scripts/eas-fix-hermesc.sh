@@ -22,7 +22,8 @@ hermesc_root="node_modules/react-native/sdks/hermesc"
 hermesc_package="node_modules/hermes-compiler/hermesc"
 hermesc="$hermesc_root/linux64-bin/hermesc"
 
-# React Native 0.86.3 receives hermesc from the separate hermes-compiler package.
+# Since React Native 0.86, hermesc ships in the separate hermes-compiler package;
+# android/app/build.gradle still points hermesCommand at the React Native SDK path.
 if [[ ! -f "$hermesc" ]]; then
   if [[ ! -d "$hermesc_package" ]]; then
     echo "ERROR: Hermes compiler package is missing: $hermesc_package" >&2

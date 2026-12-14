@@ -10,6 +10,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard } from '../components/modern';
+import GlassBackground from '../components/glass/GlassBackground';
 
 const PaymentPendingConfirmationScreen = ({ navigation, route }: { navigation: any; route: any }) => {
   const { colors, typography, isDarkMode } = useTheme();
@@ -31,7 +32,8 @@ const PaymentPendingConfirmationScreen = ({ navigation, route }: { navigation: a
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <View style={styles.content}>
         <ModernCard margin="none" style={styles.card}>
@@ -64,6 +66,7 @@ const PaymentPendingConfirmationScreen = ({ navigation, route }: { navigation: a
         />
       </View>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

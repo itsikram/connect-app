@@ -3,8 +3,14 @@ export interface AppItem {
   id: string;
   name: string;
   icon?: string;
+  /** Font Awesome 5 icon (web menu style); wins over `icon` when set. */
+  faIcon?: string;
+  /** faIcon is a brand icon (web `fab`). */
+  brand?: boolean;
   logo?: string;
   color?: string;
+  /** Gradient tile colours (web menu style); wins over `color` when set. */
+  colors?: [string, string];
   hint?: string; // Short description shown on card-style app tiles
   onPress?: () => void;
   packageName?: string; // For device apps

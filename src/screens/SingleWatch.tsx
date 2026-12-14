@@ -13,6 +13,8 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  type TextInputInstance,
+  type ScrollViewInstance,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
@@ -34,6 +36,7 @@ import { useToast } from '../contexts/ToastContext';
 import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
+import { BelowGlassHeader } from '../components/glass';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const PLAYER_MAX_H = Math.min(420, Math.round(SCREEN_WIDTH * 0.72));
@@ -96,8 +99,8 @@ const SingleWatch = () => {
   const myProfile = useSelector((state: RootState) => state.profile);
   const { showInfo, showSuccess, showError } = useToast();
   const { startPip } = useWatchPip();
-  const scrollRef = useRef<ScrollView>(null);
-  const commentInputRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const commentInputRef = useRef<TextInputInstance>(null);
 
   const [watch, setWatch] = useState<WatchItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -366,16 +369,19 @@ const SingleWatch = () => {
 
   if (loading || !myProfile) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
         <WatchSkeleton variant="page" showBack />
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   if (error || !watch) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
       <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
-        <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+        <StatusBar barStyle={t.statusBar} />
         <View style={[styles.header, { borderBottomColor: t.border }]}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn}>
             <Icon name="arrow-back" size={24} color={t.chromeText} />
@@ -393,12 +399,14 @@ const SingleWatch = () => {
           </TouchableOpacity>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: t.pageBg }}>
     <SafeAreaView style={[styles.safe, { backgroundColor: t.pageBg }]}>
-      <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+      <StatusBar barStyle={t.statusBar} />
       <KeyboardSafeView nested>
         <View style={[styles.header, { borderBottomColor: t.border, backgroundColor: t.pageBg }]}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn}>
@@ -711,6 +719,7 @@ const SingleWatch = () => {
         </KeyboardSafeView>
       </Modal>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

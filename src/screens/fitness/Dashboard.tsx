@@ -7,6 +7,7 @@ import {
   BarChart, Button, Card, EmptyState, FIT, FitnessPage, HeaderIconButton, Icon, IconName, MEAL_TYPES, Muted,
   ProgressBar, Ring, SectionHeader, Stepper, errorMessage, fmt, greeting, num, ratio, shortDay, workoutMeta,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 
@@ -172,11 +173,11 @@ export const FitnessDashboard = ({ navigation }: Props) => {
       onRefresh={() => { setRefreshing(true); refresh(); }}
       right={<HeaderIconButton icon="cog-outline" label="Fitness settings" onPress={openSettings} />}
     >
-      {error ? <View style={[s.banner, { backgroundColor: colors.surface.secondary }]}><Icon name="cloud-off-outline" size={16} color={colors.text.secondary} /><Muted style={{ flex: 1, fontSize: 13 }}>Offline. Showing your last saved summary.</Muted></View> : null}
+      {error ? <View style={[s.banner, { backgroundColor: glassFill(colors.surface.secondary) }]}><Icon name="cloud-off-outline" size={16} color={colors.text.secondary} /><Muted style={{ flex: 1, fontSize: 13 }}>Offline. Showing your last saved summary.</Muted></View> : null}
 
       <View style={s.greetingRow}>
         <Text style={[s.greeting, { color: colors.text.primary }]}>{greeting()}</Text>
-        <View style={[s.streak, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}>
+        <View style={[s.streak, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
           <Icon name="fire" size={16} color={streak > 0 ? FIT.carbs : colors.text.tertiary} />
           <Text style={[s.streakText, { color: colors.text.primary }]}>{streak} day{streak === 1 ? '' : 's'}</Text>
         </View>
@@ -221,7 +222,7 @@ export const FitnessDashboard = ({ navigation }: Props) => {
             </View>
           </View>
           {nextAction ? (
-            <View style={[s.nextAction, { backgroundColor: colors.surface.secondary }]}>
+            <View style={[s.nextAction, { backgroundColor: glassFill(colors.surface.secondary) }]}>
               <Icon name={nextAction.icon} size={22} color={colors.primary} />
               <View style={{ flex: 1 }}>
                 <Text style={[s.nextTitle, { color: colors.text.primary }]}>Next best step: {nextAction.title}</Text>
@@ -287,12 +288,12 @@ export const FitnessDashboard = ({ navigation }: Props) => {
           const items = meals.filter((meal: any) => (meal.mealType || 'snack') === type.value);
           const kcal = items.reduce((sum: number, meal: any) => sum + (Number(meal.calories) || 0), 0);
           return (
-            <View key={type.value} style={[s.mealGroup, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary }]}>
+            <View key={type.value} style={[s.mealGroup, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: glassHairline(colors) }]}>
               <View style={s.mealGroupHead}>
                 <Icon name={type.icon} size={20} color={colors.text.secondary} />
                 <Text style={[s.mealGroupTitle, { color: colors.text.primary }]}>{type.label}</Text>
                 <Text style={[s.mealGroupKcal, { color: colors.text.secondary }]}>{kcal ? `${fmt(kcal)} kcal` : ''}</Text>
-                <Pressable accessibilityLabel={`Add ${type.label}`} hitSlop={8} onPress={() => navigation.navigate('FitnessMeal', { mealType: type.value })} style={[s.addCircle, { backgroundColor: colors.surface.secondary }]}>
+                <Pressable accessibilityLabel={`Add ${type.label}`} hitSlop={8} onPress={() => navigation.navigate('FitnessMeal', { mealType: type.value })} style={[s.addCircle, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                   <Icon name="plus" size={18} color={colors.primary} />
                 </Pressable>
               </View>
@@ -318,8 +319,8 @@ export const FitnessDashboard = ({ navigation }: Props) => {
         {workouts.length ? workouts.map((workout: any, index: number) => {
           const meta = workoutMeta(workout.type);
           return (
-            <View key={workout._id} style={[s.workoutRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary }]}>
-              <View style={[s.workoutIcon, { backgroundColor: colors.surface.secondary }]}><Icon name={meta.icon} size={20} color={FIT.workout} /></View>
+            <View key={workout._id} style={[s.workoutRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: glassHairline(colors) }]}>
+              <View style={[s.workoutIcon, { backgroundColor: glassFill(colors.surface.secondary) }]}><Icon name={meta.icon} size={20} color={FIT.workout} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={[s.mealName, { color: colors.text.primary }]}>{workout.name}</Text>
                 <Text style={[s.mealMacros, { color: colors.text.tertiary }]}>{workout.durationMin} min · {workout.intensity}{workout.exercises?.length ? ` · ${workout.exercises.length} exercises` : ''}</Text>
@@ -398,7 +399,7 @@ const HabitCard = ({ icon, color, label, value, unit, progress, onPress, hint, c
 const SmallButton = ({ label, onPress, primary, disabled }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) => {
   const { colors } = useTheme();
   return (
-    <Pressable disabled={disabled} onPress={onPress} style={[s.smallButton, { backgroundColor: primary ? FIT.water : colors.surface.secondary, opacity: disabled ? 0.4 : 1 }]}>
+    <Pressable disabled={disabled} onPress={onPress} style={[s.smallButton, { backgroundColor: primary ? FIT.water : glassFill(colors.surface.secondary), opacity: disabled ? 0.4 : 1 }]}>
       <Text style={[s.smallButtonText, { color: primary ? '#ffffff' : colors.text.primary }]}>{label}</Text>
     </Pressable>
   );
@@ -468,7 +469,7 @@ const ValueSheet = ({ visible, title, initial, step, max, decimals = 0, suffix, 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={s.backdrop} onPress={onClose} />
-      <View style={[s.sheet, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }]}>
+      <View style={[s.sheet, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}>
         <View style={[s.handle, { backgroundColor: colors.border.secondary }]} />
         <Text style={[s.cardTitle, { color: colors.text.primary, textAlign: 'center', marginBottom: 18 }]}>{title}</Text>
         <Stepper value={value} onChange={setValue} step={step} max={max} decimals={decimals} suffix={suffix} />

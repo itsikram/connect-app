@@ -20,6 +20,7 @@ import {
   SettingsSwitchRow,
   SettingsSecondaryButton,
 } from './settingsUi';
+import { glassHairline } from '../../theme/glass';
 
 const CHAT_BG_STORAGE_KEY = '@chat_background_image';
 
@@ -173,7 +174,7 @@ const MessageSettings = () => {
           {chatBackground ? (
             <Image source={{ uri: chatBackground }} style={[styles.preview, { borderColor: themeColors.primary }]} />
           ) : (
-            <View style={[styles.preview, styles.defaultPreview, { borderColor: themeColors.border.primary, backgroundColor: '#233336' }]} />
+            <View style={[styles.preview, styles.defaultPreview, { borderColor: glassHairline(themeColors), backgroundColor: '#233336' }]} />
           )}
           <Text style={[styles.help, { color: themeColors.text.secondary }]}>
             {chatBackground ? '✓ Custom background' : '📌 Default background'}

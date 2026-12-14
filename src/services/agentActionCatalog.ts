@@ -703,6 +703,12 @@ export type AgentActionExecutionOptions = {
   skipConfirmation?: boolean;
   onActionStart?: (action: AgentActionIntent, index: number) => void;
   onResolvedUser?: (user: { id: string; name?: string; profilePic?: string }) => void;
+  /**
+   * Checked before each action (and after a confirmation): false once the
+   * user closed or interrupted the agent, so the rest of the plan is skipped
+   * instead of acting in the background.
+   */
+  shouldContinue?: () => boolean;
 };
 
 export function createMobileAgentActionAdapter(
@@ -845,8 +851,22 @@ export async function executeAgentActions(
   if (!actions?.length) return [];
   const results: AgentActionResult[] = [];
 
+  const interrupted = () => options.shouldContinue?.() === false;
+  const skip = (action: AgentActionIntent, definition?: AgentActionDefinition) =>
+    results.push({
+      action: action.action,
+      label: definition?.label,
+      ok: false,
+      cancelled: true,
+      message: `${definition?.label || getAgentActionLabel(action.action)} cancelled.`,
+    });
+
   for (const [index, action] of actions.entries()) {
     const definition = definitionByName.get(action.action);
+    if (interrupted()) {
+      skip(action, definition);
+      continue;
+    }
     if (!definition) {
       results.push({
         action: action.action,
@@ -862,14 +882,8 @@ export async function executeAgentActions(
       const confirmed = options.confirm
         ? await options.confirm(definition, action)
         : false;
-      if (!confirmed) {
-        results.push({
-          action: action.action,
-          label: definition.label,
-          ok: false,
-          cancelled: true,
-          message: `${definition.label} cancelled.`,
-        });
+      if (!confirmed || interrupted()) {
+        skip(action, definition);
         continue;
       }
     }

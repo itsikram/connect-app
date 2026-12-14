@@ -8,10 +8,12 @@ import {
   ViewStyle,
   TextStyle,
   TouchableOpacity,
+  type TextInputInstance,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../VoiceTextInput';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 interface ModernInputProps extends TextInputProps {
   label?: string;
@@ -28,7 +30,7 @@ interface ModernInputProps extends TextInputProps {
   labelStyle?: TextStyle;
 }
 
-const ModernInput = forwardRef<TextInput, ModernInputProps>(({
+const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
   label,
   error,
   helperText,
@@ -85,13 +87,13 @@ const ModernInput = forwardRef<TextInput, ModernInputProps>(({
 
     const variantStyles = {
       default: {
-        backgroundColor: colors.surface.secondary,
+        backgroundColor: glassFill(colors.surface.secondary),
         borderWidth: 1,
-        borderColor: isFocused ? colors.primary : colors.border.primary,
+        borderColor: isFocused ? colors.primary : glassHairline(colors),
         borderRadius: borderRadius.md,
       },
       filled: {
-        backgroundColor: colors.surface.elevated,
+        backgroundColor: glassFill(colors.surface.elevated),
         borderWidth: 1,
         borderColor: isFocused ? colors.primary : 'transparent',
         borderRadius: borderRadius.md,
@@ -99,7 +101,7 @@ const ModernInput = forwardRef<TextInput, ModernInputProps>(({
       outlined: {
         backgroundColor: 'transparent',
         borderWidth: 2,
-        borderColor: isFocused ? colors.primary : colors.border.primary,
+        borderColor: isFocused ? colors.primary : glassHairline(colors),
         borderRadius: borderRadius.md,
       },
     };

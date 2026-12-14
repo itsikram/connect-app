@@ -6,6 +6,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, openComposer, useStoredList } from './toolShared';
+import { glassFill, glassHairline } from '../../theme/glass';
+import GlassBackground from '../../components/glass/GlassBackground';
 
 type Habit = {
   id: number;
@@ -86,7 +88,8 @@ const Habits = () => {
   };
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader
@@ -100,7 +103,7 @@ const Habits = () => {
           />
 
           {showForm && (
-            <View style={[styles.card, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}>
+            <View style={[styles.card, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}>
               <Text style={[styles.formTitle, { color: colors.text.primary }]}>Create New Habit</Text>
               <VoiceTextInput
                 value={name}
@@ -108,7 +111,7 @@ const Habits = () => {
                 onSubmitEditing={createHabit}
                 placeholder="Habit name..."
                 placeholderTextColor={colors.text.tertiary}
-                style={[styles.input, { color: colors.text.primary, borderColor: colors.border.primary, backgroundColor: colors.background.primary }]}
+                style={[styles.input, { color: colors.text.primary, borderColor: glassHairline(colors), backgroundColor: colors.background.primary }]}
                 returnKeyType="done"
                 accessibilityLabel="Habit name"
               />
@@ -143,7 +146,7 @@ const Habits = () => {
               const streak = currentStreak(habit.records || {});
               const habitColor = habit.color || ACCENT;
               return (
-                <View key={habit.id} style={[styles.card, { borderColor: colors.border.primary, backgroundColor: colors.surface.secondary }]}>
+                <View key={habit.id} style={[styles.card, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.secondary) }]}>
                   <View style={styles.cardHeader}>
                     <Text style={[styles.habitName, { color: habitColor }]} numberOfLines={2}>{habit.name}</Text>
                     <TouchableOpacity
@@ -190,7 +193,7 @@ const Habits = () => {
                           done ? `Checked off ${habit.name} today${streak ? ` — ${streak}-day streak` : ''}.` : `Working on my ${habit.name} habit.`,
                         )
                       }
-                      style={[styles.small, styles.pushRight, { borderColor: colors.border.primary }]}
+                      style={[styles.small, styles.pushRight, { borderColor: glassHairline(colors) }]}
                       accessibilityRole="button"
                       accessibilityLabel={`Share ${habit.name}`}
                     >
@@ -204,6 +207,7 @@ const Habits = () => {
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

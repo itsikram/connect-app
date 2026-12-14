@@ -7,6 +7,7 @@ import { emptyPlan, parseNumber } from './helpers';
 import { useRecoveryContent, useRecoveryDashboard } from './hooks';
 import { useRecoveryI18n } from './i18n';
 import { Banner, Button, Card, EmptyState, Field, Icon, IconName, InfoCard, Muted, ProgressBar, REC, RecoveryPage, SectionHeader, errorMessage } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any; route?: any };
 
@@ -245,7 +246,7 @@ export const RecoveryPlanScreen = ({ navigation, route }: Props) => {
               <SectionHeader title={s.plan.toolsTitle} />
               <View style={styles.tools}>
                 {plan.tools.map((tool) => (
-                  <Pressable key={tool} accessibilityRole="button" onPress={() => navigation.navigate('RecoverySos', { tool })} style={[styles.tool, { borderColor: colors.border.primary, backgroundColor: colors.surface.primary }]}>
+                  <Pressable key={tool} accessibilityRole="button" onPress={() => navigation.navigate('RecoverySos', { tool })} style={[styles.tool, { borderColor: glassHairline(colors), backgroundColor: glassFill(colors.surface.primary) }]}>
                     <Icon name={TOOL_ICONS[tool]} size={18} color={colors.primary} />
                     <Text style={{ color: colors.text.primary, fontWeight: '700' }}>{s.sos.tools[tool][0]}</Text>
                   </Pressable>

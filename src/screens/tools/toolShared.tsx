@@ -5,6 +5,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSelector } from 'react-redux';
 import { useTheme } from '../../contexts/ThemeContext';
 import { RootState } from '../../store';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 export type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
@@ -23,7 +24,7 @@ export const ToolHeader = ({
     <View style={styles.header}>
       <TouchableOpacity
         onPress={onBack}
-        style={[styles.backButton, { backgroundColor: colors.surface.secondary, borderColor: colors.border.primary }]}
+        style={[styles.backButton, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}
         accessibilityRole="button"
         accessibilityLabel="Go back"
       >

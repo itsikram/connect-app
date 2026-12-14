@@ -1,6 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
+import type { SharedContent, SharedFile } from '../lib/shareIntent';
 import React, {
   useState,
   useRef,
@@ -16,6 +17,7 @@ import {
   TouchableOpacity,
   FlatList,
   Platform,
+  ToastAndroid,
   StatusBar,
   Alert,
   Pressable,
@@ -31,10 +33,11 @@ import {
   Easing,
   DeviceEventEmitter,
   type KeyboardEvent,
+  type TextInputInstance,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import { WebView } from 'react-native-webview';
-import { Swipeable } from 'react-native-gesture-handler';
+import Swipeable from '../components/LegacySwipeable';
 import {
   useRoute,
   useNavigation,
@@ -43,6 +46,7 @@ import {
 } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { openWalkieTalkie } from '../lib/walkie';
 import Slider from '@react-native-community/slider';
 // react-native-permissions replaced with expo-permissions for Expo compatibility
 import { Audio } from '../lib/avCompat';
@@ -54,12 +58,14 @@ import useComposerLiveTranscribe, {
 
 // Audio recording functionality uses the local SDK 57 compatibility adapter.
 import { useTheme } from '../contexts/ThemeContext';
+import SmartReplies from '../components/SmartReplies';
 import {
   ChatBubblesSkeleton,
   ChatComposerSkeleton,
   ChatPageSkeleton,
 } from '../components/skeleton/ChatSkeleton';
 import { SkeletonBlock } from '../components/skeleton/Skeleton';
+import ScreenShareMenuItems from '../components/chat/ScreenShareMenuItems';
 import UserPP from '../components/UserPP';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
@@ -80,6 +86,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Background TTS service removed for Expo compatibility
 import { CameraView, Camera } from 'expo-camera';
 import { useSettings } from '../contexts/SettingsContext';
+import { translateMessageText } from '../services/messageTranslation';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import {
   MINIMIZED_CALL_BAR_HEIGHT,
@@ -88,6 +95,9 @@ import {
 import { io, Socket } from 'socket.io-client';
 import { getExplicitFaceServiceUrl } from '../lib/config';
 import { getSocket } from '../socket/socket';
+import ExpressionDetector, {
+  type DetectedExpression,
+} from '../components/ExpressionDetector';
 import {
   emitStartAudioCall,
   emitStartVideoCall,
@@ -104,6 +114,7 @@ import {
 import useConnectChatSettings from '../hooks/useConnectChatSettings';
 import { isRomanticMessage, QUICK_REACTION_PRESETS } from '../utils/chatThemes';
 import ChatSettingsModal from '../components/ChatSettingsModal';
+import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
@@ -117,7 +128,7 @@ import {
 } from '../utils/optimisticMessage';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import {
-  playSpeakPayload,
+  playSocketSpeakPayload,
   stopSpokenPlayback,
 } from '../lib/speakMessagePlayback';
 import {
@@ -142,6 +153,12 @@ import {
   SecureInfo,
   SecureState,
 } from '../components/SecureMessage';
+import CatchUpBanner from '../components/CatchUpBanner';
+import {
+  CATCH_UP_MIN_UNREAD,
+  selectUnreadForCatchUp,
+} from '../services/chatCatchUpService';
+import { glassFill, glassHairline } from '../theme/glass';
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -232,9 +249,34 @@ const isValidImageUrl = (url: string): boolean => {
 
 const isAudioUrl = (url: string): boolean => isAudioAttachmentUrl(url);
 
+// Links in a message's text, plus its attachment when that is a public URL
+// (private Drive attachments are not links anyone else can open).
+const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const messageLinks = (msg: any): string[] => {
+  const text = typeof msg?.message === 'string' ? msg.message : '';
+  const found = (text.match(LINK_PATTERN) || []).map((link: string) => {
+    const trimmed = link.replace(/[.,;:!?)\]}]+$/, '');
+    return /^www\./i.test(trimmed) ? `https://${trimmed}` : trimmed;
+  });
+  const attachment = typeof msg?.attachment === 'string' ? msg.attachment : '';
+  if (/^https?:\/\//i.test(attachment)) found.push(attachment);
+  return Array.from(new Set<string>(found));
+};
+
+/** The message's text; for an attachment-only message, its link. */
+const messageCopyText = (msg: any): string => {
+  const text = typeof msg?.message === 'string' ? msg.message.trim() : '';
+  if (text) return text;
+  const attachment = typeof msg?.attachment === 'string' ? msg.attachment : '';
+  return /^https?:\/\//i.test(attachment) ? attachment : '';
+};
+
 // expo-camera selects the physical camera through `facing`; it does not expose
 // the device object used by the old camera implementation.
 const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
+// Friends get at most one expression update per this interval; the latest
+// one is always sent.
+const DEVICE_EMIT_MIN_INTERVAL_MS = 200;
 
 const messageTokenPattern = /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})/giu;
 
@@ -595,10 +637,6 @@ const SingleMessage = () => {
     React.useCallback(() => {
       try {
         StatusBar.setBarStyle('light-content');
-        if (Platform.OS === 'android') {
-          StatusBar.setTranslucent(true);
-          StatusBar.setBackgroundColor('transparent');
-        }
       } catch (e) {}
       return () => {};
     }, [chatTheme.colors.headerBg]),
@@ -615,11 +653,21 @@ const SingleMessage = () => {
   const [contextMenuBottom, setContextMenuBottom] = useState(20);
   const [isReactedByMe, setIsReactedByMe] = useState<boolean>(false);
 
+  // AI translation of one message (opened from the long-press menu).
+  const [translation, setTranslation] = useState<{
+    original: string;
+    text: string;
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  const translationAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => translationAbortRef.current?.abort(), []);
+
   // Editing one of my messages (opened from the long-press menu).
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const editInputRef = useRef<TextInput | null>(null);
+  const editInputRef = useRef<TextInputInstance | null>(null);
 
   // Add state for image modal
   const [imageModalVisible, setImageModalVisible] = useState(false);
@@ -644,7 +692,7 @@ const SingleMessage = () => {
   const [hashtagSearchQuery, setHashtagSearchQuery] = useState<string | null>(
     null,
   );
-  const searchInputRef = useRef<TextInput | null>(null);
+  const searchInputRef = useRef<TextInputInstance | null>(null);
   const swipeableRefs = useRef<Map<string, any>>(new Map());
   const [activeSwipeId, setActiveSwipeId] = useState<string | null>(null);
 
@@ -702,6 +750,11 @@ const SingleMessage = () => {
   const [isCameraPermissionGranted, setIsCameraPermissionGranted] =
     useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
+  // 'device': ExpressionDetector on the phone; 'server': still photos sent to
+  // the face service, only when the phone's WebView cannot run the model.
+  const [expressionDetectorMode, setExpressionDetectorMode] = useState<
+    'device' | 'server'
+  >('device');
   const isCameraReadyRef = useRef<boolean>(false);
   // Smallest supported still size that keeps enough face detail for the
   // expression server; full-sensor JPEGs dominate per-frame latency.
@@ -1247,6 +1300,9 @@ const SingleMessage = () => {
 
   // Message-related state - MUST be before early returns to follow React hooks rules
   const [messages, setMessages] = useState<Message[]>([]);
+  // Messages that were unread when this chat was opened, for "Catch me up".
+  const [catchUpMessages, setCatchUpMessages] = useState<Message[]>([]);
+  const dismissCatchUp = useCallback(() => setCatchUpMessages([]), []);
   const [inputText, setInputText] = useState('');
   // The message box grows with its text up to COMPOSER_MAX_LINES lines, then
   // scrolls. Once the text wraps, the buttons move to the bottom line.
@@ -1262,7 +1318,7 @@ const SingleMessage = () => {
   const [micMenuView, setMicMenuView] = useState<'main' | 'transcribe'>('main');
   const [editReactionOpen, setEditReactionOpen] = useState(false);
   const flatListRef = useRef<FlatList>(null);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const scrollOffsetRef = useRef<number>(0);
   const contentSizeRef = useRef<number>(0);
   const viewportHeightRef = useRef<number>(0);
@@ -1296,6 +1352,8 @@ const SingleMessage = () => {
   const [composerHeight, setComposerHeight] = useState(72);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const insets = useSafeAreaInsets();
+  // Android: the app shell reserves the keyboard area below this screen
+  // (useAndroidKeyboardSpace in App.tsx), so only iOS lifts the composer.
   const composerBottomOffset = Platform.OS === 'ios' ? keyboardHeight : 0;
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const incomingTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -1763,6 +1821,7 @@ const SingleMessage = () => {
       let cancelled = false;
       clearPendingMessageSave();
       setMessages([]);
+      setCatchUpMessages([]);
       setHasMoreMessages(true);
       hasMoreMessagesRef.current = true;
       setIsInitialLoading(true);
@@ -1827,6 +1886,11 @@ const SingleMessage = () => {
           setHasMoreMessages(response.hasMore);
           hasMoreMessagesRef.current = response.hasMore;
           hasLoadedFreshMessagesRef.current = true;
+          // Snapshot before the messages get marked as seen on screen.
+          const unread = selectUnreadForCatchUp(response.messages, connect._id);
+          if (unread.length >= CATCH_UP_MIN_UNREAD) {
+            setCatchUpMessages(unread as Message[]);
+          }
         } catch (error: any) {
           if (cancelled) return;
           console.error('Error fetching initial messages from HTTP:', error);
@@ -2181,7 +2245,7 @@ const SingleMessage = () => {
       ) {
         return;
       }
-      playSpeakPayload(payload).catch(error => {
+      playSocketSpeakPayload(payload).catch(error => {
         console.error('speak_message playback failed:', error);
       });
     };
@@ -2213,9 +2277,136 @@ const SingleMessage = () => {
     };
   }, [isConnected, myProfile?._id, connect?._id, on, off]);
 
-  // Emotion detection integration with Python server
+  // On-device expression detection (ExpressionDetector, ~15 frames a second
+  // on the phone). Only label changes go to the friend, straight over the
+  // signed-in socket. The face-service pipeline below is the fallback for
+  // phones whose WebView cannot run the model.
+  const deviceDetectorTargetRef = useRef({
+    profileId: myProfile?._id as string | undefined,
+    connectId: connect?._id as string | undefined,
+  });
+  deviceDetectorTargetRef.current = {
+    profileId: myProfile?._id,
+    connectId: connect?._id,
+  };
+  const deviceEmitRef = useRef<{
+    lastKey: string | null;
+    lastSentAt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    latest: DetectedExpression | null;
+  }>({ lastKey: null, lastSentAt: 0, timer: null, latest: null });
+
+  const sendDeviceExpression = useCallback(() => {
+    const state = deviceEmitRef.current;
+    const item = state.latest;
+    const { profileId, connectId } = deviceDetectorTargetRef.current;
+    if (!item || !profileId || !connectId || !shareFaceModeEnabledRef.current) {
+      return;
+    }
+    const key = `${item.label}|${item.expression}`;
+    if (key === state.lastKey) return;
+    // Sent when the socket is back (see the effect below), never queued:
+    // a backlog of old expressions is worth nothing to the friend.
+    if (!isConnectedRef.current) return;
+    state.lastKey = key;
+    state.lastSentAt = Date.now();
+    const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
+    emit(
+      'emotion_change',
+      {
+        profileId,
+        connectId,
+        emotion: `${emoji} ${item.label}`,
+        emotionText: item.label,
+        emoji,
+        confidence: item.confidence,
+        quality: item.confidence,
+        expression: item.expression || 'none',
+        source: 'device',
+      },
+      (ack: any) => {
+        if (!ack?.ok) {
+          console.warn(
+            '[SingleMessage] ⚠️ Expression delivery was not acknowledged:',
+            ack,
+          );
+        }
+      },
+    );
+  }, [emit]);
+
+  const handleDeviceExpression = useCallback(
+    (item: DetectedExpression) => {
+      const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
+      setMyEmotion(`${emoji} ${item.label}`);
+      const state = deviceEmitRef.current;
+      state.latest = item;
+      if (state.timer) return;
+      // At most one update per DEVICE_EMIT_MIN_INTERVAL_MS; the latest wins.
+      const wait = DEVICE_EMIT_MIN_INTERVAL_MS - (Date.now() - state.lastSentAt);
+      if (wait <= 0) {
+        sendDeviceExpression();
+        return;
+      }
+      state.timer = setTimeout(() => {
+        state.timer = null;
+        sendDeviceExpression();
+      }, wait);
+    },
+    [sendDeviceExpression],
+  );
+
+  // Catch the friend up on the current expression after a reconnect.
+  useEffect(() => {
+    if (isConnected) sendDeviceExpression();
+  }, [isConnected, sendDeviceExpression]);
+
+  const deviceDetectorWanted =
+    expressionDetectorMode === 'device' &&
+    shareFaceModeEnabled &&
+    !!myProfile?._id &&
+    !!connect?._id;
+
+  // The WebView needs the app's camera permission before getUserMedia works.
+  const deviceCameraPermissionAskedRef = useRef(false);
+  useEffect(() => {
+    if (!deviceDetectorWanted || !shouldUseCamera || isCameraPermissionGranted) {
+      return;
+    }
+    if (deviceCameraPermissionAskedRef.current) return;
+    deviceCameraPermissionAskedRef.current = true;
+    void ensureCameraPermission();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceDetectorWanted, shouldUseCamera, isCameraPermissionGranted]);
+
+  // Forget what was sent when detection stops, so the friend gets the current
+  // expression again as soon as it restarts.
+  useEffect(() => {
+    if (deviceDetectorWanted && shouldUseCamera) return;
+    const state = deviceEmitRef.current;
+    if (state.timer) clearTimeout(state.timer);
+    deviceEmitRef.current = {
+      lastKey: null,
+      lastSentAt: 0,
+      timer: null,
+      latest: null,
+    };
+  }, [deviceDetectorWanted, shouldUseCamera, connect?._id]);
+
+  const handleDeviceDetectorUnavailable = useCallback((reason: string) => {
+    console.warn(
+      '[SingleMessage] On-device expression detection unavailable; using the face service:',
+      reason,
+    );
+    setExpressionDetectorMode('server');
+  }, []);
+
+  // Emotion detection integration with Python server (fallback)
   useEffect(() => {
     let cancelled = false;
+    if (expressionDetectorMode === 'device') {
+      return;
+    }
     console.log('[SingleMessage] 🔍 Emotion detection useEffect triggered');
     console.log('[SingleMessage] 📊 Current state:', {
       isShareEmotion: shareFaceModeEnabled,
@@ -2644,6 +2835,12 @@ const SingleMessage = () => {
       // Accept responses even if success is false, as long as we have emotion data
       if (!data) {
         console.warn('[SingleMessage] ⚠️ Received null/undefined data');
+        return;
+      }
+
+      // Nobody in view is not a "Neutral" face: keep the last real emotion
+      // and send the friend nothing.
+      if (data.label === 'no_face') {
         return;
       }
 
@@ -3556,6 +3753,7 @@ const SingleMessage = () => {
     isCallActive,
     shouldUseCamera,
     isCameraPermissionGranted,
+    expressionDetectorMode,
   ]);
 
   // Stable camera ref callback to prevent repeated attach/detach
@@ -4128,6 +4326,12 @@ const SingleMessage = () => {
     setIsComposerMultiline(height > oneLine + COMPOSER_LINE_HEIGHT * 0.5);
   };
 
+  // emitTypingForTextRef always points at the latest handleInputChange.
+  const handleSmartReplyPick = useCallback((reply: string) => {
+    emitTypingForTextRef.current(reply);
+    inputRef.current?.focus();
+  }, []);
+
   const handleInputChange = (value: string) => {
     setInputText(value);
     transcribeBaseRef.current = value.trim();
@@ -4202,7 +4406,7 @@ const SingleMessage = () => {
 
     const { pageY } = event.nativeEvent;
     const screenHeight = Dimensions.get('window').height;
-    const CONTEXT_MENU_HEIGHT = 420; // approximate tallest menu (own photo with caption)
+    const CONTEXT_MENU_HEIGHT = 470; // approximate tallest menu (own photo with caption)
     const TOP_MARGIN = 20;
     // If opening near bottom, anchor using bottom so it stays fully visible
     if (pageY + 20 + CONTEXT_MENU_HEIGHT > screenHeight) {
@@ -4246,18 +4450,99 @@ const SingleMessage = () => {
     });
   };
 
-  // Add function to copy message
+  const copyToClipboard = async (value: string, what: string) => {
+    try {
+      await Clipboard.setStringAsync(value);
+      if (Platform.OS === 'android') {
+        ToastAndroid.show(`${what} copied`, ToastAndroid.SHORT);
+      }
+    } catch (error) {
+      console.error('Copy failed:', error);
+      Alert.alert('Copy failed', `Could not copy this ${what.toLowerCase()}.`);
+    }
+  };
+
   const copyMessage = async () => {
     const msg = selectedMessage;
     setContextMenuVisible(false);
     if (!msg || isSecureMessage(msg)) return;
-    const text = String(msg.message || msg.attachment || '').trim();
-    if (!text) return;
+    const text = messageCopyText(msg);
+    if (text) await copyToClipboard(text, 'Message');
+  };
+
+  const copyMessageLink = () => {
+    const msg = selectedMessage;
+    setContextMenuVisible(false);
+    if (!msg || isSecureMessage(msg)) return;
+    const links = messageLinks(msg);
+    if (links.length === 0) return;
+    if (links.length === 1) {
+      void copyToClipboard(links[0], 'Link');
+      return;
+    }
+    // Several links: let the user pick one, or copy them all.
+    const shortLink = (url: string) =>
+      url.length > 48 ? `${url.slice(0, 45)}…` : url;
+    Alert.alert('Copy link', undefined, [
+      ...links.slice(0, 4).map(url => ({
+        text: shortLink(url),
+        onPress: () => void copyToClipboard(url, 'Link'),
+      })),
+      {
+        text: `Copy all ${links.length} links`,
+        onPress: () => void copyToClipboard(links.join('\n'), 'Links'),
+      },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
+
+  const closeTranslation = () => {
+    translationAbortRef.current?.abort();
+    translationAbortRef.current = null;
+    setTranslation(null);
+  };
+
+  const translateMessage = async () => {
+    const msg = selectedMessage;
+    setContextMenuVisible(false);
+    if (!msg || isSecureMessage(msg)) return;
+    const original = String(msg.message || '').trim();
+    if (!original) return;
+
+    translationAbortRef.current?.abort();
+    const controller = new AbortController();
+    translationAbortRef.current = controller;
+    setTranslation({ original, text: '', loading: true, error: '' });
     try {
-      await Clipboard.setStringAsync(text);
+      const text = await translateMessageText(
+        original,
+        settings?.language === 'bn' ? 'bn' : 'eng',
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setTranslation({ original, text, loading: false, error: '' });
+    } catch (error: any) {
+      if (controller.signal.aborted) return;
+      const reason =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not translate this message.';
+      setTranslation({ original, text: '', loading: false, error: reason });
+    } finally {
+      if (translationAbortRef.current === controller) {
+        translationAbortRef.current = null;
+      }
+    }
+  };
+
+  const copyTranslation = async () => {
+    if (!translation?.text) return;
+    try {
+      await Clipboard.setStringAsync(translation.text);
+      closeTranslation();
     } catch (error) {
       console.error('Copy failed:', error);
-      Alert.alert('Copy failed', 'Could not copy this message.');
+      Alert.alert('Copy failed', 'Could not copy the translation.');
     }
   };
 
@@ -4947,6 +5232,50 @@ const SingleMessage = () => {
       Alert.alert('Video picker unavailable', 'Could not select a video.');
     }
   };
+
+  // Content shared to Connect from another app (components/ShareTargetSheet).
+  // Text goes into the composer; files are attached one at a time, since a
+  // chat message carries one attachment. The next file is attached after the
+  // previous one is sent or removed.
+  const sharedContent: SharedContent | undefined = route?.params?.sharedContent;
+  const appliedShareIdRef = useRef<string | null>(null);
+  const sharedFileQueueRef = useRef<SharedFile[]>([]);
+  const [sharedQueueTick, setSharedQueueTick] = useState(0);
+
+  const attachSharedFile = (file: SharedFile) => {
+    if (file.mimeType?.startsWith('image/')) {
+      return uploadImageAsset({
+        uri: file.uri,
+        fileName: file.name,
+        mimeType: file.mimeType,
+      });
+    }
+    return uploadFileAsset({
+      uri: file.uri,
+      name: file.name,
+      mimeType: file.mimeType,
+    });
+  };
+
+  useEffect(() => {
+    if (!sharedContent?.id || appliedShareIdRef.current === sharedContent.id) {
+      return;
+    }
+    appliedShareIdRef.current = sharedContent.id;
+    if (sharedContent.text) setInputText(sharedContent.text);
+    sharedFileQueueRef.current = [...(sharedContent.files || [])];
+    setSharedQueueTick(tick => tick + 1);
+    navigation.setParams?.({ sharedContent: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedContent?.id]);
+
+  useEffect(() => {
+    if (isUploading || pendingAttachment) return;
+    const next = sharedFileQueueRef.current.shift();
+    if (!next) return;
+    attachSharedFile(next).finally(() => setSharedQueueTick(tick => tick + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedQueueTick, isUploading, pendingAttachment]);
 
   const toggleAttachTray = () => {
     if (isUploading || !isConnected) return;
@@ -5783,12 +6112,12 @@ const SingleMessage = () => {
                       left: isMyMessage ? undefined : 8,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      backgroundColor: themeColors.surface.primary,
+                      backgroundColor: glassFill(themeColors.surface.primary),
                       borderRadius: 14,
                       paddingHorizontal: 6,
                       paddingVertical: 3,
                       borderWidth: 1,
-                      borderColor: themeColors.border.primary,
+                      borderColor: glassHairline(themeColors),
                       shadowColor: '#000',
                       shadowOpacity: 0.18,
                       shadowRadius: 4,
@@ -5958,9 +6287,9 @@ const SingleMessage = () => {
     return (
       <View
         style={{
-          backgroundColor: themeColors.surface.header,
+          backgroundColor: glassFill(themeColors.surface.header),
           borderTopWidth: 1,
-          borderTopColor: themeColors.border.primary,
+          borderTopColor: glassHairline(themeColors),
           paddingHorizontal: 16,
           paddingVertical: 20,
           alignItems: 'center',
@@ -6010,9 +6339,9 @@ const SingleMessage = () => {
     return (
       <View
         style={{
-          backgroundColor: themeColors.surface.header,
+          backgroundColor: glassFill(themeColors.surface.header),
           borderTopWidth: 1,
-          borderTopColor: themeColors.border.primary,
+          borderTopColor: glassHairline(themeColors),
           paddingHorizontal: 16,
           paddingVertical: 20,
           alignItems: 'center',
@@ -6368,6 +6697,63 @@ const SingleMessage = () => {
                       </Text>
                     </View>
                   </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCallMenuVisible(false);
+                      if (!connect?._id) return;
+                      openWalkieTalkie({
+                        peerId: String(connect._id),
+                        peerName: connect.fullName,
+                        peerPic: connect.profilePic,
+                      });
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 14,
+                      paddingHorizontal: 16,
+                      borderTopWidth: 1,
+                      borderTopColor:
+                        themeColors.border.primary ||
+                        'rgba(255, 255, 255, 0.1)',
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: 20,
+                        backgroundColor: '#F59E0B25',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 14,
+                      }}
+                    >
+                      <Icon name="settings-voice" size={22} color="#F59E0B" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '600',
+                          color: themeColors.text.primary,
+                        }}
+                      >
+                        Walkie-talkie
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          color: themeColors.text.secondary,
+                          marginTop: 2,
+                        }}
+                      >
+                        Push to talk · works on local Wi-Fi
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
               </Pressable>
             </Modal>
@@ -6506,9 +6892,9 @@ const SingleMessage = () => {
                   paddingHorizontal: 10,
                   paddingTop: 10,
                   paddingBottom: 8,
-                  backgroundColor: themeColors.surface.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                   zIndex: 4,
                 }}
               >
@@ -6638,6 +7024,15 @@ const SingleMessage = () => {
                 </TouchableOpacity>
               </View>
             ) : null}
+            {!isSearchMode && catchUpMessages.length >= CATCH_UP_MIN_UNREAD ? (
+              <CatchUpBanner
+                messages={catchUpMessages}
+                connectName={connect?.fullName || 'Your connect'}
+                isDarkMode={isDarkMode}
+                colors={themeColors}
+                onDismiss={dismissCatchUp}
+              />
+            ) : null}
             <FlatList
               ref={flatListRef}
               data={listData}
@@ -6732,7 +7127,7 @@ const SingleMessage = () => {
                 left: contextMenuPosition.x,
                 top: contextMenuUseBottom ? undefined : contextMenuPosition.y,
                 bottom: contextMenuUseBottom ? contextMenuBottom : undefined,
-                backgroundColor: themeColors.surface.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
                 borderRadius: 12,
                 paddingVertical: 8,
                 paddingHorizontal: 4,
@@ -6755,7 +7150,7 @@ const SingleMessage = () => {
                   paddingHorizontal: 10,
                   paddingBottom: 8,
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                 }}
               >
                 {QUICK_REACTION_PRESETS.slice(0, 8).map(emoji => {
@@ -6844,7 +7239,8 @@ const SingleMessage = () => {
                   {isReactedByMe ? 'Unlike' : 'Like'}
                 </Text>
               </TouchableOpacity>
-              {!isSecureMessage(selectedMessage) && (
+              {!isSecureMessage(selectedMessage) &&
+                !!messageCopyText(selectedMessage) && (
               <TouchableOpacity
                 style={{
                   flexDirection: 'row',
@@ -6853,6 +7249,8 @@ const SingleMessage = () => {
                   paddingHorizontal: 16,
                 }}
                 onPress={copyMessage}
+                accessibilityRole="button"
+                accessibilityLabel="Copy message text"
               >
                 <Icon
                   name="content-copy"
@@ -6866,10 +7264,70 @@ const SingleMessage = () => {
                     color: themeColors.text.primary,
                   }}
                 >
-                  Copy
+                  {selectedMessage?.message?.trim() ? 'Copy text' : 'Copy'}
                 </Text>
               </TouchableOpacity>
               )}
+              {!isSecureMessage(selectedMessage) &&
+                messageLinks(selectedMessage).length > 0 && (
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingVertical: 12,
+                  paddingHorizontal: 16,
+                }}
+                onPress={copyMessageLink}
+                accessibilityRole="button"
+                accessibilityLabel="Copy link"
+              >
+                <Icon
+                  name="link"
+                  size={20}
+                  color={themeColors.text.primary}
+                />
+                <Text
+                  style={{
+                    marginLeft: 12,
+                    fontSize: 16,
+                    color: themeColors.text.primary,
+                  }}
+                >
+                  {messageLinks(selectedMessage).length > 1
+                    ? 'Copy links'
+                    : 'Copy link'}
+                </Text>
+              </TouchableOpacity>
+              )}
+              {!isSecureMessage(selectedMessage) &&
+                !!String(selectedMessage?.message || '').trim() && (
+                  <TouchableOpacity
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                    }}
+                    onPress={translateMessage}
+                    accessibilityRole="button"
+                    accessibilityLabel="Translate message"
+                  >
+                    <Icon
+                      name="translate"
+                      size={20}
+                      color={themeColors.text.primary}
+                    />
+                    <Text
+                      style={{
+                        marginLeft: 12,
+                        fontSize: 16,
+                        color: themeColors.text.primary,
+                      }}
+                    >
+                      Translate
+                    </Text>
+                  </TouchableOpacity>
+                )}
               {selectedMessage?.attachment &&
                 isValidImageUrl(selectedMessage.attachment) && (
                   <TouchableOpacity
@@ -6981,7 +7439,7 @@ const SingleMessage = () => {
                     paddingVertical: 12,
                     paddingHorizontal: 16,
                     borderTopWidth: 1,
-                    borderTopColor: themeColors.border.primary,
+                    borderTopColor: glassHairline(themeColors),
                   }}
                   onPress={deleteMessage}
                 >
@@ -7006,11 +7464,170 @@ const SingleMessage = () => {
         </Modal>
 
         <Modal
+          visible={Boolean(translation)}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={closeTranslation}
+        >
+          <Pressable
+            style={{
+              flex: 1,
+              justifyContent: 'center',
+              paddingHorizontal: 20,
+              backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            }}
+            onPress={closeTranslation}
+          >
+            <Pressable
+              onPress={() => {}}
+              style={{
+                backgroundColor: themeColors.surface.primary,
+                borderRadius: 16,
+                padding: 16,
+                borderWidth: 1,
+                borderColor: themeColors.border.primary,
+                maxHeight: Dimensions.get('window').height * 0.7,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  marginBottom: 10,
+                }}
+              >
+                <Icon
+                  name="translate"
+                  size={20}
+                  color={chatTheme.colors.accent}
+                />
+                <Text
+                  style={{
+                    marginLeft: 8,
+                    color: themeColors.text.primary,
+                    fontSize: 17,
+                    fontWeight: '700',
+                  }}
+                >
+                  Translation
+                </Text>
+              </View>
+              <ScrollView style={{ flexGrow: 0 }}>
+                <Text
+                  numberOfLines={3}
+                  style={{
+                    color: themeColors.text.secondary,
+                    fontSize: 13,
+                    marginBottom: 10,
+                  }}
+                >
+                  {translation?.original}
+                </Text>
+                {translation?.loading ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                    }}
+                  >
+                    <ActivityIndicator
+                      size="small"
+                      color={chatTheme.colors.accent}
+                    />
+                    <Text
+                      style={{
+                        marginLeft: 10,
+                        color: themeColors.text.secondary,
+                        fontSize: 15,
+                      }}
+                    >
+                      Translating...
+                    </Text>
+                  </View>
+                ) : translation?.error ? (
+                  <Text
+                    style={{ color: themeColors.status.error, fontSize: 15 }}
+                  >
+                    {translation.error}
+                  </Text>
+                ) : (
+                  <Text
+                    selectable
+                    style={{
+                      color: themeColors.text.primary,
+                      fontSize: 16,
+                      lineHeight: 22,
+                    }}
+                  >
+                    {translation?.text}
+                  </Text>
+                )}
+              </ScrollView>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'flex-end',
+                  marginTop: 14,
+                }}
+              >
+                <TouchableOpacity
+                  onPress={closeTranslation}
+                  accessibilityRole="button"
+                  style={{
+                    paddingVertical: 9,
+                    paddingHorizontal: 18,
+                    borderRadius: 18,
+                    marginRight: translation?.text ? 10 : 0,
+                    backgroundColor: themeColors.surface.secondary,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: themeColors.text.primary,
+                      fontSize: 15,
+                      fontWeight: '600',
+                    }}
+                  >
+                    Close
+                  </Text>
+                </TouchableOpacity>
+                {!!translation?.text && (
+                  <TouchableOpacity
+                    onPress={copyTranslation}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy translation"
+                    style={{
+                      paddingVertical: 9,
+                      paddingHorizontal: 18,
+                      borderRadius: 18,
+                      backgroundColor: chatTheme.colors.accent,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: '#041018',
+                        fontSize: 15,
+                        fontWeight: '700',
+                      }}
+                    >
+                      Copy
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        <Modal
           visible={Boolean(editingMessage)}
           transparent={true}
           animationType="fade"
           onRequestClose={closeEditModal}
-          onShow={() => setTimeout(() => editInputRef.current?.focus(), 50)}
+          onShow={() => {
+            setTimeout(() => editInputRef.current?.focus(), 50);
+          }}
         >
           <KeyboardSafeView force>
             <Pressable
@@ -7025,11 +7642,11 @@ const SingleMessage = () => {
               <Pressable
                 onPress={() => {}}
                 style={{
-                  backgroundColor: themeColors.surface.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
                   borderRadius: 16,
                   padding: 16,
                   borderWidth: 1,
-                  borderColor: themeColors.border.primary,
+                  borderColor: glassHairline(themeColors),
                 }}
               >
                 <Text
@@ -7062,7 +7679,7 @@ const SingleMessage = () => {
                     borderRadius: 12,
                     borderWidth: 1,
                     borderColor: chatTheme.colors.accent,
-                    backgroundColor: themeColors.surface.secondary,
+                    backgroundColor: glassFill(themeColors.surface.secondary),
                     color: themeColors.text.primary,
                     fontSize: 16,
                     lineHeight: 21,
@@ -7083,7 +7700,7 @@ const SingleMessage = () => {
                       paddingHorizontal: 18,
                       borderRadius: 18,
                       marginRight: 10,
-                      backgroundColor: themeColors.surface.secondary,
+                      backgroundColor: glassFill(themeColors.surface.secondary),
                     }}
                   >
                     <Text
@@ -7283,7 +7900,7 @@ const SingleMessage = () => {
           >
             <View
               style={{
-                backgroundColor: themeColors.surface.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
                 borderTopLeftRadius: 20,
                 borderTopRightRadius: 20,
                 paddingTop: 20,
@@ -7349,7 +7966,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7400,7 +8017,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7449,7 +8066,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7502,7 +8119,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={openUserInfo}
                 >
@@ -7549,7 +8166,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7605,7 +8222,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7660,7 +8277,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7709,6 +8326,17 @@ const SingleMessage = () => {
                   </View>
                 </TouchableOpacity>
 
+                {!isBlocked ? (
+                  <ScreenShareMenuItems
+                    key="screen-share"
+                    peerId={connect?._id ? String(connect._id) : null}
+                    peerName={connect?.fullName}
+                    peerPic={connect?.profilePic}
+                    themeColors={themeColors}
+                    onClose={() => setOptionMenuVisible(false)}
+                  />
+                ) : null}
+
                 <TouchableOpacity
                   key="mute-notifications"
                   style={{
@@ -7716,7 +8344,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -7768,7 +8396,7 @@ const SingleMessage = () => {
                     alignItems: 'center',
                     paddingVertical: 15,
                     borderBottomWidth: 1,
-                    borderBottomColor: themeColors.border.primary,
+                    borderBottomColor: glassHairline(themeColors),
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
@@ -8009,7 +8637,7 @@ const SingleMessage = () => {
                   paddingTop: 20,
                   paddingBottom: 10,
                   borderBottomWidth: 1,
-                  borderBottomColor: themeColors.border.primary,
+                  borderBottomColor: glassHairline(themeColors),
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -8075,7 +8703,7 @@ const SingleMessage = () => {
                         paddingHorizontal: 20,
                         backgroundColor: themeColors.primary + '08',
                         borderBottomWidth: 1,
-                        borderBottomColor: themeColors.border.primary,
+                        borderBottomColor: glassHairline(themeColors),
                       }}
                     >
                       <View style={{ position: 'relative', marginBottom: 15 }}>
@@ -8153,11 +8781,11 @@ const SingleMessage = () => {
                       {/* Last Location Card */}
                       <View
                         style={{
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                           overflow: 'hidden',
                         }}
                       >
@@ -8262,7 +8890,7 @@ const SingleMessage = () => {
                             style={{
                               height: 200,
                               width: '100%',
-                              backgroundColor: themeColors.surface.primary,
+                              backgroundColor: glassFill(themeColors.surface.primary),
                             }}
                           >
                             <WebView
@@ -8329,11 +8957,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8410,11 +9038,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8469,11 +9097,11 @@ const SingleMessage = () => {
                           flexDirection: 'row',
                           alignItems: 'center',
                           padding: 18,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderRadius: 12,
                           marginBottom: 16,
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <View
@@ -8533,6 +9161,13 @@ const SingleMessage = () => {
                           </Text>
                         </View>
                       </View>
+
+                      {/* Ringtone + message sound for this connection only */}
+                      <ConnectSoundSettings
+                        connectName={connect?.fullName}
+                        settings={chatAppearance}
+                        updateSettings={updateChatAppearance}
+                      />
                     </View>
 
                     {/* Footer Actions */}
@@ -8540,7 +9175,7 @@ const SingleMessage = () => {
                       style={{
                         padding: 20,
                         borderTopWidth: 1,
-                        borderTopColor: themeColors.border.primary,
+                        borderTopColor: glassHairline(themeColors),
                         flexDirection: 'row',
                         gap: 12,
                         justifyContent: 'flex-end',
@@ -8577,9 +9212,9 @@ const SingleMessage = () => {
                           paddingVertical: 10,
                           paddingHorizontal: 24,
                           borderRadius: 8,
-                          backgroundColor: themeColors.surface.secondary,
+                          backgroundColor: glassFill(themeColors.surface.secondary),
                           borderWidth: 1,
-                          borderColor: themeColors.border.primary,
+                          borderColor: glassHairline(themeColors),
                         }}
                       >
                         <Text
@@ -8634,6 +9269,13 @@ const SingleMessage = () => {
                 paddingBottom: 10,
               }}
             >
+              <SmartReplies
+                messages={messages}
+                myId={myProfile?._id}
+                colors={chatTheme.colors}
+                onPick={handleSmartReplyPick}
+                hidden={inputText.trim().length > 0 || !!editingMessage}
+              />
               {replyingTo ? (
                 <View
                   style={{
@@ -9515,8 +10157,21 @@ const SingleMessage = () => {
         onClose={() => setHashtagSearchQuery(null)}
       />
 
-      {/* Hidden camera for emotion detection - keep mounted and active while on page */}
-      {cameraDevice && shouldUseCamera && isCameraPermissionGranted && (
+      {/* On-device expression detection; loaded once per chat, camera only
+          while the chat is in front and no call is running. */}
+      {deviceDetectorWanted && isCameraPermissionGranted && (
+        <ExpressionDetector
+          active={shouldUseCamera}
+          onExpression={handleDeviceExpression}
+          onUnavailable={handleDeviceDetectorUnavailable}
+        />
+      )}
+
+      {/* Fallback: hidden camera for face-service detection */}
+      {expressionDetectorMode === 'server' &&
+        cameraDevice &&
+        shouldUseCamera &&
+        isCameraPermissionGranted && (
         <View
           style={{
             position: 'absolute',
@@ -9535,6 +10190,13 @@ const SingleMessage = () => {
             facing="front"
             mode="picture"
             mute
+            // No flash of any kind for detection frames. On Android each
+            // takePictureAsync otherwise paints the whole app window white
+            // for a moment (expo-camera's shutter animation), and a "screen"
+            // flash would light the display for the front camera.
+            animateShutter={false}
+            flash="off"
+            enableTorch={false}
             // Keep the native camera active for the detector while
             // this screen owns it; the interval already pauses
             // when the app is not focused.

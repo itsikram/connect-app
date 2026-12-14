@@ -2,30 +2,25 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.3.3",
+    "version": "2.4.4",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#29B1A9"
-    },
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "assets/**",
       "src/assets/**"
     ],
     "ios": {
       "icon": "./assets/icon.png",
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.connect.app",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to save and play downloaded videos.",
-        "NSPhotoLibraryAddUsageDescription": "This app saves downloaded YouTube videos to your Photos library.",
-        "NSCameraUsageDescription": "This app uses the camera to take photos and videos.",
-        "NSMicrophoneUsageDescription": "This app uses the microphone to record audio.",
-        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock secure messages.",
+        "NSPhotoLibraryUsageDescription": "Connect needs access to your photo library so you can share photos and videos and play videos you downloaded.",
+        "NSPhotoLibraryAddUsageDescription": "Connect saves photos and videos you download to your Photos library.",
+        "NSCameraUsageDescription": "Connect uses the camera for video calls, photos and videos you share, face sign-in, and showing your expressions in chats when you turn that on.",
+        "NSMicrophoneUsageDescription": "Connect uses the microphone for audio and video calls, voice messages, and talking to the AI assistant.",
+        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": true,
@@ -42,11 +37,43 @@
         },
         "UIBackgroundModes": [
           "audio",
-          "background-fetch",
-          "background-processing",
-          "remote-notification",
-          "voip"
-        ]
+          "fetch",
+          "remote-notification"
+        ],
+        "NSSpeechRecognitionUsageDescription": "Connect turns your speech into text when you talk to the AI assistant or dictate a message.",
+        "NSLocationWhenInUseUsageDescription": "Connect uses your location to show nearby places and weather, and when you choose to share where you are."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
+          }
+        ],
+        "NSPrivacyTracking": false
       }
     },
     "android": {
@@ -56,7 +83,7 @@
         "backgroundColor": "#FFFFFF"
       },
       "package": "com.connect.app",
-      "versionCode": 233,
+      "versionCode": 258,
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
@@ -65,7 +92,6 @@
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.CAMERA",
-        "android.permission.USE_BIOMETRIC",
         "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
@@ -77,12 +103,15 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.USE_FULL_SCREEN_INTENT",
         "android.permission.VIBRATE",
         "android.permission.ACCESS_MEDIA_LOCATION",
         "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.REQUEST_INSTALL_PACKAGES"
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
       ]
     },
     "web": {
@@ -97,21 +126,37 @@
         {
           "android": {
             "minSdkVersion": 24,
-            "compileSdkVersion": 36,
+            "compileSdkVersion": 37,
             "targetSdkVersion": 35,
-            "kotlinVersion": "2.1.20",
+            "kotlinVersion": "2.2.0",
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "usesCleartextTraffic": false
           }
         }
       ],
-      "expo-camera",
-      "expo-location",
       [
-        "expo-local-authentication",
+        "expo-camera",
         {
-          "faceIDPermission": "Connect uses Face ID to unlock secure messages."
+          "cameraPermission": "Connect uses the camera for video calls, photos and videos you share, face sign-in, and showing your expressions in chats when you turn that on.",
+          "microphonePermission": "Connect uses the microphone for audio and video calls, voice messages, and talking to the AI assistant.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Connect uses your location to show nearby places and weather, and when you choose to share where you are.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "react-native-ble-manager",
+        {
+          "isBleRequired": false,
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Connect uses Bluetooth to read your blood pressure cuff."
         }
       ],
       "expo-file-system",
@@ -126,7 +171,12 @@
             "./src/assets/audio/ringtone_3.mp3",
             "./src/assets/audio/ringtone_4.mp3",
             "./src/assets/audio/ringtone_5.mp3",
-            "./src/assets/audio/default_ringtone.mp3"
+            "./src/assets/audio/default_ringtone.mp3",
+            "./src/assets/audio/msg_chime.wav",
+            "./src/assets/audio/msg_ping.wav",
+            "./src/assets/audio/msg_pop.wav",
+            "./src/assets/audio/msg_bell.wav",
+            "./src/assets/audio/msg_bubble.wav"
           ]
         }
       ],
@@ -158,13 +208,27 @@
           "supportsBackgroundPlayback": true
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device."
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device."
+        }
+      ]
     ],
-    "sdkVersion": "57.0.0",
+    "sdkVersion": "58.0.0",
     "extra": {
       "eas": {
-        "projectId": "6bebfb17-a1f5-475a-a8a1-d2849ecc35b8"
-      }
-    }
+        "projectId": "8f497398-b4cd-4ef2-985b-85a3bac7be91"
+      },
+      "googleIosClientId": ""
+    },
+    "owner": "kuttavaiggo"
   }
 }

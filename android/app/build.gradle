@@ -11,7 +11,8 @@ def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
 react {
     entryFile = file(["node", "-e", "require('expo/scripts/resolveAppEntry')", projectRoot, "android", "absolute"].execute(null, rootDir).text.trim())
     reactNativeDir = new File(["node", "--print", "require.resolve('react-native/package.json')"].execute(null, rootDir).text.trim()).getParentFile().getAbsoluteFile()
-    hermesCommand = new File(["node", "--print", "require.resolve('react-native/package.json')"].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + "/sdks/hermesc/%OS-BIN%/hermesc"
+    // RN 0.88+: leave unset so the RN Gradle plugin uses node_modules/hermes-compiler.
+    // hermesCommand = new File(["node", "--print", "require.resolve('react-native/package.json')"].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + "/sdks/hermesc/%OS-BIN%/hermesc"
     codegenDir = new File(["node", "--print", "require.resolve('@react-native/codegen/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile().getAbsoluteFile()
 
     // Use Expo CLI to bundle so Metro config (SVG transformer, assets) works on EAS.
@@ -54,12 +55,12 @@ android {
         applicationId "com.connect.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 233
-        versionName "2.3.3"
+        versionCode 258
+        versionName "2.4.4"
         multiDexEnabled true
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         ndk {
-            abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+            abiFilters "armeabi-v7a", "arm64-v8a"
         }
     }
 
@@ -90,7 +91,7 @@ android {
             def enablePngCrunchInRelease = (findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true').toBoolean()
             crunchPngs enablePngCrunchInRelease
             ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                abiFilters "armeabi-v7a", "arm64-v8a"
             }
         }
     }
@@ -109,6 +110,14 @@ android {
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
+
+    // React Native's default app CMake with a cap on parallel compiler jobs, so the
+    // release native build fits an EAS medium builder (see src/main/jni/CMakeLists.txt).
+    externalNativeBuild {
+        cmake {
+            path "src/main/jni/CMakeLists.txt"
+        }
+    }
 }
 
 ["pickFirsts", "excludes", "merges", "doNotStrip"].each { prop ->
@@ -125,6 +134,8 @@ android {
 dependencies {
     implementation("com.facebook.react:react-android")
     implementation("androidx.multidex:multidex:2.0.1")
+    // ProxyController for the VPN Browser; same version as react-native-webview.
+    implementation("androidx.webkit:webkit:1.14.0")
 
     implementation(platform("com.google.firebase:firebase-bom:34.2.0"))
     implementation("com.google.firebase:firebase-messaging")

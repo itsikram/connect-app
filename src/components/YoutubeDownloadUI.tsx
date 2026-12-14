@@ -59,7 +59,9 @@ export function useBackgroundDownloadToasts(jobs: BackgroundDownloadJob[]) {
         const toastTitle =
           job.title.length > 48 ? `${job.title.slice(0, 45)}…` : job.title;
         showSuccess(
-          job.watchPosted
+          job.watchPosted && job.savedToDevice
+            ? `Saved and posted to Watch: ${toastTitle}`
+            : job.watchPosted
             ? `Posted to Watch: ${toastTitle}`
             : `Saved to ${
                 Platform.OS === 'ios' ? 'Photos' : 'Gallery'

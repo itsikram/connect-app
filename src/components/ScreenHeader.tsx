@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import GlassIconButton from './glass/GlassIconButton';
 
 interface ScreenHeaderProps {
   title: string;
@@ -36,24 +37,14 @@ const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   return (
     <View style={[styles.container, style]}>
       {handleBack ? (
-        <Pressable
+        <GlassIconButton
           onPress={handleBack}
+          size={44}
           hitSlop={6}
-          accessibilityRole="button"
           accessibilityLabel="Go back"
-          android_ripple={{
-            color: themeColors.border.strong,
-            borderless: true,
-            radius: 22,
-          }}
-          style={({ pressed }) => [
-            styles.backButton,
-            { backgroundColor: themeColors.surface.secondary },
-            pressed && styles.pressed,
-          ]}
         >
           <Icon name="arrow-back" size={22} color={themeColors.text.primary} />
-        </Pressable>
+        </GlassIconButton>
       ) : null}
       <View style={styles.titles}>
         <Text
@@ -84,16 +75,6 @@ const styles = StyleSheet.create({
     minHeight: 56,
     gap: 12,
     paddingVertical: 6,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
   },
   titles: {
     flex: 1,

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import { glassFill } from '../theme/glass';
 
 const { width } = Dimensions.get('window');
 
@@ -174,7 +175,7 @@ const ModernTabBar: React.FC<ModernTabBarProps> = ({
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: themeColors.surface.header }]}>
+    <View style={[styles.container, { backgroundColor: glassFill(themeColors.surface.header) }]}>
       {/* Top border with gradient effect */}
       <View
         style={[
@@ -195,7 +196,7 @@ const ModernTabBar: React.FC<ModernTabBarProps> = ({
       <View
         style={[
           styles.bottomSafeArea,
-          { backgroundColor: themeColors.surface.header },
+          { backgroundColor: glassFill(themeColors.surface.header) },
         ]}
       />
     </View>

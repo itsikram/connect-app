@@ -36,10 +36,6 @@ const OutgoingCall: React.FC = () => {
   React.useEffect(() => {
     return () => {
       try {
-        if (Platform.OS === 'android') {
-          StatusBar.setTranslucent(false);
-          StatusBar.setBackgroundColor(themeColors.background.primary);
-        }
         StatusBar.setBarStyle(isDarkMode ? 'light-content' : 'dark-content');
       } catch (e) {}
     };
@@ -229,7 +225,7 @@ const OutgoingCall: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      <StatusBar barStyle="light-content" />
       
       {/* Background with gradient effect */}
       <View style={[

@@ -5,6 +5,7 @@ import {
   ConnectChatSettings,
   normalizeConnectChatSettings,
 } from './chatThemes';
+import { persistConnectSounds } from '../lib/connectSounds';
 
 export const CONNECT_CHAT_SETTINGS_EVENT = 'connectChatSettingsUpdated';
 
@@ -46,7 +47,9 @@ export const getConnectChatSettings = async (
   const fromLocal = localMap[connectId];
   const fromServer =
     serverMap && typeof serverMap === 'object' ? serverMap[connectId] : null;
-  return normalizeConnectChatSettings(fromLocal || fromServer || {});
+  // The server copy wins once loaded, so a change made on another device
+  // (the web) shows here; the local copy covers the time before it loads.
+  return normalizeConnectChatSettings(fromServer || fromLocal || {});
 };
 
 export const setConnectChatSettingsLocal = async (
@@ -59,6 +62,8 @@ export const setConnectChatSettingsLocal = async (
   const map = await readConnectChatSettingsMap(userId);
   map[connectId] = normalized;
   await writeConnectChatSettingsMap(userId, map);
+  // Incoming-call alerts read this copy (they run outside React).
+  await persistConnectSounds(connectId, normalized);
   DeviceEventEmitter.emit(CONNECT_CHAT_SETTINGS_EVENT, {
     userId,
     connectId,
@@ -73,7 +78,7 @@ export const mergeServerConnectChatMap = async (
 ) => {
   if (!userId || !serverMap || typeof serverMap !== 'object') return;
   const localMap = await readConnectChatSettingsMap(userId);
-  const merged = { ...serverMap, ...localMap };
+  const merged = { ...localMap, ...serverMap };
   await writeConnectChatSettingsMap(userId, merged);
   return merged;
 };

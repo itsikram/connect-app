@@ -84,7 +84,9 @@ const useConnectChatSettings = (connectId?: string | null) => {
               ? globalSettings.connectChatSettings
               : {};
           const localMap = await readConnectChatSettingsMap(userId);
-          const merged = { ...serverMap, ...localMap, [connectId]: next };
+          // Server entries win: a stale local copy must not undo a change
+          // made on another device.
+          const merged = { ...localMap, ...serverMap, [connectId]: next };
           await persistGlobalSettings({ connectChatSettings: merged });
         } catch (error) {
           console.error('Failed to persist chat appearance:', error);
@@ -112,9 +114,14 @@ const useConnectChatSettings = (connectId?: string | null) => {
     [userId, connectId, settings, persistToServer],
   );
 
+  // Resets the look only; this chat's ringtone and message sound stay.
   const resetSettings = useCallback(() => {
-    return updateSettings({ ...DEFAULT_CONNECT_CHAT_SETTINGS });
-  }, [updateSettings]);
+    return updateSettings({
+      ...DEFAULT_CONNECT_CHAT_SETTINGS,
+      ringtone: settings.ringtone,
+      notificationSound: settings.notificationSound,
+    });
+  }, [updateSettings, settings.ringtone, settings.notificationSound]);
 
   const theme = useMemo(() => getChatTheme(settings.themeId), [settings.themeId]);
 

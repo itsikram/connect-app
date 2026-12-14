@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Alert,
   Keyboard,
+  type TextInputInstance,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
@@ -33,6 +34,8 @@ import moment from 'moment';
 import ListItemSkeleton from '../components/skeleton/ListItemSkeleton';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { getColorWithOpacity } from '../theme/colors';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 const idsMatch = (a?: string | number | null, b?: string | number | null) =>
   a != null && b != null && String(a) === String(b);
@@ -251,7 +254,7 @@ const ConversationRow = React.memo(
             styles.conversationBody,
             showDivider && {
               borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomColor: colors.border.secondary,
+              borderBottomColor: glassHairline(colors),
             },
           ]}
         >
@@ -367,7 +370,7 @@ const Message = React.memo(() => {
   const chatList = Array.isArray(rawChatList) ? rawChatList : [];
 
   const { isConnected, checkUserActive } = useSocket();
-  const searchInputRef = useRef<TextInput>(null);
+  const searchInputRef = useRef<TextInputInstance>(null);
   const navigation = useNavigation();
 
   const sortedConnects = useMemo(() => {
@@ -778,7 +781,7 @@ const Message = React.memo(() => {
           <View
             style={[
               styles.emptyIconWrap,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
           >
             <Icon name="search" size={28} color={themeColors.text.tertiary} />
@@ -798,7 +801,7 @@ const Message = React.memo(() => {
             style={({ pressed }) => [
               styles.emptyAction,
               {
-                backgroundColor: themeColors.surface.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
                 opacity: pressed ? 0.8 : 1,
               },
             ]}
@@ -868,10 +871,11 @@ const Message = React.memo(() => {
   ]);
 
   return (
+    <GlassBackground>
     <View
       style={[
         styles.screen,
-        { backgroundColor: themeColors.background.primary },
+        { backgroundColor: 'transparent' },
       ]}
     >
       <View style={styles.header}>
@@ -894,7 +898,7 @@ const Message = React.memo(() => {
             style={({ pressed }) => [
               styles.headerButton,
               {
-                backgroundColor: themeColors.surface.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
                 opacity: pressed ? 0.72 : 1,
               },
             ]}
@@ -909,7 +913,7 @@ const Message = React.memo(() => {
             style={({ pressed }) => [
               styles.headerButton,
               {
-                backgroundColor: themeColors.surface.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
                 opacity: pressed ? 0.72 : 1,
               },
             ]}
@@ -929,7 +933,7 @@ const Message = React.memo(() => {
             style={({ pressed }) => [
               styles.headerButton,
               {
-                backgroundColor: themeColors.surface.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
                 opacity: pressed ? 0.72 : 1,
               },
             ]}
@@ -947,8 +951,8 @@ const Message = React.memo(() => {
         style={[
           styles.searchBar,
           {
-            backgroundColor: themeColors.surface.primary,
-            borderColor: themeColors.border.primary,
+            backgroundColor: glassFill(themeColors.surface.primary),
+            borderColor: glassHairline(themeColors),
           },
         ]}
       >
@@ -1017,6 +1021,7 @@ const Message = React.memo(() => {
         }}
       />
     </View>
+    </GlassBackground>
   );
 });
 

@@ -1,11 +1,19 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Pressable, StyleSheet, Animated } from 'react-native';
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Animated,
+  Platform,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
-import { TAB_BAR_BOTTOM_OFFSET } from './tabBarLayout';
 import { PRO_TAB_ICONS, ProTabIconName } from './tabBarIcons';
 import { useTheme } from '../contexts/ThemeContext';
+import GlassSurface from './glass/GlassSurface';
+import { GLASS, glassShadow } from '../theme/glass';
 
 interface TabItem {
   name: string;
@@ -47,6 +55,29 @@ const PALETTE = {
 };
 const ACTIVE_PILL = 'rgba(0, 212, 255, 0.14)';
 const BADGE_BG = '#ff4444';
+// iOS gets a floating Liquid Glass capsule (iOS 26 tab bar style); Android
+// gets the same capsule shape on an opaque themed fill (no blur).
+const IS_IOS = Platform.OS === 'ios';
+const IOS_CAPSULE_HEIGHT = 64;
+// Android capsule: 6 + 56 = 62, under the 64pt TAB_BAR_HEIGHT screens pad for.
+const ANDROID_CAPSULE_HEIGHT = 56;
+const ANDROID_CAPSULE_BOTTOM = 6;
+// The glass capsule floats over feed photos, so it gets a stronger tint and
+// higher-contrast items than the opaque Android bar to stay legible.
+const IOS_GLASS = {
+  dark: {
+    tint: 'rgba(14, 15, 17, 0.62)',
+    inactive: '#e4e6eb',
+    active: '#33ddff',
+    labelShadow: 'rgba(0, 0, 0, 0.75)',
+  },
+  light: {
+    tint: 'rgba(255, 255, 255, 0.66)',
+    inactive: '#2d2e30',
+    active: '#0077a8',
+    labelShadow: 'rgba(255, 255, 255, 0.85)',
+  },
+};
 
 const ProTabIcon = ({
   name,
@@ -76,7 +107,18 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   tabs,
 }) => {
   const { isDarkMode } = useTheme();
-  const palette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const basePalette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const iosGlass = isDarkMode ? IOS_GLASS.dark : IOS_GLASS.light;
+  const palette = IS_IOS
+    ? {
+        ...basePalette,
+        inactive: iosGlass.inactive,
+        active: iosGlass.active,
+      }
+    : basePalette;
+  const activeLens = IS_IOS
+    ? (isDarkMode ? GLASS.dark : GLASS.light).activeLens
+    : ACTIVE_PILL;
   const insets = useSafeAreaInsets();
   const activeAnims = useRef(tabs.map(() => new Animated.Value(0))).current;
 
@@ -144,7 +186,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             pointerEvents="none"
             style={[
               styles.activePill,
-              { backgroundColor: ACTIVE_PILL, opacity: activeAnims[index] },
+              { backgroundColor: activeLens, opacity: activeAnims[index] },
             ]}
           />
           {tab.iconSet === 'material' ? (
@@ -164,42 +206,111 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             </View>
           )}
         </View>
-        <Text numberOfLines={1} style={[styles.tabLabel, { color }]}>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.tabLabel,
+            { color },
+            IS_IOS && {
+              fontWeight: '700',
+              textShadowColor: iosGlass.labelShadow,
+              textShadowOffset: { width: 0, height: 0.5 },
+              textShadowRadius: 3,
+            },
+          ]}
+        >
           {label}
         </Text>
       </Pressable>
     );
   };
 
-  return descriptors[state.routes[state.index].key]?.options?.tabBarStyle
-    ?.display === 'none' ? null : (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: palette.background,
-          borderTopColor: palette.border,
-          // On Android the app shell already reserves the navigation bar
-          // (insets.bottom is 0 here). The +20 offsets the container's
-          // negative `bottom`.
-          paddingBottom: insets.bottom + 20,
-        },
-      ]}
-    >
-      <View style={styles.tabsContainer}>
-        {tabs.map((tab, index) => renderTab(tab, index))}
+  if (
+    descriptors[state.routes[state.index].key]?.options?.tabBarStyle
+      ?.display === 'none'
+  ) {
+    return null;
+  }
+
+  if (IS_IOS) {
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.iosWrap,
+          // Sit just above the home indicator; devices without one get a
+          // small gap. The capsule's top stays below TAB_BAR_HEIGHT, so
+          // screens padded for the old bar keep their content clear of it.
+          { bottom: Math.max(insets.bottom - 8, 10) },
+        ]}
+      >
+        <GlassSurface
+          variant="bar"
+          interactive
+          bordered
+          tintColor={iosGlass.tint}
+          fallbackColor={(isDarkMode ? GLASS.dark : GLASS.light).fallback.bar}
+          style={styles.iosCapsule}
+        >
+          <View style={[styles.tabsContainer, styles.iosTabs]}>
+            {tabs.map((tab, index) => renderTab(tab, index))}
+          </View>
+        </GlassSurface>
       </View>
+    );
+  }
+
+  // Android: the same floating capsule shape as iOS, drawn with the solid
+  // themed fallback (no blur). The app shell already reserves the
+  // navigation bar (insets.bottom is 0 here). The capsule's top stays below
+  // TAB_BAR_HEIGHT, so screens padded for the old bar stay clear of it.
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.androidWrap, { bottom: ANDROID_CAPSULE_BOTTOM + insets.bottom }]}
+    >
+      <GlassSurface
+        variant="bar"
+        bordered
+        highlight
+        // Opaque: elevation shadows show through translucent fills.
+        fallbackColor={isDarkMode ? '#161719' : '#FFFFFF'}
+        style={[styles.androidCapsule, glassShadow(isDarkMode, 'high')]}
+      >
+        <View style={[styles.tabsContainer, styles.androidTabs]}>
+          {tabs.map((tab, index) => renderTab(tab, index))}
+        </View>
+      </GlassSurface>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  iosWrap: {
     position: 'absolute',
-    bottom: TAB_BAR_BOTTOM_OFFSET - 50,
-    left: 0,
-    right: 0,
-    borderTopWidth: 1,
+    left: 14,
+    right: 14,
+  },
+  iosCapsule: {
+    height: IOS_CAPSULE_HEIGHT,
+    borderRadius: IOS_CAPSULE_HEIGHT / 2,
+  },
+  iosTabs: {
+    height: IOS_CAPSULE_HEIGHT,
+    paddingHorizontal: 6,
+  },
+  androidWrap: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+  },
+  androidCapsule: {
+    height: ANDROID_CAPSULE_HEIGHT,
+    borderRadius: ANDROID_CAPSULE_HEIGHT / 2,
+  },
+  androidTabs: {
+    height: ANDROID_CAPSULE_HEIGHT,
+    paddingHorizontal: 6,
   },
   tabsContainer: {
     flexDirection: 'row',

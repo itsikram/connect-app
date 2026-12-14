@@ -2,6 +2,7 @@ import React from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import { SkeletonBlock } from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill } from '../../theme/glass';
 
 interface StorySliderSkeletonProps {
   count?: number;
@@ -22,7 +23,7 @@ const StorySliderSkeleton: React.FC<StorySliderSkeletonProps> = ({ count = 7 }) 
       >
         {Array.from({ length: count }).map((_, index) => (
           <View key={index} style={styles.storyItem}>
-            <View style={[styles.storyCard, { backgroundColor: themeColors.surface.secondary }]}>
+            <View style={[styles.storyCard, { backgroundColor: glassFill(themeColors.surface.secondary) }]}>
               <View style={styles.profilePicContainer}>
                 <SkeletonBlock width={32} height={32} borderRadius={16} />
               </View>

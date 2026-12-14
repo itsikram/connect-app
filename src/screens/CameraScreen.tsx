@@ -24,6 +24,7 @@ import type { SkImage } from '@shopify/react-native-skia';
 import { savePhotoToMedia, saveVideoToMedia } from '../lib/mediaLibrary';
 import { applyFilterToPhoto, CAMERA_FILTERS, getCameraFilter, matrixForIntensity } from '../lib/cameraFilters';
 import { isCallBusy } from '../lib/callSession';
+import { BelowGlassHeader } from '../components/glass';
 
 const MODE_OPTIONS = [
   { id: 'pano', label: 'Pano' },
@@ -269,20 +270,23 @@ const CameraScreen = () => {
 
   if (hasPermission === null) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: '#000' }}>
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#000" />
+        <StatusBar barStyle="light-content" />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#fff" />
           <Text style={styles.loadingText}>Loading camera...</Text>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   if (hasPermission === false) {
     return (
+      <BelowGlassHeader style={{ backgroundColor: '#000' }}>
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor="#000" />
+        <StatusBar barStyle="light-content" />
         <View style={styles.permissionContainer}>
           <TouchableOpacity style={styles.closeAbsoluteButton} onPress={() => navigation.goBack()}>
             <Icon name="close" size={26} color="#fff" />
@@ -301,12 +305,14 @@ const CameraScreen = () => {
           </TouchableOpacity>
         </View>
       </SafeAreaView>
+      </BelowGlassHeader>
     );
   }
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: '#000' }}>
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#000" />
+      <StatusBar barStyle="light-content" />
 
       <View style={styles.cameraStage}>
         <CameraView
@@ -493,6 +499,7 @@ const CameraScreen = () => {
         </View>
       </View>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 

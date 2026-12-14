@@ -46,6 +46,8 @@ import { POST_UPDATED_EVENT } from '../utils/postEvents';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
 import config from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
+import { glassFill, glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 function formatMonthYear(dateInput: any): string {
   try {
@@ -102,8 +104,8 @@ const ProfileVideoCard = ({
       style={[
         styles.profileVideoCard,
         {
-          backgroundColor: themeColors.surface.secondary,
-          borderColor: themeColors.border.secondary,
+          backgroundColor: glassFill(themeColors.surface.secondary),
+          borderColor: glassHairline(themeColors),
           marginBottom: 10,
         },
       ]}
@@ -507,8 +509,8 @@ const MyProfile = () => {
           style={[
             styles.placeholderCard,
             {
-              backgroundColor: themeColors.surface.secondary,
-              borderColor: themeColors.border.secondary,
+              backgroundColor: glassFill(themeColors.surface.secondary),
+              borderColor: glassHairline(themeColors),
             },
           ]}
         >
@@ -549,8 +551,8 @@ const MyProfile = () => {
             style={[
               styles.detailsCard,
               {
-                backgroundColor: themeColors.surface.secondary,
-                borderColor: themeColors.border.secondary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
           >
@@ -748,8 +750,8 @@ const MyProfile = () => {
               style={[
                 styles.placeholderCard,
                 {
-                  backgroundColor: themeColors.surface.secondary,
-                  borderColor: themeColors.border.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
+                  borderColor: glassHairline(themeColors),
                 },
               ]}
             >
@@ -779,8 +781,8 @@ const MyProfile = () => {
                     style={[
                       styles.connectItem,
                       {
-                        backgroundColor: themeColors.surface.secondary,
-                        borderColor: themeColors.border.secondary,
+                        backgroundColor: glassFill(themeColors.surface.secondary),
+                        borderColor: glassHairline(themeColors),
                       },
                     ]}
                   >
@@ -806,7 +808,7 @@ const MyProfile = () => {
                       <View
                         style={[
                           styles.connectAvatarWrap,
-                          { backgroundColor: themeColors.surface.secondary },
+                          { backgroundColor: glassFill(themeColors.surface.secondary) },
                         ]}
                       >
                         {pp ? (
@@ -890,8 +892,8 @@ const MyProfile = () => {
               style={[
                 styles.placeholderCard,
                 {
-                  backgroundColor: themeColors.surface.secondary,
-                  borderColor: themeColors.border.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
+                  borderColor: glassHairline(themeColors),
                 },
               ]}
             >
@@ -918,8 +920,8 @@ const MyProfile = () => {
                     style={[
                       styles.mediaCard,
                       {
-                        backgroundColor: themeColors.surface.secondary,
-                        borderColor: themeColors.border.secondary,
+                        backgroundColor: glassFill(themeColors.surface.secondary),
+                        borderColor: glassHairline(themeColors),
                       },
                     ]}
                   >
@@ -1000,8 +1002,8 @@ const MyProfile = () => {
               style={[
                 styles.placeholderCard,
                 {
-                  backgroundColor: themeColors.surface.secondary,
-                  borderColor: themeColors.border.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
+                  borderColor: glassHairline(themeColors),
                 },
               ]}
             >
@@ -1076,10 +1078,11 @@ const MyProfile = () => {
   }
 
   return (
+    <GlassBackground>
     <ScrollView
       style={[
         styles.container,
-        { backgroundColor: themeColors.background.primary },
+        { backgroundColor: 'transparent' },
       ]}
       contentContainerStyle={{ paddingBottom: 80 }}
       showsVerticalScrollIndicator={false}
@@ -1094,7 +1097,7 @@ const MyProfile = () => {
       <View
         style={[
           styles.profileHeader,
-          { backgroundColor: themeColors.surface.header },
+          { backgroundColor: glassFill(themeColors.surface.header) },
         ]}
       >
         <View
@@ -1133,7 +1136,7 @@ const MyProfile = () => {
           <TouchableOpacity
             style={[
               styles.uploadCoverBtn,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
             onPress={onUploadCover}
             disabled={isUploadingCover}
@@ -1168,7 +1171,7 @@ const MyProfile = () => {
             styles.profileInfoContainer,
             {
               marginTop: infoOverlap,
-              borderBottomColor: themeColors.border.secondary,
+              borderBottomColor: glassHairline(themeColors),
             },
           ]}
           pointerEvents="box-none"
@@ -1187,7 +1190,7 @@ const MyProfile = () => {
                   width: avatarSize,
                   borderRadius: avatarSize / 2,
                   borderColor: themeColors.gray[400],
-                  backgroundColor: themeColors.surface.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
                 },
                 myProfile?.hasStory ? styles.avatarWithStory : undefined,
               ]}
@@ -1231,7 +1234,7 @@ const MyProfile = () => {
             <Pressable
               style={[
                 styles.uploadPPBtn,
-                { backgroundColor: themeColors.surface.secondary },
+                { backgroundColor: glassFill(themeColors.surface.secondary) },
               ]}
               onPress={onUploadProfilePic}
               disabled={isUploadingPP}
@@ -1300,8 +1303,8 @@ const MyProfile = () => {
               style={[
                 styles.bioSection,
                 {
-                  backgroundColor: themeColors.surface.secondary,
-                  borderColor: themeColors.border.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
+                  borderColor: glassHairline(themeColors),
                 },
               ]}
             >
@@ -1319,8 +1322,8 @@ const MyProfile = () => {
                       styles.bioInput,
                       {
                         color: themeColors.text.primary,
-                        borderColor: themeColors.border.secondary,
-                        backgroundColor: themeColors.surface.primary,
+                        borderColor: glassHairline(themeColors),
+                        backgroundColor: glassFill(themeColors.surface.primary),
                       },
                     ]}
                   />
@@ -1330,7 +1333,7 @@ const MyProfile = () => {
                       disabled={isSavingBio}
                       style={[
                         styles.bioEditorButton,
-                        { borderColor: themeColors.border.secondary },
+                        { borderColor: glassHairline(themeColors) },
                       ]}
                     >
                       <Text style={{ color: themeColors.text.secondary }}>
@@ -1366,7 +1369,7 @@ const MyProfile = () => {
                     <TouchableOpacity
                       style={[
                         styles.bioToggleButton,
-                        { backgroundColor: themeColors.surface.secondary },
+                        { backgroundColor: glassFill(themeColors.surface.secondary) },
                       ]}
                       onPress={() => setShowFullBio(!showFullBio)}
                     >
@@ -1394,7 +1397,7 @@ const MyProfile = () => {
               <TouchableOpacity
                 style={[
                   styles.editBioButton,
-                  { backgroundColor: themeColors.surface.secondary },
+                  { backgroundColor: glassFill(themeColors.surface.secondary) },
                 ]}
                 onPress={handleEditBio}
               >
@@ -1441,7 +1444,7 @@ const MyProfile = () => {
                 style={[
                   styles.button,
                   styles.secondaryButton,
-                  { backgroundColor: themeColors.surface.secondary },
+                  { backgroundColor: glassFill(themeColors.surface.secondary) },
                 ]}
                 onPress={() => {
                   (navigation as any).navigate('Settings', {
@@ -1481,7 +1484,7 @@ const MyProfile = () => {
                   styles.tabItem,
                   activeTab === key && [
                     styles.activeTabItem,
-                    { backgroundColor: themeColors.surface.secondary },
+                    { backgroundColor: glassFill(themeColors.surface.secondary) },
                   ],
                 ]}
               >
@@ -1499,7 +1502,7 @@ const MyProfile = () => {
                     <View
                       style={[
                         styles.countBadge,
-                        { backgroundColor: themeColors.surface.secondary },
+                        { backgroundColor: glassFill(themeColors.surface.secondary) },
                       ]}
                     >
                       <Text
@@ -1519,7 +1522,7 @@ const MyProfile = () => {
           <View
             style={[
               styles.optionsMenu,
-              { backgroundColor: themeColors.surface.secondary },
+              { backgroundColor: glassFill(themeColors.surface.secondary) },
             ]}
           >
             <Icon
@@ -1557,6 +1560,7 @@ const MyProfile = () => {
         profileData={myProfile}
       />
     </ScrollView>
+    </GlassBackground>
   );
 };
 

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, ReactNod
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
 import { persistRingtonePreference } from '../lib/ringtoneAssets';
+import { persistConnectSoundsMap } from '../lib/connectSounds';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
 
@@ -179,6 +180,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
         if (parsedSettings?.ringtone != null) {
           persistRingtonePreference(parsedSettings.ringtone).catch(() => {});
         }
+        persistConnectSoundsMap(parsedSettings?.connectChatSettings).catch(() => {});
       }
 
       // Load from server if profile is available
@@ -210,6 +212,9 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
           if (serverSettings.ringtone != null) {
             persistRingtonePreference(serverSettings.ringtone).catch(() => {});
           }
+          // Per-connection ringtones / message sounds, for incoming-call
+          // alerts and message channels (they run outside React).
+          persistConnectSoundsMap(serverSettings.connectChatSettings).catch(() => {});
           // Update local storage with server data
           await AsyncStorage.setItem(
             settingsStorageKey(profile._id),
@@ -272,6 +277,9 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
       await AsyncStorage.setItem(settingsStorageKey(profile?._id), JSON.stringify(updatedSettings));
       if (updatedSettings.ringtone != null) {
         await persistRingtonePreference(updatedSettings.ringtone);
+      }
+      if (syncedSettings.connectChatSettings) {
+        await persistConnectSoundsMap(syncedSettings.connectChatSettings);
       }
 
       // Save to server if profile is available

@@ -5,6 +5,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useChessGame } from '../contexts/ChessGameContext';
 import { Chess } from 'chess.js';
 import { unicodeForPiece } from '../lib/chessEngine';
+import { glassFill } from '../theme/glass';
 // react-native-particles removed for Expo compatibility
 
 const BOARD_SIZE = 8;
@@ -211,13 +212,13 @@ const ChessGame: React.FC = () => {
         <View style={styles.topBar}>
         <Text style={[styles.title, { color: themeColors.text.primary }]}>Chess</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity style={[styles.smallBtn, { backgroundColor: themeColors.surface.primary }]} onPress={undo}>
+          <TouchableOpacity style={[styles.smallBtn, { backgroundColor: glassFill(themeColors.surface.primary) }]} onPress={undo}>
             <Text style={{ color: themeColors.text.primary }}>Undo</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.smallBtn, { backgroundColor: themeColors.surface.primary }]} onPress={reset}>
+          <TouchableOpacity style={[styles.smallBtn, { backgroundColor: glassFill(themeColors.surface.primary) }]} onPress={reset}>
             <Text style={{ color: themeColors.text.primary }}>Reset</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.closeBtn, { backgroundColor: themeColors.surface.primary }]} onPress={() => setChessGameActive(false)}>
+          <TouchableOpacity style={[styles.closeBtn, { backgroundColor: glassFill(themeColors.surface.primary) }]} onPress={() => setChessGameActive(false)}>
             <Text style={{ color: themeColors.text.primary }}>Close</Text>
           </TouchableOpacity>
         </View>
@@ -237,7 +238,7 @@ const ChessGame: React.FC = () => {
 
         <Modal transparent visible={!!promotionFromTo} animationType="fade">
           <View style={styles.modalBackdrop}>
-            <View style={[styles.modalCard, { backgroundColor: themeColors.surface.primary }]}>
+            <View style={[styles.modalCard, { backgroundColor: glassFill(themeColors.surface.primary) }]}>
               <Text style={[styles.modalTitle, { color: themeColors.text.primary }]}>Choose promotion</Text>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 {(['q','r','b','n'] as const).map(p => (
@@ -252,7 +253,7 @@ const ChessGame: React.FC = () => {
 
         <Modal transparent visible={gameOver && !!getWinnerMessage()} animationType="fade">
           <View style={styles.modalBackdrop}>
-            <View style={[styles.winnerModalCard, { backgroundColor: themeColors.surface.primary }]}>
+            <View style={[styles.winnerModalCard, { backgroundColor: glassFill(themeColors.surface.primary) }]}>
               <Text style={[styles.winnerTitle, { color: themeColors.text.primary }]}>
                 {getWinnerMessage()?.title}
               </Text>
@@ -261,7 +262,7 @@ const ChessGame: React.FC = () => {
               </Text>
               <View style={styles.winnerButtonContainer}>
                 <TouchableOpacity 
-                  style={[styles.winnerButton, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.primary }]} 
+                  style={[styles.winnerButton, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.primary }]} 
                   onPress={() => {
                     reset();
                   }}
@@ -269,7 +270,7 @@ const ChessGame: React.FC = () => {
                   <Text style={{ color: themeColors.text.primary, fontWeight: '600' }}>Play Again</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
-                  style={[styles.winnerButton, { backgroundColor: themeColors.surface.primary, borderColor: themeColors.primary }]} 
+                  style={[styles.winnerButton, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.primary }]} 
                   onPress={() => setChessGameActive(false)}
                 >
                   <Text style={{ color: themeColors.text.primary, fontWeight: '600' }}>Back to Menu</Text>

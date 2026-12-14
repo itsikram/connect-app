@@ -4,7 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const KeyboardAvoidanceContext = createContext(false);
 
-export const KEYBOARD_AVOIDING_BEHAVIOR = Platform.OS === 'ios' ? ('padding' as const) : ('height' as const);
+// iOS only. On Android the app shell and the shared Modal wrapper reserve the
+// keyboard area (useAndroidKeyboardSpace), so avoiding here would lift twice.
+export const KEYBOARD_AVOIDING_BEHAVIOR = Platform.OS === 'ios' ? ('padding' as const) : undefined;
+const AVOIDS_KEYBOARD = Platform.OS === 'ios';
 
 export function useKeyboardVerticalOffset(nested = false, extra = 0) {
   const insets = useSafeAreaInsets();
@@ -34,7 +37,7 @@ const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
 }) => {
   const parentActive = useContext(KeyboardAvoidanceContext);
   const offset = useKeyboardVerticalOffset(nested, extraOffset);
-  const isEnabled = force ? enabled : enabled && !parentActive;
+  const isEnabled = AVOIDS_KEYBOARD && (force ? enabled : enabled && !parentActive);
 
   return (
     <KeyboardAvoidanceContext.Provider value={parentActive || isEnabled}>

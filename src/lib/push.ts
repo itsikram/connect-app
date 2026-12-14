@@ -8,6 +8,11 @@ import { emitIncomingCallFromPush, emitRejectCallFromPush } from './callEvents';
 import { getNativeOrExpoPushToken, PUSH_TOKEN_STORAGE_KEY } from './pushToken';
 import config from './config';
 import { isAndroidExpoGo, isExpoGo } from './expoGo';
+import {
+  CUSTOM_MESSAGE_SOUND_IDS,
+  SILENT_MESSAGE_CHANNEL_ID,
+  messageSoundChannelId,
+} from '../utils/connectSoundIds';
 // Background TTS service removed for Expo compatibility
 
 // Import Notifee types and functions - made optional for Expo Go compatibility
@@ -226,6 +231,23 @@ export async function configureNotificationsChannel() {
       await Notifications.setNotificationChannelAsync('messages_chat_peek_v3', {
         ...messageChannel,
         name: 'Chat messages',
+      });
+      // Message sounds picked per connection (chat → User info → Sounds):
+      // Android takes a notification's sound from its channel, so each sound
+      // has one. The server sends chats from that person on it.
+      for (const id of CUSTOM_MESSAGE_SOUND_IDS) {
+        await Notifications.setNotificationChannelAsync(messageSoundChannelId(id), {
+          ...messageChannel,
+          name: `Chat messages (${id} sound)`,
+          sound: `msg_${id}`,
+        });
+      }
+      await Notifications.setNotificationChannelAsync(SILENT_MESSAGE_CHANNEL_ID, {
+        ...messageChannel,
+        name: 'Chat messages (silent)',
+        sound: null,
+        enableVibrate: false,
+        vibrationPattern: undefined,
       });
     }
 

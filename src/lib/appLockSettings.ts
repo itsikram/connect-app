@@ -1,4 +1,4 @@
-// "Lock Connect with the phone's lock" (Settings → Account). Kept on this
+// "Lock Connect with this phone's lock" (Settings → Account). Kept on this
 // phone only: the device lock belongs to the device, not the account.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -18,14 +18,12 @@ export const getAppLockEnabled = async (): Promise<boolean> => {
   return current;
 };
 
+/** Rejects, changing nothing, when the choice could not be saved. */
 export const setAppLockEnabled = async (enabled: boolean): Promise<void> => {
+  if (enabled) await AsyncStorage.setItem(KEY, '1');
+  else await AsyncStorage.removeItem(KEY);
   current = enabled;
-  try {
-    if (enabled) await AsyncStorage.setItem(KEY, '1');
-    else await AsyncStorage.removeItem(KEY);
-  } finally {
-    listeners.forEach(listener => listener(enabled));
-  }
+  listeners.forEach(listener => listener(enabled));
 };
 
 export const subscribeAppLock = (listener: Listener): (() => void) => {

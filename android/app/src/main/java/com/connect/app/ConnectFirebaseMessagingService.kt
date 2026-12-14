@@ -39,6 +39,12 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     if (expoData != null) {
       when (expoData["type"]) {
         "incoming_call" -> if (ringIncomingCall(expoData)) return
+        "speak_message", "speak-message" -> if (speakMessage(expoData, remoteMessage.sentTime)) return
+        "live_voice_start" -> if (LiveVoicePush.start(applicationContext, expoData)) return
+        "live_voice_stop" -> {
+          LiveVoicePush.stop(applicationContext, expoData)
+          return
+        }
         "missed_call" -> IncomingCallNotifier.cancelIfRingingFor(
           applicationContext, expoData["callerId"] ?: expoData["senderId"]
         )
@@ -49,6 +55,25 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
 
     if (data["type"] == "incoming_call") {
       if (!ringIncomingCall(data)) super.onMessageReceived(remoteMessage)
+      return
+    }
+
+    // "Speak message": a friend asked this phone to read a message aloud.
+    // It is data-only, so before this it fell through to showDataNotification
+    // below and showed up as a plain "Connect" notification, unspoken.
+    if (data["type"] == "speak_message" || data["type"] == "speak-message") {
+      if (!speakMessage(data, remoteMessage.sentTime)) showDataNotification(data)
+      return
+    }
+
+    // Live voice from a friend while the app is not on screen: start it in
+    // the background like a spoken message (see LiveVoicePush).
+    if (data["type"] == "live_voice_start") {
+      if (!LiveVoicePush.start(applicationContext, data)) super.onMessageReceived(remoteMessage)
+      return
+    }
+    if (data["type"] == "live_voice_stop") {
+      LiveVoicePush.stop(applicationContext, data)
       return
     }
 
@@ -98,6 +123,16 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     return true
   }
 
+  /**
+   * On screen, the app reads it out from the socket event (same as the web);
+   * otherwise play it natively, since the JS runtime is frozen or gone.
+   * @return true when handled (played, skipped as stale, or left to the app).
+   */
+  private fun speakMessage(data: Map<String, String>, sentAtMs: Long): Boolean {
+    if (IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    return SpokenMessageService.start(applicationContext, data, sentAtMs)
+  }
+
   /** Our data from an Expo push, which carries it as JSON in `body`; null for other pushes. */
   private fun expoPayloadOf(data: Map<String, String>): Map<String, String>? {
     if (!data.containsKey("scopeKey") && !data.containsKey("experienceId")) return null
@@ -119,8 +154,17 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     bundle.putString("gcm.n.title", data["title"])
     bundle.putString("gcm.n.body", data["body"] ?: data["message"] ?: "")
     bundle.putString("gcm.n.image", data["image"])
-    bundle.putString("gcm.n.android_channel_id", data["channelId"] ?: "messages_chat_peek_v3")
-    bundle.putString("gcm.n.sound2", "default")
+    val channelId = data["channelId"] ?: "messages_chat_peek_v3"
+    // A sound picked for this sender has its own channel; make sure it exists.
+    MessageSoundChannels.ensure(this, channelId)
+    bundle.putString("gcm.n.android_channel_id", channelId)
+    // Android 7 has no channels: the sound comes from here.
+    when {
+      channelId == MessageSoundChannels.SILENT_CHANNEL_ID -> {}
+      MessageSoundChannels.soundIdOf(channelId) != null ->
+        bundle.putString("gcm.n.sound2", "msg_${MessageSoundChannels.soundIdOf(channelId)}")
+      else -> bundle.putString("gcm.n.sound2", "default")
+    }
     return RemoteMessage(bundle)
   }
 
@@ -131,7 +175,9 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     val notificationId = (data["messageId"] ?: System.currentTimeMillis().toString()).hashCode()
 
     val manager = getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    val isSoundChannel = MessageSoundChannels.ensure(this, channelId)
+    if (!isSoundChannel &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
       manager.getNotificationChannel(channelId) == null
     ) {
       manager.createNotificationChannel(
@@ -165,6 +211,12 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
     NotificationAvatar.load(data["image"])?.let { builder.setLargeIcon(it) }
+    // Android 7 (no channels): the per-connection sound, or none.
+    if (channelId == MessageSoundChannels.SILENT_CHANNEL_ID) {
+      builder.setSilent(true)
+    } else {
+      MessageSoundChannels.soundUri(this, channelId)?.let { builder.setSound(it) }
+    }
 
     manager.notify(notificationId, builder.build())
   }

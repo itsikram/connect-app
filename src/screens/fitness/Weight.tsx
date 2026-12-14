@@ -3,6 +3,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { fitnessApi } from '../../services/fitnessApi';
 import { Button, Card, EmptyState, FIT, Field, FitnessPage, Icon, LineChart, Muted, SectionHeader, Stepper, errorMessage, shortDate } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 
@@ -70,7 +71,7 @@ export const FitnessWeight = ({ navigation }: Props) => {
         </View>
         <View style={s.quick}>
           {[-1, -0.5, 0.5, 1].map((step) => (
-            <Pressable key={step} onPress={() => setWeight((value) => Math.round((value + step) * 10) / 10)} style={[s.quickButton, { backgroundColor: colors.surface.secondary }]}>
+            <Pressable key={step} onPress={() => setWeight((value) => Math.round((value + step) * 10) / 10)} style={[s.quickButton, { backgroundColor: glassFill(colors.surface.secondary) }]}>
               <Text style={{ color: colors.text.primary, fontWeight: '700' }}>{step > 0 ? '+' : ''}{step}</Text>
             </Pressable>
           ))}
@@ -103,7 +104,7 @@ export const FitnessWeight = ({ navigation }: Props) => {
               const previous = history[index + 1];
               const change = previous ? Math.round((entry.weightKg - previous.weightKg) * 10) / 10 : null;
               return (
-                <Pressable key={entry._id} onLongPress={() => remove(entry)} style={[s.historyRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary }]}>
+                <Pressable key={entry._id} onLongPress={() => remove(entry)} style={[s.historyRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: glassHairline(colors) }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: colors.text.primary, fontWeight: '600' }}>{new Date(entry.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
                     {entry.note || entry.bodyFatPercent ? <Text style={{ color: colors.text.tertiary, fontSize: 12 }}>{[entry.bodyFatPercent ? `${entry.bodyFatPercent}% body fat` : '', entry.note].filter(Boolean).join(' · ')}</Text> : null}

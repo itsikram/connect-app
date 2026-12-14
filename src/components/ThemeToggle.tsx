@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { glassFill, glassHairline } from '../theme/glass';
 
 const ThemeToggle = () => {
   const { currentTheme, setTheme, toggleTheme, colors: themeColors } = useTheme();
@@ -16,7 +17,7 @@ const ThemeToggle = () => {
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: themeColors.surface.primary }]}>
+    <View style={[styles.container, { backgroundColor: glassFill(themeColors.surface.primary) }]}>
       <Text style={[styles.title, { color: themeColors.text.primary }]}>
         Theme Selection
       </Text>
@@ -31,8 +32,8 @@ const ThemeToggle = () => {
             style={[
               styles.themeCard,
               { 
-                backgroundColor: themeColors.surface.secondary,
-                borderColor: currentTheme === theme.key ? themeColors.primary : themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.secondary),
+                borderColor: currentTheme === theme.key ? themeColors.primary : glassHairline(themeColors),
                 borderWidth: currentTheme === theme.key ? 2 : 1,
               }
             ]}

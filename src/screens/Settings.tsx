@@ -17,6 +17,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Platform,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useRoute } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
@@ -24,6 +25,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
 import { SettingsScrollContext } from '../components/settings/settingsUi';
+import { BelowGlassHeader } from '../components/glass';
+import { glassFill, glassHairline } from '../theme/glass';
 
 const ProfileSettings = React.lazy(
   () => import('../components/settings/ProfileSettings'),
@@ -46,7 +49,9 @@ const MessageSettings = React.lazy(
 const SoundSettings = React.lazy(
   () => import('../components/settings/SoundSettings'),
 );
-const StorageSettings = React.lazy(() => import('../components/settings/StorageSettings'));
+const StorageSettings = React.lazy(
+  () => import('../components/settings/StorageSettings'),
+);
 const CacheSettings = React.lazy(
   () => import('../components/settings/CacheSettings'),
 );
@@ -92,10 +97,28 @@ const Settings = () => {
     requestedTab && TAB_COMPONENTS[requestedTab] ? requestedTab : 'profile',
   );
   useEffect(() => {
-    if (requestedTab && TAB_COMPONENTS[requestedTab]) setActiveTab(requestedTab);
+    if (requestedTab && TAB_COMPONENTS[requestedTab])
+      setActiveTab(requestedTab);
   }, [requestedTab]);
   const [isPending, startTransition] = useTransition();
-  const pageScrollRef = useRef<ScrollView>(null);
+  const pageScrollRef = useRef<ScrollViewInstance>(null);
+  const navScrollRef = useRef<ScrollViewInstance>(null);
+  const navViewportWidth = useRef(0);
+  const tabLayouts = useRef<Record<string, { x: number; width: number }>>({});
+
+  // Keep the selected tab visible in the one-line strip (also covers
+  // navigate('Settings', { tab }) deep links to tabs past the screen edge).
+  const scrollTabIntoView = useCallback((tabId: string, animated = true) => {
+    const layout = tabLayouts.current[tabId];
+    if (!layout || !navScrollRef.current) return;
+    const viewport = navViewportWidth.current;
+    const x = Math.max(0, layout.x - (viewport - layout.width) / 2);
+    navScrollRef.current.scrollTo({ x, animated });
+  }, []);
+
+  useEffect(() => {
+    scrollTabIntoView(activeTab);
+  }, [activeTab, scrollTabIntoView]);
 
   const activeLabel = useMemo(
     () => SETTINGS_NAV.find(tab => tab.id === activeTab)?.title || 'Settings',
@@ -113,6 +136,7 @@ const Settings = () => {
   const ActiveComponent = TAB_COMPONENTS[activeTab] || ProfileSettings;
 
   return (
+    <BelowGlassHeader style={{ backgroundColor: themeColors.background.primary }}>
     <SafeAreaView
       style={[
         styles.container,
@@ -128,56 +152,72 @@ const Settings = () => {
             style={[
               styles.navPanel,
               {
-                backgroundColor: themeColors.surface.primary,
-                borderColor: themeColors.border.primary,
+                backgroundColor: glassFill(themeColors.surface.primary),
+                borderColor: glassHairline(themeColors),
               },
             ]}
-            accessibilityRole="tablist"
           >
-            {SETTINGS_NAV.map(tab => {
-              const isActive = activeTab === tab.id;
-              return (
-                <TouchableOpacity
-                  key={tab.id}
-                  style={[
-                    styles.navItem,
-                    isActive && {
-                      backgroundColor: themeColors.primary + '1F',
-                    },
-                    isPending && isActive && { opacity: 0.6 },
-                  ]}
-                  onPress={() => handleTabPress(tab.id)}
-                  activeOpacity={0.75}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={tab.title}
-                >
-                  <Icon
-                    name={tab.icon}
-                    size={22}
-                    color={
-                      isActive ? themeColors.primary : themeColors.text.secondary
-                    }
-                  />
-                  <Text
+            <ScrollView
+              ref={navScrollRef}
+              horizontal
+              onLayout={e => {
+                navViewportWidth.current = e.nativeEvent.layout.width;
+              }}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.navScrollContent}
+              accessibilityRole="tablist"
+            >
+              {SETTINGS_NAV.map(tab => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <TouchableOpacity
+                    key={tab.id}
+                    onLayout={e => {
+                      const { x, width } = e.nativeEvent.layout;
+                      tabLayouts.current[tab.id] = { x, width };
+                      if (tab.id === activeTab)
+                        scrollTabIntoView(tab.id, false);
+                    }}
                     style={[
-                      styles.navLabel,
-                      {
-                        color: isActive
-                          ? themeColors.primary
-                          : themeColors.text.secondary,
-                        fontWeight: isActive ? '700' : '500',
+                      styles.navItem,
+                      isActive && {
+                        backgroundColor: themeColors.primary + '1F',
                       },
+                      isPending && isActive && { opacity: 0.6 },
                     ]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
+                    onPress={() => handleTabPress(tab.id)}
+                    activeOpacity={0.75}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={tab.title}
                   >
-                    {tab.title}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+                    <Icon
+                      name={tab.icon}
+                      size={22}
+                      color={
+                        isActive
+                          ? themeColors.primary
+                          : themeColors.text.secondary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.navLabel,
+                        {
+                          color: isActive
+                            ? themeColors.primary
+                            : themeColors.text.secondary,
+                          fontWeight: isActive ? '700' : '500',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {tab.title}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
 
           <ScrollView
@@ -192,8 +232,8 @@ const Settings = () => {
               style={[
                 styles.contentPanel,
                 {
-                  backgroundColor: themeColors.surface.primary,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.primary),
+                  borderColor: glassHairline(themeColors),
                   opacity: isPending ? 0.85 : 1,
                 },
               ]}
@@ -226,6 +266,7 @@ const Settings = () => {
         </View>
       </KeyboardSafeView>
     </SafeAreaView>
+    </BelowGlassHeader>
   );
 };
 
@@ -244,22 +285,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   navPanel: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     borderRadius: 16,
     borderWidth: 1,
-    padding: 6,
     marginBottom: 12,
+    overflow: 'hidden',
+  },
+  navScrollContent: {
+    flexDirection: 'row',
+    padding: 6,
+    gap: 4,
   },
   navItem: {
-    // Four per row so every section is visible without sideways scrolling.
-    width: '25%',
+    // One scrollable line; each tab sized to its label.
+    minWidth: 76,
     minHeight: 60,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
     paddingVertical: 8,
-    paddingHorizontal: 2,
+    paddingHorizontal: 12,
     borderRadius: 12,
   },
   navLabel: {

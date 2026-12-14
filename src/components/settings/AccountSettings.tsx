@@ -25,7 +25,14 @@ import {
   SettingsSecondaryButton,
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
-import { confirmWithDeviceLock, isDeviceUnlockAvailable } from '../../lib/deviceUnlock';
+import { glassHairline } from '../../theme/glass';
+import {
+  authenticateWithDevice,
+  confirmWithDeviceLock,
+  explainDeviceAuthFailure,
+  getDeviceSecurityStatus,
+  type DeviceSecurityStatus,
+} from '../../lib/deviceSecurity';
 import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
 const getProfileEmail = (profile: any) => {
@@ -41,7 +48,99 @@ const AccountSettings = () => {
   const { colors: themeColors } = useTheme();
   const { showSuccess, showError } = useToast();
   const dispatch = useDispatch();
-  const { logout, user, updateUser } = useContext(AuthContext);
+  const {
+    logout,
+    user,
+    updateUser,
+    deviceLoginAccount,
+    enableDeviceLogin,
+    disableDeviceLogin,
+  } = useContext(AuthContext);
+  const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
+  const [isTogglingDevice, setIsTogglingDevice] = useState(false);
+  const myUserId = String((user as any)?.user_id || (user as any)?._id || '');
+  const deviceLoginOn = Boolean(
+    deviceLoginAccount && myUserId && deviceLoginAccount.userId === myUserId,
+  );
+
+  useEffect(() => {
+    let alive = true;
+    getDeviceSecurityStatus().then((status) => {
+      if (alive) setDeviceStatus(status);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleToggleDeviceLogin = async () => {
+    if (isTogglingDevice) return;
+    setIsTogglingDevice(true);
+    try {
+      if (deviceLoginOn) {
+        await disableDeviceLogin();
+        showSuccess('Device sign-in turned off on this phone');
+        return;
+      }
+      const result = await enableDeviceLogin();
+      if (result.success) {
+        showSuccess(`You can now sign in with your ${(deviceStatus?.label || 'screen lock').toLowerCase()}`);
+      } else if (result.unlock && !result.unlock.ok) {
+        explainDeviceAuthFailure('Device sign-in', result.unlock);
+      } else {
+        showError(result.error || "Couldn't turn on device sign-in");
+      }
+    } finally {
+      setIsTogglingDevice(false);
+    }
+  };
+
+  const [appLockOn, setAppLockOn] = useState(false);
+  const [appLockBusy, setAppLockBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getAppLockEnabled().then((value) => {
+      if (alive) setAppLockOn(value);
+    });
+    const unsubscribe = subscribeAppLock(setAppLockOn);
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleAppLockToggle = async (value: boolean) => {
+    if (appLockBusy) return;
+    setAppLockBusy(true);
+    try {
+      const unlock = await authenticateWithDevice(
+        value ? 'Unlock to turn on app lock' : 'Unlock to turn off app lock',
+      );
+      // Without a screen lock there is nothing to lock the app with, but it
+      // can still be turned off.
+      if (!unlock.ok && (value || unlock.reason !== 'no_lock')) {
+        explainDeviceAuthFailure('App lock', unlock);
+        return;
+      }
+      await setAppLockEnabled(value);
+      showSuccess(value ? 'App lock is on' : 'App lock is off');
+    } catch {
+      showError("Couldn't save the app lock setting");
+    } finally {
+      setAppLockBusy(false);
+    }
+  };
+
+  const toggleFaceCapture = async () => {
+    if (showFaceCapture) {
+      setShowFaceCapture(false);
+      return;
+    }
+    if (await confirmWithDeviceLock('Unlock to change face login', 'Face login')) {
+      setShowFaceCapture(true);
+    }
+  };
+
   const currentProfile = useSelector((state: RootState) => state.profile);
   const currentEmail = getProfileEmail(currentProfile);
   const emailFetchAttempted = useRef(false);
@@ -154,38 +253,6 @@ const AccountSettings = () => {
     }
   };
 
-  const [appLockOn, setAppLockOn] = useState(false);
-  const [appLockBusy, setAppLockBusy] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    getAppLockEnabled().then((value) => alive && setAppLockOn(value));
-    const unsubscribe = subscribeAppLock(setAppLockOn);
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, []);
-
-  const handleAppLockToggle = async (value: boolean) => {
-    if (appLockBusy) return;
-    setAppLockBusy(true);
-    try {
-      if (value && !(await isDeviceUnlockAvailable())) {
-        showError('Set up a screen lock (fingerprint, face or PIN) on this phone first.');
-        return;
-      }
-      const ok = await confirmWithDeviceLock(
-        value ? 'Unlock to turn on app lock' : 'Unlock to turn off app lock',
-        showError,
-      );
-      if (!ok) return;
-      await setAppLockEnabled(value);
-      showSuccess(value ? 'App lock is on' : 'App lock is off');
-    } finally {
-      setAppLockBusy(false);
-    }
-  };
-
   const handleFaceCapture = async (frames: string[]) => {
     setIsRegisteringFace(true);
     try {
@@ -201,11 +268,21 @@ const AccountSettings = () => {
         },
       }));
       showSuccess('Face login registered successfully');
+      return { success: true };
     } catch (error: any) {
-      showError(
+      // Say what actually went wrong instead of blaming the capture.
+      const status = error?.response?.status;
+      const message =
         error?.response?.data?.message ||
-          'Could not register your face. Please blink naturally and try again.'
-      );
+        (!error?.response
+          ? "Couldn't reach the server. Check your internet connection and try again."
+          : `Face registration failed on the server (error ${status}). Please try again in a moment.`);
+      const code = error?.response?.data?.code;
+      // The camera panel shows blink / framing problems and retries them
+      // itself; a toast on top of that is noise.
+      if (code !== 'liveness_failed' && code !== 'no_face') showError(message);
+      // Lets the camera panel show the reason and a retry in place.
+      return { success: false, error: message, code };
     } finally {
       setIsRegisteringFace(false);
     }
@@ -219,7 +296,7 @@ const AccountSettings = () => {
         text: 'Remove',
         style: 'destructive',
         onPress: async () => {
-          if (!(await confirmWithDeviceLock('Unlock to remove face login', showError))) return;
+          if (!(await confirmWithDeviceLock('Unlock to remove face login', 'Face login'))) return;
           setIsRemovingFace(true);
           try {
             await authAPI.faceRemove();
@@ -298,21 +375,12 @@ const AccountSettings = () => {
     setIsSaving(true);
     try {
       const nextEmail = String(data.userEmail || '').trim().toLowerCase();
-      const changesEmail = Boolean(nextEmail && nextEmail !== currentEmail.toLowerCase());
-      const changesPassword = Boolean(
-        data.currentPassword || data.newPassword || data.confirmPassword,
-      );
-      if (
-        (changesEmail || changesPassword) &&
-        !(await confirmWithDeviceLock('Unlock to change your account', showError))
-      ) {
-        return;
-      }
       if (nextEmail && nextEmail !== currentEmail.toLowerCase()) {
         if (!isValidEmail(nextEmail)) {
           showError('Please enter a valid email address');
           return;
         }
+        if (!(await confirmWithDeviceLock('Unlock to change your email', 'Change email'))) return;
         const emailChangeRes = await api.post('auth/changeEmail', { email: nextEmail });
         if (emailChangeRes.status === 200) {
           const savedEmail = emailChangeRes.data?.email || nextEmail;
@@ -344,6 +412,7 @@ const AccountSettings = () => {
         return;
       }
 
+      if (!(await confirmWithDeviceLock('Unlock to change your password', 'Change password'))) return;
       const res = await api.post('auth/changePass', data);
       if (res.status === 400) {
         showError('Your current password is invalid');
@@ -351,6 +420,11 @@ const AccountSettings = () => {
       }
       if (res.status === 200 || res.status === 202) {
         await persistAuthPayload(res.data);
+        // The server ends device sign-in on every phone when the password
+        // changes; set it up again on this one, which the user is holding.
+        if (deviceLoginOn) {
+          enableDeviceLogin({ alreadyUnlocked: true }).catch(() => {});
+        }
         showSuccess('Password updated successfully');
         setData((prev) => ({
           ...prev,
@@ -376,12 +450,13 @@ const AccountSettings = () => {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            if (!(await confirmWithDeviceLock('Unlock to delete your account', showError))) return;
+            if (!(await confirmWithDeviceLock('Unlock to delete your account', 'Delete account'))) return;
             setIsDeleting(true);
             try {
               const deletedAccountRes = await api.post('auth/delete');
               if (deletedAccountRes.status === 200) {
                 showSuccess(deletedAccountRes.data?.message || 'Account deleted');
+                if (deviceLoginOn) await disableDeviceLogin();
                 await logout();
               }
             } catch (error: any) {
@@ -393,7 +468,7 @@ const AccountSettings = () => {
         },
       ]
     );
-  }, [logout, showError, showSuccess]);
+  }, [deviceLoginOn, disableDeviceLogin, logout, showError, showSuccess]);
 
   return (
     <View style={styles.container}>
@@ -402,15 +477,51 @@ const AccountSettings = () => {
         description="Manage your email, password, and Bengali name."
       />
 
-      <SettingsSwitchRow
-        label="Lock Connect with this phone's lock"
-        help="Ask for Face ID, fingerprint or your phone's PIN when Connect opens. Changing your email, password or face login always asks for it."
-        value={appLockOn}
-        onValueChange={handleAppLockToggle}
-        disabled={appLockBusy}
-      />
+      {deviceStatus?.supported ? (
+        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
+          <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>
+            Device sign-in ({deviceStatus.label})
+          </Text>
+          <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
+            {!deviceStatus.hasLock
+              ? 'Set up a screen lock (fingerprint, face, PIN, pattern or password) on this phone to sign in with it. Secure messages also need a screen lock to open.'
+              : deviceLoginOn
+                ? `On. You can sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of your password. Changing your password turns it off on other phones.`
+                : `Sign in on this phone with your ${deviceStatus.label.toLowerCase()} instead of typing your password. Secure messages always ask for it before they open.`}
+          </Text>
+          {deviceStatus.hasLock ? (
+            deviceLoginOn ? (
+              <SettingsDangerButton
+                title={isTogglingDevice ? 'Turning off…' : 'Turn off device sign-in'}
+                onPress={handleToggleDeviceLogin}
+                disabled={isTogglingDevice}
+                loading={isTogglingDevice}
+              />
+            ) : (
+              <SettingsPrimaryButton
+                title={`Turn on ${deviceStatus.label} sign-in`}
+                loadingTitle="Turning on…"
+                onPress={handleToggleDeviceLogin}
+                loading={isTogglingDevice}
+              />
+            )
+          ) : null}
+        </View>
+      ) : null}
 
-      <View style={[styles.banglaBlock, { borderBottomColor: themeColors.border.primary }]}>
+      {deviceStatus?.supported ? (
+        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
+          <SettingsSwitchRow
+            label="Lock Connect with this phone's lock"
+            help="Ask for your fingerprint, face or PIN when Connect opens, and after 30 seconds away from it. Calls still ring and can be answered."
+            value={appLockOn}
+            onValueChange={handleAppLockToggle}
+            disabled={appLockBusy}
+          />
+        </View>
+      ) : null}
+
+      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
           {isFaceRegistered
@@ -420,15 +531,7 @@ const AccountSettings = () => {
         <View style={styles.faceActions}>
           <SettingsPrimaryButton
             title={showFaceCapture ? 'Close face camera' : isFaceRegistered ? 'Improve face login' : 'Register face login'}
-            onPress={async () => {
-              if (showFaceCapture) {
-                setShowFaceCapture(false);
-                return;
-              }
-              if (await confirmWithDeviceLock('Unlock to change face login', showError)) {
-                setShowFaceCapture(true);
-              }
-            }}
+            onPress={toggleFaceCapture}
             disabled={isRegisteringFace || isRemovingFace}
           />
           {isFaceRegistered ? (
@@ -441,11 +544,16 @@ const AccountSettings = () => {
           ) : null}
         </View>
         {showFaceCapture ? (
-          <FaceCapture onCapture={handleFaceCapture} disabled={isRegisteringFace || isRemovingFace} />
+          <FaceCapture
+            mode="register"
+            onCapture={handleFaceCapture}
+            disabled={isRegisteringFace || isRemovingFace}
+            actionLabel={isFaceRegistered ? 'Update my face' : 'Register my face'}
+          />
         ) : null}
       </View>
 
-      <View style={[styles.banglaBlock, { borderBottomColor: themeColors.border.primary }]}>
+      <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Bengali Name (বাংলা নাম)</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
           Add your name in Bengali script to make it easier for Bengali speakers to find you.

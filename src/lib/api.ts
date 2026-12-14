@@ -128,6 +128,7 @@ export const resetSessionExpiredNotice = () => {
 };
 
 const API_TIMEOUT = config.API_TIMEOUT;
+const FACE_REQUEST_TIMEOUT_MS = 90000;
 
 // Create axios instance with default configuration
 const api: AxiosInstance = axios.create({
@@ -330,15 +331,38 @@ export const authAPI = {
 
   refreshToken: (): Promise<AxiosResponse<AuthResponse>> =>
     api.post('/auth/refresh'),
+  // The face service can need ~10 s to load its models after being idle, on
+  // top of uploading ~0.8 MB of frames over mobile data; the default API
+  // timeout would cut that off. Same allowance as the web app.
   faceLogin: (data: FaceFrames): Promise<AxiosResponse<AuthResponse>> =>
     api.post('/auth/face/login', data, {
       skipAuthRefresh: true,
+      timeout: FACE_REQUEST_TIMEOUT_MS,
     } as AuthRequestConfig),
   faceRegister: (data: FaceFrames): Promise<AxiosResponse> =>
     api.post('/auth/face/register', data, {
       skipAuthRefresh: true,
+      timeout: FACE_REQUEST_TIMEOUT_MS,
     } as AuthRequestConfig),
   faceRemove: (): Promise<AxiosResponse> => api.post('/auth/face/remove'),
+  // Device sign-in (fingerprint / face / screen lock). The secret comes back
+  // once from enroll and is kept in secure storage (lib/deviceSecurity.ts).
+  deviceEnroll: (data: {
+    deviceId: string;
+    deviceName?: string;
+    platform?: string;
+  }): Promise<AxiosResponse<{ success: boolean; credentialId: string; secret: string }>> =>
+    api.post('/auth/device/enroll', data),
+  deviceLogin: (data: {
+    credentialId: string;
+    secret: string;
+  }): Promise<AxiosResponse<AuthResponse>> =>
+    api.post('/auth/device/login', data, { skipAuthRefresh: true } as AuthRequestConfig),
+  deviceRemove: (data: {
+    credentialId?: string;
+    deviceId?: string;
+  }): Promise<AxiosResponse<{ success: boolean; removed: number }>> =>
+    api.post('/auth/device/remove', data),
   faceWarmup: (): Promise<AxiosResponse> =>
     api.post('/auth/face/warmup', {}, { skipAuthRefresh: true } as AuthRequestConfig),
   forgotPassword: (email: string): Promise<AxiosResponse<{ message?: string }>> =>

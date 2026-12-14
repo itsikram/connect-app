@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { glassFill } from '../../theme/glass';
 // LinearGradient replaced with View for Expo compatibility
 // import LinearGradient from 'react-native-linear-gradient';
 
@@ -112,7 +113,7 @@ const ModernNotification: React.FC<ModernNotificationProps> = ({
 
   const getNotificationStyle = (): ViewStyle => {
     return {
-      backgroundColor: colors.surface.primary,
+      backgroundColor: glassFill(colors.surface.primary),
       borderRadius: borderRadius.md,
       borderLeftWidth: 4,
       borderLeftColor: typeStyles.iconColor,

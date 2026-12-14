@@ -523,7 +523,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
 
   return (
     <SafeAreaView style={styles.root} edges={['bottom']}>
-      <StatusBar barStyle="light-content" backgroundColor={THEME.bg} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
       <GameHeader
@@ -1025,7 +1025,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   return (
     <SafeAreaView style={styles.root} edges={['bottom']}>
-      <StatusBar barStyle="light-content" backgroundColor={THEME.bg} />
+      <StatusBar barStyle="light-content" />
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
 

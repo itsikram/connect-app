@@ -1,79 +1,69 @@
-name: Build React Native Android
+name: EAS Android build (main)
+
+# Every push to main builds a signed release APK on EAS (project
+# @kuttavaiggo/connect, the key 2.3.8+ installs with). The APK reaches users
+# only after an admin publishes it in admin -> Settings -> APK.
+#
+# Needs the repository secret EXPO_TOKEN (expo.dev -> Account settings ->
+# Access tokens, for the kuttavaiggo account).
 
 on:
   push:
-    branches: [ main, master, develop ]
-  pull_request:
-    branches: [ main, master ]
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '__tests__/**'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        default: production
+        type: choice
+        options: [production, preview, playstore]
+
+concurrency:
+  group: eas-android-main
+  cancel-in-progress: false
 
 jobs:
-  android:
+  build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-    - uses: actions/checkout@v4
+      - name: Check EXPO_TOKEN
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN repository secret (kuttavaiggo access token) to build on EAS."
+            exit 1
+          fi
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
+      - uses: actions/checkout@v4
 
-    - name: Cache node modules
-      uses: actions/cache@v4
-      id: node-cache
-      with:
-        path: node_modules
-        key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
 
-    - name: Install dependencies
-      run: npm install --legacy-peer-deps
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
 
-    - name: Set up Java
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: '17'
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
 
-    - name: Cache Gradle dependencies
-      uses: actions/cache@v4
-      with:
-        path: |
-          android/.gradle
-          ~/.gradle/caches
-        key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
-        restore-keys: |
-          ${{ runner.os }}-gradle-
-
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
-
-    - name: Make gradlew executable
-      run: chmod +x android/gradlew
-
-    - name: Build Debug APK
-      working-directory: ./android
-      run: ./gradlew assembleDebug
-
-    - name: Build Release APK (unsigned)
-      working-directory: ./android
-      run: ./gradlew assembleRelease
-      continue-on-error: true
-
-    - name: Upload Debug APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: debug-apk
-        path: android/app/build/outputs/apk/debug/app-debug.apk
-        retention-days: 30
-
-    - name: Upload Release APK (if available)
-      uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: release-apk
-        path: android/app/build/outputs/apk/release/app-release.apk
-        retention-days: 30
-        if-no-files-found: ignore
+      - name: Start EAS build
+        run: |
+          eas build --platform android \
+            --profile "${{ github.event.inputs.profile || 'production' }}" \
+            --non-interactive --no-wait \
+            --message "main ${{ github.sha }}" \
+            --json > build.json
+          cat build.json
+          id=$(node -e "console.log(require('./build.json')[0].id)")
+          echo "### EAS build started" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://expo.dev/accounts/kuttavaiggo/projects/connect/builds/$id" >> "$GITHUB_STEP_SUMMARY"

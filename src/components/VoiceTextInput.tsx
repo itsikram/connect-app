@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
   ViewStyle,
+  type TextInputInstance,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
@@ -29,7 +30,7 @@ type VoiceTextInputProps = TextInputProps & {
   rightAccessory?: React.ReactNode;
 };
 
-const VoiceTextInput = forwardRef<TextInput, VoiceTextInputProps>(
+const VoiceTextInput = forwardRef<TextInputInstance, VoiceTextInputProps>(
   (
     {
       onChangeText,

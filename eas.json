@@ -7,35 +7,57 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "node": "20.19.4",
       "android": {
         "buildType": "apk",
-        "image": "sdk-57",
+        "image": "sdk-58",
+        "resourceClass": "medium"
+      },
+      "ios": {
+        "simulator": false,
         "resourceClass": "medium"
       }
     },
     "preview": {
       "distribution": "internal",
-      "node": "20.19.4",
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease",
-        "image": "sdk-57",
+        "image": "sdk-58",
         "resourceClass": "medium"
-      }
+      },
+      "ios": {
+        "resourceClass": "medium"
+      },
+      "autoIncrement": true
     },
     "production": {
       "autoIncrement": true,
-      "node": "20.19.4",
       "android": {
         "buildType": "apk",
-        "image": "sdk-57",
+        "image": "sdk-58",
+        "resourceClass": "medium"
+      },
+      "ios": {
+        "resourceClass": "medium"
+      }
+    },
+    "playstore": {
+      "extends": "production",
+      "android": {
+        "buildType": "app-bundle",
+        "image": "sdk-58",
         "resourceClass": "medium"
       }
     }
   },
   "submit": {
     "production": {
+      "android": {
+        "track": "internal"
+      },
+      "ios": {}
+    },
+    "playstore": {
       "android": {
         "track": "internal"
       }

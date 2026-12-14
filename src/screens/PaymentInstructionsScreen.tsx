@@ -14,6 +14,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard } from '../components/modern';
 import api from '../lib/api';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type PaymentInstructionsRoute = {
   params?: {
@@ -97,7 +98,8 @@ const PaymentInstructionsScreen = ({
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
         <Text style={[typography.h3, { color: colors.text.primary }]}>
@@ -178,6 +180,7 @@ const PaymentInstructionsScreen = ({
         />
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

@@ -12,6 +12,7 @@ import {
   RefreshControl,
   TouchableOpacity,
   DeviceEventEmitter,
+  StyleSheet,
 } from 'react-native';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import CreatePost from '../components/CreatePost';
@@ -31,7 +32,9 @@ import {
   TAB_BAR_HEIGHT,
 } from '../components/tabBarLayout';
 import { useFeedTokens } from '../theme/feedTokens';
+import { GlassBackground, useGlassHeaderInset } from '../components/glass';
 import { POST_UPDATED_EVENT, mergeUpdatedPost } from '../utils/postEvents';
+import { glassHairline } from '../theme/glass';
 
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
@@ -68,6 +71,7 @@ const Home = () => {
   const isFocused = useIsFocused();
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
+  const headerInset = useGlassHeaderInset();
   const feed = useFeedTokens();
   const myProfile = useSelector((state: RootState) => state.profile);
   const isFirstLoadRef = useRef(true);
@@ -273,7 +277,7 @@ const Home = () => {
 
   const backgroundColor = themeColors.background.primary;
   const textColor = themeColors.text.primary;
-  const borderColor = themeColors.border.primary;
+  const borderColor = glassHairline(themeColors);
   const mutedText = themeColors.text.secondary;
 
   const listHeaderComponent = useMemo(
@@ -443,7 +447,7 @@ const Home = () => {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor }}>
+    <GlassBackground>
       <FlatList
         data={uniquePosts}
         keyExtractor={keyExtractor}
@@ -459,12 +463,14 @@ const Home = () => {
             onRefresh={onRefresh}
             colors={[themeColors.primary]}
             tintColor={themeColors.primary}
+            progressViewOffset={headerInset}
           />
         }
-        style={{ backgroundColor }}
+        style={styles.transparent}
+        scrollIndicatorInsets={{ top: headerInset }}
         contentContainerStyle={{
-          backgroundColor,
           flexGrow: 1,
+          paddingTop: headerInset,
           paddingBottom: 100,
           paddingHorizontal: 10,
         }}
@@ -474,8 +480,12 @@ const Home = () => {
         removeClippedSubviews
         updateCellsBatchingPeriod={50}
       />
-    </View>
+    </GlassBackground>
   );
 };
+
+const styles = StyleSheet.create({
+  transparent: { backgroundColor: 'transparent' },
+});
 
 export default Home;

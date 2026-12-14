@@ -9,7 +9,9 @@ import android.util.Log
 import android.os.Build
 import com.connect.app.CallNotificationPackage
 import com.connect.app.overlay.FloatingOverlayPackage
+import com.connect.app.share.ShareIntentPackage
 import com.connect.app.update.AppUpdatePackage
+import com.connect.app.vpn.VpnProxyPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -84,6 +86,8 @@ class MainApplication : Application(), ReactApplication {
     packages.add(FloatingOverlayPackage())
     packages.add(CallNotificationPackage())
     packages.add(AppUpdatePackage())
+    packages.add(ShareIntentPackage())
+    packages.add(VpnProxyPackage())
     return packages
   }
 
@@ -105,6 +109,13 @@ class MainApplication : Application(), ReactApplication {
           NotificationManager.IMPORTANCE_HIGH
         )
       )
+      // Per-connection message sounds: the channels must exist before a push
+      // drawn by Android itself (app swiped away) arrives on one.
+      try {
+        MessageSoundChannels.ensureAll(this)
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not create message sound channels", e)
+      }
     }
 
     DefaultNewArchitectureEntryPoint.releaseLevel = try {

@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
+         io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Overlay and foreground service for system-wide floating button (Android) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     
@@ -27,6 +30,18 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- Menu → Blood pressure reads Bluetooth cuffs (react-native-ble-manager,
+         whose own manifest isn't merged). Android 12+: Nearby devices, not used
+         for location. Android 11 and older scan with BLUETOOTH_ADMIN and the
+         location permission declared below. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -115,6 +130,18 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="incoming_call" />
         </intent-filter>
+        <!-- Show Connect in the system share sheet for any text, link or file
+             (see share/ShareIntentModule.kt) -->
+        <intent-filter>
+            <action android:name="android.intent.action.SEND" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="*/*" />
+        </intent-filter>
+        <intent-filter>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="*/*" />
+        </intent-filter>
       </activity>
 
       <!-- Headless JS service to relaunch background JS after kill/boot -->
@@ -173,6 +200,14 @@
         android:name="com.connect.app.OngoingCallService"
         android:exported="false"
         android:foregroundServiceType="microphone|mediaPlayback" />
+
+      <!-- Reads a "speak message" aloud / plays the voice message when its push
+           arrives while the app is in the background or closed
+           (see SpokenMessageService.kt). -->
+      <service
+        android:name="com.connect.app.SpokenMessageService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
 
       <receiver
         android:name="com.connect.app.CallActionReceiver"

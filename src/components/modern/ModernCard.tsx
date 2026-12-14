@@ -7,6 +7,7 @@ import {
   TouchableOpacityProps,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../../theme/glass';
 // LinearGradient replaced with View for Expo compatibility
 // import LinearGradient from 'react-native-linear-gradient';
 
@@ -38,9 +39,9 @@ const ModernCard: React.FC<ModernCardProps> = ({
 
   const getCardStyle = (): ViewStyle => {
     const baseStyle: ViewStyle = {
-      backgroundColor: colors.surface.primary,
+      backgroundColor: glassFill(colors.surface.primary),
       borderWidth: 1,
-      borderColor: colors.border.primary,
+      borderColor: glassHairline(colors),
     };
 
     // Padding styles
@@ -78,16 +79,16 @@ const ModernCard: React.FC<ModernCardProps> = ({
     // Variant styles
     const variantStyles = {
       default: {
-        backgroundColor: colors.surface.primary,
-        borderColor: colors.border.primary,
+        backgroundColor: glassFill(colors.surface.primary),
+        borderColor: glassHairline(colors),
       },
       elevated: {
-        backgroundColor: colors.surface.elevated,
-        borderColor: colors.border.secondary,
+        backgroundColor: glassFill(colors.surface.elevated),
+        borderColor: glassHairline(colors),
       },
       outlined: {
         backgroundColor: 'transparent',
-        borderColor: colors.border.primary,
+        borderColor: glassHairline(colors),
         borderWidth: 2,
       },
       glass: {
@@ -112,7 +113,7 @@ const ModernCard: React.FC<ModernCardProps> = ({
 
   if (gradient) {
     return (
-      <View style={[getCardStyle(), { backgroundColor: colors.surface.primary }, style]}>
+      <View style={[getCardStyle(), { backgroundColor: glassFill(colors.surface.primary) }, style]}>
         <CardComponent {...cardProps}>
           {children}
         </CardComponent>

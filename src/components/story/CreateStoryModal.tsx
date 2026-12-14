@@ -21,6 +21,7 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../../utils/imageUpload';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 const FALLBACK_BG = 'linear-gradient(135deg, #00D4FF 0%, #6366F1 100%)';
 
@@ -187,16 +188,16 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.surface.primary,
+              backgroundColor: glassFill(colors.surface.primary),
               paddingBottom: Math.max(insets.bottom, 16),
             },
           ]}
         >
-          <View style={[styles.header, { borderBottomColor: colors.border.secondary }]}>
+          <View style={[styles.header, { borderBottomColor: glassHairline(colors) }]}>
             <Text style={[styles.title, { color: colors.text.primary }]}>Add to Story</Text>
             <TouchableOpacity
               onPress={handleClose}
-              style={[styles.closeBtn, { backgroundColor: colors.surface.secondary }]}
+              style={[styles.closeBtn, { backgroundColor: glassFill(colors.surface.secondary) }]}
               hitSlop={8}
               accessibilityLabel="Close"
             >
@@ -211,7 +212,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
                 {profileName}
               </Text>
               <TouchableOpacity
-                style={[styles.audienceBtn, { backgroundColor: colors.surface.secondary }]}
+                style={[styles.audienceBtn, { backgroundColor: glassFill(colors.surface.secondary) }]}
                 onPress={() => setShowAudienceMenu((prev) => !prev)}
               >
                 <Icon name={selectedAudience.icon} size={16} color={colors.primary} />
@@ -223,7 +224,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             </View>
 
             {showAudienceMenu ? (
-              <View style={[styles.audienceMenu, { backgroundColor: colors.surface.secondary, borderColor: colors.border.secondary }]}>
+              <View style={[styles.audienceMenu, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}>
                 {AUDIENCE_OPTIONS.map((opt) => {
                   const active = audience === opt.id;
                   return (
@@ -252,7 +253,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             </Text>
 
             {previewSrc ? (
-              <View style={[styles.previewWrap, { backgroundColor: colors.surface.secondary }]}>
+              <View style={[styles.previewWrap, { backgroundColor: glassFill(colors.surface.secondary) }]}>
                 {isUploading ? (
                   <View style={styles.uploadOverlay}>
                     <ActivityIndicator size="large" color={colors.primary} />
@@ -268,7 +269,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
               </View>
             ) : (
               <TouchableOpacity
-                style={[styles.dropzone, { backgroundColor: colors.surface.secondary, borderColor: colors.border.secondary }]}
+                style={[styles.dropzone, { backgroundColor: glassFill(colors.surface.secondary), borderColor: glassHairline(colors) }]}
                 onPress={pickImage}
                 activeOpacity={0.8}
               >
@@ -282,7 +283,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
             {previewSrc ? (
               <TouchableOpacity
-                style={[styles.changePhoto, { backgroundColor: colors.surface.secondary }]}
+                style={[styles.changePhoto, { backgroundColor: glassFill(colors.surface.secondary) }]}
                 onPress={pickImage}
                 disabled={isUploading}
               >

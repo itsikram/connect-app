@@ -25,6 +25,7 @@ import { getColorWithOpacity } from '../theme/colors';
 import api from '../lib/api';
 import UserPP from './UserPP';
 import VoiceTextInput from './VoiceTextInput';
+import { glassFill, glassHairline } from '../theme/glass';
 
 interface SearchModalProps {
   visible: boolean;
@@ -519,7 +520,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
               style={[
                 styles.searchBar,
                 {
-                  backgroundColor: themeColors.surface.secondary,
+                  backgroundColor: glassFill(themeColors.surface.secondary),
                   borderColor: inputFocused ? primary : overlay(0.08),
                   shadowColor: inputFocused ? primary : '#000',
                 },
@@ -568,8 +569,8 @@ const SearchModal: React.FC<SearchModalProps> = ({
               style={[
                 styles.resultsPanel,
                 {
-                  backgroundColor: themeColors.surface.elevated,
-                  borderColor: themeColors.border.primary,
+                  backgroundColor: glassFill(themeColors.surface.elevated),
+                  borderColor: glassHairline(themeColors),
                   maxHeight: resultsMaxHeight,
                 },
               ]}

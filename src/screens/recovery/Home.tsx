@@ -24,6 +24,7 @@ import {
   SosButton,
   StatTile,
 } from './ui';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type Props = { navigation?: any };
 
@@ -209,7 +210,7 @@ export const RecoveryHome = ({ navigation }: Props) => {
         <View style={styles.rowHead}>
           <Icon name={data.today?.checkin ? 'check-circle' : 'calendar-check-outline'} size={22} color={data.today?.checkin ? colors.status.success : colors.primary} />
           <Text style={[styles.cardTitle, { color: colors.text.primary }]}>{data.today?.checkin ? s.home.checkinDone : s.home.checkinTitle}</Text>
-          {totals?.checkinStreak ? <Text style={[styles.pill, { color: colors.text.secondary, borderColor: colors.border.primary }]}>{f(s.home.checkinStreak, { n: num(totals.checkinStreak) })}</Text> : null}
+          {totals?.checkinStreak ? <Text style={[styles.pill, { color: colors.text.secondary, borderColor: glassHairline(colors) }]}>{f(s.home.checkinStreak, { n: num(totals.checkinStreak) })}</Text> : null}
         </View>
         <Muted style={{ fontSize: 13 }}>{data.today?.checkin?.microGoal || data.today?.checkin?.reflection || s.home.checkinPrompt}</Muted>
       </Card>
@@ -219,7 +220,7 @@ export const RecoveryHome = ({ navigation }: Props) => {
             <Icon name="white-balance-sunny" size={22} color={REC.warm} />
             <Text style={[styles.dailyNote, { color: colors.text.primary }]}>{daily.note}</Text>
           </View>
-          <View style={[styles.mission, { backgroundColor: colors.surface.secondary }]}>
+          <View style={[styles.mission, { backgroundColor: glassFill(colors.surface.secondary) }]}>
             <Icon name="flag-checkered" size={18} color={colors.primary} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.missionLabel, { color: colors.text.secondary }]}>{s.home.mission}</Text>
@@ -275,7 +276,7 @@ export const RecoveryHome = ({ navigation }: Props) => {
           <SectionHeader title={s.home.badgesTitle} action={f(s.home.pointsLabel, { n: num(data.points) })} onAction={() => navigation.navigate('RecoveryProgress')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
             {data.badges.map((badge) => (
-              <View key={badge.key} style={[styles.badge, { backgroundColor: colors.surface.primary, borderColor: colors.border.primary }]}>
+              <View key={badge.key} style={[styles.badge, { backgroundColor: glassFill(colors.surface.primary), borderColor: glassHairline(colors) }]}>
                 <Icon name={badge.icon as IconName} size={26} color={REC.warm} />
                 <Text numberOfLines={2} style={[styles.badgeLabel, { color: colors.text.primary }]}>{badge.label}</Text>
               </View>

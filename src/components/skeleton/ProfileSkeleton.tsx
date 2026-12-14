@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { SkeletonBlock, SkeletonColumn, SkeletonRow } from './Skeleton';
+import { glassFill, glassHairline } from '../../theme/glass';
 
 type ProfileSkeletonProps = {
     showBackHeader?: boolean;
@@ -14,8 +15,8 @@ export const ProfileAboutSkeleton = () => {
             style={[
                 styles.detailsCard,
                 {
-                    backgroundColor: colors.surface.secondary,
-                    borderColor: colors.border.secondary,
+                    backgroundColor: glassFill(colors.surface.secondary),
+                    borderColor: glassHairline(colors),
                 },
             ]}
         >
@@ -39,8 +40,8 @@ export const ProfileConnectsSkeleton = ({ count = 4 }: { count?: number }) => {
                     style={[
                         styles.connectItem,
                         {
-                            backgroundColor: colors.surface.secondary,
-                            borderColor: colors.border.secondary,
+                            backgroundColor: glassFill(colors.surface.secondary),
+                            borderColor: glassHairline(colors),
                         },
                     ]}
                 >
@@ -62,8 +63,8 @@ export const ProfileMediaSkeleton = ({ count = 2 }: { count?: number }) => {
                     style={[
                         styles.mediaCard,
                         {
-                            backgroundColor: colors.surface.secondary,
-                            borderColor: colors.border.secondary,
+                            backgroundColor: glassFill(colors.surface.secondary),
+                            borderColor: glassHairline(colors),
                         },
                     ]}
                 >
@@ -89,8 +90,8 @@ const ProfileSkeleton = ({ showBackHeader = false }: ProfileSkeletonProps) => {
                     style={[
                         styles.backHeader,
                         {
-                            backgroundColor: colors.surface.header,
-                            borderBottomColor: colors.border.secondary,
+                            backgroundColor: glassFill(colors.surface.header),
+                            borderBottomColor: glassHairline(colors),
                         },
                     ]}
                 >
@@ -100,12 +101,12 @@ const ProfileSkeleton = ({ showBackHeader = false }: ProfileSkeletonProps) => {
                 </View>
             )}
 
-            <View style={[styles.header, { backgroundColor: colors.surface.header }]}>
-                <View style={[styles.cover, { height: coverHeight, backgroundColor: colors.surface.secondary }]}>
+            <View style={[styles.header, { backgroundColor: glassFill(colors.surface.header) }]}>
+                <View style={[styles.cover, { height: coverHeight, backgroundColor: glassFill(colors.surface.secondary) }]}>
                     <SkeletonBlock width={'100%'} height={coverHeight} borderRadius={0} />
                 </View>
 
-                <View style={[styles.info, { marginTop: infoOverlap, borderBottomColor: colors.border.secondary }]}>
+                <View style={[styles.info, { marginTop: infoOverlap, borderBottomColor: glassHairline(colors) }]}>
                     <View
                         style={[
                             styles.avatarRing,
@@ -113,8 +114,8 @@ const ProfileSkeleton = ({ showBackHeader = false }: ProfileSkeletonProps) => {
                                 width: avatarSize,
                                 height: avatarSize,
                                 borderRadius: avatarSize / 2,
-                                borderColor: colors.border.secondary,
-                                backgroundColor: colors.surface.secondary,
+                                borderColor: glassHairline(colors),
+                                backgroundColor: glassFill(colors.surface.secondary),
                             },
                         ]}
                     >
@@ -130,8 +131,8 @@ const ProfileSkeleton = ({ showBackHeader = false }: ProfileSkeletonProps) => {
                         style={[
                             styles.bioCard,
                             {
-                                backgroundColor: colors.surface.secondary,
-                                borderColor: colors.border.secondary,
+                                backgroundColor: glassFill(colors.surface.secondary),
+                                borderColor: glassHairline(colors),
                             },
                         ]}
                     >

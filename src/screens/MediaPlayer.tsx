@@ -1518,7 +1518,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: t.pageBg }]} edges={['left', 'right' ]}>
-      <StatusBar barStyle={t.statusBar} backgroundColor={t.pageBg} />
+      <StatusBar barStyle={t.statusBar} />
       <KeyboardSafeView nested>
         <View style={styles.header}>
           <Pressable

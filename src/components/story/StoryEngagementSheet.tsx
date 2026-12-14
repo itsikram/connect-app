@@ -406,8 +406,8 @@ const StoryEngagementSheet: React.FC<StoryEngagementSheetProps> = ({
 const styles = StyleSheet.create({
   sheet: {
     backgroundColor: SHEET_BG,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
     height: 360,

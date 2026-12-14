@@ -7,6 +7,8 @@ import ScreenHeader from '../components/ScreenHeader';
 import { ModernCard } from '../components/modern';
 import api from '../lib/api';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
+import { glassHairline } from '../theme/glass';
+import GlassBackground from '../components/glass/GlassBackground';
 
 type Wallet = {
   walletBalanceCoins: number;
@@ -100,7 +102,8 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
+    <GlassBackground>
+    <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
         contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}
@@ -147,7 +150,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
              keyboardType={field === 'amountCoins' ? 'number-pad' : field === 'phoneNumber' ? 'phone-pad' : 'default'}
              placeholder={field === 'recipientName' ? 'Recipient name' : field === 'phoneNumber' ? 'Phone number' : field === 'payoutAddress' ? 'Payout address or account' : 'Coins to withdraw'}
              placeholderTextColor={colors.text.tertiary}
-             style={[styles.tipInput, { borderColor: colors.border.primary, color: colors.text.primary }]}
+             style={[styles.tipInput, { borderColor: glassHairline(colors), color: colors.text.primary }]}
            />
           ))}
           <Text onPress={() => void submitPayout()} style={[typography.label, { color: colors.primary, marginTop: 10 }]}>
@@ -166,7 +169,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
               onChangeText={setTipUsername}
               placeholder="Creator username"
               placeholderTextColor={colors.text.tertiary}
-              style={[styles.tipInput, { borderColor: colors.border.primary, color: colors.text.primary }]}
+              style={[styles.tipInput, { borderColor: glassHairline(colors), color: colors.text.primary }]}
             />
             <TextInput
               value={tipCoins}
@@ -174,7 +177,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
               keyboardType="number-pad"
               placeholder="Coins to send"
               placeholderTextColor={colors.text.tertiary}
-              style={[styles.tipInput, { borderColor: colors.border.primary, color: colors.text.primary }]}
+              style={[styles.tipInput, { borderColor: glassHairline(colors), color: colors.text.primary }]}
             />
             <Text
               onPress={async () => {
@@ -265,6 +268,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
         </ModernCard>
       </ScrollView>
     </SafeAreaView>
+    </GlassBackground>
   );
 };
 

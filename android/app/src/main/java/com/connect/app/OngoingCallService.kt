@@ -21,7 +21,9 @@ import androidx.core.app.NotificationCompat
  * allows it through a foreground service of type "microphone" started while
  * the app was on screen. Without it the other side hears silence as soon as
  * the screen is turned off or the user leaves the app mid-call. The service
- * also keeps the process from being frozen while the call runs.
+ * also keeps the process from being frozen while the call runs. Live voice
+ * (push-to-talk style voice to a friend) runs on the same engine and uses it
+ * too, labelled as live voice.
  */
 class OngoingCallService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
@@ -29,12 +31,20 @@ class OngoingCallService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val isVideo = intent?.getBooleanExtra(EXTRA_VIDEO, false) ?: false
     val peerName = intent?.getStringExtra(EXTRA_PEER)?.takeIf { it.isNotBlank() }
-    val notification = buildNotification(peerName, isVideo)
+    val liveVoice = intent?.getBooleanExtra(EXTRA_LIVE_VOICE, false) ?: false
+    val notification = buildNotification(peerName, isVideo, liveVoice)
 
-    if (!enterForeground(notification)) {
+    if (enterForeground(notification)) {
+      isRunning = true
+    } else {
       stopSelf()
     }
     return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    isRunning = false
+    super.onDestroy()
   }
 
   /** Microphone first; media playback if Android refuses it (e.g. no mic permission yet). */
@@ -66,7 +76,7 @@ class OngoingCallService : Service() {
     return false
   }
 
-  private fun buildNotification(peerName: String?, isVideo: Boolean): Notification {
+  private fun buildNotification(peerName: String?, isVideo: Boolean, liveVoice: Boolean): Notification {
     ensureChannel()
     val openApp = Intent(this, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -74,11 +84,15 @@ class OngoingCallService : Service() {
     val openPi = PendingIntent.getActivity(
       this, NOTIFICATION_ID, openApp, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
-    val label = if (isVideo) "Video call" else "Audio call"
+    val label = when {
+      liveVoice -> "Live voice"
+      isVideo -> "Video call"
+      else -> "Audio call"
+    }
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(peerName?.let { "$label with $it" } ?: "$label in progress")
-      .setContentText("Tap to return to the call")
+      .setContentText(if (liveVoice) "Tap to return to live voice" else "Tap to return to the call")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -109,12 +123,19 @@ class OngoingCallService : Service() {
     private const val NOTIFICATION_ID = 42001
     private const val EXTRA_VIDEO = "isVideo"
     private const val EXTRA_PEER = "peerName"
+    private const val EXTRA_LIVE_VOICE = "liveVoice"
+
+    /** A call or live voice holds the audio (read by SpokenMessageService). */
+    @Volatile
+    var isRunning: Boolean = false
+      private set
 
     /** @return false when Android refused to start it (app not on screen). */
-    fun start(context: Context, peerName: String?, isVideo: Boolean): Boolean {
+    fun start(context: Context, peerName: String?, isVideo: Boolean, liveVoice: Boolean): Boolean {
       val intent = Intent(context, OngoingCallService::class.java)
         .putExtra(EXTRA_VIDEO, isVideo)
         .putExtra(EXTRA_PEER, peerName)
+        .putExtra(EXTRA_LIVE_VOICE, liveVoice)
       return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           context.startForegroundService(intent)

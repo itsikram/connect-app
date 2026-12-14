@@ -25,6 +25,7 @@ import { profileDisplayName } from '../utils/reactTypes';
 import { setProfile } from '../reducers/profileReducer';
 import RelationshipPickerModal from '../components/RelationshipPickerModal';
 import { useSocket } from '../contexts/SocketContext';
+import { GlassBackground, glassLite, glassPalette, glassShadow, useGlassHeaderInset } from '../components/glass';
 
 const uniqueById = (items: any[]) => {
   const seen = new Set<string>();
@@ -39,8 +40,11 @@ const uniqueById = (items: any[]) => {
 const Connects = () => {
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
-  const backgroundColor = themeColors.background.primary;
-  const cardBg = themeColors.surface.primary;
+  const headerInset = useGlassHeaderInset();
+  const glass = glassPalette(isDarkMode);
+  // Sections are tinted glass cards; the tiles inside them a lighter chip tint.
+  const sectionGlass = [glassLite(isDarkMode, 20), glassShadow(isDarkMode)];
+  const cardBg = glass.fallback.chip;
   const textColor = themeColors.text.primary;
   const subTextColor = themeColors.text.secondary;
   const buttonBg = themeColors.primary;
@@ -284,18 +288,22 @@ const Connects = () => {
   };
 
   return (
+    <GlassBackground>
     <ScrollView
-      style={[styles.connectsContent, { backgroundColor }]}
+      style={[styles.connectsContent, { backgroundColor: 'transparent' }]}
+      contentContainerStyle={{ paddingTop: headerInset }}
+      scrollIndicatorInsets={{ top: headerInset }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
           colors={[themeColors.primary]}
           tintColor={themeColors.primary}
+          progressViewOffset={headerInset}
         />
       }
     >
-      <View style={[styles.sectionContainer, { backgroundColor: cardBg }]}>
+      <View style={[styles.sectionContainer, sectionGlass]}>
         <View style={styles.headingRow}>
           <Text style={[styles.headingTitle, { color: textColor }]}>
             Connect Requests
@@ -393,7 +401,7 @@ const Connects = () => {
         </View>
       </View>
 
-      <View style={[styles.sectionContainer, { backgroundColor: cardBg }]}>
+      <View style={[styles.sectionContainer, sectionGlass]}>
         <View style={styles.headingRow}>
           <Text style={[styles.headingTitle, { color: textColor }]}>Sent Requests</Text>
         </View>
@@ -450,7 +458,8 @@ const Connects = () => {
       <View
         style={[
           styles.sectionContainer,
-          { marginBottom: 100, backgroundColor: cardBg },
+          sectionGlass,
+          { marginBottom: 100 },
         ]}
       >
         <View style={styles.headingRow}>
@@ -555,6 +564,7 @@ const Connects = () => {
           else if (target) handleAcceptConnectRequest(target.id, types);
         }} />
     </ScrollView>
+    </GlassBackground>
   );
 };
 
@@ -614,8 +624,8 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.06)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(127, 127, 127, 0.18)',
   },
   profilePictureWrapper: {
     width: 60,

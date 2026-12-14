@@ -10,11 +10,26 @@ export type AgoraJoinPayload = {
   uid: number;
   isAudio: boolean;
   publishAudio?: boolean;
+  /**
+   * The caller joins while the call rings: camera published, microphone
+   * open but held back until the other person joins (or a later join).
+   */
+  early?: boolean;
+  /**
+   * Who shows the other side's video: the page ('page', the default) or the
+   * app's native engine ('native', Android video calls; the page then takes
+   * none of their video and is see-through except for my camera).
+   */
+  remoteVideo?: 'native' | 'page';
 };
 
 export type AgoraEngineEvent =
   | { type: 'ready' }
   | { type: 'joined' }
+  /** In the channel while the call still rings (the caller's early join). */
+  | { type: 'early-joined' }
+  /** Their video's first frame was decoded (call set-up timing). */
+  | { type: 'first-frame'; uid: number }
   | { type: 'preview-ready' }
   | { type: 'left' }
   | { type: 'user-joined'; uid: number }
@@ -30,6 +45,10 @@ export type AgoraEngineEvent =
   /** In the channel, but the microphone would not start; the engine keeps retrying. */
   | { type: 'mic-unavailable'; message?: string }
   | { type: 'video-published' }
+  /** The other side's shared screen started / stopped showing (a screen-share uid, see lib/screenShare). */
+  | { type: 'screen-share'; on: boolean; uid?: number }
+  /** Diagnostics snapshot (only while the call screen has them turned on). */
+  | { type: 'diag'; text: string }
   | { type: 'error'; message: string }
   | { type: 'log'; message: string };
 
@@ -46,6 +65,8 @@ export type AgoraWebEngineHandle = {
   renewToken: (token: string) => void;
   /** Drags my small camera view (gesture deltas from where the drag began). */
   dragLocal: (phase: 'start' | 'move' | 'end', dx?: number, dy?: number) => void;
+  /** Any other page command (diagnostics: 'diag', 'renderMode'). */
+  send: (cmd: { type: string; [key: string]: unknown }) => void;
 };
 
 // Loading the WebView and the Agora SDK takes a second or more; doing it
@@ -66,15 +87,23 @@ type Props = {
   foreground?: boolean;
   /** Load the engine ahead of the first call and keep it between calls. */
   prewarm?: boolean;
+  /**
+   * Audio sessions only: the page is showing video (the other side's shared
+   * screen), so render it with Android's normal WebView drawing; a
+   * software-layer WebView does not draw video.
+   */
+  showsVideo?: boolean;
+  /** Diagnostics: force the Android WebView layer type. */
+  layerOverride?: 'none' | 'hardware' | 'software';
   onEvent?: (event: AgoraEngineEvent) => void;
   style?: ViewStyle;
 };
 
 const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWebEngine(
-  { visible, isAudio, foreground = false, prewarm = false, onEvent, style },
+  { visible, isAudio, foreground = false, prewarm = false, showsVideo = false, layerOverride, onEvent, style },
   ref,
 ) {
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<{}>>(null);
   const readyRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const onEventRef = useRef(onEvent);
@@ -133,6 +162,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
     republish: () => inject({ type: 'republish' }),
     renewToken: (token) => inject({ type: 'renewToken', token }),
     dragLocal: (phase, dx = 0, dy = 0) => inject({ type: 'dragLocal', phase, dx, dy }),
+    send: (cmd) => inject(cmd),
   }), [inject]);
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
@@ -183,7 +213,14 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
         mediaCapturePermissionGrantType="grant"
         allowsFullscreenVideo
         mixedContentMode="always"
-        androidLayerType={isAudio ? 'software' : 'hardware'}
+        // Video: Android's normal WebView drawing ('none'), not an offscreen
+        // hardware layer. In a hardware layer the whole page went black as
+        // soon as the other side's (hardware-decoded) video started, although
+        // my camera drew fine while ringing and the call kept its sound
+        // (Android 2.3.4, call from iPhone web). A software layer cannot draw
+        // video at all, so it is only for audio sessions.
+        // layerOverride: diagnostics can force a layer type to compare renders.
+        androidLayerType={layerOverride || (isAudio && !showsVideo ? 'software' : 'none')}
         style={styles.webview}
         onMessage={onMessage}
         onContentProcessDidTerminate={onPageGone}

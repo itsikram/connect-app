@@ -3,6 +3,7 @@ import { View, StyleSheet, ScrollView, TouchableOpacity, Text } from 'react-nati
 import { useTheme } from '../contexts/ThemeContext';
 import AppGrid from './AppGrid';
 import { sampleApps, AppItem } from '../data/appData';
+import { glassFill } from '../theme/glass';
 // DeviceAppsService removed - react-native-installed-apps uninstalled
 
 interface MixedAppsGridProps {
@@ -84,7 +85,7 @@ const MixedAppsGrid: React.FC<MixedAppsGridProps> = ({
         style={[
           styles.tabButton,
           {
-            backgroundColor: isActive ? themeColors.primary : themeColors.surface.primary,
+            backgroundColor: isActive ? themeColors.primary : glassFill(themeColors.surface.primary),
           }
         ]}
         onPress={() => setActiveTab(tab)}

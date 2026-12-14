@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { colors } from '../theme/colors';
+import { GLASS_RADIUS } from '../theme/glass';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -195,14 +196,18 @@ const styles = StyleSheet.create({
     right: 16,
     width: Platform.OS === 'web' ? 380 : undefined,
     zIndex: 9999,
-    borderRadius: 12,
+    // Glass shape language: toast radius, light rim, soft wide shadow. The
+    // fill stays the solid status colour so white text keeps its contrast.
+    borderRadius: GLASS_RADIUS.toast,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     shadowColor: colors.black,
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 8,
     },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
     elevation: 8,
   },
   content: {

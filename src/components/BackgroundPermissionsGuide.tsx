@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from '
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useBackgroundPermissions } from '../hooks/useBackgroundPermissions';
+import { glassHairline } from '../theme/glass';
 
 interface PermissionItemProps {
   title: string;
@@ -19,7 +20,7 @@ const PermissionItem: React.FC<PermissionItemProps> = ({ title, description, gra
       styles.permissionItem,
       { 
         backgroundColor: granted ? themeColors.status?.success + '20' || '#00C85120' : themeColors.background.secondary,
-        borderColor: granted ? themeColors.status?.success || '#00C851' : themeColors.border.primary
+        borderColor: granted ? themeColors.status?.success || '#00C851' : glassHairline(themeColors)
       }
     ]}>
       <View style={styles.permissionHeader}>

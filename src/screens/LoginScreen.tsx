@@ -1,4 +1,4 @@
-import React, { useState, useContext, useRef } from 'react';
+import React, { useState, useContext, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   TextInput,
   StatusBar,
   Platform,
+  type TextInputInstance,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +25,13 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import FaceCapture from '../components/FaceCapture';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
+import { glassHairline } from '../theme/glass';
+import {
+  explainDeviceAuthFailure,
+  getDeviceSecurityStatus,
+  offerDeviceLogin,
+  type DeviceSecurityStatus,
+} from '../lib/deviceSecurity';
 
 type RootStackParamList = {
   Home: undefined;
@@ -48,9 +56,55 @@ const LoginScreen = () => {
   const [faceLoginMode, setFaceLoginMode] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
   const { isDarkMode, colors: themeColors } = useTheme();
-  const { login, faceLogin, googleSignIn, isLoading } = useContext(AuthContext);
+  const {
+    login,
+    faceLogin,
+    googleSignIn,
+    isLoading,
+    deviceLoginAccount,
+    deviceLogin,
+    enableDeviceLogin,
+  } = useContext(AuthContext);
+  const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getDeviceSecurityStatus().then(status => {
+      if (alive) setDeviceStatus(status);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const canDeviceLogin = Boolean(deviceLoginAccount && deviceStatus?.hasLock);
+
+  // After a password / Google / face login, offer the phone's lock for next time.
+  const afterLogin = (signedIn: any) => {
+    const userId = signedIn?.user_id || signedIn?._id;
+    if (userId) offerDeviceLogin(String(userId), enableDeviceLogin).catch(() => {});
+  };
+
+  const handleDeviceLogin = async () => {
+    if (deviceBusy || isLoading) return;
+    setError('');
+    setDeviceBusy(true);
+    try {
+      const result = await deviceLogin();
+      if (result.success) {
+        Toast.show({ type: 'success', text1: 'Signed in' });
+      } else if (result.unlock && !result.unlock.ok) {
+        explainDeviceAuthFailure('Sign in', result.unlock);
+      } else {
+        setError(result.error || 'Sign-in failed. Please try again.');
+      }
+    } finally {
+      setDeviceBusy(false);
+    }
+  };
 
   const handleFaceLogin = async (frames: string[]) => {
     setError('');
@@ -58,10 +112,13 @@ const LoginScreen = () => {
     if (result.success) {
       Toast.show({ type: 'success', text1: 'Face login successful!' });
       setFaceLoginMode(false);
-    } else {
+      afterLogin(result.user);
+    } else if (result.code !== 'liveness_failed' && result.code !== 'no_face') {
+      // Blink / framing problems are shown (and retried) in the camera panel.
       setError(result.error || 'Could not verify your face. Please try again.');
-      Toast.show({ type: 'error', text1: result.error || 'Face login failed.' });
     }
+    // Lets the camera panel show "Verified" or a retry in place.
+    return result;
   };
 
   const validate = () => {
@@ -90,6 +147,7 @@ const LoginScreen = () => {
           type: 'success',
           text1: 'Login successful!',
         });
+        afterLogin(result.user);
       } else {
         setError(result.error || 'Login failed. Please try again.');
         Toast.show({
@@ -110,6 +168,7 @@ const LoginScreen = () => {
           type: 'success',
           text1: 'Google sign-in successful!',
         });
+        afterLogin(result.user);
       } else {
         Toast.show({
           type: 'error',
@@ -137,8 +196,6 @@ const LoginScreen = () => {
     <KeyboardSafeView>
       <StatusBar
         barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        translucent
-        backgroundColor="transparent"
       />
       <ImageBackground
         source={
@@ -166,6 +223,42 @@ const LoginScreen = () => {
             <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>
               Connect with people, share moments{'\n'}and be part of our community.
             </Text>
+            {canDeviceLogin && !faceLoginMode ? (
+              <>
+                <TouchableOpacity
+                  onPress={handleDeviceLogin}
+                  disabled={isLoading || deviceBusy}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Continue as ${deviceLoginAccount?.firstName || 'saved account'} with ${deviceStatus?.label}`}
+                  accessibilityState={{ disabled: isLoading || deviceBusy, busy: deviceBusy }}
+                  style={[
+                    styles.deviceButton,
+                    { backgroundColor: fieldBg, borderColor: themeColors.primary },
+                  ]}
+                >
+                  <View style={[styles.deviceIcon, { backgroundColor: `${themeColors.primary}22` }]}>
+                    {deviceBusy ? (
+                      <ActivityIndicator size="small" color={themeColors.primary} />
+                    ) : (
+                      <Icon name={deviceStatus?.icon || 'finger-print'} size={26} color={themeColors.primary} />
+                    )}
+                  </View>
+                  <View style={styles.deviceCopy}>
+                    <Text style={[styles.deviceTitle, { color: themeColors.text.primary }]} numberOfLines={1}>
+                      Continue as {deviceLoginAccount?.firstName || 'your account'}
+                    </Text>
+                    <Text style={[styles.deviceDetail, { color: themeColors.text.secondary }]} numberOfLines={1}>
+                      Sign in with {deviceStatus?.label?.toLowerCase()}
+                    </Text>
+                  </View>
+                  <Icon name="chevron-forward" size={20} color={themeColors.text.secondary} />
+                </TouchableOpacity>
+                <Text style={[styles.orPassword, { color: themeColors.text.secondary }]}>
+                  or log in with your password
+                </Text>
+              </>
+            ) : null}
             {!faceLoginMode ? (
               <>
                 <View style={[
@@ -261,10 +354,10 @@ const LoginScreen = () => {
               </TouchableOpacity>
             ) : (
               <FaceCapture
+                mode="login"
                 onCapture={handleFaceLogin}
                 disabled={isLoading}
-                frameCount={15}
-                captureIntervalMs={50}
+                actionLabel="Log in with my face"
               />
             )}
             <View style={styles.divider}>
@@ -276,7 +369,7 @@ const LoginScreen = () => {
             </View>
             {!faceLoginMode ? (
               <TouchableOpacity
-                style={[styles.altButton, { borderColor: themeColors.border.secondary, backgroundColor: altBg }]}
+                style={[styles.altButton, { borderColor: glassHairline(themeColors), backgroundColor: altBg }]}
                 onPress={handleGoogleSignIn}
                 disabled={isLoading}
                 activeOpacity={0.8}
@@ -299,7 +392,7 @@ const LoginScreen = () => {
               disabled={isLoading}
               activeOpacity={0.8}
               accessibilityRole="button"
-              style={[styles.altButton, { borderColor: themeColors.border.secondary, backgroundColor: altBg }]}
+              style={[styles.altButton, { borderColor: glassHairline(themeColors), backgroundColor: altBg }]}
             >
               <Icon
                 name={faceLoginMode ? 'key-outline' : 'scan-outline'}
@@ -335,6 +428,33 @@ const LoginScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  deviceButton: {
+    width: '100%',
+    minHeight: 68,
+    borderWidth: 1.5,
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  deviceIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  deviceCopy: { flex: 1 },
+  deviceTitle: { fontSize: 16, fontWeight: '700' },
+  deviceDetail: { fontSize: 13, marginTop: 2 },
+  orPassword: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 14,
+    marginBottom: 12,
+  },
   forgotLink: { alignSelf: 'flex-end', marginTop: 8, paddingVertical: 4 },
   background: {
     flex: 1,

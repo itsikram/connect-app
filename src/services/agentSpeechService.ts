@@ -70,6 +70,7 @@ const speak = (
   generation: number,
   current: () => number,
   voice?: string,
+  onUtterance?: (delta: 1 | -1) => void,
 ) =>
   new Promise<void>(resolve => {
     if (generation !== current()) return resolve();
@@ -77,40 +78,70 @@ const speak = (
     // Tracked so the microphone stays closed while the agent talks and the
     // agent's own words are never taken as a new command.
     agentSpeechStarted(text);
+    onUtterance?.(1);
     // Some TTS engines occasionally never report completion.
     const watchdog = setTimeout(() => finish(), 4000 + text.length * 120);
     const finish = () => {
       if (settled) return;
       settled = true;
       clearTimeout(watchdog);
+      onUtterance?.(-1);
       agentSpeechEnded();
       resolve();
     };
-    Speech.speak(text, {
-      language,
-      voice,
-      pitch: 0.96,
-      rate: language.toLowerCase().startsWith('bn')
-        ? Platform.OS === 'ios'
-          ? 0.72
-          : 1.05
-        : Platform.OS === 'ios'
-        ? 0.64
-        : 0.95,
-      onDone: finish,
-      onStopped: finish,
-      onError: finish,
-    });
+    try {
+      Speech.speak(text, {
+        language,
+        voice,
+        pitch: 0.96,
+        rate: language.toLowerCase().startsWith('bn')
+          ? Platform.OS === 'ios'
+            ? 0.72
+            : 1.05
+          : Platform.OS === 'ios'
+          ? 0.64
+          : 0.95,
+        onDone: finish,
+        onStopped: finish,
+        onError: finish,
+      });
+    } catch {
+      finish();
+    }
   });
+
+type AgentSpeechController = {
+  update: (fullText: string, nextLanguage?: AgentSpeechLanguage) => void;
+  finish: () => Promise<void>;
+  stop: () => Promise<void>;
+  isSpeaking: () => boolean;
+};
+
+// Controllers with speech queued or playing. Stopping "the agent" must stop
+// every one of them (a reply and a spoken action result can overlap), and
+// nothing else: expo-speech is shared with "speak message" playback.
+const liveControllers = new Set<AgentSpeechController>();
+
+/** Stops everything the agent is saying or about to say. */
+export const stopAllAgentSpeech = async () => {
+  await Promise.all(
+    Array.from(liveControllers).map(controller =>
+      controller.stop().catch(() => {}),
+    ),
+  );
+};
 
 /**
  * Expo Speech does not expose a PCM stream, but it safely queues sentence-sized
  * chunks. This gives the agent low-latency playback while allowing cancellation.
+ *
+ * stop() is final: a stopped controller ignores later text, so a reply that
+ * keeps streaming after the user hit Stop (or closed the agent) stays silent.
  */
 export function createAgentSpeechController(
   initialLanguage: AgentSpeechLanguage = 'auto',
   options: AgentSpeechControllerOptions = {},
-) {
+): AgentSpeechController {
   let generation = 0;
   let lastText = '';
   let pending = '';
@@ -120,15 +151,28 @@ export function createAgentSpeechController(
   let availableVoices: Speech.Voice[] | null = null;
   let voicesPromise: Promise<Speech.Voice[]> | null = null;
   let speechStartNotified = false;
+  let stopped = false;
+  // Utterances this controller handed to the TTS engine that have not ended.
+  let utterances = 0;
+  const trackUtterance = (delta: 1 | -1) => {
+    utterances = Math.max(0, utterances + delta);
+  };
 
   const currentGeneration = () => generation;
 
   const stop = async () => {
+    const wasSpeaking = utterances > 0;
+    stopped = true;
     generation += 1;
     pending = '';
     lastText = '';
     flushRequested = false;
     speechStartNotified = false;
+    liveControllers.delete(controller);
+    // Speech.stop() is global: only call it for speech this controller
+    // started, so closing an idle agent never cuts off a message being read
+    // aloud (speakMessagePlayback) or another app feature using TTS.
+    if (!wasSpeaking) return;
     agentSpeechCancelled();
     try {
       await Speech.stop();
@@ -141,15 +185,19 @@ export function createAgentSpeechController(
     if (draining) return;
     draining = true;
     try {
-      while (pending && drainGeneration === generation) {
+      while (pending && drainGeneration === generation && !stopped) {
         // Never talk over a call or live voice (both sides would hear it).
         if (isCallBusy()) {
           pending = '';
           break;
         }
+        // While the reply is still streaming, speak whole sentences only (or
+        // a long run cut at a space): taking whatever had arrived made the
+        // agent say half words ("I'm tak…", "…ing that now").
         const match = flushRequested
           ? [pending]
-          : pending.match(/^(.+?[.!?।॥]+(?:\s|$)|.{1,180}(?:\s|$))/u);
+          : pending.match(/^.+?[.!?।॥]+(?:\s|$)/u) ||
+            (pending.length > 180 ? pending.match(/^.{1,180}\s/u) : null);
         if (!match) break;
         const rawChunk = match[0];
         const chunk = normalize(rawChunk);
@@ -176,20 +224,26 @@ export function createAgentSpeechController(
           speechStartNotified = true;
           await options.onSpeechStart?.();
         }
+        if (drainGeneration !== generation || stopped || isCallBusy()) break;
         await speak(
           chunk,
           spokenLanguage as any,
           drainGeneration,
           currentGeneration,
           voice?.identifier,
+          trackUtterance,
         );
       }
     } finally {
       draining = false;
+      if (stopped || (!pending && utterances === 0)) {
+        liveControllers.delete(controller);
+      }
     }
   };
 
   const update = (fullText: string, nextLanguage?: AgentSpeechLanguage) => {
+    if (stopped) return;
     const text = normalize(fullText);
     if (nextLanguage) language = nextLanguage;
     if (!text || text === lastText) return;
@@ -199,13 +253,14 @@ export function createAgentSpeechController(
       : text;
     lastText = text;
     pending += suffix;
+    liveControllers.add(controller);
     void drain(generation);
   };
 
   const waitForIdle = () =>
     new Promise<void>(resolve => {
       const check = () => {
-        if (!draining && !pending) {
+        if (stopped || (!draining && !pending)) {
           resolve();
           return;
         }
@@ -215,6 +270,7 @@ export function createAgentSpeechController(
     });
 
   const finish = () => {
+    if (stopped) return Promise.resolve();
     if (pending) {
       flushRequested = true;
       void drain(generation);
@@ -222,5 +278,11 @@ export function createAgentSpeechController(
     return waitForIdle();
   };
 
-  return { update, finish, stop };
+  const controller: AgentSpeechController = {
+    update,
+    finish,
+    stop,
+    isSpeaking: () => utterances > 0,
+  };
+  return controller;
 }
