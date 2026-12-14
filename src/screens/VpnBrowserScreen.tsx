@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
 import { VpnBar, VpnCover, VpnPageError, VpnSheet } from '../components/webapp/VpnControls';
@@ -64,6 +65,8 @@ const VpnBrowserScreen = () => {
   const reloadRef = useRef<(() => void) | null>(null);
   // Pages already moved to another server once; a second failure is shown.
   const retriedUrls = useRef(new Set<string>());
+  // The page is showing a connection error.
+  const pageFailed = useRef(false);
 
   useEffect(() => {
     let mounted = true;
@@ -88,8 +91,18 @@ const VpnBrowserScreen = () => {
   );
 
   const reloadWhenOn = useCallback((on: boolean) => {
-    if (on) reloadRef.current?.();
+    if (!on) return;
+    pageFailed.current = false;
+    reloadRef.current?.();
   }, []);
+
+  // Every server died and a new one took over: nothing else reloads the page
+  // that failed meanwhile. A server the user asked for reloads it first.
+  useEffect(() => {
+    if (vpn.status !== 'on') return undefined;
+    const timer = setTimeout(() => reloadWhenOn(pageFailed.current), 100);
+    return () => clearTimeout(timer);
+  }, [reloadWhenOn, vpn.status]);
 
   const changeEnabled = useCallback((next: boolean) => {
     retriedUrls.current.clear();
@@ -136,6 +149,8 @@ const VpnBrowserScreen = () => {
         placeholder: 'Search or type a web address',
         toUrl: browserInputToUrl,
         prefillCurrentUrl: true,
+        // Other keyboards "correct" addresses (en.wikipedia → end. Wikipedia).
+        keyboardType: Platform.OS === 'ios' ? 'web-search' : 'url',
       }}
       reloadRef={reloadRef}
       header={
@@ -161,14 +176,19 @@ const VpnBrowserScreen = () => {
         injectedJavaScriptBeforeContentLoaded: vpnOn ? HIDE_WEBRTC : undefined,
         onError: ({ nativeEvent }) => {
           const { url, description } = nativeEvent;
+          pageFailed.current = isConnectionError(description);
           if (!vpnOn || !isConnectionError(description) || retriedUrls.current.has(url)) return;
           retriedUrls.current.add(url);
           changeServer(true);
+        },
+        onLoadStart: () => {
+          pageFailed.current = false;
         },
         renderError: (_domain, _code, description) => (
           <VpnPageError
             description={description}
             vpnOn={vpnOn}
+            finding={vpnOn && vpn.status === 'finding'}
             onRetry={() => reloadRef.current?.()}
             onNextServer={() => changeServer()}
           />

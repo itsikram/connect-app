@@ -2,6 +2,9 @@
 import React from 'react';
 import renderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
+// The first test also pays for loading the screen, slow on a busy PC.
+jest.setTimeout(30000);
+
 const mockStorage: Record<string, string> = {};
 const mockWebView = { props: null as any, mounts: 0, reload: jest.fn() };
 const mockNative = {
@@ -280,6 +283,42 @@ describe('VPN browser screen', () => {
     await act(async () => mockWebView.props.onError({ nativeEvent: error }));
     await flush();
     expect(mockNative.nextServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is trying again while every server is dead, then reloads once', async () => {
+    mockNative.nextServer.mockResolvedValue(null);
+    await open();
+    await found(DE);
+    const error = { url: 'https://example.com/', description: 'net::ERR_CONNECTION_CLOSED', code: -6 };
+    // No spare server: this starts a new search.
+    await act(async () => mockWebView.props.onError({ nativeEvent: error }));
+    await flush();
+    const page = () => JSON.stringify(mockWebView.props.renderError('', -6, error.description).props);
+    expect(JSON.parse(page())).toMatchObject({ finding: true });
+    expect(mockWebView.reload).not.toHaveBeenCalled();
+    await found(US);
+    await flush(150);
+    expect(JSON.parse(page())).toMatchObject({ finding: false });
+    expect(mockWebView.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads a failed page after the app itself found new servers', async () => {
+    await open();
+    await found(DE);
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
+    await emit({ type: 'exhausted' });
+    now.mockRestore();
+    const error = { url: 'https://example.com/', description: 'net::ERR_TUNNEL_CONNECTION_FAILED', code: -6 };
+    await act(async () => mockWebView.props.onError({ nativeEvent: error }));
+    await found(US);
+    await flush(150);
+    expect(mockWebView.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a country the lists leave out', async () => {
+    await open();
+    await found({ ...DE, country: 'BE' });
+    expect(texts()).toContain('🇧🇪  Belgium');
   });
 
   it('offers a way on when no server works', async () => {

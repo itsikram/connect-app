@@ -125,13 +125,40 @@ export function VpnCover({ vpn, onRetry, onAnyLocation, onWithoutVpn }: CoverPro
 type PageErrorProps = {
   description: string;
   vpnOn: boolean;
+  /** Another server is being looked for; the page reloads when it is there. */
+  finding: boolean;
   onRetry: () => void;
   onNextServer: () => void;
 };
 
-export function VpnPageError({ description, vpnOn, onRetry, onNextServer }: PageErrorProps) {
+export function VpnPageError({
+  description,
+  vpnOn,
+  finding,
+  onRetry,
+  onNextServer,
+}: PageErrorProps) {
   const { colors } = useTheme();
   const insecure = /CLEARTEXT/i.test(description);
+  if (finding && !insecure) {
+    return (
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          styles.cover,
+          { backgroundColor: colors.background.primary },
+        ]}
+      >
+        <ActivityIndicator size="large" color={VPN_COLOR} />
+        <Text style={[styles.coverTitle, { color: colors.text.primary }]}>
+          Trying another server…
+        </Text>
+        <Text style={[styles.coverText, { color: colors.text.secondary }]}>
+          The page opens again when one answers.
+        </Text>
+      </View>
+    );
+  }
   return (
     <View
       style={[
