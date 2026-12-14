@@ -285,14 +285,19 @@ export const resolveAgentSetting = (
 };
 
 /** Short model-facing list of every changeable setting and its values. */
-export const describeAgentSettingsForPrompt = () =>
-  AGENT_SETTINGS.map(definition => {
-    const { kind } = definition;
-    const values =
-      kind.type === 'boolean'
-        ? 'true|false'
-        : kind.type === 'number'
+export const describeAgentSettingsForPrompt = () => {
+  // On/off settings share one list: the same "=true|false" 25 times over
+  // only made every request longer.
+  const switches = AGENT_SETTINGS.filter(({ kind }) => kind.type === 'boolean');
+  const others = AGENT_SETTINGS.map(({ key, kind }) => {
+    if (kind.type === 'boolean') return '';
+    return `${key}=${
+      kind.type === 'number'
         ? `${kind.min}-${kind.max}`
-        : Object.keys(kind.values).join('|');
-    return `${definition.key}=${values}`;
-  }).join(', ');
+        : Object.keys(kind.values).join('|')
+    }`;
+  }).filter(Boolean);
+  return `${others.join(', ')}. These are true or false: ${switches
+    .map(({ key }) => key)
+    .join(', ')}`;
+};

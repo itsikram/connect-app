@@ -1,5 +1,9 @@
 import { navigate as navigateWithQueue } from '../lib/navigationService';
 import { isHealthAction } from './agentHealth';
+import type { ProfileChoice } from './agentPeople';
+import { readPlanJson } from './agentPlanJson';
+import { normalizeRelationshipTypes } from './agentRelations';
+import { describeActionList } from './agentSystemPrompt';
 
 export type AgentActionName =
   | 'NAVIGATE'
@@ -92,6 +96,10 @@ export type AgentActionName =
   | 'navigate_fitness_reminders'
   | 'navigate_fitness_coach'
   | 'navigate_fitness_food'
+  | 'navigate_fitness_progress'
+  | 'navigate_heart_rate'
+  | 'navigate_blood_pressure'
+  | 'navigate_walkie_talkie'
   | 'navigate_recovery'
   | 'navigate_recovery_checkin'
   | 'navigate_recovery_coach'
@@ -117,6 +125,8 @@ export type AgentActionIntent = {
   targetRoute?: string;
   searchQuery?: string;
   messageText?: string;
+  /** The user picked or confirmed parameters.userId themselves. */
+  userConfirmed?: boolean;
 };
 
 export type ParsedAgentIntent = {
@@ -145,63 +155,189 @@ export type AgentActionDefinition = {
 
 // Keep this list in sync with the routes and controls exposed by App.tsx/Menu.tsx.
 // [name, label, sensitive?, destructive?, parameter hint for the model]
-const ACTIONS: readonly [AgentActionName, string, boolean?, boolean?, string?][] = [
+const ACTIONS: readonly [
+  AgentActionName,
+  string,
+  boolean?,
+  boolean?,
+  string?,
+][] = [
   ['NAVIGATE', 'Navigate', false, false, 'route (screen name), params?'],
   ['SEARCH_USERS', 'Find users', false, false, 'query'],
-  ['VIEW_PROFILE', 'View profile', false, false, 'userName | userId ("me" = own profile)'],
+  [
+    'VIEW_PROFILE',
+    'View profile',
+    false,
+    false,
+    'userName | userId ("me" = own profile)',
+  ],
   ['OPEN_CHAT', 'Open chat', false, false, 'userName | userId'],
   ['SEND_MESSAGE', 'Send message', true, false, 'userName | userId, message'],
   ['START_AUDIO_CALL', 'Start audio call', true, false, 'userName | userId'],
   ['START_VIDEO_CALL', 'Start video call', true, false, 'userName | userId'],
   ['END_CALL', 'End call', true, false, 'userName | userId'],
-  ['SEARCH_VIDEO', 'Search videos', false, false, 'query (Connect videos)'],
+  [
+    'SEARCH_VIDEO',
+    'Search videos',
+    false,
+    false,
+    'query (plays the best match from Connect videos)',
+  ],
   ['PLAY_VIDEO', 'Play video', false, false, 'videoId'],
   ['SEARCH_YOUTUBE', 'Search YouTube', false, false, 'query'],
-  ['DOWNLOAD_YOUTUBE', 'Download YouTube video', true, false, 'query | url | videoId, audioOnly?, quality?'],
+  [
+    'DOWNLOAD_YOUTUBE',
+    'Download YouTube video',
+    true,
+    false,
+    'query | url | videoId, audioOnly?, quality?',
+  ],
   ['FOLLOW_USER', 'Follow user', true, false, 'userName | userId'],
   ['UNFOLLOW_USER', 'Unfollow user', true, false, 'userName | userId'],
   ['BLOCK_USER', 'Block user', true, true, 'userName | userId'],
   ['UNBLOCK_USER', 'Unblock user', true, false, 'userName | userId'],
   ['ADD_CONNECT', 'Send connect request', true, false, 'userName | userId'],
   ['REMOVE_CONNECT', 'Remove connect', true, true, 'userName | userId'],
-  ['ACCEPT_CONNECT_REQUEST', 'Accept connect request', true, false, 'userName? (omit = newest request)'],
-  ['DECLINE_CONNECT_REQUEST', 'Decline connect request', true, false, 'userName? (omit = newest request)'],
+  [
+    'ACCEPT_CONNECT_REQUEST',
+    'Accept connect request',
+    true,
+    false,
+    'userName? (omit = newest request)',
+  ],
+  [
+    'DECLINE_CONNECT_REQUEST',
+    'Decline connect request',
+    true,
+    false,
+    'userName? (omit = newest request)',
+  ],
   ['OPEN_SETTINGS', 'Open settings'],
   // Settings and relationship tags are reversible, so they run immediately.
-  ['CHANGE_SETTING', 'Change setting', false, false, 'setting (key from SETTINGS), value; or settings: {key: value}'],
-  ['SET_RELATIONSHIP', 'Set connection relationship', false, false, 'userName | userId, relationTypes (e.g. ["Parent"]), mode? set|add|remove'],
+  [
+    'CHANGE_SETTING',
+    'Change setting',
+    false,
+    false,
+    'setting (key from SETTINGS), value; or settings: {key: value}',
+  ],
+  [
+    'SET_RELATIONSHIP',
+    'Set connection relationship',
+    false,
+    false,
+    'userName | userId, relationTypes (e.g. ["Parent"]), mode? set|add|remove',
+  ],
   ['CREATE_TASK', 'Create task', true, false, 'text'],
   ['VIEW_TASKS', 'View tasks'],
-  ['UPDATE_TASK', 'Edit task', true, false, 'taskQuery | taskId, text?, completed?'],
+  [
+    'UPDATE_TASK',
+    'Edit task',
+    true,
+    false,
+    'taskQuery | taskId, text?, completed?',
+  ],
   ['DELETE_TASK', 'Delete task', true, true, 'taskQuery | taskId'],
   ['CREATE_NOTE', 'Create note', true, false, 'content, title?'],
-  ['CREATE_EVENT', 'Add calendar event', true, false, 'title, date (YYYY-MM-DD), time? (HH:mm)'],
+  [
+    'CREATE_EVENT',
+    'Add calendar event',
+    true,
+    false,
+    'title, date (YYYY-MM-DD), time? (HH:mm)',
+  ],
   ['CREATE_HABIT', 'Create habit', true, false, 'name'],
-  ['CREATE_POST', 'Publish post', true, false, 'caption, publish? (false = open composer draft)'],
-  ['QUERY_APP_DATA', 'Look up my data', false, false, 'dataType: tasks|notes|notifications|connects|requests|events|habits|profile, query?'],
-  ['CREATE_AUTO_REPLY_RULE', 'Set automatic reply', true, false, 'triggerUserName, replyText'],
+  [
+    'CREATE_POST',
+    'Publish post',
+    true,
+    false,
+    'caption, publish? (false = open composer draft)',
+  ],
+  [
+    'QUERY_APP_DATA',
+    'Look up my data',
+    false,
+    false,
+    'dataType: tasks|notes|notifications|connects|requests|events|habits|profile, query?',
+  ],
+  [
+    'CREATE_AUTO_REPLY_RULE',
+    'Set automatic reply',
+    true,
+    false,
+    'triggerUserName, replyText',
+  ],
   // Fitness
   ['FITNESS_SUMMARY', "Today's fitness summary"],
-  ['LOG_MEAL', 'Log meal', true, false, 'name, mealType? breakfast|lunch|dinner|snack, calories, proteinG, carbsG, fatG, estimated?'],
+  [
+    'LOG_MEAL',
+    'Log meal',
+    true,
+    false,
+    'name, mealType? breakfast|lunch|dinner|snack, calories, proteinG, carbsG, fatG, estimated?',
+  ],
   ['LOG_WEIGHT', 'Log weight', true, false, 'weightKg | weightLb'],
-  ['LOG_WATER', 'Log water', true, false, 'amountMl | glasses (1 glass = 250 ml)'],
+  [
+    'LOG_WATER',
+    'Log water',
+    true,
+    false,
+    'amountMl | glasses (1 glass = 250 ml)',
+  ],
   ['LOG_STEPS', 'Log steps', true, false, 'steps'],
   ['LOG_SLEEP', 'Log sleep', true, false, 'hours'],
-  ['LOG_WORKOUT', 'Log workout', true, false, 'name, type walking|running|cycling|strength|hiit|yoga|swimming|sports|cardio|other, durationMin, intensity? light|moderate|vigorous'],
-  ['FITNESS_REMINDER', 'Set fitness reminder', true, false, 'title, time (HH:mm), type? meal|water|workout|weight|custom'],
+  [
+    'LOG_WORKOUT',
+    'Log workout',
+    true,
+    false,
+    'name, type walking|running|cycling|strength|hiit|yoga|swimming|sports|cardio|other, durationMin, intensity? light|moderate|vigorous',
+  ],
+  [
+    'FITNESS_REMINDER',
+    'Set fitness reminder',
+    true,
+    false,
+    'title, time (HH:mm), type? meal|water|workout|weight|custom',
+  ],
   ['ASK_FITNESS_COACH', 'Ask fitness coach', false, false, 'question'],
   ['FOOD_RECOMMENDATIONS', 'Food suggestions'],
   ['FITNESS_PROGRESS', 'Fitness progress'],
   // Recovery (addiction recovery program)
   ['RECOVERY_SUMMARY', 'Recovery progress summary'],
-  ['RECOVERY_CHECKIN', 'Recovery check-in', true, false, 'mood 1-5, craving 0-10, stress? 1-5, sleepHours?, triggers? [stress|boredom|loneliness|friends|tea_stall|after_meals|late_night|money|family_conflict|work_study|celebration|anger|sadness|cant_sleep|places|social_media], note?'],
-  ['LOG_CRAVING', 'Log craving', true, false, 'intensity 1-10, outcome resisted|used|unsure, trigger?'],
+  [
+    'RECOVERY_CHECKIN',
+    'Recovery check-in',
+    true,
+    false,
+    'mood 1-5, craving 0-10, stress? 1-5, sleepHours?, triggers? [stress|boredom|loneliness|friends|tea_stall|after_meals|late_night|money|family_conflict|work_study|celebration|anger|sadness|cant_sleep|places|social_media], note?',
+  ],
+  [
+    'LOG_CRAVING',
+    'Log craving',
+    true,
+    false,
+    'intensity 1-10, outcome resisted|used|unsure, trigger?',
+  ],
   ['LOG_LAPSE', 'Record a slip'],
-  ['ASK_RECOVERY_COACH', 'Talk to recovery coach', false, false, 'message, mode? coach|sos|lapse'],
+  [
+    'ASK_RECOVERY_COACH',
+    'Talk to recovery coach',
+    false,
+    false,
+    'message, mode? coach|sos|lapse',
+  ],
   ['RECOVERY_SOS', 'Recovery SOS (urge right now)'],
   ['RECOVERY_HELP', 'Crisis help & helplines'],
   ['OPEN_LUDO', 'Open Ludo'],
-  ['INVITE_LUDO_PLAYER', 'Invite Ludo player', true, false, 'userName | userId'],
+  [
+    'INVITE_LUDO_PLAYER',
+    'Invite Ludo player',
+    true,
+    false,
+    'userName | userId',
+  ],
   ['navigate_home', 'Open Home'],
   ['navigate_connects', 'Open Connects'],
   ['navigate_videos', 'Open Videos'],
@@ -228,6 +364,10 @@ const ACTIONS: readonly [AgentActionName, string, boolean?, boolean?, string?][]
   ['navigate_fitness_reminders', 'Open fitness reminders'],
   ['navigate_fitness_coach', 'Open fitness coach'],
   ['navigate_fitness_food', 'Open food suggestions'],
+  ['navigate_fitness_progress', 'Open fitness progress'],
+  ['navigate_heart_rate', 'Open heart rate'],
+  ['navigate_blood_pressure', 'Open blood pressure'],
+  ['navigate_walkie_talkie', 'Open Walkie-talkie'],
   ['navigate_recovery', 'Open Recovery'],
   ['navigate_recovery_checkin', 'Open recovery check-in'],
   ['navigate_recovery_coach', 'Open recovery coach'],
@@ -269,6 +409,13 @@ export const getAgentActionLabel = (name: string) =>
   name.replace(/_/g, ' ').toLowerCase();
 
 const PROMPT_HIDDEN_ACTIONS = new Set<AgentActionName>([
+  // Every page has its own navigate_ action, and the model never knows a
+  // video id: a second way to ask for the same thing only causes mix-ups.
+  'NAVIGATE',
+  'OPEN_SETTINGS',
+  'VIEW_TASKS',
+  'OPEN_LUDO',
+  'PLAY_VIDEO',
   'start_voice_input',
   'stop_voice_input',
   'stop_speaking',
@@ -279,15 +426,11 @@ const PROMPT_HIDDEN_ACTIONS = new Set<AgentActionName>([
  * Injected into the system prompt so the model only plans real actions.
  */
 export const describeAgentActionsForPrompt = () =>
-  AGENT_ACTION_CATALOG.filter(
-    definition => !PROMPT_HIDDEN_ACTIONS.has(definition.name),
-  )
-    .map(definition =>
-      definition.params
-        ? `${definition.name}(${definition.params}): ${definition.label}`
-        : `${definition.name}: ${definition.label}`,
-    )
-    .join('\n');
+  describeActionList(
+    AGENT_ACTION_CATALOG.filter(
+      definition => !PROMPT_HIDDEN_ACTIONS.has(definition.name),
+    ),
+  );
 
 const definitionByName = new Map(
   AGENT_ACTION_CATALOG.map(definition => [definition.name, definition]),
@@ -387,15 +530,6 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   CRISIS_HELP: 'RECOVERY_HELP',
   LOG_SLIP: 'LOG_LAPSE',
 };
-const allowedIntentKeys = new Set([
-  'reply',
-  'actions',
-  'ask',
-  'type',
-  'message',
-  'speak',
-  'requires_confirmation',
-]);
 const allowedActionKeys = new Set([
   'action',
   'targetName',
@@ -415,216 +549,176 @@ const allowedActionKeys = new Set([
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-const asOptionalString = (value: unknown) =>
-  value === undefined || value === null ? undefined : String(value);
+/** Text up to `maxLength`; anything that is not text or a number is dropped. */
+const optionalText = (value: unknown, maxLength = 500): string | undefined => {
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined;
+  const text = String(value);
+  return text ? text.slice(0, maxLength) : undefined;
+};
 
-const optionalText = (
-  value: unknown,
-  field: string,
-  maxLength = 500,
-): string | undefined => {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value.length > maxLength) {
-    throw new Error(`${field} must be a string`);
+/** true/false, also when the model wrote it as text ("false", "off"). */
+const flag = (value: unknown): boolean | undefined => {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'string')
+    return !/^(false|no|off|0|না)$/i.test(value.trim());
+  return Boolean(value);
+};
+
+const MAX_PLAN_ACTIONS = 8;
+
+const actionKey = (value: string) =>
+  value
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+
+const canonicalNames = new Map(
+  AGENT_ACTION_CATALOG.map(definition => [
+    actionKey(definition.name),
+    definition.name,
+  ]),
+);
+
+const toActionList = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  return isRecord(value) || typeof value === 'string' ? [value] : [];
+};
+
+const toParameters = (value: unknown): Record<string, unknown> => {
+  if (isRecord(value)) return value;
+  if (typeof value !== 'string') return {};
+  try {
+    const parsed = JSON.parse(value);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
-
-  return value;
 };
 
 /**
- * Parse the model's machine-readable intent while retaining strict schema and
- * action validation. Providers sometimes wrap otherwise valid JSON in fences
- * or a short preamble, so extract only the outer JSON object before validating.
+ * Reads the model's plan. Small format mistakes (prose around the JSON, null
+ * or extra fields, a single action instead of a list) are repaired; action
+ * names are strict, so only real actions ever run. A plan that was cut off
+ * keeps at most its message, never its actions.
  */
 export function parseAgentIntent(value: string): ParseAgentIntentResult {
   if (typeof value !== 'string' || !value.trim()) {
     return { ok: false, error: 'Intent is empty.' };
   }
+  const { plan, incomplete } = readPlanJson(value);
+  if (!plan) return { ok: false, error: 'Intent does not contain valid JSON.' };
 
-  let parsed: unknown;
-  try {
-    const source = value.trim();
-    const fenced = source.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-    const candidate = (fenced ? fenced[1] : source).trim();
-    const start = candidate.indexOf('{');
-    const end = candidate.lastIndexOf('}');
-    if (start < 0 || end <= start) throw new Error('missing JSON object');
-    parsed = JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    return { ok: false, error: 'Intent does not contain valid JSON.' };
-  }
-  if (!isRecord(parsed)) {
-    return { ok: false, error: 'Intent is not a JSON object.' };
-  }
-  // Models regularly add harmless extra fields; drop them instead of
-  // rejecting an otherwise valid plan.
-  parsed = Object.fromEntries(
-    Object.entries(parsed).filter(([key]) => allowedIntentKeys.has(key)),
-  );
-  if (!isRecord(parsed)) {
-    return { ok: false, error: 'Intent is not a JSON object.' };
-  }
-
-  try {
-    const intent: ParsedAgentIntent = {};
-    if (parsed.type !== undefined) {
-      if (
-        !['action', 'question', 'response', 'mixed'].includes(
-          String(parsed.type),
-        )
-      ) {
-        throw new Error('type must be action, question, response, or mixed');
-      }
-      intent.type = parsed.type as ParsedAgentIntent['type'];
-    }
-    if (parsed.message !== undefined)
-      intent.message = optionalText(parsed.message, 'message', 4000);
-    if (parsed.speak !== undefined) {
-      if (typeof parsed.speak !== 'boolean')
-        throw new Error('speak must be boolean');
-      intent.speak = parsed.speak;
-    }
-    if (parsed.requires_confirmation !== undefined) {
-      if (typeof parsed.requires_confirmation !== 'boolean')
-        throw new Error('requires_confirmation must be boolean');
-      intent.requires_confirmation = parsed.requires_confirmation;
-    }
-    if (parsed.reply !== undefined)
-      intent.reply = optionalText(parsed.reply, 'reply', 4000);
-    if (!intent.reply && intent.message) intent.reply = intent.message;
-
-    if (parsed.ask !== undefined) {
-      if (!isRecord(parsed.ask)) {
-        throw new Error('ask must be an object');
-      }
-      intent.ask = {
-        field: optionalText(asOptionalString(parsed.ask.field), 'ask.field', 80),
-        question: optionalText(
-          asOptionalString(parsed.ask.question),
-          'ask.question',
-          1000,
-        ),
-      };
-    }
-
-    if (parsed.actions !== undefined) {
-      if (!Array.isArray(parsed.actions) || parsed.actions.length > 8) {
-        throw new Error('actions must be an array of at most 8 items');
-      }
-      const unsupportedActions: string[] = [];
-      const mappedActions = parsed.actions.map(rawAction => {
-        if (!isRecord(rawAction)) {
-          throw new Error('each action must be an object');
-        }
-        // Fold loose top-level fields (e.g. "query", "userName") into
-        // parameters so the executor can still use them.
-        const extraParameters = Object.fromEntries(
-          Object.entries(rawAction).filter(
-            ([key, entry]) =>
-              !allowedActionKeys.has(key) && entry !== undefined && entry !== null,
-          ),
-        );
-        const requestedAction = rawAction.action || rawAction.type;
-        const actionKey = typeof requestedAction === 'string'
-          ? requestedAction.trim().toUpperCase().replace(/[\s-]+/g, '_')
-          : '';
-        const catalogAction = typeof requestedAction === 'string'
-          ? AGENT_ACTION_CATALOG.find(
-              definition =>
-                definition.name.toUpperCase().replace(/[\s-]+/g, '_') === actionKey,
-            )?.name
-          : undefined;
-        const actionName = typeof requestedAction === 'string'
-          ? ACTION_ALIASES[actionKey] || catalogAction || requestedAction
-          : requestedAction;
-        if (typeof actionName !== 'string')
-          throw new Error('action.type is required');
-        const definition = definitionByName.get(actionName as AgentActionName);
-        if (!definition) unsupportedActions.push(actionName);
-        const parameters =
-          isRecord(rawAction.parameters) || Object.keys(extraParameters).length
-            ? {
-                ...extraParameters,
-                ...(isRecord(rawAction.parameters) ? rawAction.parameters : {}),
-              }
-            : undefined;
-        const status = [
-          'pending',
-          'running',
-          'completed',
-          'failed',
-          'cancelled',
-        ].includes(String(rawAction.status))
-          ? (rawAction.status as AgentActionIntent['status'])
-          : undefined;
-        return {
-          id: optionalText(asOptionalString(rawAction.id), 'action.id', 120),
-          type: optionalText(asOptionalString(rawAction.type), 'action.type', 80),
-          status,
-          parameters,
-          action: actionName as AgentActionName,
-          targetName: optionalText(
-            asOptionalString(rawAction.targetName),
-            'targetName',
-            160,
-          ),
-          targetRoute: optionalText(
-            asOptionalString(rawAction.targetRoute),
-            'targetRoute',
-            160,
-          ),
-          searchQuery: optionalText(
-            asOptionalString(rawAction.searchQuery),
-            'searchQuery',
-            500,
-          ),
-          messageText: optionalText(
-            asOptionalString(rawAction.messageText),
-            'messageText',
-            2000,
-          ),
-        };
-      });
-      // Run whatever is supported; only fail when nothing runnable and
-      // nothing to say is left.
-      intent.actions = mappedActions.filter(action =>
-        definitionByName.has(action.action),
-      );
-      if (
-        unsupportedActions.length &&
-        !intent.actions.length &&
-        !intent.reply &&
-        !intent.ask?.question
-      ) {
-        return {
-          ok: false,
-          error: 'Intent requested an unsupported action.',
-          unsupportedActions,
-        };
-      }
-    }
-    if (!intent.reply && !intent.ask && !intent.actions?.length) {
-      throw new Error('Intent must contain reply, ask, or actions');
-    }
-    return { ok: true, intent };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'Invalid intent.',
+  const intent: ParsedAgentIntent = {};
+  if (['action', 'question', 'response', 'mixed'].includes(String(plan.type)))
+    intent.type = plan.type as ParsedAgentIntent['type'];
+  intent.message = optionalText(plan.message, 4000);
+  intent.reply = optionalText(plan.reply, 4000) || intent.message;
+  if (isRecord(plan.ask)) {
+    intent.ask = {
+      field: optionalText(plan.ask.field, 80),
+      question: optionalText(plan.ask.question, 1000),
     };
   }
+
+  const unsupportedActions: string[] = [];
+  intent.actions = [];
+  // {"action":"NAME","parameters":{…}} without a list around it.
+  const rawActions =
+    plan.actions === undefined && typeof plan.action === 'string'
+      ? [{ action: plan.action, parameters: plan.parameters }]
+      : toActionList(plan.actions);
+  rawActions.slice(0, MAX_PLAN_ACTIONS).forEach(entry => {
+    const rawAction = typeof entry === 'string' ? { action: entry } : entry;
+    if (!isRecord(rawAction)) return;
+    const requested = [rawAction.action, rawAction.type, rawAction.name].find(
+      candidate => typeof candidate === 'string' && candidate.trim(),
+    ) as string | undefined;
+    if (!requested) return;
+    const key = actionKey(requested);
+    const name = canonicalNames.get(key) || ACTION_ALIASES[key];
+    if (!name) {
+      unsupportedActions.push(requested);
+      return;
+    }
+    // Fold loose top-level fields (e.g. "query", "userName") into
+    // parameters so the executor can still use them. Nulls mean "not given".
+    const parameters = Object.fromEntries(
+      [
+        ...Object.entries(rawAction).filter(
+          ([field]) => !allowedActionKeys.has(field),
+        ),
+        ...Object.entries(toParameters(rawAction.parameters)),
+      ].filter(
+        ([, entryValue]) => entryValue !== undefined && entryValue !== null,
+      ),
+    );
+    // A model sometimes plans the same thing twice.
+    const signature = JSON.stringify([name, parameters]);
+    if (
+      intent.actions!.some(
+        existing =>
+          JSON.stringify([existing.action, existing.parameters || {}]) ===
+          signature,
+      )
+    )
+      return;
+    intent.actions!.push({
+      id: optionalText(rawAction.id, 120),
+      action: name,
+      status: 'pending',
+      parameters: Object.keys(parameters).length ? parameters : undefined,
+      targetName: optionalText(rawAction.targetName, 160),
+      targetRoute: optionalText(rawAction.targetRoute, 160),
+      searchQuery: optionalText(rawAction.searchQuery, 500),
+      messageText: optionalText(rawAction.messageText, 2000),
+    });
+  });
+
+  if (!intent.reply && !intent.ask?.question && !intent.actions.length) {
+    if (unsupportedActions.length)
+      return {
+        ok: false,
+        error: 'Intent requested an unsupported action.',
+        unsupportedActions,
+      };
+    return {
+      ok: false,
+      error: incomplete
+        ? 'Intent was cut off.'
+        : 'Intent must contain reply, ask, or actions',
+    };
+  }
+  return { ok: true, intent };
 }
 
 export type MobileAgentActionAdapter = {
+  /** `sure: false` means the name only resembles the one that was asked for. */
   resolveUser?: (
     query: string,
-  ) => Promise<{ id: string; name?: string; profilePic?: string } | null>;
+    options?: { includeStrangers?: boolean },
+  ) => Promise<{
+    id: string;
+    name?: string;
+    profilePic?: string;
+    sure?: boolean;
+  } | null>;
+  /** Whether an id given by the model belongs to the name it gave. */
+  isSameUser?: (userId: string, userName: string) => boolean;
+  /** Opens the conversation with someone. */
+  openChat?: (
+    userId: string,
+    userName?: string,
+    profilePic?: string,
+  ) => void | Promise<void>;
   navigate?: (
     route: string,
     params?: Record<string, unknown>,
   ) => void | Promise<void>;
   startLudo?: () => void | Promise<void>;
-  inviteLudoPlayer?: (userId: string, userName?: string) => void | Promise<void>;
+  inviteLudoPlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
   startChess?: () => void | Promise<void>;
   startVoiceInput?: () => void | Promise<void>;
   stopVoiceInput?: () => void | Promise<void>;
@@ -632,11 +726,24 @@ export type MobileAgentActionAdapter = {
   stopSpeaking?: () => void | Promise<void>;
   logout?: () => void | Promise<void>;
   clearAgentChat?: () => void | Promise<void>;
-  startAudioCall?: (userId: string, channelName: string, userName?: string, profilePic?: string) => void | Promise<void>;
-  startVideoCall?: (userId: string, channelName: string, userName?: string, profilePic?: string) => void | Promise<void>;
+  startAudioCall?: (
+    userId: string,
+    channelName: string,
+    userName?: string,
+    profilePic?: string,
+  ) => void | Promise<void>;
+  startVideoCall?: (
+    userId: string,
+    channelName: string,
+    userName?: string,
+    profilePic?: string,
+  ) => void | Promise<void>;
   endCall?: (userId: string, channelName?: string) => void | Promise<void>;
   /** Applies the setting at once; returns a short confirmation to show. */
-  changeSetting?: (setting: string, value: unknown) => string | void | Promise<string | void>;
+  changeSetting?: (
+    setting: string,
+    value: unknown,
+  ) => string | void | Promise<string | void>;
   /** Saves a connection's relationship tags; returns the tags now set. */
   setRelationship?: (
     userId: string,
@@ -661,15 +768,29 @@ export type MobileAgentActionAdapter = {
   unblockUser?: (userId: string) => void | Promise<void>;
   sendMessage?: (userId: string, message: string) => void | Promise<void>;
   createTask?: (text: string) => void | Promise<void>;
-  updateTask?: (taskId: string, values: { text?: string; completed?: boolean }) => void | Promise<void>;
+  updateTask?: (
+    taskId: string,
+    values: { text?: string; completed?: boolean },
+  ) => void | Promise<void>;
   resolveTask?: (query: string) => Promise<{ id: string } | null>;
-  createAutoReplyRule?: (triggerUserName: string, replyText: string) => void | Promise<void>;
+  createAutoReplyRule?: (
+    triggerUserName: string,
+    replyText: string,
+    userId?: string,
+  ) => void | Promise<void>;
   deleteTask?: (taskId: string) => void | Promise<void>;
   createNote?: (content: string, title?: string) => void | Promise<void>;
-  createEvent?: (event: { title: string; date: string; time?: string }) => void | Promise<void>;
+  createEvent?: (event: {
+    title: string;
+    date: string;
+    time?: string;
+  }) => void | Promise<void>;
   createHabit?: (name: string) => void | Promise<void>;
   /** Returns true when the post was published, false when a draft was opened. */
-  createPost?: (caption: string, publish: boolean) => boolean | Promise<boolean>;
+  createPost?: (
+    caption: string,
+    publish: boolean,
+  ) => boolean | Promise<boolean>;
   sendConnectRequest?: (userId: string) => void | Promise<void>;
   removeConnect?: (userId: string) => void | Promise<void>;
   /** Resolves the request by name (or newest) and returns the requester name. */
@@ -702,7 +823,19 @@ export type AgentActionExecutionOptions = {
   /** Skips confirmation for sensitive actions. Destructive ones still confirm. */
   skipConfirmation?: boolean;
   onActionStart?: (action: AgentActionIntent, index: number) => void;
-  onResolvedUser?: (user: { id: string; name?: string; profilePic?: string }) => void;
+  onResolvedUser?: (
+    user: { id: string; name?: string; profilePic?: string },
+    action?: AgentActionIntent,
+  ) => void;
+  /**
+   * Several people fit, or the name only resembles someone: ask the user.
+   * The plan stops here; `rest` is what was still to do after this action.
+   */
+  onAmbiguousUser?: (
+    action: AgentActionIntent,
+    choices: ProfileChoice[],
+    rest: AgentActionIntent[],
+  ) => void;
   /**
    * Checked before each action (and after a confirmation): false once the
    * user closed or interrupted the agent, so the rest of the plan is skipped
@@ -739,7 +872,7 @@ const navigationTargets: Partial<
   navigate_media_player: ['Menu', { screen: 'MediaPlayer' }],
   navigate_facebook: ['Menu', { screen: 'Facebook' }],
   navigate_youtube: ['Menu', { screen: 'YouTube' }],
-  navigate_vpn_browser: ['VpnBrowser'],
+  navigate_vpn_browser: ['Menu', { screen: 'VpnBrowser' }],
   navigate_cricbuzz: ['Menu', { screen: 'Cricbuzz' }],
   navigate_maps: ['Menu', { screen: 'GoogleMaps' }],
   navigate_contacts: ['Menu', { screen: 'GoogleContacts' }],
@@ -761,6 +894,10 @@ const navigationTargets: Partial<
   navigate_fitness_reminders: ['Menu', { screen: 'FitnessReminders' }],
   navigate_fitness_coach: ['Menu', { screen: 'FitnessCoach' }],
   navigate_fitness_food: ['Menu', { screen: 'FitnessRecommendations' }],
+  navigate_fitness_progress: ['Menu', { screen: 'FitnessProgress' }],
+  navigate_heart_rate: ['Menu', { screen: 'HeartRate' }],
+  navigate_blood_pressure: ['Menu', { screen: 'BloodPressure' }],
+  navigate_walkie_talkie: ['Menu', { screen: 'WalkieTalkie' }],
   navigate_recovery: ['Menu', { screen: 'RecoveryHome' }],
   navigate_recovery_checkin: ['Menu', { screen: 'RecoveryCheckIn' }],
   navigate_recovery_coach: ['Menu', { screen: 'RecoveryCoach' }],
@@ -769,9 +906,128 @@ const navigationTargets: Partial<
   navigate_recovery_settings: ['Menu', { screen: 'RecoverySettings' }],
 };
 
+const PAGE_ALIASES: Record<string, AgentActionName> = {
+  feed: 'navigate_home',
+  newsfeed: 'navigate_home',
+  friends: 'navigate_connects',
+  connections: 'navigate_connects',
+  watch: 'navigate_videos',
+  messages: 'navigate_message',
+  inbox: 'navigate_message',
+  chats: 'navigate_message',
+  myprofile: 'navigate_profile',
+  task: 'navigate_tasks',
+  todo: 'navigate_tasks',
+  note: 'navigate_notes',
+  focustimer: 'navigate_timer',
+  habit: 'navigate_habits',
+  fitnessdashboard: 'navigate_fitness',
+  health: 'navigate_fitness',
+  googlecalendar: 'navigate_calendar',
+  googledrive: 'navigate_drive',
+  googlemail: 'navigate_mail',
+  gmail: 'navigate_mail',
+  email: 'navigate_mail',
+  googlephotos: 'navigate_photos',
+  googlemaps: 'navigate_maps',
+  googlecontacts: 'navigate_contacts',
+  recoveryhome: 'navigate_recovery',
+  browser: 'navigate_vpn_browser',
+  walkie: 'navigate_walkie_talkie',
+  bp: 'navigate_blood_pressure',
+  ludo: 'start_ludo',
+  ludogame: 'start_ludo',
+  chess: 'start_chess',
+};
+
+/**
+ * The page a free-form NAVIGATE route means ("notes", "/settings",
+ * "FitnessMeal"), or null when the app has no such page.
+ */
+export const resolveAgentPage = (route: string): AgentActionName | null => {
+  const key = String(route || '')
+    .toLowerCase()
+    .replace(/(page|screen|tab)$/, '')
+    .replace(/[^a-z0-9]/g, '');
+  if (!key) return null;
+  if (PAGE_ALIASES[key]) return PAGE_ALIASES[key];
+  for (const [name, target] of Object.entries(navigationTargets)) {
+    const screen = String(target?.[1]?.screen || target?.[0] || '');
+    if (
+      name.slice('navigate_'.length).replace(/_/g, '') === key ||
+      screen.toLowerCase() === key
+    )
+      return name as AgentActionName;
+  }
+  return null;
+};
+
+/** The one task a description means, or null when none or several fit. */
+export const matchAgentTask = <
+  T extends { text?: unknown; completed?: unknown },
+>(
+  tasks: T[],
+  query: string,
+): T | null => {
+  const plain = (value: unknown) =>
+    String(value || '')
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim();
+  const needle = plain(query);
+  if (!needle) return null;
+  const words = needle.split(' ');
+  const tests: Array<(text: string) => boolean> = [
+    text => text === needle,
+    text => text.includes(needle),
+    text => words.every(word => text.split(' ').includes(word)),
+  ];
+  for (const test of tests) {
+    const matches = tasks.filter(task => test(plain(task.text)));
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) {
+      // The same wording as a task that is already done: mean the open one.
+      const open = matches.filter(task => !task.completed);
+      return open.length === 1 ? open[0] : null;
+    }
+  }
+  return null;
+};
+
+// These never run for someone whose name only resembles the spoken one.
+const CONTACT_ACTIONS = new Set<AgentActionName>([
+  'SEND_MESSAGE',
+  'START_AUDIO_CALL',
+  'START_VIDEO_CALL',
+  'INVITE_LUDO_PLAYER',
+  'FOLLOW_USER',
+  'UNFOLLOW_USER',
+  'BLOCK_USER',
+  'UNBLOCK_USER',
+  'ADD_CONNECT',
+  'REMOVE_CONNECT',
+  'SET_RELATIONSHIP',
+  'CREATE_AUTO_REPLY_RULE',
+]);
+// These need a person.
+const USER_ACTIONS = new Set<AgentActionName>([
+  ...CONTACT_ACTIONS,
+  'VIEW_PROFILE',
+  'OPEN_CHAT',
+  'END_CALL',
+]);
+// The person is often not a connect yet.
+const STRANGER_ACTIONS = new Set<AgentActionName>([
+  'ADD_CONNECT',
+  'FOLLOW_USER',
+  'SEARCH_USERS',
+]);
+
 const pickText = (...values: unknown[]) => {
   for (const value of values) {
-    const text = value === undefined || value === null ? '' : String(value).trim();
+    const text =
+      value === undefined || value === null ? '' : String(value).trim();
     if (text) return text;
   }
   return '';
@@ -797,7 +1053,9 @@ const getActionSuccessMessage = (
         : 'Ludo invitation sent.';
     case 'SEND_MESSAGE':
       return target
-        ? `Message sent to ${target}: "${String(parameters.message || action.messageText || '')}"`
+        ? `Message sent to ${target}: "${String(
+            parameters.message || action.messageText || '',
+          )}"`
         : 'Message sent.';
     case 'FOLLOW_USER':
       return target ? `You are now following ${target}.` : 'User followed.';
@@ -812,32 +1070,55 @@ const getActionSuccessMessage = (
     case 'OPEN_CHAT':
       return target ? `Chat with ${target} is open.` : 'Chat is open.';
     case 'CREATE_TASK':
-      return `Task created: ${String(parameters.text || parameters.taskText || action.messageText || '')}`;
+      return `Task created: ${String(
+        parameters.text || parameters.taskText || action.messageText || '',
+      )}`;
     case 'UPDATE_TASK':
       return 'Task updated.';
     case 'SEARCH_USERS':
       return target ? `Found ${target}.` : 'User search completed.';
     case 'SEARCH_VIDEO':
     case 'SEARCH_YOUTUBE':
-      return `Search completed for "${String(parameters.query || action.searchQuery || '')}".`;
+      return `Search completed for "${String(
+        parameters.query || action.searchQuery || '',
+      )}".`;
     case 'PLAY_VIDEO':
       return 'Video playback started.';
     case 'DOWNLOAD_YOUTUBE':
       return 'YouTube download started.';
     case 'CHANGE_SETTING':
-      return `Setting "${String(parameters.setting || parameters.name || '')}" was updated.`;
+      return `Setting "${String(
+        parameters.setting || parameters.name || '',
+      )}" was updated.`;
     case 'DELETE_TASK':
       return 'Task deleted.';
     case 'CREATE_NOTE':
-      return `Note saved: "${clip(pickText(parameters.title, parameters.content, parameters.text, action.messageText))}"`;
+      return `Note saved: "${clip(
+        pickText(
+          parameters.title,
+          parameters.content,
+          parameters.text,
+          action.messageText,
+        ),
+      )}"`;
     case 'CREATE_EVENT':
-      return `Event added: "${clip(pickText(parameters.title, action.messageText))}" on ${pickText(parameters.date)}${parameters.time ? ` at ${String(parameters.time)}` : ''}.`;
+      return `Event added: "${clip(
+        pickText(parameters.title, action.messageText),
+      )}" on ${pickText(parameters.date)}${
+        parameters.time ? ` at ${String(parameters.time)}` : ''
+      }.`;
     case 'CREATE_HABIT':
-      return `Habit created: "${clip(pickText(parameters.name, action.messageText))}"`;
+      return `Habit created: "${clip(
+        pickText(parameters.name, action.messageText),
+      )}"`;
     case 'ADD_CONNECT':
-      return target ? `Connect request sent to ${target}.` : 'Connect request sent.';
+      return target
+        ? `Connect request sent to ${target}.`
+        : 'Connect request sent.';
     case 'REMOVE_CONNECT':
-      return target ? `${target} was removed from your connects.` : 'Connect removed.';
+      return target
+        ? `${target} was removed from your connects.`
+        : 'Connect removed.';
     default:
       return `${definition.label} completed.`;
   }
@@ -852,14 +1133,22 @@ export async function executeAgentActions(
   const results: AgentActionResult[] = [];
 
   const interrupted = () => options.shouldContinue?.() === false;
-  const skip = (action: AgentActionIntent, definition?: AgentActionDefinition) =>
+  const skip = (
+    action: AgentActionIntent,
+    definition?: AgentActionDefinition,
+  ) =>
     results.push({
       action: action.action,
       label: definition?.label,
       ok: false,
       cancelled: true,
-      message: `${definition?.label || getAgentActionLabel(action.action)} cancelled.`,
+      message: `${
+        definition?.label || getAgentActionLabel(action.action)
+      } cancelled.`,
     });
+
+  const confirmsPerson = (action: AgentActionIntent) =>
+    USER_ACTIONS.has(action.action);
 
   for (const [index, action] of actions.entries()) {
     const definition = definitionByName.get(action.action);
@@ -878,7 +1167,9 @@ export async function executeAgentActions(
     const needsConfirmation =
       definition.destructive ||
       (definition.sensitive && !options.skipConfirmation);
-    if (needsConfirmation) {
+    // Destructive actions are confirmed further down, once it is known who
+    // they are about.
+    if (needsConfirmation && !confirmsPerson(action)) {
       const confirmed = options.confirm
         ? await options.confirm(definition, action)
         : false;
@@ -893,12 +1184,18 @@ export async function executeAgentActions(
       const parameters = action.parameters || {};
       const requestedName = String(
         parameters.userName || action.targetName || '',
-      ).trim().toLowerCase();
+      )
+        .trim()
+        .toLowerCase();
       if (
         action.action === 'VIEW_PROFILE' &&
-        ['me', 'my profile', 'myself', 'নিজের প্রোফাইল', 'আমার প্রোফাইল'].includes(
-          requestedName,
-        )
+        [
+          'me',
+          'my profile',
+          'myself',
+          'নিজের প্রোফাইল',
+          'আমার প্রোফাইল',
+        ].includes(requestedName)
       ) {
         if (!adapter.navigate) throw new Error('Navigation is unavailable.');
         await adapter.navigate('Menu', { screen: 'MyProfile' });
@@ -912,33 +1209,41 @@ export async function executeAgentActions(
       }
       // Actions that report their own outcome text.
       let customMessage = '';
-      const canonicalNavigation: Partial<Record<AgentActionName, string>> = {
-        NAVIGATE: String(parameters.route || action.targetRoute || ''),
-        OPEN_SETTINGS: 'Settings',
-      };
-      const target =
-        navigationTargets[action.action] ||
-        (canonicalNavigation[action.action]
-          ? [canonicalNavigation[action.action], undefined]
-          : undefined);
-      const requiresUser = [
-        'VIEW_PROFILE',
-        'OPEN_CHAT',
-        'FOLLOW_USER',
-        'UNFOLLOW_USER',
-        'BLOCK_USER',
-        'UNBLOCK_USER',
-        'SEND_MESSAGE',
-        'START_AUDIO_CALL',
-        'START_VIDEO_CALL',
-        'INVITE_LUDO_PLAYER',
-        'END_CALL',
-        'ADD_CONNECT',
-        'REMOVE_CONNECT',
-        'SET_RELATIONSHIP',
-      ].includes(action.action);
-      let resolvedUserId = String(parameters.userId || parameters.profileId || '');
-      let resolvedUserName = String(parameters.userName || action.targetName || '');
+      let pageAction = action.action;
+      if (action.action === 'OPEN_SETTINGS') pageAction = 'navigate_settings';
+      if (action.action === 'NAVIGATE') {
+        const route = pickText(
+          parameters.route,
+          parameters.page,
+          action.targetRoute,
+        );
+        const page = resolveAgentPage(route);
+        if (!page)
+          throw new Error(
+            route
+              ? `I couldn't find a page called "${route}".`
+              : 'Tell me which page to open.',
+          );
+        pageAction = page;
+      }
+      const target = navigationTargets[pageAction];
+      const requiresUser = USER_ACTIONS.has(action.action);
+      let resolvedUserId = String(
+        parameters.userId || parameters.profileId || '',
+      );
+      let resolvedUserName = pickText(
+        parameters.userName,
+        parameters.triggerUserName,
+        action.targetName,
+      );
+      // An id the model mixed up must never reach the wrong person.
+      if (
+        resolvedUserId &&
+        !action.userConfirmed &&
+        adapter.isSameUser &&
+        !adapter.isSameUser(resolvedUserId, resolvedUserName)
+      )
+        resolvedUserId = '';
       let resolvedProfilePic =
         String(
           parameters.profilePic ||
@@ -946,15 +1251,77 @@ export async function executeAgentActions(
             parameters.avatar ||
             '',
         ).trim() || undefined;
-      if (requiresUser && !resolvedUserId && resolvedUserName && adapter.resolveUser) {
-        const resolved = await adapter.resolveUser(resolvedUserName);
+      if (
+        requiresUser &&
+        !resolvedUserId &&
+        resolvedUserName &&
+        adapter.resolveUser
+      ) {
+        const spokenName = resolvedUserName;
+        const resolved = STRANGER_ACTIONS.has(action.action)
+          ? await adapter.resolveUser(spokenName, { includeStrangers: true })
+          : await adapter.resolveUser(spokenName);
         resolvedUserId = resolved?.id || '';
-        resolvedUserName = resolved?.name || resolvedUserName;
+        resolvedUserName = resolved?.name || spokenName;
         resolvedProfilePic = resolved?.profilePic;
-        if (resolved?.id) options.onResolvedUser?.(resolved);
+        if (
+          resolved?.id &&
+          resolved.sure === false &&
+          CONTACT_ACTIONS.has(action.action)
+        ) {
+          throw Object.assign(
+            new Error(
+              `I couldn't find "${spokenName}". Did you mean ${resolvedUserName}?`,
+            ),
+            {
+              profileChoices: [
+                {
+                  id: resolved.id,
+                  name: resolvedUserName,
+                  profilePic: resolved.profilePic,
+                },
+              ],
+            },
+          );
+        }
       }
       if (requiresUser && !resolvedUserId)
-        throw new Error('I could not uniquely resolve that person.');
+        throw new Error(
+          resolvedUserName
+            ? `I couldn't find "${resolvedUserName}".`
+            : 'Tell me who you mean.',
+        );
+      if (requiresUser) {
+        if (interrupted()) {
+          skip(action, definition);
+          continue;
+        }
+        if (needsConfirmation) {
+          const confirmed = options.confirm
+            ? await options.confirm(definition, {
+                ...action,
+                targetName: resolvedUserName || action.targetName,
+                parameters: {
+                  ...parameters,
+                  userId: resolvedUserId,
+                  ...(resolvedUserName ? { userName: resolvedUserName } : {}),
+                },
+              })
+            : false;
+          if (!confirmed || interrupted()) {
+            skip(action, definition);
+            continue;
+          }
+        }
+        options.onResolvedUser?.(
+          {
+            id: resolvedUserId,
+            name: resolvedUserName || undefined,
+            profilePic: resolvedProfilePic,
+          },
+          action,
+        );
+      }
       if (action.action === 'OPEN_LUDO') {
         if (!adapter.startLudo)
           throw new Error('Ludo is unavailable on this device.');
@@ -965,16 +1332,24 @@ export async function executeAgentActions(
         await adapter.inviteLudoPlayer(resolvedUserId, resolvedUserName);
       } else if (action.action === 'END_CALL') {
         if (!adapter.endCall) throw new Error('Call controls are unavailable.');
-        await adapter.endCall(resolvedUserId, String(parameters.channelName || '') || undefined);
+        await adapter.endCall(
+          resolvedUserId,
+          String(parameters.channelName || '') || undefined,
+        );
       } else if (action.action === 'CHANGE_SETTING') {
-        if (!adapter.changeSetting) throw new Error('Settings controls are unavailable.');
+        if (!adapter.changeSetting)
+          throw new Error('Settings controls are unavailable.');
         // One action may carry several settings: {"settings": {"key": value}}.
         const batch = isRecord(parameters.settings)
           ? Object.entries(parameters.settings)
-          : [[
-              String(parameters.setting || parameters.name || parameters.key || '').trim(),
-              parameters.value ?? parameters.enabled ?? parameters.state,
-            ] as [string, unknown]];
+          : [
+              [
+                String(
+                  parameters.setting || parameters.name || parameters.key || '',
+                ).trim(),
+                parameters.value ?? parameters.enabled ?? parameters.state,
+              ] as [string, unknown],
+            ];
         if (!batch.length || !batch[0][0])
           throw new Error('Tell me which setting to change.');
         const messages: string[] = [];
@@ -984,7 +1359,9 @@ export async function executeAgentActions(
             const message = await adapter.changeSetting(setting, value);
             if (message) messages.push(message);
           } catch (error) {
-            failures.push(error instanceof Error ? error.message : String(error));
+            failures.push(
+              error instanceof Error ? error.message : String(error),
+            );
           }
         }
         if (!messages.length && failures.length) throw new Error(failures[0]);
@@ -992,59 +1369,81 @@ export async function executeAgentActions(
       } else if (action.action === 'SET_RELATIONSHIP') {
         if (!adapter.setRelationship)
           throw new Error('Relationship controls are unavailable.');
-        const rawMode = String(parameters.mode || '').trim().toLowerCase();
-        const mode = rawMode === 'add' || rawMode === 'remove' ? rawMode : 'set';
+        const rawMode = String(parameters.mode || '')
+          .trim()
+          .toLowerCase();
+        const mode =
+          rawMode === 'add' || rawMode === 'remove' ? rawMode : 'set';
         const requested =
           parameters.relationTypes ??
           parameters.relationshipTypes ??
           parameters.relationship ??
           parameters.relation ??
           parameters.types;
-        const saved = await adapter.setRelationship(resolvedUserId, requested, mode);
+        // Only an explicit empty list clears the tags; a plan that forgot to
+        // say which relationship must not wipe the ones already set.
+        const clears =
+          Array.isArray(requested) && !requested.length && rawMode === 'set';
+        if (!clears && !normalizeRelationshipTypes(requested).length)
+          throw new Error(
+            'Tell me which relationship to use, for example Friend or Parent.',
+          );
+        const saved = await adapter.setRelationship(
+          resolvedUserId,
+          requested,
+          mode,
+        );
         const who = resolvedUserName || 'This connection';
         customMessage = saved.length
           ? `${who} is now saved as: ${saved.join(', ')}.`
           : `Cleared the relationship for ${who}.`;
-      } else if (action.action === 'START_AUDIO_CALL' || action.action === 'START_VIDEO_CALL') {
-        let userId = resolvedUserId;
+      } else if (
+        action.action === 'START_AUDIO_CALL' ||
+        action.action === 'START_VIDEO_CALL'
+      ) {
+        const userId = resolvedUserId;
         let resolvedName = resolvedUserName;
-        // The model may provide an ID without the avatar. Resolve by name as
-        // well so outgoing call overlays can receive the callee's picture.
+        // The id is settled. Only borrow the name/photo for the call screen
+        // when the name lookup points at that same person; a spoken "Mom"
+        // must never pull in some other user's name and picture.
         if (resolvedName && adapter.resolveUser && !resolvedProfilePic) {
-          if (!userId) {
+          try {
             const resolved = await adapter.resolveUser(resolvedName);
-            userId = resolved?.id || '';
-            resolvedName = resolved?.name || resolvedName;
-            resolvedProfilePic = resolved?.profilePic;
-            if (resolved?.id) options.onResolvedUser?.(resolved);
-          } else {
-            // The id is authoritative. Only borrow the name/photo when the
-            // name lookup points at that same person; a spoken "Mom" must
-            // never pull in some other user's name and picture.
-            try {
-              const resolved = await adapter.resolveUser(resolvedName);
-              if (resolved?.id === userId) {
-                resolvedName = resolved.name || resolvedName;
-                resolvedProfilePic = resolved.profilePic;
-                options.onResolvedUser?.(resolved);
-              }
-            } catch {
-              // Keep the id; the call screen looks the person up by id.
+            if (resolved?.id === userId) {
+              resolvedName = resolved.name || resolvedName;
+              resolvedProfilePic = resolved.profilePic;
             }
+          } catch {
+            // Keep the id; the call screen looks the person up by id.
           }
         }
-        if (!userId) throw new Error('I need the person’s resolved user ID before starting the call.');
         const channelName = String(parameters.channelName || userId);
         const userName = resolvedName;
         if (action.action === 'START_AUDIO_CALL') {
-          if (!adapter.startAudioCall) throw new Error('Audio calling is unavailable.');
-          await adapter.startAudioCall(userId, channelName, userName, resolvedProfilePic);
+          if (!adapter.startAudioCall)
+            throw new Error('Audio calling is unavailable.');
+          await adapter.startAudioCall(
+            userId,
+            channelName,
+            userName,
+            resolvedProfilePic,
+          );
         } else {
-          if (!adapter.startVideoCall) throw new Error('Video calling is unavailable.');
-          await adapter.startVideoCall(userId, channelName, userName, resolvedProfilePic);
+          if (!adapter.startVideoCall)
+            throw new Error('Video calling is unavailable.');
+          await adapter.startVideoCall(
+            userId,
+            channelName,
+            userName,
+            resolvedProfilePic,
+          );
         }
-      } else if (action.action === 'FOLLOW_USER' || action.action === 'UNFOLLOW_USER' ||
-        action.action === 'BLOCK_USER' || action.action === 'UNBLOCK_USER') {
+      } else if (
+        action.action === 'FOLLOW_USER' ||
+        action.action === 'UNFOLLOW_USER' ||
+        action.action === 'BLOCK_USER' ||
+        action.action === 'UNBLOCK_USER'
+      ) {
         const handler = {
           FOLLOW_USER: adapter.followUser,
           UNFOLLOW_USER: adapter.unfollowUser,
@@ -1064,75 +1463,133 @@ export async function executeAgentActions(
         ).trim();
         if (!query || !adapter.resolveUser)
           throw new Error('Tell me the name of the person to search for.');
-        const match = await adapter.resolveUser(query);
-        if (!match) throw new Error('I could not find one unique matching user.');
+        const match = await adapter.resolveUser(query, {
+          includeStrangers: true,
+        });
+        if (!match) throw new Error(`I couldn't find "${query}" on Connect.`);
+        options.onResolvedUser?.(match, action);
+        customMessage = `Found ${match.name || query}.`;
       } else if (action.action === 'PLAY_VIDEO') {
-        const videoId = String(parameters.videoId || parameters.watchId || action.id || '');
-        if (!videoId) throw new Error('I need the video ID before playing it.');
-        if (!adapter.playVideo) throw new Error('Video playback is unavailable.');
-        await adapter.playVideo(videoId);
+        const videoId = pickText(parameters.videoId, parameters.watchId);
+        const query = pickText(
+          parameters.query,
+          parameters.title,
+          action.searchQuery,
+        );
+        if (videoId) {
+          if (!adapter.playVideo)
+            throw new Error('Video playback is unavailable.');
+          await adapter.playVideo(videoId);
+        } else {
+          if (!query) throw new Error('Tell me which video to play.');
+          if (!adapter.searchVideo)
+            throw new Error('Video search is unavailable.');
+          await adapter.searchVideo(query);
+        }
       } else if (action.action === 'SEARCH_VIDEO') {
-        const query = String(parameters.query || action.searchQuery || '').trim();
+        const query = String(
+          parameters.query || action.searchQuery || '',
+        ).trim();
         if (!query) throw new Error('Tell me what video to search for.');
-        if (!adapter.searchVideo) throw new Error('Video search is unavailable.');
+        if (!adapter.searchVideo)
+          throw new Error('Video search is unavailable.');
         await adapter.searchVideo(query);
       } else if (action.action === 'SEARCH_YOUTUBE') {
-        const query = String(parameters.query || action.searchQuery || '').trim();
-        if (!query) throw new Error('Tell me what YouTube video to search for.');
-        if (!adapter.searchYoutube) throw new Error('YouTube search is unavailable.');
+        const query = String(
+          parameters.query || action.searchQuery || '',
+        ).trim();
+        if (!query)
+          throw new Error('Tell me what YouTube video to search for.');
+        if (!adapter.searchYoutube)
+          throw new Error('YouTube search is unavailable.');
         await adapter.searchYoutube(query);
       } else if (action.action === 'DOWNLOAD_YOUTUBE') {
         const downloadOptions = {
-          query: String(parameters.query || action.searchQuery || '').trim() || undefined,
+          query:
+            String(parameters.query || action.searchQuery || '').trim() ||
+            undefined,
           url: String(parameters.url || '').trim() || undefined,
-          videoId: String(parameters.videoId || parameters.youtubeId || '').trim() || undefined,
-          title: String(parameters.title || action.targetName || '').trim() || undefined,
+          videoId:
+            String(parameters.videoId || parameters.youtubeId || '').trim() ||
+            undefined,
+          title:
+            String(parameters.title || action.targetName || '').trim() ||
+            undefined,
           thumbnail: String(parameters.thumbnail || '').trim() || undefined,
-          quality: parameters.quality === undefined ? undefined : Number(parameters.quality),
-          audioOnly: parameters.audioOnly === undefined ? undefined : Boolean(parameters.audioOnly),
+          // "720p" and "720" both mean 720.
+          quality: parseInt(String(parameters.quality ?? ''), 10) || undefined,
+          audioOnly: flag(parameters.audioOnly),
         };
-        if (!downloadOptions.query && !downloadOptions.url && !downloadOptions.videoId) {
-          throw new Error('Tell me the YouTube video name or link to download.');
+        if (
+          !downloadOptions.query &&
+          !downloadOptions.url &&
+          !downloadOptions.videoId
+        ) {
+          throw new Error(
+            'Tell me the YouTube video name or link to download.',
+          );
         }
-        if (!adapter.downloadYoutube) throw new Error('YouTube download is unavailable.');
+        if (!adapter.downloadYoutube)
+          throw new Error('YouTube download is unavailable.');
         await adapter.downloadYoutube(downloadOptions);
       } else if (action.action === 'CREATE_TASK') {
-        const text = String(parameters.text || parameters.taskText || action.messageText || '').trim();
+        const text = String(
+          parameters.text || parameters.taskText || action.messageText || '',
+        ).trim();
         if (!text) throw new Error('Tell me what the task should say.');
-        if (!adapter.createTask) throw new Error('Task creation is unavailable.');
+        if (!adapter.createTask)
+          throw new Error('Task creation is unavailable.');
         await adapter.createTask(text);
       } else if (action.action === 'VIEW_TASKS') {
         if (!adapter.navigate) throw new Error('Navigation is unavailable.');
         await adapter.navigate('Menu', { screen: 'Tasks' });
       } else if (action.action === 'UPDATE_TASK') {
-        let taskId = String(parameters.taskId || parameters.id || action.id || '').trim();
-        const taskQuery = String(parameters.taskQuery || parameters.taskText || '').trim();
-        if (!taskId && taskQuery && adapter.resolveTask) {
-          taskId = String((await adapter.resolveTask(taskQuery))?.id || '');
+        let taskId = pickText(parameters.taskId, parameters.id);
+        const taskQuery = pickText(parameters.taskQuery, parameters.taskText);
+        let text = pickText(parameters.text, parameters.newText) || undefined;
+        const completed = flag(parameters.completed ?? parameters.done);
+        // {"text":"buy milk","completed":true}: the text names the task.
+        let query = taskQuery;
+        if (!taskId && !query && text && completed !== undefined) {
+          query = text;
+          text = undefined;
         }
-        const text = parameters.text === undefined && (parameters.taskText === undefined || !parameters.taskId)
-          ? undefined
-          : String(parameters.text || parameters.taskText || '').trim();
-        const completed = parameters.completed === undefined
-          ? undefined
-          : Boolean(parameters.completed);
-        if (!taskId) throw new Error('I need the task ID to edit that task.');
+        if (query && adapter.resolveTask) {
+          taskId = String((await adapter.resolveTask(query))?.id || '');
+        }
+        if (!taskId)
+          throw new Error(
+            query
+              ? `I couldn't find exactly one task matching "${query}".`
+              : 'Tell me which task to change.',
+          );
         if (text === undefined && completed === undefined)
           throw new Error('Tell me what to change in the task.');
-        if (!adapter.updateTask) throw new Error('Task editing is unavailable.');
+        if (!adapter.updateTask)
+          throw new Error('Task editing is unavailable.');
         await adapter.updateTask(taskId, { text, completed });
       } else if (action.action === 'CREATE_AUTO_REPLY_RULE') {
         const trigger = String(
-          parameters.triggerUserName || parameters.userName || action.targetName || '',
+          parameters.triggerUserName ||
+            parameters.userName ||
+            action.targetName ||
+            '',
         ).trim();
         const reply = String(
-          parameters.replyText || parameters.messageText || parameters.message || '',
+          parameters.replyText ||
+            parameters.messageText ||
+            parameters.message ||
+            '',
         ).trim();
         if (!trigger || !reply)
           throw new Error('Tell me who to reply to and what to say.');
         if (!adapter.createAutoReplyRule)
           throw new Error('Automatic replies are unavailable.');
-        await adapter.createAutoReplyRule(trigger, reply);
+        await adapter.createAutoReplyRule(
+          resolvedUserName || trigger,
+          reply,
+          resolvedUserId,
+        );
       } else if (action.action === 'DELETE_TASK') {
         let taskId = pickText(parameters.taskId, parameters.id);
         const taskQuery = pickText(
@@ -1142,11 +1599,17 @@ export async function executeAgentActions(
           action.searchQuery,
           action.messageText,
         );
-        if (!taskId && taskQuery && adapter.resolveTask) {
+        if (taskQuery && adapter.resolveTask) {
           taskId = String((await adapter.resolveTask(taskQuery))?.id || '');
         }
-        if (!taskId) throw new Error('I could not find exactly one matching task.');
-        if (!adapter.deleteTask) throw new Error('Task deletion is unavailable.');
+        if (!taskId)
+          throw new Error(
+            taskQuery
+              ? `I couldn't find exactly one task matching "${taskQuery}".`
+              : 'Tell me which task to delete.',
+          );
+        if (!adapter.deleteTask)
+          throw new Error('Task deletion is unavailable.');
         await adapter.deleteTask(taskId);
       } else if (action.action === 'CREATE_NOTE') {
         const content = pickText(
@@ -1158,9 +1621,16 @@ export async function executeAgentActions(
         );
         if (!content) throw new Error('Tell me what the note should say.');
         if (!adapter.createNote) throw new Error('Notes are unavailable.');
-        await adapter.createNote(content, pickText(parameters.title) || undefined);
+        await adapter.createNote(
+          content,
+          pickText(parameters.title) || undefined,
+        );
       } else if (action.action === 'CREATE_EVENT') {
-        const title = pickText(parameters.title, parameters.name, action.messageText);
+        const title = pickText(
+          parameters.title,
+          parameters.name,
+          action.messageText,
+        );
         const date = pickText(parameters.date);
         if (!title) throw new Error('Tell me what the event is called.');
         if (!/^\d{4}-\d{2}-\d{2}/.test(date))
@@ -1172,7 +1642,11 @@ export async function executeAgentActions(
           time: pickText(parameters.time) || undefined,
         });
       } else if (action.action === 'CREATE_HABIT') {
-        const name = pickText(parameters.name, parameters.title, action.messageText);
+        const name = pickText(
+          parameters.name,
+          parameters.title,
+          action.messageText,
+        );
         if (!name) throw new Error('Tell me which habit to track.');
         if (!adapter.createHabit) throw new Error('Habits are unavailable.');
         await adapter.createHabit(name);
@@ -1185,14 +1659,17 @@ export async function executeAgentActions(
           action.searchQuery,
         );
         if (!adapter.createPost) throw new Error('Posting is unavailable.');
-        const publish = Boolean(caption) && parameters.publish !== false;
+        const publish = Boolean(caption) && flag(parameters.publish) !== false;
         const published = await adapter.createPost(caption, publish);
         customMessage = published
           ? `Posted: "${clip(caption, 120)}"`
           : caption
           ? `Draft ready — review it and tap Post: "${clip(caption, 120)}"`
           : 'The post composer is open.';
-      } else if (action.action === 'ADD_CONNECT' || action.action === 'REMOVE_CONNECT') {
+      } else if (
+        action.action === 'ADD_CONNECT' ||
+        action.action === 'REMOVE_CONNECT'
+      ) {
         const handler =
           action.action === 'ADD_CONNECT'
             ? adapter.sendConnectRequest
@@ -1226,7 +1703,8 @@ export async function executeAgentActions(
             : {}),
         });
       } else if (action.action === 'QUERY_APP_DATA') {
-        if (!adapter.queryAppData) throw new Error('Data lookup is unavailable.');
+        if (!adapter.queryAppData)
+          throw new Error('Data lookup is unavailable.');
         customMessage = await adapter.queryAppData(
           pickText(parameters.dataType, parameters.type, action.searchQuery) ||
             'profile',
@@ -1234,18 +1712,31 @@ export async function executeAgentActions(
         );
       } else if (target) {
         if (!adapter.navigate) throw new Error('Navigation is unavailable.');
-        const params = action.action === 'NAVIGATE'
-          ? (parameters.params as Record<string, unknown> | undefined)
-          : target[1];
-        await adapter.navigate(target[0], params);
-      } else if (action.action === 'VIEW_PROFILE' || action.action === 'OPEN_CHAT') {
+        await adapter.navigate(target[0], target[1]);
+      } else if (action.action === 'OPEN_CHAT') {
+        if (adapter.openChat) {
+          await adapter.openChat(
+            resolvedUserId,
+            resolvedUserName || undefined,
+            resolvedProfilePic,
+          );
+        } else {
+          if (!adapter.navigate) throw new Error('Navigation is unavailable.');
+          // The chat screen reads the person from params.connect.
+          await adapter.navigate('Message', {
+            screen: 'SingleMessage',
+            params: {
+              connect: {
+                _id: resolvedUserId,
+                fullName: resolvedUserName,
+                profilePic: resolvedProfilePic,
+              },
+            },
+          });
+        }
+      } else if (action.action === 'VIEW_PROFILE') {
         if (!adapter.navigate) throw new Error('Navigation is unavailable.');
-        await adapter.navigate(
-          action.action === 'VIEW_PROFILE' ? 'ConnectProfile' : 'Message',
-          action.action === 'VIEW_PROFILE'
-            ? { connectId: resolvedUserId }
-            : { screen: 'SingleMessage', connectId: resolvedUserId, profileId: resolvedUserId },
-        );
+        await adapter.navigate('ConnectProfile', { connectId: resolvedUserId });
       } else if (action.action === 'speak_text') {
         const text = String(
           parameters.messageText || action.messageText || '',
@@ -1262,7 +1753,7 @@ export async function executeAgentActions(
           stop_speaking: adapter.stopSpeaking,
           logout: adapter.logout,
           clear_agent_chat: adapter.clearAgentChat,
-        }[action.action];
+        }[pageAction];
         if (!handler)
           throw new Error('This feature is unavailable on this device.');
         await handler();
@@ -1281,6 +1772,20 @@ export async function executeAgentActions(
           ),
       });
     } catch (error) {
+      const choices = (error as { profileChoices?: ProfileChoice[] })
+        ?.profileChoices;
+      if (choices?.length && options.onAmbiguousUser) {
+        // The user has to answer first; later actions may depend on this one.
+        // Picking someone from a "find X" list opens their profile.
+        options.onAmbiguousUser(
+          action.action === 'SEARCH_USERS'
+            ? { ...action, action: 'VIEW_PROFILE' }
+            : action,
+          choices,
+          actions.slice(index + 1),
+        );
+        return results;
+      }
       results.push({
         action: action.action,
         label: definition.label,
