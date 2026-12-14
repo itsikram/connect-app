@@ -1,5 +1,6 @@
 import { ImageURISource, Platform } from 'react-native';
 import config from './config';
+import { imageAtWidth } from './imageUrl';
 
 export const DEFAULT_PROFILE_ASSET = require('../assets/images/default-profile-pic.png');
 
@@ -14,7 +15,10 @@ export const sanitizeProfileImageUrl = (url?: string | null, size?: number) => {
     trimmed.startsWith('/') && config.SOCKET_BASE_URL
       ? `${config.SOCKET_BASE_URL.replace(/\/$/, '')}${trimmed}`
       : trimmed;
-  if (!isGoogleHostedImage(absoluteUrl)) return absoluteUrl;
+  if (!isGoogleHostedImage(absoluteUrl)) {
+    // Half as many pixels again: a landscape photo is cropped to fill the circle
+    return size ? imageAtWidth(absoluteUrl, size * 1.5) : absoluteUrl;
+  }
 
   let next = absoluteUrl.split('#')[0].split('?')[0];
   if (size) {

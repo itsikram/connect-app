@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   View,
@@ -238,7 +239,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
                   <View style={styles.storyImageContainer}>
                     {!!story.image && (
                       <ImageWithSkeleton
-                        source={{ uri: story.image }}
+                        source={{ uri: sizedImage(story.image, 190) }}
                         style={styles.storyImage}
                         resizeMode="contain"
                       />

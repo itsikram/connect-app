@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React from 'react';
 import {
   View,
@@ -53,7 +54,7 @@ const MinimizedCallBar: React.FC = () => {
         <View style={styles.leftSection}>
           {currentCall.callerProfilePic ? (
             <Image
-              source={{ uri: currentCall.callerProfilePic }}
+              source={{ uri: sizedImage(currentCall.callerProfilePic, 72) }}
               style={styles.avatar}
             />
           ) : (

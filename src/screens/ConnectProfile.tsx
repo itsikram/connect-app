@@ -1,3 +1,4 @@
+import { screenImage } from '../lib/imageUrl';
 import React from 'react';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
 
@@ -678,7 +679,7 @@ const ConnectProfile = () => {
                             {images.map((uri, idx) => (
                                 <TouchableOpacity key={uri + idx} onPress={() => { setImageViewerIndex(idx); setImageViewerOpen(true); }}>
                                     <View style={[styles.mediaCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
-                                        <Image source={{ uri }} style={styles.mediaImage} />
+                                        <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
                                     </View>
                                 </TouchableOpacity>
                             ))}
@@ -783,7 +784,7 @@ const ConnectProfile = () => {
             <View style={[styles.profileHeader, { backgroundColor: glassFill(themeColors.surface.header) }]}>
                 <View style={[styles.coverContainer, { backgroundColor: themeColors.gray[200] }]}>
                     {connectData?.coverPic ? (
-                        <ImageWithSkeleton source={{ uri: connectData.coverPic }} style={[styles.cover, { height: coverHeight }]} />
+                        <ImageWithSkeleton source={{ uri: screenImage(connectData.coverPic) }} style={[styles.cover, { height: coverHeight }]} />
                     ) : (
                         <ImageWithSkeleton source={{ uri: config.DEFAULT_COVER_URL }} style={[styles.cover, { height: coverHeight }]} />
                     )}

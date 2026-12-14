@@ -1,3 +1,4 @@
+import { screenImage, sizedImage } from '../lib/imageUrl';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -1675,7 +1676,7 @@ const SinglePost = () => {
             </View>
             {attachment ? (
               <Image
-                source={{ uri: getAssetUrl(String(attachment)) }}
+                source={{ uri: sizedImage(getAssetUrl(String(attachment)), 240) }}
                 style={styles.commentAttachmentImage}
                 resizeMode="cover"
               />
@@ -1940,7 +1941,7 @@ const SinglePost = () => {
                     onPress={() => openImageModal(postImageUrls[0])}
                   >
                     <Image
-                      source={{ uri: getAssetUrl(postImageUrls[0]) }}
+                      source={{ uri: screenImage(getAssetUrl(postImageUrls[0])) }}
                       style={styles.postProfilePic}
                     />
                   </TouchableOpacity>
@@ -1963,7 +1964,7 @@ const SinglePost = () => {
                         }
                       >
                         <Image
-                          source={{ uri: getAssetUrl(imageUrl) }}
+                          source={{ uri: screenImage(getAssetUrl(imageUrl)) }}
                           style={
                             postImageUrls.length > 1
                               ? styles.multiImage

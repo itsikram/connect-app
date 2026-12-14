@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -372,7 +373,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
             { borderColor: overlay(0.1), backgroundColor: 'rgba(0,0,0,0.35)' },
           ]}
         >
-          <Image source={{ uri: item.mediaUrl }} style={styles.thumbImage} />
+          <Image source={{ uri: sizedImage(item.mediaUrl, 96) }} style={styles.thumbImage} />
           {isVideo && (
             <View style={styles.playOverlay}>
               <Icon name="play-arrow" size={14} color="#FFFFFF" />

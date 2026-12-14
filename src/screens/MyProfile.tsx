@@ -1,3 +1,4 @@
+import { screenImage } from '../lib/imageUrl';
 import React from 'react';
 import {
   View,
@@ -925,7 +926,7 @@ const MyProfile = () => {
                       },
                     ]}
                   >
-                    <Image source={{ uri }} style={styles.mediaImage} />
+                    <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
                   </View>
                 </TouchableOpacity>
               ))}
@@ -1108,7 +1109,7 @@ const MyProfile = () => {
         >
           {myProfile?.coverPic ? (
             <ImageWithSkeleton
-              source={{ uri: myProfile.coverPic }}
+              source={{ uri: screenImage(myProfile.coverPic) }}
               style={[styles.cover, { height: coverHeight }]}
             />
           ) : (

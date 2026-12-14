@@ -1,3 +1,4 @@
+import { screenImage } from '../lib/imageUrl';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -406,7 +407,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
             )}
 
             <Image
-              source={{ uri: activeStory.image }}
+              source={{ uri: screenImage(activeStory.image) }}
               style={styles.storyImage}
               resizeMode="contain"
               onLoadStart={() => setImageLoading(true)}

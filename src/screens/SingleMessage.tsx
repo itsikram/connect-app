@@ -1,3 +1,4 @@
+import { screenImage, sizedImage } from '../lib/imageUrl';
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
@@ -542,7 +543,7 @@ const MessageImage = ({
       {status !== 'error' ? (
         <Image
           key={retryKey}
-          source={{ uri }}
+          source={{ uri: sizedImage(uri, 320) }}
           style={{
             position: status === 'loading' ? 'absolute' : 'relative',
             top: 0,
@@ -5784,7 +5785,7 @@ const SingleMessage = () => {
                     {typeof item.parent.attachment === 'string' &&
                     isValidImageUrl(item.parent.attachment) ? (
                       <Image
-                        source={{ uri: item.parent.attachment }}
+                        source={{ uri: sizedImage(item.parent.attachment, 48) }}
                         style={{
                           width: 36,
                           height: 36,
@@ -6796,7 +6797,7 @@ const SingleMessage = () => {
           >
             {wallpaper.type === 'image' ? (
               <ImageBackground
-                source={{ uri: wallpaper.value }}
+                source={{ uri: screenImage(wallpaper.value) }}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -6845,7 +6846,7 @@ const SingleMessage = () => {
           >
             {wallpaper.type === 'image' ? (
               <ImageBackground
-                source={{ uri: wallpaper.value }}
+                source={{ uri: screenImage(wallpaper.value) }}
                 style={{
                   position: 'absolute',
                   top: 0,

@@ -1,3 +1,4 @@
+import { screenImage, sizedImage } from '../lib/imageUrl';
 import React, { useState, useEffect, memo, useRef } from 'react';
 import {
   View,
@@ -1282,7 +1283,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
           </View>
           {attachment ? (
             <Image
-              source={{ uri: attachment }}
+              source={{ uri: sizedImage(attachment, 240) }}
               style={styles.commentAttachment}
               onError={() => console.log('Failed to load comment attachment')}
             />
@@ -2023,7 +2024,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                   ]}
                 >
                   <Image
-                    source={{ uri: getAssetUrl(url) }}
+                    source={{ uri: sizedImage(getAssetUrl(url), 320) }}
                     style={styles.postGalleryImage}
                     resizeMode="cover"
                   />
@@ -2101,7 +2102,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               <Image
                 key={imageRetryKey}
                 source={{
-                  uri: getAssetUrl(postImageUrls[0]),
+                  uri: screenImage(getAssetUrl(postImageUrls[0])),
                 }}
                 style={[
                   postType === 'profilePic'

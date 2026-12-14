@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React, { useEffect, useRef } from 'react';
 import {
   View,
@@ -149,7 +150,7 @@ const UserToast: React.FC<UserToastProps> = ({
         <View style={styles.profilePicContainer}>
           {userProfilePic ? (
             <Image
-              source={{ uri: userProfilePic }}
+              source={{ uri: sizedImage(userProfilePic, 72) }}
               style={styles.profilePic}
             />
           ) : (
