@@ -1,11 +1,13 @@
 name: EAS Android build (main)
 
 # Every push to main builds a signed release APK on EAS (project
-# @kuttavaiggo/connect, the key 2.3.8+ installs with). The APK reaches users
+# @ikramulislam/connect). APKs 2.3.8 to 2.4.3 were signed with a key that is
+# no longer available, so phones on those versions must uninstall the app once
+# before installing a build from this project. The APK reaches users
 # only after an admin publishes it in admin -> Settings -> APK.
 #
 # Needs the repository secret EXPO_TOKEN (expo.dev -> Account settings ->
-# Access tokens, for the kuttavaiggo account).
+# Access tokens, for the ikramulislam account).
 
 on:
   push:
@@ -37,7 +39,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::Add the EXPO_TOKEN repository secret (kuttavaiggo access token) to build on EAS."
+            echo "::error::Add the EXPO_TOKEN repository secret (ikramulislam access token) to build on EAS."
             exit 1
           fi
 
@@ -66,4 +68,4 @@ jobs:
           cat build.json
           id=$(node -e "console.log(require('./build.json')[0].id)")
           echo "### EAS build started" >> "$GITHUB_STEP_SUMMARY"
-          echo "https://expo.dev/accounts/kuttavaiggo/projects/connect/builds/$id" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://expo.dev/accounts/ikramulislam/projects/connect/builds/$id" >> "$GITHUB_STEP_SUMMARY"

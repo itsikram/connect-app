@@ -225,10 +225,10 @@
     "sdkVersion": "58.0.0",
     "extra": {
       "eas": {
-        "projectId": "8f497398-b4cd-4ef2-985b-85a3bac7be91"
+        "projectId": "6bebfb17-a1f5-475a-a8a1-d2849ecc35b8"
       },
       "googleIosClientId": ""
     },
-    "owner": "kuttavaiggo"
+    "owner": "ikramulislam"
   }
 }
