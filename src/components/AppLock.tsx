@@ -1,0 +1,234 @@
+// App lock: when it's on (Settings → Account), Connect asks for the phone's
+// own lock (Face ID, fingerprint, PIN) when it opens and when it comes back
+// after a while in the background. Off by default.
+//
+// Calls are never blocked: while a call rings or is in progress the lock
+// steps aside, and comes back once the call ends.
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  BackHandler,
+  DeviceEventEmitter,
+  Keyboard,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { AuthContext } from '../contexts/AuthContext';
+import { getAppLockEnabled, subscribeAppLock } from '../lib/appLockSettings';
+import { setAppLockShown } from '../lib/appLockState';
+import { isCallBusy } from '../lib/callSession';
+import {
+  authenticateWithDevice,
+  dismissDevicePrompt,
+  passedDeviceLockWithin,
+} from '../lib/deviceSecurity';
+
+// Coming back sooner than this (e.g. from the share sheet, a photo picker or
+// the unlock prompt itself) doesn't lock again.
+export const APP_LOCK_GRACE_MS = 30 * 1000;
+// Android's PIN screen can count as leaving the app. Coming back from it,
+// having just passed it, must not lock again.
+const JUST_UNLOCKED_MS = 5 * 1000;
+
+export default function AppLock() {
+  const auth: any = useContext(AuthContext);
+  const signedIn = Boolean(auth?.user);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [inCall, setInCall] = useState(isCallBusy);
+  const [unlocking, setUnlocking] = useState(false);
+  const [error, setError] = useState('');
+  const unlockingRef = useRef(false);
+  const backgroundAt = useRef<number | null>(null);
+  const lockedOnce = useRef(false);
+  const guarded = useRef(false);
+  guarded.current = Boolean(enabled && signedIn);
+
+  useEffect(() => {
+    let alive = true;
+    getAppLockEnabled().then(value => {
+      if (alive) setEnabled(value);
+    });
+    const unsubscribe = subscribeAppLock(value => {
+      setEnabled(value);
+      // Changed in Settings, after an unlock: don't lock the screen the user
+      // is on.
+      lockedOnce.current = true;
+      setLocked(false);
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Lock once on start (cold open) when it's on and someone is signed in.
+  // Someone who just signed in has already proved who they are.
+  const authLoading = Boolean(auth?.isInitializing);
+  useEffect(() => {
+    if (!authLoading && !signedIn) lockedOnce.current = true;
+  }, [authLoading, signedIn]);
+
+  useEffect(() => {
+    if (enabled && signedIn && !lockedOnce.current) {
+      lockedOnce.current = true;
+      setLocked(true);
+    }
+    if (!signedIn) setLocked(false);
+  }, [enabled, signedIn]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async state => {
+      if (state === 'background') {
+        if (backgroundAt.current == null) backgroundAt.current = Date.now();
+        return;
+      }
+      if (state !== 'active') return;
+      const since = backgroundAt.current;
+      backgroundAt.current = null;
+      if (since == null || Date.now() - since < APP_LOCK_GRACE_MS) return;
+      if (!guarded.current) return;
+      if (await passedDeviceLockWithin(JUST_UNLOCKED_MS)) return;
+      if (guarded.current) setLocked(true);
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(
+      'communication-session-active',
+      (active: boolean) => {
+        setInCall(Boolean(active));
+        // Our prompt must not cover the call screen.
+        if (active && unlockingRef.current) dismissDevicePrompt();
+      },
+    );
+    return () => sub.remove();
+  }, []);
+
+  const show = Boolean(enabled && signedIn && locked && !inCall);
+
+  const unlock = useCallback(async () => {
+    if (unlockingRef.current) return;
+    unlockingRef.current = true;
+    setUnlocking(true);
+    setError('');
+    try {
+      const result = await authenticateWithDevice('Unlock Connect');
+      // The phone's screen lock was removed since: there is nothing left to
+      // ask for, and staying locked would shut its owner out for good.
+      if (result.ok || result.reason === 'no_lock') setLocked(false);
+      else if (result.reason !== 'cancelled') setError(result.message || "Couldn't unlock");
+    } finally {
+      unlockingRef.current = false;
+      setUnlocking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setAppLockShown(show);
+    if (!show) return undefined;
+    Keyboard.dismiss();
+    // Ask straight away when the lock appears (and the app is in front).
+    if (AppState.currentState === 'active') void unlock();
+    return () => setAppLockShown(false);
+  }, [show, unlock]);
+
+  if (!show) return null;
+
+  const screen = (
+    <View style={styles.overlay} accessibilityViewIsModal>
+      <View style={styles.badge}>
+        <Icon name="lock" size={36} color="#67e8f9" />
+      </View>
+      <Text style={styles.title}>Connect is locked</Text>
+      <Text style={styles.body}>
+        Use your fingerprint, face or your phone's PIN to continue.
+      </Text>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <TouchableOpacity
+        style={styles.button}
+        onPress={unlock}
+        disabled={unlocking}
+        accessibilityRole="button"
+        accessibilityLabel="Unlock Connect"
+      >
+        {unlocking ? (
+          <ActivityIndicator color="#0b1220" />
+        ) : (
+          <Text style={styles.buttonText}>Unlock</Text>
+        )}
+      </TouchableOpacity>
+    </View>
+  );
+
+  // Android: a window of its own, so it also covers sheets and dialogs that
+  // were left open, and Back leaves the app instead of moving the screens
+  // behind the lock. iOS can't present a second modal over an open one (and it
+  // would hold up the call screen, also a modal), so there it stays a view.
+  if (Platform.OS === 'android') {
+    return (
+      <Modal
+        visible
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => BackHandler.exitApp()}
+      >
+        {screen}
+      </Modal>
+    );
+  }
+  return screen;
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10000,
+    elevation: 10000,
+    backgroundColor: '#0b1220',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  badge: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: 'rgba(0,212,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  title: { color: '#f1f5f9', fontSize: 20, fontWeight: '700' },
+  body: {
+    color: 'rgba(241,245,249,0.7)',
+    fontSize: 14,
+    textAlign: 'center',
+    marginTop: 8,
+    maxWidth: 300,
+  },
+  error: { color: '#fca5a5', fontSize: 13, marginTop: 12, textAlign: 'center' },
+  button: {
+    marginTop: 24,
+    minWidth: 160,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 999,
+    backgroundColor: '#22d3ee',
+    alignItems: 'center',
+  },
+  buttonText: { color: '#0b1220', fontSize: 15, fontWeight: '800' },
+});

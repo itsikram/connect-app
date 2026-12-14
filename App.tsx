@@ -52,6 +52,7 @@ import { colors } from './src/theme/colors';
 import { AuthProvider, AuthContext } from './src/contexts/AuthContext';
 import { ThemeProvider, ThemeContext } from './src/contexts/ThemeContext';
 import LoginScreen from './src/screens/LoginScreen';
+import AppLock from './src/components/AppLock';
 import RegisterScreen from './src/screens/RegisterScreen';
 import { Provider as PaperProvider } from 'react-native-paper';
 // Firebase removed for Expo compatibility
@@ -155,6 +156,7 @@ import PermissionsInitializer from './src/components/PermissionsInitializer';
 import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
 import { isCallBusy } from './src/lib/callSession';
+import { useAppLockShown } from './src/lib/appLockState';
 
 import * as Speech from 'expo-speech';
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
@@ -777,6 +779,7 @@ function AppWithTopProgress() {
       <View style={{ flex: 1 }}>
         <TopNavigationProgress ref={progressRef} />
         <AppContent />
+        <AppLock />
         {/* <SwipeTabsOverlay navigationRef={navigationRef} />
         <FloatingButton
           onPress={() => {
@@ -1349,14 +1352,16 @@ function AppContentInner({
   }, [aiAgentVisible]);
   const previousUserRef = React.useRef(user);
 
-  // Shake-to-talk only listens while it can act: app in the foreground, no
-  // call / live voice holding the microphone, agent not already open. The
+  // Shake-to-talk only listens while it can act: app in the foreground and
+  // not locked, no call / live voice holding the microphone, agent not
+  // already open. The
   // accelerometer otherwise ran at 50 Hz for the whole session, and a shake
   // mid-call opened hands-free voice and took the call's microphone.
   const [appInForeground, setAppInForeground] = React.useState(
     AppState.currentState !== 'background',
   );
   const [callBusy, setCallBusy] = React.useState(isCallBusy);
+  const appLocked = useAppLockShown();
   React.useEffect(() => {
     const appStateSub = AppState.addEventListener('change', state => {
       setAppInForeground(state === 'active');
@@ -1375,6 +1380,7 @@ function AppContentInner({
     !isInitializing &&
     Platform.OS !== 'web' &&
     appInForeground &&
+    !appLocked &&
     !callBusy &&
     !aiAgentVisible;
 

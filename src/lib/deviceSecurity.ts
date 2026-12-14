@@ -1,5 +1,6 @@
 // Device security: the phone's own lock (fingerprint, face, PIN, pattern or
-// password) guards secure messages and device sign-in.
+// password) guards secure messages, device sign-in, account changes and, when
+// turned on, the whole app (components/AppLock.tsx).
 //
 // Device sign-in (server: utils/deviceCredentials.js): after the user turns it
 // on, the server hands this device a random secret once. It lives in the
@@ -103,14 +104,70 @@ AppState.addEventListener('change', state => {
   if (state !== 'active') forgetRecentUnlock();
 });
 
+// The unlock being asked for right now, if any.
+let pendingUnlock: Promise<DeviceAuthResult> | null = null;
+
 /**
  * Asks for the phone's lock: biometrics, falling back to PIN / pattern /
  * password. `reuseWithinMs` skips the prompt when the user unlocked that
  * recently in this app session.
  */
-export async function authenticateWithDevice(
+export function authenticateWithDevice(
   promptMessage: string,
-  { reuseWithinMs = 0 }: { reuseWithinMs?: number } = {},
+  options: { reuseWithinMs?: number } = {},
+): Promise<DeviceAuthResult> {
+  const attempt = askForDeviceLock(promptMessage, options);
+  if (!pendingUnlock) {
+    pendingUnlock = attempt;
+    attempt.finally(() => {
+      pendingUnlock = null;
+    });
+  }
+  return attempt;
+}
+
+/**
+ * Whether the phone's lock was passed in the last `withinMs`. A prompt that is
+ * still closing counts: on older Android the PIN screen is another app, so
+ * Connect comes back to the front at about the moment the answer arrives.
+ */
+export async function passedDeviceLockWithin(withinMs: number): Promise<boolean> {
+  if (pendingUnlock) {
+    await Promise.race([
+      pendingUnlock,
+      new Promise<void>(resolve => setTimeout(resolve, 1500)),
+    ]);
+  }
+  return Date.now() - lastUnlockAt < withinMs;
+}
+
+/**
+ * Takes the lock prompt off the screen, e.g. when a call starts ringing. The
+ * attempt then ends as cancelled. Android only: iOS has no way to do it.
+ */
+export function dismissDevicePrompt() {
+  if (Platform.OS !== 'android' || !pendingUnlock) return;
+  LocalAuthentication.cancelAuthenticate().catch(() => {});
+}
+
+/**
+ * Asks for the phone's lock before an account change and tells the user when
+ * it fails. Unlike secure messages, a phone with no lock set up may go ahead:
+ * otherwise its owner could not change their password or delete the account.
+ */
+export async function confirmWithDeviceLock(
+  promptMessage: string,
+  title: string,
+): Promise<boolean> {
+  const result = await authenticateWithDevice(promptMessage);
+  if (result.ok || result.reason === 'no_lock') return true;
+  explainDeviceAuthFailure(title, result);
+  return false;
+}
+
+async function askForDeviceLock(
+  promptMessage: string,
+  { reuseWithinMs = 0 }: { reuseWithinMs?: number },
 ): Promise<DeviceAuthResult> {
   if (Platform.OS === 'web') return { ok: true };
   if (reuseWithinMs > 0 && Date.now() - lastUnlockAt < reuseWithinMs) {

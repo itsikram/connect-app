@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, DeviceEventEmitter, NativeModules, Platform, Text, TouchableOpacity } from 'react-native';
+import { Alert, DeviceEventEmitter, Modal, NativeModules, Platform, Text, TouchableOpacity } from 'react-native';
 
 const handlers: Record<string, (data: any) => void> = {};
 const mockEmit = jest.fn();
@@ -19,6 +19,7 @@ jest.mock('../src/contexts/SocketContext', () => ({
 jest.mock('../src/lib/agoraJoin', () => ({ fetchAgoraToken: jest.fn() }));
 
 import ScreenShareRequests from '../src/components/ScreenShareRequests';
+import { setAppLockShown } from '../src/lib/appLockState';
 import { CALL_EVENTS } from '../src/lib/callEvents';
 import * as callSession from '../src/lib/callSession';
 import {
@@ -64,6 +65,16 @@ test('incoming request shows the popup; Decline answers and closes it', () => {
   press(tree, 'Decline');
   expect(mockEmit).toHaveBeenCalledWith('screen-share-response', { to: 'u2', requestId: 'r1', accepted: false });
   expect(textOf(tree)).not.toContain('is asking you');
+});
+
+test('a request that arrives while Connect is locked waits for the unlock', () => {
+  setAndroid(true);
+  const popup = () => tree.root.findByType(Modal).props.visible;
+  act(() => setAppLockShown(true));
+  act(() => handlers['screen-share-request']({ requestId: 'r0', from: 'u2', fromName: 'Rafi', fromProfilePic: '' }));
+  expect(popup()).toBe(false);
+  act(() => setAppLockShown(false));
+  expect(popup()).toBe(true);
 });
 
 test('Accept with no call starts a voice call that will share; requester cancel closes popup', () => {

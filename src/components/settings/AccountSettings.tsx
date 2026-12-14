@@ -20,16 +20,20 @@ import {
   SettingsField,
   SettingsInput,
   SettingsPrimaryButton,
+  SettingsSwitchRow,
   SettingsDangerButton,
   SettingsSecondaryButton,
 } from './settingsUi';
 import FaceCapture from '../FaceCapture';
 import { glassHairline } from '../../theme/glass';
 import {
+  authenticateWithDevice,
+  confirmWithDeviceLock,
   explainDeviceAuthFailure,
   getDeviceSecurityStatus,
   type DeviceSecurityStatus,
 } from '../../lib/deviceSecurity';
+import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
 const getProfileEmail = (profile: any) => {
   const user = profile?.user;
@@ -90,6 +94,53 @@ const AccountSettings = () => {
       setIsTogglingDevice(false);
     }
   };
+
+  const [appLockOn, setAppLockOn] = useState(false);
+  const [appLockBusy, setAppLockBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getAppLockEnabled().then((value) => {
+      if (alive) setAppLockOn(value);
+    });
+    const unsubscribe = subscribeAppLock(setAppLockOn);
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleAppLockToggle = async (value: boolean) => {
+    if (appLockBusy) return;
+    setAppLockBusy(true);
+    try {
+      const unlock = await authenticateWithDevice(
+        value ? 'Unlock to turn on app lock' : 'Unlock to turn off app lock',
+      );
+      // Without a screen lock there is nothing to lock the app with, but it
+      // can still be turned off.
+      if (!unlock.ok && (value || unlock.reason !== 'no_lock')) {
+        explainDeviceAuthFailure('App lock', unlock);
+        return;
+      }
+      await setAppLockEnabled(value);
+      showSuccess(value ? 'App lock is on' : 'App lock is off');
+    } catch {
+      showError("Couldn't save the app lock setting");
+    } finally {
+      setAppLockBusy(false);
+    }
+  };
+
+  const toggleFaceCapture = async () => {
+    if (showFaceCapture) {
+      setShowFaceCapture(false);
+      return;
+    }
+    if (await confirmWithDeviceLock('Unlock to change face login', 'Face login')) {
+      setShowFaceCapture(true);
+    }
+  };
+
   const currentProfile = useSelector((state: RootState) => state.profile);
   const currentEmail = getProfileEmail(currentProfile);
   const emailFetchAttempted = useRef(false);
@@ -245,6 +296,7 @@ const AccountSettings = () => {
         text: 'Remove',
         style: 'destructive',
         onPress: async () => {
+          if (!(await confirmWithDeviceLock('Unlock to remove face login', 'Face login'))) return;
           setIsRemovingFace(true);
           try {
             await authAPI.faceRemove();
@@ -328,6 +380,7 @@ const AccountSettings = () => {
           showError('Please enter a valid email address');
           return;
         }
+        if (!(await confirmWithDeviceLock('Unlock to change your email', 'Change email'))) return;
         const emailChangeRes = await api.post('auth/changeEmail', { email: nextEmail });
         if (emailChangeRes.status === 200) {
           const savedEmail = emailChangeRes.data?.email || nextEmail;
@@ -359,6 +412,7 @@ const AccountSettings = () => {
         return;
       }
 
+      if (!(await confirmWithDeviceLock('Unlock to change your password', 'Change password'))) return;
       const res = await api.post('auth/changePass', data);
       if (res.status === 400) {
         showError('Your current password is invalid');
@@ -396,6 +450,7 @@ const AccountSettings = () => {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
+            if (!(await confirmWithDeviceLock('Unlock to delete your account', 'Delete account'))) return;
             setIsDeleting(true);
             try {
               const deletedAccountRes = await api.post('auth/delete');
@@ -454,6 +509,18 @@ const AccountSettings = () => {
         </View>
       ) : null}
 
+      {deviceStatus?.supported ? (
+        <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
+          <SettingsSwitchRow
+            label="Lock Connect with this phone's lock"
+            help="Ask for your fingerprint, face or PIN when Connect opens, and after 30 seconds away from it. Calls still ring and can be answered."
+            value={appLockOn}
+            onValueChange={handleAppLockToggle}
+            disabled={appLockBusy}
+          />
+        </View>
+      ) : null}
+
       <View style={[styles.banglaBlock, { borderBottomColor: glassHairline(themeColors) }]}>
         <Text style={[styles.subTitle, { color: themeColors.text.primary }]}>Face Login</Text>
         <Text style={[styles.muted, { color: themeColors.text.secondary }]}>
@@ -464,7 +531,7 @@ const AccountSettings = () => {
         <View style={styles.faceActions}>
           <SettingsPrimaryButton
             title={showFaceCapture ? 'Close face camera' : isFaceRegistered ? 'Improve face login' : 'Register face login'}
-            onPress={() => setShowFaceCapture((value) => !value)}
+            onPress={toggleFaceCapture}
             disabled={isRegisteringFace || isRemovingFace}
           />
           {isFaceRegistered ? (

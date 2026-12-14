@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSocket } from '../contexts/SocketContext';
+import { useAppLockShown } from '../lib/appLockState';
 import { emitStartAudioCall } from '../lib/callEvents';
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
 import {
@@ -56,6 +57,7 @@ export default function ScreenShareRequests({ myId }: { myId: string }) {
   const outgoingRef = useRef(outgoing);
   outgoingRef.current = outgoing;
   const supported = canShareScreen();
+  const appLocked = useAppLockShown();
 
   const removeOutgoing = useCallback((peerId: string) => {
     setOutgoing((prev) => {
@@ -242,7 +244,7 @@ export default function ScreenShareRequests({ myId }: { myId: string }) {
           ))}
         </View>
       ) : null}
-      <Modal visible={!!current} transparent animationType="fade" onRequestClose={decline} statusBarTranslucent>
+      <Modal visible={!!current && !appLocked} transparent animationType="fade" onRequestClose={decline} statusBarTranslucent>
         <View style={styles.backdrop}>
           {current ? (
             <View style={styles.card} accessibilityRole="alert">

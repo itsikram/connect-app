@@ -18,6 +18,7 @@ import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
 import { GLASS_RADIUS } from '../theme/glass';
 import { navigate } from '../lib/navigationService';
 import { subscribeToShares, type SharedContent } from '../lib/shareIntent';
+import { useAppLockShown } from '../lib/appLockState';
 
 type Person = { _id: string; fullName?: string; profilePic?: string };
 
@@ -44,6 +45,7 @@ const describeShare = (share: SharedContent) => {
 export default function ShareTargetSheet({ user }: { user: any }) {
   const [share, setShare] = React.useState<SharedContent | null>(null);
   const [query, setQuery] = React.useState('');
+  const appLocked = useAppLockShown();
   const { colors, isDarkMode } = useTheme() as any;
 
   const chats = useSelector((state: RootState) => (state as any).chat?.chats);
@@ -77,7 +79,8 @@ export default function ShareTargetSheet({ user }: { user: any }) {
       : list;
   }, [chats, profile?.connects, profile?.friends, query]);
 
-  if (!share || !user) return null;
+  // While Connect is locked the share waits, then the sheet opens.
+  if (!share || !user || appLocked) return null;
 
   const close = () => setShare(null);
   const sendTo = (person: Person) => {
