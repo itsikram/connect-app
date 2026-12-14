@@ -99,7 +99,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: 'internet',
     title: 'Web & Google',
-    ids: ['facebook', 'vpnBrowser', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
+    ids: ['facebook', 'vpnBrowser', 'adBlocker', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
   },
 ];
 
@@ -126,6 +126,7 @@ const GUEST_IDS = new Set([
   'cricbuzz',
   'facebook',
   'vpnBrowser',
+  'adBlocker',
   'maps',
   'contacts',
   'gmail',
@@ -232,6 +233,7 @@ const Menu = () => {
       cricbuzz: menu('Cricbuzz'),
       facebook: menu('Facebook'),
       vpnBrowser: () => go('VpnBrowser'),
+      adBlocker: menu('AdBlocker'),
       maps: menu('GoogleMaps'),
       contacts: menu('GoogleContacts'),
       gmail: menu('GoogleMail'),
@@ -248,6 +250,7 @@ const Menu = () => {
     (id: string) => {
       if (id === 'wallet' && !walletEnabled) return false;
       if (id === 'recovery' && !recoveryEnabled) return false;
+      if (id === 'adBlocker' && Platform.OS !== 'android') return false;
       return Boolean(user) || GUEST_IDS.has(id);
     },
     [user, walletEnabled, recoveryEnabled],

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import com.connect.app.adblock.AdBlock
 import com.connect.app.share.ShareIntentModule
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -32,6 +33,8 @@ class MainActivity : ReactActivity() {
     LockScreenCallMode.attach(this)
     ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
+    // Battery savers may have closed the app and the ad blocker with it.
+    AdBlock.resume(this)
   }
 
   override fun onDestroy() {

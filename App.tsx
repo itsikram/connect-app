@@ -88,6 +88,7 @@ import ExpressionTestScreen from './src/screens/ExpressionTestScreen';
 import HeartRateScreen from './src/screens/HeartRateScreen';
 import WalkieTalkieScreen from './src/screens/WalkieTalkieScreen';
 import BloodPressureScreen from './src/screens/BloodPressureScreen';
+import AdBlockerScreen from './src/screens/AdBlockerScreen';
 import Tasks from './src/screens/Tasks';
 import Notes from './src/screens/Notes';
 import FocusTimer from './src/screens/tools/FocusTimer';
@@ -390,6 +391,7 @@ function MenuStack() {
       <Stack.Screen name="HeartRate" component={HeartRateScreen} />
       <Stack.Screen name="WalkieTalkie" component={WalkieTalkieScreen} />
       <Stack.Screen name="BloodPressure" component={BloodPressureScreen} />
+      <Stack.Screen name="AdBlocker" component={AdBlockerScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
       <Stack.Screen name="Notes" component={Notes} />
       <Stack.Screen name="FocusTimer" component={FocusTimer} />

@@ -8,6 +8,7 @@ import android.os.Process
 import android.util.Log
 import android.os.Build
 import com.connect.app.CallNotificationPackage
+import com.connect.app.adblock.AdBlockPackage
 import com.connect.app.overlay.FloatingOverlayPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.update.AppUpdatePackage
@@ -88,6 +89,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(AppUpdatePackage())
     packages.add(ShareIntentPackage())
     packages.add(VpnProxyPackage())
+    packages.add(AdBlockPackage())
     return packages
   }
 

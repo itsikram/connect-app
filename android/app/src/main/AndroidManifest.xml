@@ -21,6 +21,8 @@
     <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
          io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Ad blocker (adblock/AdBlockVpnService.kt): the foreground type meant for VPN apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <!-- Overlay and foreground service for system-wide floating button (Android) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     
@@ -82,6 +84,27 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+
+    <!-- Phone makers' own apps that show or push ads: the ad blocker offers to
+         turn off their notifications when they are on the phone
+         (src/data/phoneAdGuides.ts). -->
+    <queries>
+      <package android:name="com.miui.msa.global" />
+      <package android:name="com.xiaomi.mipicks" />
+      <package android:name="com.android.thememanager" />
+      <package android:name="com.mi.globalbrowser" />
+      <package android:name="com.sec.android.app.samsungapps" />
+      <package android:name="com.sec.spp.push" />
+      <package android:name="com.heytap.market" />
+      <package android:name="com.oppo.market" />
+      <package android:name="com.heytap.browser" />
+      <package android:name="com.vivo.appstore" />
+      <package android:name="com.vivo.browser" />
+      <package android:name="com.hihonor.appmarket" />
+      <package android:name="com.huawei.appmarket" />
+      <package android:name="com.huawei.browser" />
+      <package android:name="com.transsnet.store" />
+    </queries>
 
     <application
       android:name="com.connect.app.MainApplication"
@@ -213,6 +236,30 @@
         android:exported="false">
         <intent-filter>
           <action android:name="com.connect.app.DECLINE_INCOMING_CALL" />
+        </intent-filter>
+      </receiver>
+
+      <!-- Blocks ads in the whole phone by answering DNS lookups. Not offered as
+           an always-on VPN: with "Block connections without VPN" Android would
+           cut off everything that does not pass through it, which is all but DNS. -->
+      <service
+        android:name="com.connect.app.adblock.AdBlockVpnService"
+        android:exported="false"
+        android:foregroundServiceType="systemExempted"
+        android:permission="android.permission.BIND_VPN_SERVICE">
+        <intent-filter>
+          <action android:name="android.net.VpnService" />
+        </intent-filter>
+        <meta-data
+          android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+          android:value="false" />
+      </service>
+      <receiver
+        android:name="com.connect.app.adblock.AdBlockBootReceiver"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.BOOT_COMPLETED" />
+          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
         </intent-filter>
       </receiver>
 
