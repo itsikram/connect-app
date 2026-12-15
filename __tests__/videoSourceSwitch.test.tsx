@@ -143,3 +143,39 @@ it('starts another track, or one without a key, from its beginning', async () =>
   await finishLoading();
   expect(mockSeeks).toEqual([]);
 });
+
+// The Media Player keeps one player for track after track (a new player would
+// stop background playback between tracks on Android).
+it('does not report the next track as finished before it has loaded', async () => {
+  await playTo(199.95);
+  await act(async () => { mockPlayer.playing = false; emit('playToEnd'); });
+  expect(statuses.pop().didJustFinish).toBe(true);
+  statuses.length = 0;
+
+  await show('https://x/b.mp4', 'b');
+  // Still the last track's answers: at its end, not playing.
+  await act(async () => {
+    mockTime = 199.95;
+    emit('statusChange');
+    emit('timeUpdate', { currentTime: 199.95 });
+  });
+  expect(statuses).toEqual([]);
+
+  mockPlayer.play.mockClear();
+  mockTime = 0;
+  await finishLoading();
+  expect(mockPlayer.play).toHaveBeenCalled();
+  expect(statuses.some(status => status.didJustFinish)).toBe(false);
+  expect(loaded().pop()).toBe(0);
+  await playTo(5);
+  expect(loaded().pop()).toBe(5);
+});
+
+it('plays the same file again from its start when it is the next track', async () => {
+  await playTo(199.95);
+  await act(async () => { mockPlayer.playing = false; emit('playToEnd'); });
+  mockPlayer.play.mockClear();
+  await show('https://x/a.mp4', 'a-again');
+  expect(mockSeeks).toEqual([0]);
+  expect(mockPlayer.play).toHaveBeenCalled();
+});

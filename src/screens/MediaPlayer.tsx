@@ -50,6 +50,7 @@ import {
 } from '../lib/pipBackgroundPlayback';
 import { usePlayableUri, useTrackPreload } from '../lib/playerPreload';
 import { usePlayerMode } from '../lib/playerMode';
+import { setRepeatPlaylist, useRepeatPlaylist } from '../lib/playerRepeat';
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { Thumbnail } from '../components/Thumbnail';
 import { useNowPlaying } from '../lib/mediaCover';
@@ -145,7 +146,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [videoUrl, setVideoUrl] = useState('');
   const [videoTitle, setVideoTitle] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isLooping, setIsLooping] = useState(false);
+  // Repeat playlist: remembered, and shared with the pop-out.
+  const isLooping = useRepeatPlaylist();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [filter, setFilter] = useState<FilterId>('all');
   const [sortMode, setSortMode] = useState<SortId>('custom');
@@ -543,7 +545,6 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (usingQueue) setQueueIndex(savedIndex);
     else setCurrentVideoIndex(savedIndex);
     setPlayPass(saved.playPass);
-    setIsLooping(saved.isLooping);
     skipTrackAutoplayRef.current = true;
     pendingResumePositionRef.current = saved.positionSeconds;
     setIsPlaying(saved.isPlaying);
@@ -722,11 +723,6 @@ const MediaPlayer = ({ route, navigation }: any) => {
     watchPip?.updatePip?.({ playlist: libraryPipPlaylist, playPass });
   }, [isThisPip, libraryPipPlaylist, playPass, watchPip]);
 
-  useEffect(() => {
-    if (!isThisPip || typeof watchPip?.pip?.looping !== 'boolean') return;
-    if (watchPip.pip.looping !== isLooping) setIsLooping(watchPip.pip.looping);
-  }, [isThisPip, watchPip?.pip?.looping, isLooping]);
-
   const restoreFromPip = useCallback(() => {
     const pipData = watchPip?.pip;
     if (!pipData) return;
@@ -739,7 +735,6 @@ const MediaPlayer = ({ route, navigation }: any) => {
       (video) => video.id === pipData.videoId || video.id === pipData.libraryVideoId,
     );
     if (idx >= 0) setCurrentVideoIndex(idx);
-    if (typeof pipData.looping === 'boolean') setIsLooping(pipData.looping);
     if (typeof pipData.playPass === 'number') setPlayPass(clampPlayCount(pipData.playPass));
     pipReturnRef.current = {
       resumeAt: Number(pipData.currentTime) || 0,
@@ -1662,8 +1657,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     </View>
                   ) : (
                     <>
+                      {/* One player for every track (no key per track): a new player
+                          stops the background playback service, and Android does not
+                          let it start again while the app is in the background. */}
                       {!isFullscreen ? <ExpoVideo
-                        key={currentTrackKey}
                         ref={(node) => {
                           videoRef.current = node;
                         }}
@@ -1747,14 +1744,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
                   <View style={styles.transport}>
                     <Pressable
                       style={styles.transportSide}
-                      onPress={() => {
-                        setIsLooping((prev) => {
-                          const next = !prev;
-                          if (isThisPip) watchPip?.updatePip?.({ looping: next });
-                          return next;
-                        });
-                      }}
-                      accessibilityLabel="Repeat"
+                      onPress={() => setRepeatPlaylist(!isLooping)}
+                      accessibilityLabel={isLooping ? 'Repeat playlist on' : 'Repeat playlist off'}
+                      accessibilityState={{ selected: isLooping }}
                     >
                       <Icon name="repeat" size={22} color={isLooping ? t.primary : t.muted} />
                       {isLooping ? <View style={[styles.activeDot, { backgroundColor: t.primary }]} /> : null}
@@ -1842,7 +1834,6 @@ const MediaPlayer = ({ route, navigation }: any) => {
                   >
                   <View style={styles.fullscreenOverlay}>
                     <ExpoVideo
-                      key={currentTrackKey}
                       ref={(node) => {
                         videoRef.current = node;
                       }}

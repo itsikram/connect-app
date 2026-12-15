@@ -34,6 +34,7 @@ import {
 } from '../../lib/pipBackgroundPlayback';
 import { usePlayableUri, useTrackPreload } from '../../lib/playerPreload';
 import { setPlayerMode, usePlayerMode } from '../../lib/playerMode';
+import { setRepeatPlaylist, useRepeatPlaylist } from '../../lib/playerRepeat';
 import { PlayerArtwork } from '../PlayerModeViews';
 import { Thumbnail } from '../Thumbnail';
 import { useNowPlaying } from '../../lib/mediaCover';
@@ -158,7 +159,10 @@ const WatchPipPlayer = () => {
   const isLibrary = pip?.source === 'library';
   // Watches are always video; only the Media Player has an audio mode.
   const audioMode = usePlayerMode() === 'audio' && isLibrary;
-  const looping = !!pip?.looping;
+  // The Media Player's playlist follows the remembered "Repeat playlist"
+  // setting; a single Watch only repeats when asked to.
+  const repeatPlaylist = useRepeatPlaylist();
+  const looping = isLibrary ? repeatPlaylist : !!pip?.looping;
   const pipTrackKey = pip
     ? `${pip.source}:${pip.watchId || pip.libraryVideoId}:${pip.videoUrl}`
     : '';
@@ -838,7 +842,8 @@ const WatchPipPlayer = () => {
             </Pressable>
             <Pressable
               style={[styles.btn, chromeBtn, looping && { backgroundColor: t.primaryMid }]}
-              onPress={() => updatePip({ looping: !looping })}
+              onPress={() => (isLibrary ? setRepeatPlaylist(!looping) : updatePip({ looping: !looping }))}
+              accessibilityLabel={looping ? 'Repeat playlist on' : 'Repeat playlist off'}
             >
               <Icon name="repeat" size={16} color={looping ? t.ctaText : iconOn} />
             </Pressable>

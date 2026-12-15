@@ -257,6 +257,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   const resumeAtRef = React.useRef<number | null>(null);
   // Spot just asked for: the player may still answer with the old one.
   const seekingRef = React.useRef<{ to: number; until: number } | null>(null);
+  // Next track loading in this same player: until it has, the player still
+  // answers for the last one (at its end, not playing), which must not be
+  // reported as the new track having finished.
+  const nextTrackRef = React.useRef(false);
+  // Next track is the same file: it starts again from the beginning.
+  const [restartCount, setRestartCount] = React.useState(0);
 
   // A layout effect runs before expo-video replaces the source (in an effect).
   useLayoutEffect(() => {
@@ -266,6 +272,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
       resumeAtRef.current = null;
       seekingRef.current = null;
       lastPositionRef.current = 0;
+      if (previous.trackKey && trackKey) {
+        // One player plays track after track: replacing it would stop the
+        // background playback service between tracks (see the screens).
+        if (previous.sourceKey !== sourceKey) nextTrackRef.current = true;
+        else setRestartCount((count) => count + 1);
+      }
       return;
     }
     // Already waiting: the source changed again (or failed), the spot stands.
@@ -273,6 +285,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     const position = Number(player.currentTime) || lastPositionRef.current;
     if (position > 0) resumeAtRef.current = position;
   }, [player, sourceKey, trackKey]);
+
+  useEffect(() => {
+    if (!restartCount) return;
+    player.currentTime = 0;
+    if (shouldPlayRef.current) player.play();
+  }, [player, restartCount]);
 
   useEffect(() => {
     player.loop = Boolean(isLooping);
@@ -331,7 +349,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   useEffect(() => {
     if (!onPlaybackStatusUpdate) return undefined;
     const emitStatus = (timeUpdate?: { currentTime?: number }, didJustFinish = false) => {
-      if (resumeAtRef.current !== null) {
+      if (resumeAtRef.current !== null || nextTrackRef.current) {
         if (player.status === 'error') onPlaybackStatusUpdate({ isLoaded: false, hasError: true });
         return;
       }
@@ -358,6 +376,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     const timeSubscription = player.addListener('timeUpdate', (payload: any) => emitStatus(payload));
     const endSubscription = player.addListener('playToEnd', () => emitStatus(undefined, true));
     const loadSubscription = player.addListener('sourceLoad', () => {
+      if (nextTrackRef.current) {
+        nextTrackRef.current = false;
+        if (shouldPlayRef.current) player.play();
+        emitStatus();
+        return;
+      }
       const to = resumeAtRef.current;
       if (to === null) return;
       resumeAtRef.current = null;
