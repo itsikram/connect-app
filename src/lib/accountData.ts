@@ -27,6 +27,7 @@ const ACCOUNT_KEYS = new Set([
   '@connect_sounds_map',
   '@connect/ai-provider',
   'appMenuOrder',
+  'feed:topicsPromptDismissed',
   'headerRecentSearches',
   'videoPlayerCustomPlaylist',
   'videoPlayerPlaylistOrder',
