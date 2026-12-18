@@ -26,6 +26,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import StorySlider from '../components/StorySlider';
 import PostSkeleton from '../components/skeleton/PostSkeleton';
 import FeedBoostCards from '../components/FeedBoostCards';
+import FeedTopicsPrompt from '../components/post/FeedTopicsPrompt';
 import CacheManager from '../utils/cacheManager';
 import {
   TAB_BAR_BOTTOM_OFFSET,
@@ -41,6 +42,13 @@ import { glassHairline } from '../theme/glass';
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
 const LIST_WINDOW_SIZE = 7;
+
+// A post counts as seen once half of it has stayed on screen for a second.
+// Seen posts are reported together, a few at a time.
+const SEEN_VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 1000 };
+const SEEN_BATCH = 10;
+const SEEN_FLUSH_MS = 4000;
+type SeenToken = { item: any; isViewable: boolean };
 
 const dedupePosts = (list: any[]) => {
   if (!Array.isArray(list)) return [];
@@ -97,10 +105,59 @@ const Home = () => {
   // Bumped by every refresh; a "load more" started before it is dropped so it
   // can't append a later page onto the fresh page 1.
   const feedGenRef = useRef(0);
+  // The feed's order is fixed per visit; later pages ask for the same visit
+  // so nothing repeats and nothing is skipped while scrolling.
+  const feedVisitRef = useRef<string | null>(null);
+  const [coldStart, setColdStart] = useState(false);
+
+  const myProfileIdRef = useRef<string | undefined>(undefined);
+  myProfileIdRef.current = myProfile?._id;
+  const seenQueueRef = useRef<string[]>([]);
+  const seenKnownRef = useRef(new Set<string>());
+  const seenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushSeen = useCallback(() => {
+    if (seenTimerRef.current) {
+      clearTimeout(seenTimerRef.current);
+      seenTimerRef.current = null;
+    }
+    const postIds = seenQueueRef.current.splice(0, 50);
+    if (!postIds.length) return;
+    api.post('/feed/seen', { postIds }).catch(() => {
+      // Not counted this time; they are sent again when next on screen.
+      postIds.forEach(id => seenKnownRef.current.delete(id));
+    });
+  }, []);
+
+  // FlatList wants the same function for its whole life.
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: SeenToken[] }) => {
+      for (const token of viewableItems) {
+        const id = token.item?._id;
+        if (!token.isViewable || !id || seenKnownRef.current.has(id)) continue;
+        seenKnownRef.current.add(id);
+        // Their own posts are not "seen" by them.
+        const authorId = token.item?.author?._id ?? token.item?.author;
+        if (authorId && authorId === myProfileIdRef.current) continue;
+        seenQueueRef.current.push(id);
+      }
+      if (seenQueueRef.current.length >= SEEN_BATCH) flushSeen();
+      else if (seenQueueRef.current.length && !seenTimerRef.current) {
+        seenTimerRef.current = setTimeout(flushSeen, SEEN_FLUSH_MS);
+      }
+    },
+  ).current;
+
+  // Leaving the feed sends what is still waiting.
+  useEffect(() => {
+    if (!isFocused) flushSeen();
+  }, [isFocused, flushSeen]);
+  useEffect(() => flushSeen, [flushSeen]);
 
   const uniquePosts = useMemo(() => dedupePosts(posts), [posts]);
 
-  const refreshFeed = useCallback(async () => {
+  // `fresh` asks the server for a new ranking now (pull to refresh).
+  const refreshFeed = useCallback(async (fresh = false) => {
     if (refreshInFlightRef.current) {
       setRefreshing(false);
       return;
@@ -115,7 +172,7 @@ const Home = () => {
       );
 
       const nfRes = await api.get('/feed/posts', {
-        params: { page: 1 },
+        params: fresh ? { page: 1, refresh: 1 } : { page: 1 },
       });
 
       if (nfRes.status === 200) {
@@ -131,6 +188,8 @@ const Home = () => {
         setPosts(dedupePosts(latestPosts));
         await CacheManager.setCachedPosts(latestPosts);
         setPage(1);
+        feedVisitRef.current = nfRes.data.visit || null;
+        setColdStart(Boolean(nfRes.data.coldStart));
         setHasMore(nfRes.data.hasMore ?? nfRes.data.hasNewPost ?? false);
 
         if (newPostsInFetch.length > 0) {
@@ -164,7 +223,9 @@ const Home = () => {
 
     try {
       const nfRes = await api.get('/feed/posts', {
-        params: { page: nextPage },
+        params: feedVisitRef.current
+          ? { page: nextPage, visit: feedVisitRef.current }
+          : { page: nextPage },
       });
       if (gen !== feedGenRef.current) return;
       if (nfRes.status === 200) {
@@ -188,7 +249,7 @@ const Home = () => {
     setRefreshing(true);
     setShowNewPostsNotification(false);
     setStoriesRefreshKey(key => key + 1);
-    await refreshFeed();
+    await refreshFeed(true);
   }, [refreshFeed]);
 
   useEffect(() => {
@@ -339,6 +400,7 @@ const Home = () => {
           </View>
         )}
         <StorySlider refreshKey={storiesRefreshKey} />
+        <FeedTopicsPrompt visible={feedLoaded && coldStart} />
         <FeedBoostCards
           feedLoaded={feedLoaded}
           postCount={uniquePosts.length}
@@ -354,6 +416,7 @@ const Home = () => {
       showNewPostsNotification,
       newPostsCount,
       feedLoaded,
+      coldStart,
       uniquePosts.length,
       handleOpenComposer,
       feed,
@@ -475,6 +538,8 @@ const Home = () => {
         ListEmptyComponent={listEmptyComponent}
         onEndReached={handleLoadMore}
         onEndReachedThreshold={0.2}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={SEEN_VIEWABILITY}
         ListFooterComponent={listFooterComponent}
         refreshControl={
           <RefreshControl

@@ -1,5 +1,5 @@
 import { screenImage, sizedImage } from '../lib/imageUrl';
-import React, { useState, useEffect, memo, useRef } from 'react';
+import React, { useState, useEffect, memo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -39,6 +39,13 @@ import {
   uniquePlacedReacts,
 } from './post/ReactIcons';
 import EditAudienceModal from './post/EditAudienceModal';
+import {
+  FeedHiddenCard,
+  FeedMenuItems,
+  FeedReasonLine,
+  FeedSheets,
+  usePostFeed,
+} from './post/PostFeedControls';
 import KeyboardSafeView from './KeyboardSafeView';
 import CacheManager from '../utils/cacheManager';
 import { emitPostUpdated } from '../utils/postEvents';
@@ -325,6 +332,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const accentColor = feed.postAccent;
 
   const isAuth = sameId(post.author, myProfileId);
+  // "Show more / fewer like this", "Snooze", "Why am I seeing this?", "Report".
+  const closePostMenu = useCallback(() => setIsPostOption(false), []);
+  const postFeed = usePostFeed(post, {
+    onMenuClose: closePostMenu,
+    viewerId: myProfileId,
+  });
   const authorId = getProfileId(post.author);
   const postType = post.type || type || 'post';
   const commentBubbleBg = isDarkMode ? '#222e32' : '#eff4f6';
@@ -717,9 +730,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       showDeleteConfirm();
       return;
     }
-    if (onPostDeleted) {
-      onPostDeleted(post._id);
-    }
+    void postFeed.hide();
   };
 
   const openSinglePost = () => {
@@ -1434,6 +1445,9 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     );
   };
 
+  // Hidden, snoozed or reported: a short note with Undo takes the card's place.
+  if (postFeed.state) return <FeedHiddenCard feed={postFeed} post={post} />;
+
   // Render
   return (
     <View
@@ -1543,6 +1557,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                 style={styles.audienceIcon}
               />
             </TouchableOpacity>
+            <FeedReasonLine reason={post.feedContext?.reason} />
           </View>
           <View style={styles.headerRight}>
             <TouchableOpacity
@@ -1699,128 +1714,13 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               )}
 
               {post.author?._id !== myProfileId && (
-                <>
-                  <TouchableOpacity
-                    style={[
-                      styles.optionMenuItem,
-                      { borderBottomColor: borderColor },
-                    ]}
-                    onPress={() => {
-                      setIsPostOption(false);
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.optionMenuIcon,
-                        { backgroundColor: themeColors.primary + '15' },
-                      ]}
-                    >
-                      <Icon
-                        name="bookmark"
-                        size={20}
-                        color={themeColors.primary}
-                      />
-                    </View>
-                    <View style={styles.optionMenuContent}>
-                      <Text
-                        style={[styles.optionMenuTitle, { color: textColor }]}
-                      >
-                        Save Post
-                      </Text>
-                      <Text
-                        style={[
-                          styles.optionMenuSubtitle,
-                          { color: subTextColor },
-                        ]}
-                      >
-                        Add this to your saved items
-                      </Text>
-                    </View>
-                    <Icon name="chevron-right" size={20} color={subTextColor} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.optionMenuItem,
-                      { borderBottomColor: borderColor },
-                    ]}
-                    onPress={() => {
-                      setIsPostOption(false);
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.optionMenuIcon,
-                        { backgroundColor: '#FFA50015' },
-                      ]}
-                    >
-                      <Icon name="visibility-off" size={20} color="#FFA500" />
-                    </View>
-                    <View style={styles.optionMenuContent}>
-                      <Text
-                        style={[styles.optionMenuTitle, { color: textColor }]}
-                      >
-                        Hide Post
-                      </Text>
-                      <Text
-                        style={[
-                          styles.optionMenuSubtitle,
-                          { color: subTextColor },
-                        ]}
-                      >
-                        See fewer posts like this
-                      </Text>
-                    </View>
-                    <Icon name="chevron-right" size={20} color={subTextColor} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.optionMenuItem, styles.optionMenuItemDanger]}
-                    onPress={() => {
-                      setIsPostOption(false);
-                    }}
-                  >
-                    <View
-                      style={[
-                        styles.optionMenuIcon,
-                        { backgroundColor: themeColors.status.error + '15' },
-                      ]}
-                    >
-                      <Icon
-                        name="flag"
-                        size={20}
-                        color={themeColors.status.error}
-                      />
-                    </View>
-                    <View style={styles.optionMenuContent}>
-                      <Text
-                        style={[
-                          styles.optionMenuTitle,
-                          { color: themeColors.status.error },
-                        ]}
-                      >
-                        Report Post
-                      </Text>
-                      <Text
-                        style={[
-                          styles.optionMenuSubtitle,
-                          { color: themeColors.status.error + '80' },
-                        ]}
-                      >
-                        Report inappropriate content
-                      </Text>
-                    </View>
-                    <Icon
-                      name="chevron-right"
-                      size={20}
-                      color={themeColors.status.error}
-                    />
-                  </TouchableOpacity>
-                </>
+                <FeedMenuItems feed={postFeed} post={post} />
               )}
             </View>
           </TouchableOpacity>
         </Modal>
+
+        <FeedSheets feed={postFeed} post={post} />
 
         <Modal
           visible={showDeleteConfirmation}

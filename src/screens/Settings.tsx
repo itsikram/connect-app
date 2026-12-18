@@ -35,6 +35,7 @@ const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
   profile: () => require('../components/settings/ProfileSettings').default,
   account: () => require('../components/settings/AccountSettings').default,
   privacy: () => require('../components/settings/PrivacySettings').default,
+  feed: () => require('../components/settings/FeedSettings').default,
   notification: () => require('../components/settings/NotificationSettings').default,
   message: () => require('../components/settings/MessageSettings').default,
   preference: () => require('../components/settings/PreferenceSettings').default,
