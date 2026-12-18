@@ -10,21 +10,12 @@ import { persistPendingIncomingCall } from './pendingIncomingCall';
 import { wasCallHandled } from './callSession';
 import api from './api';
 import { isExpoGo } from './expoGo';
+import { isAcceptAction, isDeclineAction } from './callActionIds';
+import { isForOtherAccount, loadAccounts } from './accountVault';
+import { declineCallFor } from './accountSessions';
+import { requestAccountOpen } from './accountOpen';
 
-export function isDeclineAction(actionId?: string | null): boolean {
-  const id = String(actionId || '');
-  return (
-    id === 'reject_call' ||
-    id === 'decline_call' ||
-    id.endsWith('reject_call') ||
-    id.endsWith('decline_call')
-  );
-}
-
-export function isAcceptAction(actionId?: string | null): boolean {
-  const id = String(actionId || '');
-  return id === 'accept_call' || id.endsWith('accept_call');
-}
+export { isAcceptAction, isDeclineAction };
 
 export async function rejectIncomingCallViaApi(payload: {
   from?: string;
@@ -58,6 +49,23 @@ export async function handleIncomingCallNotificationAction(
     ringtoneId: data?.ringtoneId,
   };
   if (!parsed.from || !parsed.channelName) return;
+
+  // For another account signed in on this phone: never this account's call
+  // screen or session. Answering it opens that account first.
+  await loadAccounts();
+  if (isForOtherAccount(data)) {
+    if (isDeclineAction(actionId)) {
+      await stopIncomingCallAlert(parsed.channelName);
+      await declineCallFor(data);
+    } else if (actionId) {
+      const autoAccept = isAcceptAction(actionId);
+      await requestAccountOpen({
+        accountId: String(data.accountId),
+        call: { ...parsed, autoAccept, action: autoAccept ? 'accept_call' : 'open' },
+      });
+    }
+    return;
+  }
 
   // Answered, declined or over here already: a late push or an old
   // notification. Stop the ring it started and leave the call alone; a

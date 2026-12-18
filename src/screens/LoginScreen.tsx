@@ -25,6 +25,10 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import FaceCapture from '../components/FaceCapture';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
+import AddAccountBar from '../components/accounts/AddAccountBar';
+import SavedAccounts from '../components/accounts/SavedAccounts';
+import { CREATE_ACCOUNT_SCREEN } from '../components/accounts/useOpenAccount';
+import { useAccounts } from '../lib/accountVault';
 import { glassHairline } from '../theme/glass';
 import {
   explainDeviceAuthFailure,
@@ -37,9 +41,10 @@ type RootStackParamList = {
   Home: undefined;
   Login: undefined;
   Register: undefined;
+  CreateAccount: undefined;
 };
 
-const LoginScreen = () => {
+const LoginScreen = ({ route }: { route?: { params?: { email?: string } } }) => {
   // Android 15+ draws this full-bleed screen under the system bars; keep the
   // form clear of them (older Android reports 0 for the navigation bar).
   const insets = useSafeAreaInsets();
@@ -60,6 +65,7 @@ const LoginScreen = () => {
   const passwordRef = useRef<TextInputInstance>(null);
   const { isDarkMode, colors: themeColors } = useTheme();
   const {
+    user,
     login,
     faceLogin,
     googleSignIn,
@@ -70,6 +76,24 @@ const LoginScreen = () => {
   } = useContext(AuthContext);
   const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
   const [deviceBusy, setDeviceBusy] = useState(false);
+  // Signed in already: this adds another account, which then opens.
+  const adding = Boolean(user);
+  const { accounts } = useAccounts();
+
+  // Put in by the account list, for one that needs its password again.
+  const askedEmail = route?.params?.email;
+  useEffect(() => {
+    if (isFocused && askedEmail) setEmail(askedEmail);
+  }, [isFocused, askedEmail]);
+
+  // This screen stays in memory behind the app: don't keep what was typed.
+  useEffect(() => {
+    if (!adding || isFocused) return;
+    setEmail('');
+    setPassword('');
+    setError('');
+    setFaceLoginMode(false);
+  }, [adding, isFocused]);
 
   useEffect(() => {
     let alive = true;
@@ -81,10 +105,21 @@ const LoginScreen = () => {
     };
   }, []);
 
-  const canDeviceLogin = Boolean(deviceLoginAccount && deviceStatus?.hasLock);
+  // An account that is still signed in opens from the list instead.
+  const canDeviceLogin = Boolean(
+    deviceLoginAccount &&
+      deviceStatus?.hasLock &&
+      !accounts.some(a => !a.expired && a.userId === String(deviceLoginAccount.userId)),
+  );
 
   // After a password / Google / face login, offer the phone's lock for next time.
   const afterLogin = (signedIn: any) => {
+    if (adding) {
+      // Another account is opening by itself; still here means it was the one
+      // in use.
+      navigation.navigate('Home');
+      return;
+    }
     const userId = signedIn?.user_id || signedIn?._id;
     if (userId) offerDeviceLogin(String(userId), enableDeviceLogin).catch(() => {});
   };
@@ -97,6 +132,7 @@ const LoginScreen = () => {
       const result = await deviceLogin();
       if (result.success) {
         Toast.show({ type: 'success', text1: 'Signed in' });
+        if (adding) navigation.navigate('Home');
       } else if (result.unlock && !result.unlock.ok) {
         explainDeviceAuthFailure('Sign in', result.unlock);
       } else {
@@ -219,11 +255,26 @@ const LoginScreen = () => {
           contentContainerStyle={[styles.container, androidBarsPadding]}
         >
           <View style={styles.content}>
+            {adding ? (
+              <AddAccountBar onBack={() => navigation.navigate('Home')} disabled={isLoading} />
+            ) : null}
             <Logo size="xlarge" active={isFocused} />
             <Text style={[styles.brandTitle, { color: themeColors.primary }]}>Connect</Text>
             <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>
-              Connect with people, share moments{'\n'}and be part of our community.
+              {adding
+                ? 'Log in to add another account.\nYou stay logged in to the one you use now.'
+                : 'Connect with people, share moments\nand be part of our community.'}
             </Text>
+            {!adding && !faceLoginMode ? (
+              <SavedAccounts
+                background={altBg}
+                disabled={isLoading}
+                onSignInAgain={account => {
+                  setEmail(account.user?.email || '');
+                  setError(`Enter the password of ${account.name || 'this account'} to log in again.`);
+                }}
+              />
+            ) : null}
             {canDeviceLogin && !faceLoginMode ? (
               <>
                 <TouchableOpacity
@@ -406,7 +457,7 @@ const LoginScreen = () => {
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => navigation.navigate('Register')}
+              onPress={() => navigation.navigate(adding ? CREATE_ACCOUNT_SCREEN : 'Register')}
               disabled={isLoading}
               style={styles.link}
               accessibilityRole="link"

@@ -79,7 +79,11 @@ class SpokenMessageService : Service() {
     handler.removeCallbacks(giveUp)
     handler.postDelayed(giveUp, MAX_PLAYBACK_MS)
 
-    if (isAudio) playAudio(attachment, current) else speakText(message, current)
+    if (isAudio) {
+      playAudio(attachment, current, intent?.getStringExtra(EXTRA_ACCOUNT))
+    } else {
+      speakText(message, current)
+    }
     return START_NOT_STICKY
   }
 
@@ -156,13 +160,13 @@ class SpokenMessageService : Service() {
 
   // --- Voice messages ------------------------------------------------------
 
-  private fun playAudio(attachment: String, current: Int) {
+  private fun playAudio(attachment: String, current: Int, accountId: String?) {
     val drive = DRIVE_CHAT.matchEntire(attachment)
     if (drive != null) {
       // Kept in the sender's Google Drive: the server streams it to the
       // chat's participants, so it needs this user's session token.
-      val apiBase = IncomingCallStore.apiBaseUrl(this).trimEnd('/')
-      val token = IncomingCallStore.authToken(this)
+      val apiBase = AccountStore.apiBaseUrl(this).trimEnd('/')
+      val token = AccountStore.tokenFor(this, accountId)
       if (apiBase.isEmpty() || token.isEmpty()) {
         Log.w(TAG, "No session saved for a Drive voice message")
         finish()
@@ -370,6 +374,7 @@ class SpokenMessageService : Service() {
     private const val EXTRA_MESSAGE = "message"
     private const val EXTRA_ATTACHMENT = "attachment"
     private const val EXTRA_AUDIO = "isAudio"
+    private const val EXTRA_ACCOUNT = "accountId"
     // Long voice messages still end; a stuck engine cannot keep the service up.
     private const val MAX_PLAYBACK_MS = 5 * 60 * 1000L
     // The push lives for an hour; a message read out much later is confusing.
@@ -433,6 +438,7 @@ class SpokenMessageService : Service() {
         .putExtra(EXTRA_MESSAGE, message)
         .putExtra(EXTRA_ATTACHMENT, attachment)
         .putExtra(EXTRA_AUDIO, isAudio)
+        .putExtra(EXTRA_ACCOUNT, data["accountId"])
       return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           context.startForegroundService(intent)

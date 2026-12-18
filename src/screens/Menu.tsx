@@ -39,6 +39,8 @@ import useRecentMenuTiles from '../hooks/useRecentMenuTiles';
 import { searchMenu } from '../utils/menuSearch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
+import { useAccounts } from '../lib/accountVault';
+import { openAccountSwitcher } from '../lib/accountOpen';
 import { glassFill, glassHairline, withAlpha } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
 
@@ -152,6 +154,7 @@ const TILE_GAP = 10;
 
 const Menu = () => {
   const { user, logout } = useContext(AuthContext);
+  const { others, unreadElsewhere } = useAccounts();
   const navigation = useNavigation();
   const myProfile = useSelector((state: RootState) => state.profile);
   const unreadMessages = useSelector((state: RootState) => state.chat.unreadMessageCount);
@@ -385,10 +388,17 @@ const Menu = () => {
   }, []);
 
   const handleLogout = () => {
-    Alert.alert('Log out', 'You will need to sign in again to use your account.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log out', style: 'destructive', onPress: logout },
-    ]);
+    const next = others.filter((a) => !a.expired).sort((a, b) => b.usedAt - a.usedAt)[0];
+    Alert.alert(
+      'Log out',
+      next
+        ? `You will need to sign in again to use this account. Connect opens ${next.name || 'your other account'} next.`
+        : 'You will need to sign in again to use your account.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Log out', style: 'destructive', onPress: () => logout() },
+      ],
+    );
   };
 
   const openAiAgentWithVoice = (voiceLanguage: AgentSpeechLanguage | null = null) => {
@@ -691,6 +701,16 @@ const Menu = () => {
               {user && (
                 <MenuRowGroup
                   items={[
+                    {
+                      id: 'accounts',
+                      label: others.length ? 'Switch account' : 'Add another account',
+                      hint: others.length
+                        ? others.map((a) => a.name).filter(Boolean).join(', ')
+                        : 'Stay logged in to more than one',
+                      faIcon: 'user-friends',
+                      badge: unreadElsewhere,
+                      onPress: openAccountSwitcher,
+                    },
                     { id: 'logout', label: 'Log out', faIcon: 'sign-out-alt', danger: true, onPress: handleLogout },
                   ]}
                 />

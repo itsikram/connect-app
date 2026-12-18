@@ -51,6 +51,7 @@ jest.mock('../src/lib/api', () => ({
   clearTokenCache: jest.fn(),
 }));
 jest.mock('../src/components/FaceCapture', () => 'FaceCapture');
+jest.mock('../src/components/settings/AccountsCard', () => 'AccountsCard');
 jest.mock('../src/components/settings/settingsUi', () => ({
   SettingsCard: ({ children }: any) => children,
   SettingsButtons: ({ children }: any) => children,

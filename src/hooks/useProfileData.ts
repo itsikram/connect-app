@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useDispatch } from 'react-redux';
 import { setProfile } from '../reducers/profileReducer';
 import { userAPI } from '../lib/api';
+import { isProfileOfSession } from '../lib/accountVault';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Accept either a profileId string or a profile object with _id
@@ -33,6 +34,7 @@ export const useProfileData = (profileOrId: string | { _id?: string } | null) =>
         const currentUser = await AsyncStorage.getItem('user');
         if (currentUser) {
           const userData = JSON.parse(currentUser);
+          if (!isProfileOfSession(userData, response.data)) return;
           userData.profile = response.data;
           await AsyncStorage.setItem('user', JSON.stringify(userData));
         }

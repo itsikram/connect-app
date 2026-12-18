@@ -19,6 +19,8 @@ import { handleIncomingCallNotificationAction, expoActionId, notifeeActionId } f
 import { consumePendingIncomingCall, dispatchPendingIncomingCall } from '../lib/pendingIncomingCall';
 import { isAndroidExpoGo, isExpoGo } from '../lib/expoGo';
 import { chatParamsFromNotification, isChatNotification } from '../lib/activeChat';
+import { isForOtherAccount } from '../lib/accountVault';
+import { requestAccountOpen, takePendingOpen } from '../lib/accountOpen';
 
 interface UseNotificationsProps {
   navigate: (screen: string, params?: any) => void;
@@ -55,6 +57,14 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
   const openChatFromNotification = useCallback(
     (response: Notifications.NotificationResponse | null | undefined) => {
       const data: any = response?.notification?.request?.content?.data || {};
+      const tapId = response?.notification?.request?.identifier || null;
+      if (isForOtherAccount(data)) {
+        // Opens that account first; then this runs again with the same data.
+        if (tapId && tapId === lastHandledChatTapId) return;
+        lastHandledChatTapId = tapId;
+        requestAccountOpen({ accountId: String(data.accountId), data });
+        return;
+      }
       if (data.type === 'recovery_reminder') {
         // Only Recovery screens may be opened from a reminder payload.
         const screen = typeof data.screen === 'string' && /^Recovery[A-Za-z]+$/.test(data.screen) ? data.screen : 'RecoveryHome';
@@ -62,7 +72,6 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
         return;
       }
       if (!isChatNotification(data) && data.type !== 'missed_call') return;
-      const tapId = response?.notification?.request?.identifier || null;
       if (tapId && tapId === lastHandledChatTapId) return;
       const params = chatParamsFromNotification(data);
       if (!params) return;
@@ -138,7 +147,7 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
             ? 'decline_call'
             : raw?.autoAccept || raw?.action === 'accept_call'
               ? 'accept_call'
-              : raw?.action;
+              : raw?.action || 'open';
           handleIncomingCallNotificationAction(raw, actionId).catch(() => {});
         });
 
@@ -147,6 +156,8 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
         const nativeRingingSub = DeviceEventEmitter.addListener('nativeIncomingCallRinging', (raw: any) => {
           const parsed = parseIncomingCallNotificationData({ ...raw, type: 'incoming_call' });
           if (!parsed?.from || !parsed.channelName) return;
+          // Its notification is enough until that account is opened.
+          if (isForOtherAccount(parsed)) return;
           // A late push for a call already answered, declined or over here
           // (e.g. the one in progress) rang natively: stop that ring.
           if (wasCallHandled(parsed.channelName)) {
@@ -174,7 +185,7 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
               const data = detail?.notification?.data || {};
               if (data.type !== 'incoming_call') return;
               if (type === EventType.ACTION_PRESS || type === EventType.PRESS) {
-                await handleIncomingCallNotificationAction(data, notifeeActionId(detail));
+                await handleIncomingCallNotificationAction(data, notifeeActionId(detail) || 'open');
               }
             });
             unsubscribeRefs.current.push(() => {
@@ -187,7 +198,7 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
           if (initial?.notification?.data?.type === 'incoming_call') {
             await handleIncomingCallNotificationAction(
               initial.notification.data,
-              notifeeActionId(initial),
+              notifeeActionId(initial) || 'open',
             );
           }
         } catch (_) {}
@@ -196,6 +207,12 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
         const pending = await consumePendingIncomingCall();
         if (pending) {
           dispatchPendingIncomingCall(pending);
+        }
+
+        // Tapped for this account while another one was in use.
+        const waiting = await takePendingOpen();
+        if (waiting) {
+          openChatFromNotification({ notification: { request: { content: { data: waiting } } } } as any);
         }
 
         const lastResponse = await Notifications.getLastNotificationResponseAsync();
@@ -238,7 +255,7 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
           NativeModules.CallNotificationModule?.getPendingCallAction?.()
             .then((raw: any) => {
               if (raw?.channelName) {
-                const actionId = raw?.declined ? 'decline_call' : raw?.autoAccept ? 'accept_call' : raw?.action;
+                const actionId = raw?.declined ? 'decline_call' : raw?.autoAccept ? 'accept_call' : raw?.action || 'open';
                 handleIncomingCallNotificationAction(raw, actionId).catch(() => {});
               }
             })

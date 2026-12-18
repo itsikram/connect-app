@@ -33,6 +33,7 @@ class MainActivity : ReactActivity() {
     LockScreenCallMode.attach(this)
     ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
+    handleNotificationTap(intent)
     // Battery savers may have closed the app and the ad blocker with it.
     AdBlock.resume(this)
   }
@@ -79,11 +80,32 @@ class MainActivity : ReactActivity() {
     }
   }
 
+  /**
+   * A notification this app drew itself (not Expo) was tapped. When it belongs
+   * to another account signed in here, the app opens that account
+   * (AccountSwitcher.tsx, accountStart.ts).
+   */
+  private fun handleNotificationTap(intent: Intent?) {
+    // Reopened from the recent apps list: Android hands over the old intent.
+    if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    @Suppress("DEPRECATION")
+    val extra = try {
+      intent.getSerializableExtra("notificationData") as? Map<*, *>
+    } catch (_: RuntimeException) {
+      null // Any app can start this screen, with anything in its intent.
+    } ?: return
+    val data = extra.entries
+      .filter { it.value != null }
+      .associate { it.key.toString() to it.value.toString() }
+    if (AccountStore.isOther(this, data["accountId"])) AccountStore.savePendingOpen(this, data)
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
     ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
+    handleNotificationTap(intent)
   }
 
   override fun invokeDefaultOnBackPressed() {

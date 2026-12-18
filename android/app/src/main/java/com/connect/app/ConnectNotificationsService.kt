@@ -26,6 +26,10 @@ class ConnectPresentationDelegate(context: Context) : ExpoPresentationDelegate(c
     val built = super.createNotification(notification, notificationBehavior)
     val data = (notification.notificationRequest.trigger as? FirebaseNotificationTrigger)
       ?.remoteMessage?.data ?: return built
-    return ConversationNotifications.restyle(context, built, data)
+    return AccountStore.label(
+      context,
+      ConversationNotifications.restyle(context, built, data),
+      data["accountId"]
+    )
   }
 }

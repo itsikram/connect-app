@@ -18,6 +18,7 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
 jest.mock('@expo/vector-icons', () => ({ FontAwesome5: 'FontAwesome5' }));
 jest.mock('react-redux', () => ({ useSelector: (fn: any) => fn({ profile: { _id: 'me', fullName: 'Me' }, chat: { unreadMessageCount: 0 } }) }));
+jest.mock('../src/lib/accountOpen', () => ({ openAccountSwitcher: jest.fn() }));
 jest.mock('../src/lib/api', () => ({ userAPI: {} }));
 jest.mock('../src/contexts/AuthContext', () => ({
   AuthContext: require('react').createContext({ user: { _id: 'me' }, logout: () => {} }),

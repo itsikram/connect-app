@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { isAndroidExpoGo } from './expoGo';
+import { isForOtherAccount } from './accountVault';
 
 // Which conversation is currently on screen. The foreground notification
 // handler (index.js) reads this so a message from the person you are
@@ -31,7 +32,8 @@ export async function dismissChatNotifications(senderId?: string | null) {
         .filter((notification: any) => {
           const data = notification?.request?.content?.data || {};
           const from = data.senderId || data.callerId || data.friendId;
-          return from && String(from) === String(senderId) &&
+          // The same person can also have written to another account here.
+          return !isForOtherAccount(data) && from && String(from) === String(senderId) &&
             (isChatNotification(data) || data.type === 'missed_call');
         })
         .map((notification: any) =>

@@ -36,6 +36,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     // Sent to an Expo push token (the app's fallback when it has no native
     // FCM token): Expo draws its own format, so only calls need handling here.
     val expoData = expoPayloadOf(data)
+    if (AccountStore.isLoggedOut(applicationContext, (expoData ?: data)["accountId"])) return
     if (expoData != null) {
       when (expoData["type"]) {
         "incoming_call" -> if (ringIncomingCall(expoData)) return
@@ -114,6 +115,16 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
    * @return false when the app is on screen: the JS call screen rings in-app.
    */
   private fun ringIncomingCall(data: Map<String, String>): Boolean {
+    // For another account signed in on this phone: no screen here can show it,
+    // so it always rings natively, and only as a notification. The call screen
+    // would open on the account in use. During a call it ends up as a missed
+    // call, as it does for the account in use.
+    if (AccountStore.isOther(applicationContext, data["accountId"])) {
+      if (!OngoingCallService.isRunning) {
+        IncomingCallNotifier.show(applicationContext, data, fullScreen = false)
+      }
+      return true
+    }
     if (IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return false
     IncomingCallNotifier.show(applicationContext, data)
     if (IncomingCallStore.reactRunning) {
@@ -129,7 +140,9 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
    * @return true when handled (played, skipped as stale, or left to the app).
    */
   private fun speakMessage(data: Map<String, String>, sentAtMs: Long): Boolean {
-    if (IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    // The app only hears of messages to the account in use.
+    val appReadsIt = !AccountStore.isOther(applicationContext, data["accountId"])
+    if (appReadsIt && IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
     return SpokenMessageService.start(applicationContext, data, sentAtMs)
   }
 
@@ -210,6 +223,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setAutoCancel(true)
       .setContentIntent(pendingIntent)
+      .setSubText(AccountStore.otherAccountName(this, data["accountId"]))
     NotificationAvatar.load(data["image"])?.let { builder.setLargeIcon(it) }
     // Android 7 (no channels): the per-connection sound, or none.
     if (channelId == MessageSoundChannels.SILENT_CHANNEL_ID) {
