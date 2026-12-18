@@ -3,6 +3,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'profile', title: 'Profile', hint: 'Name, username, work', icon: 'person' },
   { id: 'account', title: 'Account', hint: 'Email, password, locks', icon: 'lock' },
   { id: 'privacy', title: 'Privacy', hint: 'Who sees what', icon: 'security' },
+  { id: 'feed', title: 'Feed', hint: 'Topics, order, snoozed people', icon: 'dynamic-feed' },
   { id: 'notification', title: 'Notifications', hint: 'Alerts and emails', icon: 'notifications' },
   { id: 'message', title: 'Chats', hint: 'Typing, face mode, background', icon: 'chat' },
   { id: 'preference', title: 'Display and sound', hint: 'Theme, language, ringtone', icon: 'tune' },
