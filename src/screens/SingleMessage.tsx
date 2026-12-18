@@ -5826,6 +5826,7 @@ const SingleMessage = () => {
                     msg={item}
                     isMine={isMyMessage}
                     senderName={connect?.fullName || ''}
+                    senderPic={connect?.profilePic}
                     textColor={
                       isMyMessage
                         ? chatTheme.colors.sentText

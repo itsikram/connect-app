@@ -6,6 +6,7 @@
 // (fingerprint, face, PIN...), so someone holding an unlocked phone with the
 // chat open still can't read it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useKeepAwake } from 'expo-keep-awake';
 import {
   ActivityIndicator,
   Alert,
@@ -18,13 +19,17 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import Modal from './SystemBarsModal';
+import ProfileImage from './ProfileImage';
+import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import {
   authenticateWithDevice,
   explainDeviceAuthFailure,
 } from '../lib/deviceSecurity';
+import { formatReadTime, secureReadMs } from '../lib/secureReadTime';
 
 // Reading two secure messages back to back needs one unlock.
 const UNLOCK_REUSE_MS = 30 * 1000;
@@ -66,44 +71,80 @@ const timeLeftLabel = (expiresAt?: string | null) => {
   return `Expires in ${Math.max(1, Math.floor(ms / 60000))}m`;
 };
 
-const viewSecondsFor = (content: SecureContent | null) => {
-  if (content?.attachment) return 30;
-  const words = String(content?.text || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  return Math.min(60, Math.max(10, Math.ceil(words / 3) + 8));
-};
+// A photo that takes longer than this to load counts as failed.
+const PHOTO_LOAD_LIMIT_MS = 30 * 1000;
+const TICK_MS = 200;
+// From here on the countdown turns amber.
+const LAST_CALL_MS = 5000;
+// Short messages are shown in larger type.
+const SHORT_TEXT = 80;
+
+const RING_SIZE = 44;
+const RING_RADIUS = 20;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 const isImageUrl = (url: string) =>
   /\.(png|jpe?g|gif|webp|heic|heif|bmp)(\?|$)|\/image\/upload\//i.test(
     String(url || ''),
   );
 
+/**
+ * Full-screen one-time viewer. It stays open for as long as the message takes
+ * to read (secureReadMs); the time a photo needs to load doesn't count.
+ */
 export function SecureMessageViewer({
   content,
   senderName,
+  senderPic,
   onClose,
 }: {
   content: SecureContent;
   senderName?: string;
+  senderPic?: string | null;
   onClose: () => void;
 }) {
-  const total = viewSecondsFor(content);
-  const [secondsLeft, setSecondsLeft] = useState(total);
+  const { colors, isDarkMode } = useTheme();
+  const { text, attachment } = content;
+  const photo = attachment && isImageUrl(attachment) ? attachment : '';
+
+  const [total] = useState(() => secureReadMs(content));
+  const [leftMs, setLeftMs] = useState(total);
+  const [photoState, setPhotoState] = useState<'loading' | 'ready' | 'failed'>(
+    photo ? 'loading' : 'ready',
+  );
+  const loading = photoState === 'loading';
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  // Leaving the app ends the view (below), so a long message must not let the
+  // screen switch itself off half-way through.
+  useKeepAwake('secure-message', { suppressDeactivateWarnings: true });
+
   useEffect(() => {
-    const started = Date.now();
+    let last = Date.now();
+    let read = 0;
+    let waited = 0;
     const timer = setInterval(() => {
-      const left = total - Math.floor((Date.now() - started) / 1000);
-      setSecondsLeft(Math.max(0, left));
-      if (left <= 0) {
+      const now = Date.now();
+      const step = Math.max(0, now - last);
+      last = now;
+      if (loadingRef.current) {
+        waited += step;
+        if (waited >= PHOTO_LOAD_LIMIT_MS) {
+          waited = 0;
+          setPhotoState('failed');
+        }
+        return;
+      }
+      read += step;
+      setLeftMs(Math.max(0, total - read));
+      if (read >= total) {
         clearInterval(timer);
         closeRef.current();
       }
-    }, 250);
+    }, TICK_MS);
     return () => clearInterval(timer);
   }, [total]);
 
@@ -116,7 +157,13 @@ export function SecureMessageViewer({
     return () => sub.remove();
   }, []);
 
-  const progress = Math.max(0, Math.min(1, secondsLeft / total));
+  const card = colors.surface.primary;
+  const fill = isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
+  const line = isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+  const ink = { color: colors.text.primary };
+  const muted = { color: colors.text.secondary };
+  const lastCall = !loading && leftMs <= LAST_CALL_MS;
+  const ring = lastCall ? (isDarkMode ? '#ffb84d' : '#b45309') : colors.primary;
 
   return (
     <Modal
@@ -127,59 +174,145 @@ export function SecureMessageViewer({
       statusBarTranslucent
     >
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <View
+          style={[styles.card, { backgroundColor: card, borderColor: line }]}
+          accessibilityViewIsModal
+        >
           <View style={styles.head}>
-            <View style={styles.badge}>
-              <Icon name="lock" size={13} color="#9be6f6" />
-              <Text style={styles.badgeText}>Secure message</Text>
+            <View>
+              <ProfileImage
+                uri={senderPic}
+                pixelSize={96}
+                style={[styles.avatar, { backgroundColor: fill }]}
+              />
+              <View
+                style={[
+                  styles.avatarLock,
+                  { backgroundColor: colors.primary, borderColor: card },
+                ]}
+              >
+                <Icon name="lock" size={10} color={colors.onPrimary} />
+              </View>
             </View>
-            {senderName ? (
-              <Text style={styles.from} numberOfLines={1}>
-                from {senderName}
+            <View style={styles.who}>
+              <Text style={[styles.name, ink]} numberOfLines={1}>
+                {senderName || 'Secure message'}
               </Text>
-            ) : null}
-            <TouchableOpacity
-              onPress={onClose}
-              style={styles.close}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <Icon name="close" size={20} color="#f2f6f8" />
-            </TouchableOpacity>
+              {senderName ? (
+                <Text style={[styles.kind, muted]}>Secure message</Text>
+              ) : null}
+            </View>
           </View>
 
           <ScrollView
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
+            persistentScrollbar
+            indicatorStyle={isDarkMode ? 'white' : 'black'}
           >
-            {content.attachment ? (
-              isImageUrl(content.attachment) ? (
-                <Image
-                  source={{ uri: content.attachment }}
-                  style={styles.image}
-                  resizeMode="contain"
-                />
-              ) : (
-                <View style={styles.file}>
-                  <Icon name="insert-drive-file" size={18} color="#9be6f6" />
-                  <Text style={styles.fileText}>Attachment</Text>
-                </View>
-              )
+            {photo ? (
+              <View style={[styles.photo, { backgroundColor: fill }]}>
+                {photoState === 'failed' ? (
+                  <>
+                    <Text style={[styles.photoText, muted]}>
+                      The photo didn't load.
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setPhotoState('loading')}
+                      style={[styles.retry, { borderColor: line }]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.retryText, ink]}>Try again</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <Image
+                    source={{ uri: photo }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="contain"
+                    accessibilityLabel="Secure photo"
+                    onLoad={() => setPhotoState('ready')}
+                    onError={() => setPhotoState('failed')}
+                  />
+                )}
+                {loading ? <ActivityIndicator color={colors.primary} /> : null}
+              </View>
             ) : null}
-            {content.text ? (
-              <Text style={styles.text} selectable={false}>
-                {content.text}
+            {attachment && !photo ? (
+              <View style={[styles.file, { backgroundColor: fill }]}>
+                <Icon
+                  name="insert-drive-file"
+                  size={18}
+                  color={colors.primary}
+                />
+                <Text style={[styles.fileText, ink]}>Attachment</Text>
+              </View>
+            ) : null}
+            {text ? (
+              <Text
+                style={[
+                  styles.text,
+                  ink,
+                  !attachment && text.length <= SHORT_TEXT && styles.shortText,
+                  attachment ? styles.caption : null,
+                ]}
+                selectable={false}
+              >
+                {text}
               </Text>
             ) : null}
           </ScrollView>
 
-          <View style={styles.foot}>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${progress * 100}%` }]} />
+          <View style={[styles.foot, { borderTopColor: line }]}>
+            <View
+              style={styles.ring}
+              accessible
+              accessibilityRole="timer"
+              accessibilityLabel={`${formatReadTime(leftMs)} left to read`}
+            >
+              <Svg
+                width={RING_SIZE}
+                height={RING_SIZE}
+                style={styles.ringTrack}
+              >
+                <Circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  stroke={fill}
+                  strokeWidth={3}
+                  fill="none"
+                />
+                <Circle
+                  cx={RING_SIZE / 2}
+                  cy={RING_SIZE / 2}
+                  r={RING_RADIUS}
+                  stroke={ring}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeDasharray={RING_LENGTH}
+                  strokeDashoffset={RING_LENGTH * (1 - leftMs / total)}
+                  fill="none"
+                />
+              </Svg>
+              <Text style={[styles.ringText, ink]} maxFontSizeMultiplier={1.2}>
+                {formatReadTime(leftMs)}
+              </Text>
             </View>
-            <Text style={styles.timer}>
-              Vanishes in {secondsLeft}s · it can't be opened again
+            <Text style={[styles.note, muted]}>
+              {loading
+                ? 'Time starts when the photo loads'
+                : 'You can only open this once'}
             </Text>
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.done, { backgroundColor: colors.primary }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.doneText, { color: colors.onPrimary }]}>
+                Done
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
@@ -191,6 +324,7 @@ export function SecureMessageBubble({
   msg,
   isMine,
   senderName,
+  senderPic,
   textColor,
   metaColor,
   accentColor,
@@ -199,6 +333,7 @@ export function SecureMessageBubble({
   msg: any;
   isMine: boolean;
   senderName?: string;
+  senderPic?: string | null;
   textColor: string;
   metaColor: string;
   accentColor: string;
@@ -338,6 +473,7 @@ export function SecureMessageBubble({
         <SecureMessageViewer
           content={content}
           senderName={senderName}
+          senderPic={senderPic}
           onClose={closeViewer}
         />
       ) : null}
@@ -375,82 +511,101 @@ const styles = StyleSheet.create({
   ctaText: { color: '#0b1220', fontSize: 12, fontWeight: '800' },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(3,6,12,0.9)',
+    backgroundColor: 'rgba(4,8,10,0.88)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 16,
   },
   card: {
     width: '100%',
-    maxWidth: 520,
+    maxWidth: 440,
     maxHeight: '90%',
-    borderRadius: 20,
-    backgroundColor: '#0f1622',
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
   },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 12,
   },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(18,200,234,0.14)',
-  },
-  badgeText: {
-    color: '#9be6f6',
-    fontSize: 12,
-    fontWeight: '700',
-    marginLeft: 5,
-  },
-  from: {
-    flex: 1,
-    marginLeft: 10,
-    color: 'rgba(242,246,248,0.7)',
-    fontSize: 13,
-  },
-  close: {
-    marginLeft: 'auto',
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+  avatar: { width: 44, height: 44, borderRadius: 22 },
+  avatarLock: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: { flexGrow: 0 },
-  bodyContent: { padding: 20 },
-  image: {
-    width: '100%',
-    height: 320,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  file: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  fileText: { color: '#9be6f6', marginLeft: 8 },
-  text: { color: '#f2f6f8', fontSize: 17, lineHeight: 25 },
-  foot: {
-    paddingHorizontal: 16,
+  who: { flex: 1, marginLeft: 12 },
+  name: { fontSize: 16, fontWeight: '600', lineHeight: 22 },
+  kind: { fontSize: 13, lineHeight: 18 },
+  // Shrinks for a long message, so the header and Done stay on screen.
+  body: { flexGrow: 0, flexShrink: 1 },
+  bodyContent: {
+    minHeight: 120,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
     paddingTop: 12,
-    paddingBottom: 16,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    paddingBottom: 24,
   },
-  track: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+  photo: {
+    height: 320,
+    borderRadius: 16,
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  fill: { height: '100%', backgroundColor: '#12c8ea' },
-  timer: { marginTop: 8, fontSize: 12, color: 'rgba(242,246,248,0.6)' },
+  photoText: { fontSize: 14 },
+  retry: {
+    marginTop: 12,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  retryText: { fontSize: 14, fontWeight: '600' },
+  file: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  fileText: { marginLeft: 10, fontSize: 15, fontWeight: '600' },
+  text: { fontSize: 17, lineHeight: 27 },
+  shortText: { fontSize: 22, lineHeight: 32 },
+  caption: { marginTop: 16 },
+  foot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 20,
+    paddingRight: 16,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+  },
+  ring: {
+    width: RING_SIZE,
+    height: RING_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Starts at the top instead of at 3 o'clock.
+  ringTrack: { position: 'absolute', transform: [{ rotate: '-90deg' }] },
+  ringText: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  note: { flex: 1, marginHorizontal: 12, fontSize: 13, lineHeight: 18 },
+  done: {
+    minHeight: 44,
+    paddingHorizontal: 24,
+    borderRadius: 14,
+    justifyContent: 'center',
+  },
+  doneText: { fontSize: 15, fontWeight: '600' },
 });

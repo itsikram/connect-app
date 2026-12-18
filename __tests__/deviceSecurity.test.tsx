@@ -25,6 +25,13 @@ jest.mock('expo-local-authentication', () => ({
   }),
 }));
 
+jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
+jest.mock('../src/components/ProfileImage', () => 'ProfileImage');
+jest.mock('../src/contexts/ThemeContext', () => {
+  const { themes } = require('../src/theme/colors');
+  return { useTheme: () => ({ colors: themes.dark, isDarkMode: true }) };
+});
+
 const mockStore = new Map<string, string>();
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'WHEN_UNLOCKED_THIS_DEVICE_ONLY',
