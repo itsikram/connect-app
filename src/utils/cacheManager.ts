@@ -20,7 +20,8 @@ const storiesCacheKey = (profileId?: string | null) =>
 const storiesTimestampKey = (profileId?: string | null) =>
   `homeStories_timestamp_${profileId || 'guest'}`;
 
-const isAppCacheKey = (key: string) =>
+/** Removed at logout. */
+export const isAppCacheKey = (key: string) =>
   key === CACHE_KEYS.HOME_POSTS ||
   key === CACHE_KEYS.HOME_POSTS_TIMESTAMP ||
   key === CACHE_KEYS.CACHE_VERSION ||
@@ -123,9 +124,15 @@ class CacheManager {
     }
   }
 
-  static async clearAllCaches() {
+  /**
+   * @param keepFor profile ids that stay signed in on this phone: what is kept
+   * only here for them (`.../<profile id>`, e.g. AI auto replies) is not lost.
+   */
+  static async clearAllCaches(keepFor: string[] = []) {
     const keys = await AsyncStorage.getAllKeys();
-    const cacheKeys = keys.filter(isAppCacheKey);
+    const cacheKeys = keys.filter(
+      key => isAppCacheKey(key) && !keepFor.some(id => id && key.endsWith(`/${id}`)),
+    );
     if (cacheKeys.length > 0) {
       await AsyncStorage.multiRemove(cacheKeys);
     }

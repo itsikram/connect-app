@@ -417,6 +417,7 @@ export function parseIncomingCallNotificationData(data: any) {
     isAudio: data.isAudio === true || data.isAudio === 'true',
     autoAccept: Boolean(data.autoAccept),
     ringtoneId: normalizeRingtoneId(data.ringtoneId),
+    ...(data.accountId ? { accountId: String(data.accountId) } : {}),
   };
 }
 

@@ -27,7 +27,40 @@ import {
   getSavedDeviceLogin,
   saveDeviceLogin,
 } from '../lib/deviceSecurity';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
+import {
+  MAX_ACCOUNTS,
+  activateAccount,
+  findAccount,
+  findAccountByProfile,
+  forgetAccount,
+  getAccounts,
+  hasRoomFor,
+  isForOtherAccount,
+  isProfileOfSession,
+  loadAccounts,
+  otherUsableAccounts,
+  rememberAccount,
+  sessionIds,
+  setActiveAccount,
+  updateAccount,
+} from '../lib/accountVault';
+import { claimAccountData, forgetAccountCaches } from '../lib/accountData';
+import { endAccountNotifications } from '../lib/accountSessions';
+import { restartApp, saveSwitchNotice, takeSwitchNotice } from '../lib/accountOpen';
+import { findAccountToOpen } from '../lib/accountStart';
+import { isCallBusy } from '../lib/callSession';
+import SwitchingScreen from '../components/accounts/SwitchingScreen';
+
+const TOO_MANY_ACCOUNTS = `You can stay logged in to ${MAX_ACCOUNTS} accounts on this phone. Log out of one first.`;
+// Logging one account out while others stay: how long to wait for the server.
+const LOGOUT_WAIT_MS = 4000;
+// A slow or failing notifications module must not block logging out.
+const REMINDERS_WAIT_MS = 2000;
+const clearReminders = async (profileId) =>
+  require('../screens/recovery/reminders').clearRecoveryReminders(profileId);
+const atMost = (promise, ms) =>
+  Promise.race([promise.catch(() => {}), new Promise(resolve => setTimeout(resolve, ms))]);
 
 export const AuthContext = createContext();
 
@@ -37,6 +70,11 @@ export const AuthProvider = ({ children }) => {
   const [isInitializing, setIsInitializing] = useState(true);
   // Account this phone can sign in to with its lock: { userId, firstName, surname }.
   const [deviceLoginAccount, setDeviceLoginAccount] = useState(null);
+  // The account being opened. Every screen is closed meanwhile, so nothing of
+  // the previous account is left running or can be saved under the next one.
+  const [switchingTo, setSwitchingTo] = useState(null);
+  // This start is the second half of a switch: { name, unlocked }.
+  const [switchNotice, setSwitchNotice] = useState(null);
 
   const refreshDeviceLogin = async () => {
     const saved = await getSavedDeviceLogin();
@@ -54,14 +92,106 @@ export const AuthProvider = ({ children }) => {
     }
 
     const userData = { ...responseData };
+    const { userId } = sessionIds(userData, token);
+    await loadAccounts();
+    if (!hasRoomFor(userId)) {
+      // Shaped like a server answer, which is what the sign-in screens show.
+      throw Object.assign(new Error(TOO_MANY_ACCOUNTS), {
+        response: { status: 409, data: { message: TOO_MANY_ACCOUNTS } },
+      });
+    }
+    await rememberAccount(userData, token);
+    // Signing in to another account while one is in use adds it and opens it;
+    // the one in use stays signed in.
+    const inUse = getAccounts().active;
+    if (inUse && inUse.userId !== userId && (await AsyncStorage.getItem('authToken'))) {
+      await openAccount(findAccount(userId));
+      return userData;
+    }
+
     await AsyncStorage.multiSet([
       ['user', JSON.stringify(userData)],
       ['authToken', token],
     ]);
     clearTokenCache();
+    setActiveAccount(userId);
+    await claimAccountData(userId);
     setUser(userData);
 
     return userData;
+  };
+
+  const resetAppState = () => {
+    clearTokenCache();
+    store.dispatch(setPosts([]));
+    store.dispatch(clearProfile());
+    store.dispatch(clearChatList());
+    store.dispatch(clearNotifications());
+    store.dispatch(clearPresence());
+  };
+
+  // Puts a stored account in use and starts the app's code again for it.
+  // `unlocked`: done from inside the open app, so App lock was already passed.
+  const openAccount = async (account, { unlocked = true } = {}) => {
+    setSwitchingTo(account);
+    forgetRecentUnlock();
+    socketService.disconnect();
+    // Let the screens close first: they may still save something.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    if (!(await activateAccount(account.userId))) {
+      setSwitchingTo(null);
+      // Said here: the screen that asked for it is closed by now.
+      Alert.alert("Couldn't switch accounts", 'Please try again.');
+      return { success: false, code: 'storage', error: '' };
+    }
+    clearTokenCache();
+    await claimAccountData(account.userId);
+    const notice = { name: account.name, unlocked };
+    await saveSwitchNotice(notice);
+    try {
+      // The last tapped notification would be opened again after the restart.
+      await require('expo-notifications').clearLastNotificationResponseAsync();
+    } catch (e) {}
+    if (await restartApp()) return { success: true };
+
+    // No restart here (e.g. in a browser): the screens are closed, so clearing
+    // what is shared between them does.
+    await takeSwitchNotice();
+    resetAppState();
+    const stored = await AsyncStorage.getItem('user');
+    setUser(stored ? JSON.parse(stored) : null);
+    setSwitchNotice(notice);
+    setSwitchingTo(null);
+    return { success: true };
+  };
+
+  // Opens another account that is signed in on this phone.
+  const switchAccount = async (userId, options) => {
+    if (isCallBusy()) {
+      return { success: false, code: 'call', error: 'Finish your call before switching accounts.' };
+    }
+    await loadAccounts();
+    const account = findAccount(userId);
+    if (!account || account.expired) {
+      return { success: false, code: 'expired', error: 'Log in again to use this account.' };
+    }
+    return openAccount(account, options);
+  };
+
+  // Ends an account that is not in use on this phone.
+  const dropAccount = async (account) => {
+    if (!account.expired) endAccountNotifications(account);
+    await forgetAccount(account.userId);
+    await atMost(clearReminders(account.profileId), REMINDERS_WAIT_MS);
+    await forgetAccountCaches(account.userId);
+  };
+
+  // Logs out of an account that is not in use. The one in use: logout().
+  const removeAccount = async (userId) => {
+    const account = findAccount(userId);
+    if (!account || account.userId === getAccounts().active?.userId) return false;
+    await dropAccount(account);
+    return true;
   };
 
   const updateUser = async (updates) => {
@@ -85,6 +215,7 @@ export const AuthProvider = ({ children }) => {
         const currentUser = await AsyncStorage.getItem('user');
         if (currentUser) {
           const userData = JSON.parse(currentUser);
+          if (!isProfileOfSession(userData, response.data)) return;
           userData.profile = response.data;
           await AsyncStorage.setItem('user', JSON.stringify(userData));
           setUser(userData);
@@ -301,6 +432,9 @@ export const AuthProvider = ({ children }) => {
       setIsLoading(true);
       console.log('🔐 Attempting Google sign-in...');
       
+      // Without this Google hands back the account it used last instead of
+      // asking which one to add.
+      if (getAccounts().active) await googleAuthService.signOut().catch(() => {});
       const result = await googleAuthService.signIn();
       
       if (result.success && result.user) {
@@ -317,16 +451,7 @@ export const AuthProvider = ({ children }) => {
         console.log('👤 Google user data extracted:', { firstName, surname, user_id, profile });
         console.log('🔑 Token received:', token ? `${token.substring(0, 20)}...` : 'NO TOKEN');
         
-        const userData = { firstName, surname, user_id, profile };
-        
-        await AsyncStorage.multiSet([
-          ['user', JSON.stringify(userData)],
-          ['authToken', token]
-        ]);
-        
-        console.log('💾 Google user data stored in AsyncStorage successfully');
-        
-        setUser(userData);
+        const userData = await persistAuthResponse({ firstName, surname, user_id, profile, accessToken: token });
         
         // Register push token after Google sign-in
         try {
@@ -354,45 +479,92 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = async () => {
+  // Logs out of the account in use. When another one is signed in, that one is
+  // opened (the app starts again for it). `all` logs out of every account.
+  // `expired`: the server ended this session, so nobody chose to leave. The
+  // login screen then offers the other accounts instead of one just opening.
+  const logout = async ({ all = false, expired = false } = {}) => {
+    await loadAccounts();
+    const { active, others: notInUse } = getAccounts();
+    const others = otherUsableAccounts();
+    const next = all || expired ? null : others[0] || null;
+    if (next) setSwitchingTo(next);
     try {
-      await authAPI.logout();
+      await (next ? atMost(authAPI.logout(), LOGOUT_WAIT_MS) : authAPI.logout());
     } catch (error) {
       console.error('Logout API call failed:', error);
     } finally {
       try { 
-        await unregisterTokenWithServer(); 
+        // Stops only this account's notifications; the others keep theirs.
+        await (next ? atMost(unregisterTokenWithServer(), LOGOUT_WAIT_MS) : unregisterTokenWithServer());
         await googleAuthService.signOut(); // Sign out from Google as well
       } catch (e) {}
+      // Recovery reminders are scheduled on the device for this account.
+      await atMost(clearReminders(active?.profileId), REMINDERS_WAIT_MS);
+      if (all) {
+        for (const account of notInUse) await dropAccount(account);
+      }
+      if (active) {
+        if (expired) await updateAccount(active.userId, { token: '', unread: 0 });
+        else await forgetAccount(active.userId);
+      }
       // Clear stored data regardless of API call success
       clearTokenCache(); // Clear token cache
       forgetRecentUnlock();
       socketService.disconnect();
-      // Recovery reminders are scheduled on the device for this account.
-      // Not awaited: a slow or failing notifications module must not block logout.
-      import('../screens/recovery/reminders')
-        .then(({ clearRecoveryReminders }) => clearRecoveryReminders())
-        .catch(error => {
-          console.error('Failed to clear recovery reminders during logout:', error);
-        });
       try {
-        await CacheManager.clearAllCaches();
+        await CacheManager.clearAllCaches(all ? [] : notInUse.map(account => account.profileId));
       } catch (error) {
         console.error('Failed to clear app caches during logout:', error);
       }
       await AsyncStorage.multiRemove(['user', 'authToken']);
-      store.dispatch(setPosts([]));
-      store.dispatch(clearProfile());
-      store.dispatch(clearChatList());
-      store.dispatch(clearNotifications());
-      store.dispatch(clearPresence());
+      if (next && (await openAccount(next)).success) return;
+      setSwitchingTo(null);
+      setActiveAccount('');
+      resetAppState();
       setUser(null);
+    }
+  };
+
+  // Which account this start is for: the one used last, unless the app was
+  // opened by a call or notification for another one. Settled before any screen
+  // opens, so that account's screens are the first and only ones to load.
+  const settleAccounts = async () => {
+    try {
+      await loadAccounts();
+      const [user, token] = await Promise.all([
+        AsyncStorage.getItem('user'),
+        AsyncStorage.getItem('authToken'),
+      ]);
+      if (user && token) {
+        // Also how a session from before there were several accounts gets into
+        // the list.
+        const session = JSON.parse(user);
+        await rememberAccount(session, token);
+        setActiveAccount(sessionIds(session, token).userId);
+      }
+      let notice = await takeSwitchNotice();
+      const wanted = otherUsableAccounts().length ? await findAccountToOpen() : null;
+      if (wanted && isForOtherAccount({ accountId: wanted })) {
+        const account = findAccountByProfile(wanted);
+        if (await activateAccount(account.userId)) {
+          clearTokenCache();
+          notice = { name: account.name, unlocked: false };
+        }
+      }
+      const { active } = getAccounts();
+      if (active) await claimAccountData(active.userId);
+      if (notice && active) setSwitchNotice(notice);
+    } catch (error) {
+      // The app then opens as it did with one account.
+      console.warn('Could not prepare the accounts:', error?.message);
     }
   };
 
   const checkUser = async () => {
     try {
       console.log('🔍 Checking for existing user session...');
+      await settleAccounts();
       const [userData, token] = await AsyncStorage.multiGet(['user', 'authToken']);
       
       console.log('📱 Stored user data:', userData[1] ? 'Found' : 'Not found');
@@ -400,7 +572,7 @@ export const AuthProvider = ({ children }) => {
       
       if (userData[1] && token[1]) {
         const parsedUser = JSON.parse(userData[1]);
-        console.log('✅ User session found:', parsedUser);
+        console.log('✅ User session found');
         console.log('🔄 Setting user state...');
         setUser(parsedUser);
         console.log('✅ User state set successfully');
@@ -469,7 +641,7 @@ export const AuthProvider = ({ children }) => {
   // so the app shows Login instead of a signed-in shell where nothing loads.
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(SESSION_EXPIRED_EVENT, () => {
-      logout()
+      logout({ expired: true })
         .catch(error => console.error('Logout after expired session failed:', error))
         .finally(resetSessionExpiredNotice);
     });
@@ -485,6 +657,10 @@ export const AuthProvider = ({ children }) => {
     register,
     googleSignIn,
     logout,
+    switchAccount,
+    removeAccount,
+    switchingTo,
+    switchNotice,
     deviceLoginAccount,
     deviceLogin,
     enableDeviceLogin,
@@ -501,7 +677,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
+      {switchingTo ? <SwitchingScreen account={switchingTo} /> : children}
     </AuthContext.Provider>
   );
 };

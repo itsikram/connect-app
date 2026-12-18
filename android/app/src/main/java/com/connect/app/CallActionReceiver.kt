@@ -13,7 +13,11 @@ class CallActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action != ACTION_DECLINE) return
 
-    IncomingCallStore.savePendingFromIntent(context, intent)
+    val accountId = intent.getStringExtra("accountId")
+    // The app shows no call of another account, so it has nothing to end.
+    if (!AccountStore.isOther(context, accountId)) {
+      IncomingCallStore.savePendingFromIntent(context, intent)
+    }
     val channelName = intent.getStringExtra("channelName")
     IncomingCallNotifier.cancel(context, channelName)
     LockScreenCallMode.releaseIfNoCall()
@@ -21,12 +25,18 @@ class CallActionReceiver : BroadcastReceiver() {
     val callerId = intent.getStringExtra("callerId") ?: return
     val channel = intent.getStringExtra("channelName") ?: return
     val isAudio = intent.getStringExtra("isAudio") ?: "true"
-    rejectOnServer(context, callerId, channel, isAudio)
+    rejectOnServer(context, callerId, channel, isAudio, accountId)
   }
 
-  private fun rejectOnServer(context: Context, callerId: String, channelName: String, isAudio: String) {
-    val apiBase = IncomingCallStore.apiBaseUrl(context)
-    val authToken = IncomingCallStore.authToken(context)
+  private fun rejectOnServer(
+    context: Context,
+    callerId: String,
+    channelName: String,
+    isAudio: String,
+    accountId: String?
+  ) {
+    val apiBase = AccountStore.apiBaseUrl(context)
+    val authToken = AccountStore.tokenFor(context, accountId)
     if (apiBase.isBlank() || authToken.isBlank()) return
 
     thread {

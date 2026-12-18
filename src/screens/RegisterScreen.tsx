@@ -12,6 +12,8 @@ import Toast from 'react-native-toast-message';
 import { AuthContext } from '../contexts/AuthContext';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import Icon from 'react-native-vector-icons/Ionicons';
+import AddAccountBar from '../components/accounts/AddAccountBar';
+import { ADD_ACCOUNT_SCREEN } from '../components/accounts/useOpenAccount';
 import { glassHairline } from '../theme/glass';
 import {
   authenticateWithDevice,
@@ -31,6 +33,7 @@ type RootStackParamList = {
   Home: undefined;
   Login: undefined;
   Register: undefined;
+  AddAccount: undefined;
 };
 
 const RegisterScreen = () => {
@@ -62,7 +65,9 @@ const RegisterScreen = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const { colors: themeColors, isDarkMode } = useTheme();
-  const { googleSignIn, register, enableDeviceLogin } = useContext(AuthContext);
+  const { user, googleSignIn, register, enableDeviceLogin } = useContext(AuthContext);
+  // Signed in already: this adds another account, which then opens.
+  const adding = Boolean(user);
   // "Secure this account with fingerprint / screen lock": confirms the phone's
   // lock before the account is created, then turns on device sign-in for it.
   const [deviceStatus, setDeviceStatus] = useState<DeviceSecurityStatus | null>(null);
@@ -76,7 +81,8 @@ const RegisterScreen = () => {
       alive = false;
     };
   }, []);
-  const deviceLockOffered = Boolean(deviceStatus?.hasLock);
+  // Sign-in with the phone's lock is for one account; adding one keeps it.
+  const deviceLockOffered = Boolean(deviceStatus?.hasLock) && !adding;
 
   // Individual field validation
   const validateField = (fieldName: string, value: any) => {
@@ -345,6 +351,11 @@ const RegisterScreen = () => {
           type: 'success',
           text1: 'Google sign-in successful!'
         });
+        if (adding) {
+          // That Google account was the one in use already.
+          navigation.navigate('Home');
+          return;
+        }
         const userId = (result.user as any)?.user_id;
         if (userId) offerDeviceLogin(String(userId), enableDeviceLogin).catch(() => {});
       } else {
@@ -389,9 +400,12 @@ const RegisterScreen = () => {
       >
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={[styles.container, androidBarsPadding]}>
           <View style={styles.content}>
+            {adding ? (
+              <AddAccountBar onBack={() => navigation.navigate('Home')} disabled={isLoading} />
+            ) : null}
             <Logo size="xlarge" active={isFocused} />
             <Text style={[styles.title, { color: themeColors.text.primary }]}>Create Your <Text style={{ color: themeColors.primary }}>Account</Text></Text>
-            <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>Join our community and start connecting{'\n'}with amazing people.</Text>
+            <Text style={[styles.subtitle, { color: themeColors.text.secondary }]}>{adding ? 'This adds a new account to this phone.\nYou stay logged in to the one you use now.' : 'Join our community and start connecting\nwith amazing people.'}</Text>
 
             <View style={[styles.tabs, { backgroundColor: isDarkMode ? 'rgba(25,34,37,0.78)' : 'rgba(255,255,255,0.6)' }]}>
               {TABS.map((item, index) => (
@@ -531,7 +545,7 @@ const RegisterScreen = () => {
               />
               <Text style={[styles.googleText, { color: themeColors.text.primary }]}>Sign up with Google</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => navigation.navigate('Login')} disabled={isLoading} style={styles.loginLink}><Text style={{ color: themeColors.text.secondary }}>Already have an account? </Text><Text style={{ color: themeColors.primary, fontWeight: '700' }}>Login</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => navigation.navigate(adding ? ADD_ACCOUNT_SCREEN : 'Login')} disabled={isLoading} style={styles.loginLink}><Text style={{ color: themeColors.text.secondary }}>Already have an account? </Text><Text style={{ color: themeColors.primary, fontWeight: '700' }}>Login</Text></TouchableOpacity>
             <Toast />
           </View>
         </ScrollView>

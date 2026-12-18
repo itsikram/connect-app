@@ -84,7 +84,17 @@ jest.mock('../src/lib/push', () => ({
   listenTokenRefresh: jest.fn(() => () => {}),
 }));
 jest.mock('../src/services/googleAuth', () => ({ googleAuthService: { signOut: jest.fn() } }));
-jest.mock('../src/utils/cacheManager', () => ({ __esModule: true, default: { clearAllCaches: jest.fn() } }));
+jest.mock('../src/utils/cacheManager', () => ({
+  __esModule: true,
+  isAppCacheKey: () => false,
+  default: { clearAllCaches: jest.fn(async () => {}) },
+}));
+// One account here; several are in accountSwitching.test.tsx.
+jest.mock('../src/lib/accountSessions', () => ({ endAccountNotifications: jest.fn(async () => {}) }));
+jest.mock('../src/lib/accountOpen', () => ({ takeSwitchNotice: async () => null }));
+jest.mock('../src/lib/accountStart', () => ({ findAccountToOpen: async () => null }));
+jest.mock('../src/components/accounts/SwitchingScreen', () => 'SwitchingScreen');
+jest.mock('../src/screens/recovery/reminders', () => ({ clearRecoveryReminders: jest.fn(async () => {}) }));
 jest.mock('../src/store', () => ({ __esModule: true, default: { dispatch: jest.fn() } }));
 jest.mock('../src/services/socketService', () => ({ __esModule: true, default: { disconnect: jest.fn() } }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });

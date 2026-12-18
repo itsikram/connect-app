@@ -120,6 +120,34 @@ it('locks on open and unlocks after the device check', async () => {
   expect(shownElsewhere).toBe(false);
 });
 
+describe('after switching accounts, which starts the app again', () => {
+  const mountSwitched = async (switchNotice: any) => {
+    await setAppLockEnabled(true);
+    await act(async () => {
+      tree = renderer.create(
+        <AuthContext.Provider value={{ user: { id: 'u2' }, isInitializing: false, switchNotice } as any}>
+          <AppLock />
+        </AuthContext.Provider>,
+      );
+    });
+  };
+
+  it('does not ask again when it was done inside the open app, but still locks later', async () => {
+    await mountSwitched({ name: 'Bob', unlocked: true });
+    expect(lockShown()).toBe(false);
+    expect(mockLock.prompts).toHaveLength(0);
+    mockLock.hold = true;
+    await awayFor(24 * 60 * 60 * 1000);
+    expect(lockShown()).toBe(true);
+  });
+
+  it('asks when a notification or call opened the account', async () => {
+    mockLock.hold = true;
+    await mountSwitched({ name: 'Bob', unlocked: false });
+    expect(lockShown()).toBe(true);
+  });
+});
+
 it('stays locked when the prompt is cancelled, and the button asks again', async () => {
   mockLock.answer = { success: false, error: 'user_cancel' };
   await mount(true);

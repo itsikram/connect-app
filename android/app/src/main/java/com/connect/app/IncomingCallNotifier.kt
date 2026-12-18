@@ -144,7 +144,9 @@ object IncomingCallNotifier {
     val channelId = if (ringing) ensureRingingChannel(context, ringtoneId) else ensureSilentChannel(context)
     val callerName = data["callerName"]?.takeIf { it.isNotBlank() } ?: "Someone"
     val isAudio = data["isAudio"] != "false"
-    val callLabel = if (isAudio) "Incoming audio call" else "Incoming video call"
+    val callKind = if (isAudio) "Incoming audio call" else "Incoming video call"
+    val callLabel = AccountStore.otherAccountName(context, data["accountId"])
+      ?.let { "$callKind for $it" } ?: callKind
     val channelName = data["channelName"] ?: ""
     val notificationId = IncomingCallRingService.notificationIdFor(channelName)
     val flags = pendingFlags()

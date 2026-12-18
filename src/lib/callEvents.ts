@@ -30,6 +30,8 @@ export type IncomingCallPushDetail = {
   isVideo?: boolean;
   autoAccept?: boolean;
   ringtoneId?: string;
+  /** Whose call it is, when several accounts are signed in on this phone. */
+  accountId?: string;
 };
 
 let lastIncoming: { detail: IncomingCallPushDetail; ts: number } | null = null;

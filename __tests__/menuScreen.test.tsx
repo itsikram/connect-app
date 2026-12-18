@@ -33,6 +33,7 @@ jest.mock('@expo/vector-icons', () => ({ FontAwesome5: 'FontAwesome5' }));
 jest.mock('react-redux', () => ({
   useSelector: (fn: any) => fn({ profile: { _id: 'me', fullName: 'Me' }, chat: { unreadMessageCount: 120 } }),
 }));
+jest.mock('../src/lib/accountOpen', () => ({ openAccountSwitcher: jest.fn() }));
 jest.mock('../src/lib/api', () => ({ userAPI: { updateProfile: (...args: any[]) => (mockUpdateProfile as any)(...args) } }));
 jest.mock('../src/contexts/AuthContext', () => {
   const R = require('react');

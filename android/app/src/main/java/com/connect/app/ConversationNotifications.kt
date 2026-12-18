@@ -41,7 +41,11 @@ object ConversationNotifications {
         .setIcon(avatar)
         .setImportant(true)
         .build()
-      val shortcut = publishShortcut(context, "chat_$senderId", sender, avatar)
+      val accountId = data["accountId"]
+      val conversationId =
+        if (!accountId.isNullOrBlank() && AccountStore.hasSeveral(context)) "chat_${senderId}_$accountId"
+        else "chat_$senderId"
+      val shortcut = publishShortcut(context, conversationId, sender, avatar)
 
       // One notification per conversation: earlier unread messages from this
       // sender move into the new one, which replaces them.

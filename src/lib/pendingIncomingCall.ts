@@ -1,5 +1,7 @@
 import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isForOtherAccount } from './accountVault';
+import { requestAccountOpen } from './accountOpen';
 import { IncomingCallPushDetail, emitIncomingCallFromPush, emitRejectCallFromPush } from './callEvents';
 
 const STORAGE_KEY = '@pending_incoming_call';
@@ -28,6 +30,7 @@ function normalizePending(raw: any): PendingIncomingCall | null {
     ringtoneId: raw.ringtoneId,
     action: raw.action,
     declined: Boolean(raw.declined) || raw.action === 'decline_call',
+    ...(raw.accountId ? { accountId: String(raw.accountId) } : {}),
   };
 }
 
@@ -78,6 +81,12 @@ export async function clearPendingIncomingCall(channelName?: string | null): Pro
 }
 
 export function dispatchPendingIncomingCall(pending: PendingIncomingCall): void {
+  if (isForOtherAccount(pending)) {
+    if (!pending.declined) {
+      requestAccountOpen({ accountId: String(pending.accountId), call: pending });
+    }
+    return;
+  }
   if (pending.declined) {
     emitRejectCallFromPush(pending);
     return;

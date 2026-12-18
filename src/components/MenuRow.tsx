@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { glassFill, glassHairline, withAlpha } from '../theme/glass';
+import CountBadge from './accounts/CountBadge';
 
 /**
  * Full-width rows at the end of the Menu, for things you open now and then
@@ -14,6 +15,8 @@ export interface MenuRowItem {
   hint?: string;
   faIcon: string;
   danger?: boolean;
+  /** Something new behind this row. */
+  badge?: number;
   onPress: () => void;
 }
 
@@ -24,7 +27,7 @@ const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divi
     <Pressable
       onPress={item.onPress}
       accessibilityRole="button"
-      accessibilityLabel={item.label}
+      accessibilityLabel={item.badge ? `${item.label}, ${item.badge} new` : item.label}
       accessibilityHint={item.hint}
       style={({ pressed }) => [
         styles.row,
@@ -53,6 +56,7 @@ const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divi
             </Text>
           ) : null}
         </View>
+        {item.badge ? <CountBadge count={item.badge} /> : null}
         {!item.danger && (
           <FontAwesome5 name="chevron-right" size={13} color={themeColors.text.tertiary} solid />
         )}

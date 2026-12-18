@@ -23,6 +23,9 @@ import org.json.JSONObject
  *  - App closed: remember the start and post a "tap to listen" notification;
  *    the app joins as soon as it opens (consumePending).
  * On screen the socket event already starts it, so the push is ignored.
+ *
+ * For another account signed in on this phone there is no socket and no screen:
+ * it is always the notification, and tapping it opens that account.
  */
 object LiveVoicePush {
   private const val TAG = "LiveVoicePush"
@@ -38,10 +41,13 @@ object LiveVoicePush {
     val from = data["from"] ?: data["senderId"] ?: data["callerId"]
     val channelName = data["channelName"] ?: data["channel"]
     if (from.isNullOrBlank() || channelName.isNullOrBlank()) return false
-    if (IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    val accountId = data["accountId"]
+    val accountName = AccountStore.otherAccountName(context, accountId)
+    val reachesApp = accountName == null && IncomingCallStore.reactRunning
+    if (reachesApp && IncomingCallStore.appInForeground) return true
 
     val callerName = data["callerName"]?.takeIf { it.isNotBlank() } ?: "Connect"
-    if (IncomingCallStore.reactRunning && CallNotificationModule.emitLiveVoice("nativeLiveVoiceStart", from, channelName, callerName)) {
+    if (reachesApp && CallNotificationModule.emitLiveVoice("nativeLiveVoiceStart", from, channelName, callerName)) {
       return true
     }
 
@@ -49,9 +55,10 @@ object LiveVoicePush {
       .put("from", from)
       .put("channelName", channelName)
       .put("callerName", callerName)
+      .put("accountId", accountId ?: "")
       .put("ts", System.currentTimeMillis())
     prefs(context).edit().putString(KEY_PENDING, json.toString()).apply()
-    showNotification(context, callerName)
+    showNotification(context, callerName, accountId, accountName)
     return true
   }
 
@@ -64,14 +71,20 @@ object LiveVoicePush {
       val sameSender = channelName == null && from != null && pending.optString("from") == from
       if (sameChannel || sameSender) clearPending(context)
     }
-    if (IncomingCallStore.reactRunning && !IncomingCallStore.appInForeground) {
+    if (IncomingCallStore.reactRunning && !IncomingCallStore.appInForeground &&
+      !AccountStore.isOther(context, data["accountId"])
+    ) {
       CallNotificationModule.emitLiveVoice("nativeLiveVoiceStop", from ?: "", channelName ?: "", null)
     }
   }
 
-  /** The start saved while the app was closed, or null when none / too old. Clears it. */
+  /**
+   * The start saved while the app was closed, or null when none / too old.
+   * Clears it, unless it waits for another account to be opened.
+   */
   fun consumePending(context: Context): JSONObject? {
     val pending = peekPending(context)
+    if (AccountStore.isOther(context, pending?.optString("accountId"))) return null
     clearPending(context)
     if (pending == null) return null
     if (System.currentTimeMillis() - pending.optLong("ts", 0L) > PENDING_TTL_MS) return null
@@ -95,7 +108,7 @@ object LiveVoicePush {
   private fun prefs(context: Context) =
     context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-  private fun showNotification(context: Context, callerName: String) {
+  private fun showNotification(context: Context, callerName: String, accountId: String?, accountName: String?) {
     try {
       val manager = context.getSystemService(NotificationManager::class.java) ?: return
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL_ID) == null) {
@@ -107,6 +120,9 @@ object LiveVoicePush {
       }
       val open = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        if (accountName != null) {
+          putExtra("notificationData", hashMapOf("type" to "live_voice_start", "accountId" to accountId))
+        }
       }
       val openPi = PendingIntent.getActivity(
         context, NOTIFICATION_ID, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -115,6 +131,7 @@ object LiveVoicePush {
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("Live voice from $callerName")
         .setContentText("Tap to listen")
+        .setSubText(accountName)
         .setCategory(NotificationCompat.CATEGORY_CALL)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

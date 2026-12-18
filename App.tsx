@@ -53,6 +53,8 @@ import { AuthProvider, AuthContext } from './src/contexts/AuthContext';
 import { ThemeProvider, ThemeContext } from './src/contexts/ThemeContext';
 import LoginScreen from './src/screens/LoginScreen';
 import AppLock from './src/components/AppLock';
+import AccountSwitcher from './src/components/accounts/AccountSwitcher';
+import { ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN } from './src/components/accounts/useOpenAccount';
 import RegisterScreen from './src/screens/RegisterScreen';
 import { Provider as PaperProvider } from 'react-native-paper';
 // Firebase removed for Expo compatibility
@@ -525,6 +527,9 @@ function getActiveRouteIdentity(state: any): string {
   return routeKeys.join('/');
 }
 
+// Full-screen forms without header or tab bar.
+const AUTH_SCREENS = new Set(['Login', 'Register', ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN]);
+
 function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
   const { isChessGameActive } = useChessGame();
@@ -625,6 +630,7 @@ function TabBarWithLudoCheck(props: any) {
   // Hide tab bar for specific screens
   if (
     chatScreenActive ||
+    AUTH_SCREENS.has(routeName) ||
     routeName === 'LudoGame' ||
     routeName === 'SingleMessage' ||
     routeName === 'SinglePost' ||
@@ -790,6 +796,7 @@ function AppWithTopProgress() {
       <View style={{ flex: 1 }}>
         <TopNavigationProgress ref={progressRef} />
         <AppContent />
+        <AccountSwitcher />
         <AppLock />
         {/* <SwipeTabsOverlay navigationRef={navigationRef} />
         <FloatingButton
@@ -1475,7 +1482,7 @@ function AppContentInner({
   const deepestRoute = useNavigationState(state =>
     state ? getDeepestRouteName(state) : '',
   );
-  const isAuthScreen = deepestRoute === 'Login' || deepestRoute === 'Register';
+  const isAuthScreen = AUTH_SCREENS.has(deepestRoute);
   const isEditPostScreen = deepestRoute === 'EditPost';
   const chatScreenActive = useChatScreenChrome();
   const isChatThread = deepestRoute === 'SingleMessage' || chatScreenActive;
@@ -1565,7 +1572,7 @@ function AppContentInner({
 
                     return {
                       tabBarStyle:
-                        route.name === 'Login' || route.name === 'Register'
+                        AUTH_SCREENS.has(route.name)
                           ? { display: 'none', height: 0 }
                           : undefined,
                       headerShown: page.show,
@@ -1632,6 +1639,11 @@ function AppContentInner({
                         component={MenuStack}
                         options={{ tabBarLabel: 'Menu' }}
                       />
+                      {/* Login and sign-up again, to add another account. Their
+                          own names: "Login" would still be the open screen
+                          after signing in. */}
+                      <Tab.Screen name={ADD_ACCOUNT_SCREEN} component={LoginScreen} />
+                      <Tab.Screen name={CREATE_ACCOUNT_SCREEN} component={RegisterScreen} />
                     </>
                   ) : (
                     <>

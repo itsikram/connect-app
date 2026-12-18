@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import type { RecoveryDashboard, RecoveryLang } from '../../services/recoveryApi';
+import { getAccounts } from '../../lib/accountVault';
 import { STRINGS, fill, toLocalDigits } from './i18n';
 
 // Recovery reminders are scheduled on the device, so no reminder content passes
@@ -24,18 +25,26 @@ export const setCheckinReminderTime = async (value: string) => {
   await AsyncStorage.removeItem(SIGNATURE_KEY);
 };
 
-const cancelRecoveryReminders = async () => {
+// Every account signed in on this phone keeps its own reminders. Ones without
+// an account are from before there could be several.
+const accountInUse = () => getAccounts().active?.profileId || '';
+
+const cancelRecoveryReminders = async (accountId: string) => {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   await Promise.all(
     scheduled
-      .filter((item) => (item.content.data as any)?.type === 'recovery_reminder')
+      .filter((item) => {
+        const data = item.content.data as any;
+        return data?.type === 'recovery_reminder' && (!data.accountId || data.accountId === accountId);
+      })
       .map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)),
   );
 };
 
-export const clearRecoveryReminders = async () => {
+export const clearRecoveryReminders = async (accountId = accountInUse()) => {
   try {
-    await cancelRecoveryReminders();
+    await cancelRecoveryReminders(accountId);
+    if (accountId !== accountInUse()) return;
     await AsyncStorage.removeItem(SIGNATURE_KEY);
   } catch (_) {
     // Nothing scheduled or notifications unavailable (e.g. Expo Go).
@@ -45,7 +54,7 @@ export const clearRecoveryReminders = async () => {
 const content = (title: string, body: string, screen: string) => ({
   title,
   body,
-  data: { type: 'recovery_reminder', screen },
+  data: { type: 'recovery_reminder', screen, accountId: accountInUse() },
 });
 
 /**
@@ -66,10 +75,10 @@ export const syncRecoveryReminders = async (dashboard: RecoveryDashboard | null,
     const primary = (dashboard?.substances || []).find((item) => item.primary) || dashboard?.substances?.[0];
     const milestoneAt =
       primary && primary.status === 'clean' && primary.milestone.nextDays ? Date.now() + primary.milestone.msToNext : null;
-    const signature = JSON.stringify({ lang, discreet, checkinTime, riskHours, milestone: primary?.milestone.nextDays || null, streakStart: primary?.streakStart });
+    const signature = JSON.stringify({ accountId: accountInUse(), lang, discreet, checkinTime, riskHours, milestone: primary?.milestone.nextDays || null, streakStart: primary?.streakStart });
     if ((await AsyncStorage.getItem(SIGNATURE_KEY)) === signature) return;
 
-    await cancelRecoveryReminders();
+    await cancelRecoveryReminders(accountInUse());
     const title = discreet ? 'Connect' : STRINGS[lang].common.appName;
 
     if (checkinTime !== 'off') {

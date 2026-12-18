@@ -20,7 +20,12 @@ if (Notifications) {
     const data = notification?.request?.content?.data || {};
     const isCall = data?.type === 'incoming_call';
     const inForeground = AppState.currentState === 'active';
-    if (isCall && inForeground) {
+    // Nothing on screen shows what another account signed in on this phone
+    // gets, so it always needs its notification.
+    const { isForOtherAccount, loadAccounts } = require('./src/lib/accountVault');
+    await loadAccounts();
+    const forOtherAccount = isForOtherAccount(data);
+    if (isCall && inForeground && !forOtherAccount) {
       return {
         shouldShowAlert: false,
         shouldPlaySound: false,
@@ -31,7 +36,7 @@ if (Notifications) {
     }
     // Message from the person whose chat is open: it is already on screen,
     // so don't also show a banner / play a sound.
-    if (inForeground) {
+    if (inForeground && !forOtherAccount) {
       try {
         const { getActiveChat, isChatNotification } = require('./src/lib/activeChat');
         const activeChat = getActiveChat();
@@ -50,7 +55,8 @@ if (Notifications) {
         }
       } catch (_) {}
     }
-    const playOsSound = isCall && (Platform.OS === 'ios' || AppState.currentState !== 'active');
+    const playOsSound =
+      isCall && (Platform.OS === 'ios' || AppState.currentState !== 'active' || forOtherAccount);
     return {
       shouldShowAlert: true,
       shouldPlaySound: playOsSound || !isCall,
@@ -81,6 +87,11 @@ if (TaskManager) {
     if (payload?.type !== 'incoming_call') return;
 
     try {
+      // Another account's call rings through its notification only: this
+      // account's call screen must not take it.
+      const { isForOtherAccount, loadAccounts } = require('./src/lib/accountVault');
+      await loadAccounts();
+      if (isForOtherAccount(payload)) return;
       const { startIncomingCallAlert } = require('./src/lib/incomingCallAlerts');
       const { emitIncomingCallFromPush } = require('./src/lib/callEvents');
       const callerId = String(payload.callerId || payload.from || '');

@@ -71,9 +71,12 @@ export default function AppLock() {
   // Lock once on start (cold open) when it's on and someone is signed in.
   // Someone who just signed in has already proved who they are.
   const authLoading = Boolean(auth?.isInitializing);
+  // Switching accounts starts the app's code again; whoever did it from inside
+  // the app was already past this lock.
+  const justSwitched = Boolean(auth?.switchNotice?.unlocked);
   useEffect(() => {
-    if (!authLoading && !signedIn) lockedOnce.current = true;
-  }, [authLoading, signedIn]);
+    if ((!authLoading && !signedIn) || justSwitched) lockedOnce.current = true;
+  }, [authLoading, signedIn, justSwitched]);
 
   useEffect(() => {
     if (enabled && signedIn && !lockedOnce.current) {

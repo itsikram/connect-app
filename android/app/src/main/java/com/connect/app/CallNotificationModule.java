@@ -64,6 +64,18 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
         }
     }
 
+    /** The accounts signed in on this phone, for pushes that arrive without JS (AccountStore). */
+    @ReactMethod
+    public void saveAccounts(String json) {
+        AccountStore.INSTANCE.save(getReactApplicationContext(), json);
+    }
+
+    /** Data of a tapped notification that belongs to another account, as JSON, or null. */
+    @ReactMethod
+    public void consumePendingAccountOpen(Promise promise) {
+        promise.resolve(AccountStore.INSTANCE.consumePendingOpen(getReactApplicationContext()));
+    }
+
     @ReactMethod
     public void getPendingCallAction(Promise promise) {
         try {
@@ -233,6 +245,7 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
             map.putString("callerName", obj.optString("callerName"));
             map.putString("callerProfilePic", obj.optString("callerProfilePic"));
             map.putString("channelName", obj.optString("channelName"));
+            map.putString("accountId", obj.optString("accountId"));
             map.putString("ringtoneId", obj.optString("ringtoneId", "1"));
             boolean isAudio = obj.optBoolean("isAudio", !"false".equals(obj.optString("isAudioText")));
             map.putBoolean("isAudio", isAudio);

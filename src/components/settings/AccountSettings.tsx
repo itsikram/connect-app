@@ -26,6 +26,8 @@ import {
   type DeviceSecurityStatus,
 } from '../../lib/deviceSecurity';
 import { setBiometricUnlockEnabled } from '../../lib/biometricSettings';
+import { rememberSessionInUse } from '../../lib/accountVault';
+import AccountsCard from './AccountsCard';
 import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
 const getProfileEmail = (profile: any) => {
@@ -326,6 +328,8 @@ const AccountSettings = () => {
     if (!payload && !email) return;
     const stored = await AsyncStorage.getItem('user');
     const userData = stored ? JSON.parse(stored) : {};
+    // Accounts were switched while the server was answering.
+    if (payload?.user_id && userData.user_id && String(payload.user_id) !== String(userData.user_id)) return;
     const savedEmail = email || payload?.email || userData.email;
     const nextProfile =
       payload?.profile && typeof payload.profile === 'object' && payload.profile._id
@@ -358,6 +362,7 @@ const AccountSettings = () => {
       clearTokenCache();
     }
     await AsyncStorage.multiSet(pairs);
+    await rememberSessionInUse();
   };
 
   const applyEmailToProfile = (email: string) => {
@@ -498,6 +503,8 @@ const AccountSettings = () => {
 
   return (
     <>
+      <AccountsCard />
+
       <SettingsCard title="Sign in">
         {editing === 'email' ? (
           <View>
