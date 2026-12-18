@@ -2,14 +2,21 @@
 // password) guards secure messages, device sign-in, account changes and, when
 // turned on, the whole app (components/AppLock.tsx).
 //
+// On Android the prompt is the phone's own and opens straight on the
+// fingerprint or face sensor (android/.../security/DirectUnlockModule.kt), with
+// the PIN, pattern or password one tap away. Settings → Account → "Unlock with
+// fingerprint" turns the sensor off for all of these at once
+// (lib/biometricSettings.ts). iPhones already start with Face ID / Touch ID.
+//
 // Device sign-in (server: utils/deviceCredentials.js): after the user turns it
 // on, the server hands this device a random secret once. It lives in the
 // phone's secure storage (Android Keystore / iOS Keychain, this device only)
 // and is only read back after the phone's lock has been passed.
-import { Alert, AppState, Linking, Platform } from 'react-native';
+import { Alert, AppState, Linking, NativeModules, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getBiometricUnlockEnabled } from './biometricSettings';
 
 const DEVICE_ID_KEY = 'connect.deviceId';
 const DEVICE_LOGIN_KEY = 'connect.deviceLogin';
@@ -23,9 +30,17 @@ export type DeviceSecurityStatus = {
   supported: boolean;
   /** Some lock is set up: biometrics, PIN, pattern or password. */
   hasLock: boolean;
+  /** The phone has a fingerprint or face reader apps can use. */
+  hasBiometricHardware: boolean;
   /** A fingerprint / face is enrolled (not just a PIN). */
   hasBiometrics: boolean;
-  /** "Fingerprint", "Face ID", "Screen lock", ... */
+  /** What the reader reads, for "Unlock with ...". */
+  biometricName: 'fingerprint' | 'face';
+  /** The setting "Unlock with fingerprint" can be offered here. */
+  canChooseBiometrics: boolean;
+  /** Connect asks for the fingerprint / face first (enrolled and not turned off). */
+  usesBiometrics: boolean;
+  /** What Connect will ask for: "Fingerprint", "Face ID", "Screen lock", ... */
   label: string;
   /** Ionicons name for the label. */
   icon: 'finger-print' | 'scan' | 'lock-closed';
@@ -57,36 +72,70 @@ export type SavedDeviceLogin = {
 const NOT_SUPPORTED: DeviceSecurityStatus = {
   supported: false,
   hasLock: false,
+  hasBiometricHardware: false,
   hasBiometrics: false,
+  biometricName: 'fingerprint',
+  canChooseBiometrics: false,
+  usesBiometrics: false,
   label: 'Screen lock',
   icon: 'lock-closed',
 };
 
+type DirectUnlock = {
+  authenticate(
+    title: string,
+    biometrics: boolean,
+    screenLockLabel: string,
+  ): Promise<{ success: boolean; error?: string }>;
+  cancel(): void;
+};
+
+/** Android's own prompt without a library in between; Android 9 and newer. */
+const directUnlock = (): DirectUnlock | null =>
+  Platform.OS === 'android' && Number(Platform.Version) >= 28
+    ? NativeModules.DirectUnlock || null
+    : null;
+
 export async function getDeviceSecurityStatus(): Promise<DeviceSecurityStatus> {
   if (Platform.OS === 'web') return NOT_SUPPORTED;
   try {
-    const [hasHardware, enrolled, level, types] = await Promise.all([
+    const [hasHardware, enrolled, level, types, wanted] = await Promise.all([
       LocalAuthentication.hasHardwareAsync(),
       LocalAuthentication.isEnrolledAsync(),
       LocalAuthentication.getEnrolledLevelAsync(),
       LocalAuthentication.supportedAuthenticationTypesAsync(),
+      getBiometricUnlockEnabled(),
     ]);
     const hasBiometrics = hasHardware && enrolled;
     const hasLock = level !== LocalAuthentication.SecurityLevel.NONE || hasBiometrics;
     const { AuthenticationType } = LocalAuthentication;
     const ios = Platform.OS === 'ios';
+    const canChooseBiometrics = directUnlock() !== null;
+    const usesBiometrics = hasBiometrics && (wanted || !canChooseBiometrics);
+    const readsFingerprint = types.includes(AuthenticationType.FINGERPRINT);
+    const readsFace = types.includes(AuthenticationType.FACIAL_RECOGNITION);
     let label = 'Screen lock';
     let icon: DeviceSecurityStatus['icon'] = 'lock-closed';
-    if (hasBiometrics && types.includes(AuthenticationType.FINGERPRINT)) {
+    if (usesBiometrics && readsFingerprint) {
       label = ios ? 'Touch ID' : 'Fingerprint';
       icon = 'finger-print';
-    } else if (hasBiometrics && types.includes(AuthenticationType.FACIAL_RECOGNITION)) {
+    } else if (usesBiometrics && readsFace) {
       label = ios ? 'Face ID' : 'Face unlock';
       icon = 'scan';
     } else if (ios && hasLock) {
       label = 'Passcode';
     }
-    return { supported: true, hasLock, hasBiometrics, label, icon };
+    return {
+      supported: true,
+      hasLock,
+      hasBiometricHardware: hasHardware,
+      hasBiometrics,
+      biometricName: readsFace && !readsFingerprint ? 'face' : 'fingerprint',
+      canChooseBiometrics,
+      usesBiometrics,
+      label,
+      icon,
+    };
   } catch (error) {
     console.warn('[device-security] status check failed:', (error as Error)?.message);
     return NOT_SUPPORTED;
@@ -108,9 +157,9 @@ AppState.addEventListener('change', state => {
 let pendingUnlock: Promise<DeviceAuthResult> | null = null;
 
 /**
- * Asks for the phone's lock: biometrics, falling back to PIN / pattern /
- * password. `reuseWithinMs` skips the prompt when the user unlocked that
- * recently in this app session.
+ * Asks for the phone's lock: fingerprint or face first (unless turned off in
+ * Settings), with PIN / pattern / password instead. `reuseWithinMs` skips the
+ * prompt when the user unlocked that recently in this app session.
  */
 export function authenticateWithDevice(
   promptMessage: string,
@@ -147,7 +196,9 @@ export async function passedDeviceLockWithin(withinMs: number): Promise<boolean>
  */
 export function dismissDevicePrompt() {
   if (Platform.OS !== 'android' || !pendingUnlock) return;
-  LocalAuthentication.cancelAuthenticate().catch(() => {});
+  const direct = directUnlock();
+  if (direct) direct.cancel();
+  else LocalAuthentication.cancelAuthenticate().catch(() => {});
 }
 
 /**
@@ -165,6 +216,13 @@ export async function confirmWithDeviceLock(
   return false;
 }
 
+const NO_LOCK: DeviceAuthResult = {
+  ok: false,
+  reason: 'no_lock',
+  message:
+    'Set up a screen lock (fingerprint, face, PIN, pattern or password) on this phone first.',
+};
+
 async function askForDeviceLock(
   promptMessage: string,
   { reuseWithinMs = 0 }: { reuseWithinMs?: number },
@@ -173,38 +231,39 @@ async function askForDeviceLock(
   if (reuseWithinMs > 0 && Date.now() - lastUnlockAt < reuseWithinMs) {
     return { ok: true };
   }
-  const status = await getDeviceSecurityStatus();
-  if (!status.hasLock) {
-    return {
-      ok: false,
-      reason: 'no_lock',
-      message:
-        'Set up a screen lock (fingerprint, face, PIN, pattern or password) on this phone first.',
-    };
-  }
   try {
-    const result = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false,
-      requireConfirmation: false,
-    });
+    const direct = directUnlock();
+    let result: { success: boolean; error?: string };
+    if (direct) {
+      // Goes straight to the prompt, which answers "not_enrolled" by itself
+      // when the phone has no lock.
+      result = await direct.authenticate(
+        promptMessage,
+        await getBiometricUnlockEnabled(),
+        'Use screen lock',
+      );
+    } else {
+      const status = await getDeviceSecurityStatus();
+      if (!status.hasLock) return NO_LOCK;
+      result = await LocalAuthentication.authenticateAsync({
+        promptMessage,
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: false,
+        requireConfirmation: false,
+      });
+    }
     if (result.success) {
       lastUnlockAt = Date.now();
       return { ok: true };
     }
-    switch ((result as { error?: string }).error) {
+    switch (result.error) {
       case 'user_cancel':
       case 'system_cancel':
       case 'app_cancel':
         return { ok: false, reason: 'cancelled', message: 'Unlock cancelled.' };
       case 'not_enrolled':
       case 'passcode_not_set':
-        return {
-          ok: false,
-          reason: 'no_lock',
-          message: 'Set up a screen lock on this phone first.',
-        };
+        return NO_LOCK;
       case 'lockout':
         return {
           ok: false,
@@ -246,6 +305,20 @@ export async function openLockSettings() {
     // fall through
   }
   Linking.openSettings().catch(() => {});
+}
+
+/** Opens the phone's own page for adding a fingerprint or face. */
+export async function openBiometricSetup() {
+  // Android 11 has a page just for this; a few makers leave it out.
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 30) {
+    try {
+      await Linking.sendIntent('android.settings.BIOMETRIC_ENROLL');
+      return;
+    } catch (_) {
+      // fall through
+    }
+  }
+  await openLockSettings();
 }
 
 /** Tells the user why the unlock failed; nothing for a plain cancel. */

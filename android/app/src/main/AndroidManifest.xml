@@ -92,6 +92,9 @@
          turn off their notifications when they are on the phone
          (src/data/phoneAdGuides.ts). -->
     <queries>
+      <!-- "Set up" and "Open settings" for the phone's lock (src/lib/deviceSecurity.ts). -->
+      <intent><action android:name="android.settings.BIOMETRIC_ENROLL" /></intent>
+      <intent><action android:name="android.settings.SECURITY_SETTINGS" /></intent>
       <package android:name="com.miui.msa.global" />
       <package android:name="com.xiaomi.mipicks" />
       <package android:name="com.android.thememanager" />

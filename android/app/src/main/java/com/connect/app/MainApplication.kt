@@ -10,6 +10,7 @@ import android.os.Build
 import com.connect.app.CallNotificationPackage
 import com.connect.app.adblock.AdBlockPackage
 import com.connect.app.overlay.FloatingOverlayPackage
+import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.update.AppUpdatePackage
 import com.connect.app.update.AppUpdater
@@ -91,6 +92,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(ShareIntentPackage())
     packages.add(VpnProxyPackage())
     packages.add(AdBlockPackage())
+    packages.add(DirectUnlockPackage())
     return packages
   }
 

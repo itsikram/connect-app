@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../store';
@@ -22,8 +22,10 @@ import {
   confirmWithDeviceLock,
   explainDeviceAuthFailure,
   getDeviceSecurityStatus,
+  openBiometricSetup,
   type DeviceSecurityStatus,
 } from '../../lib/deviceSecurity';
+import { setBiometricUnlockEnabled } from '../../lib/biometricSettings';
 import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
 const getProfileEmail = (profile: any) => {
@@ -59,13 +61,50 @@ const AccountSettings = () => {
 
   useEffect(() => {
     let alive = true;
-    getDeviceSecurityStatus().then((status) => {
-      if (alive) setDeviceStatus(status);
+    const refresh = () =>
+      getDeviceSecurityStatus().then((status) => {
+        if (alive) setDeviceStatus(status);
+      });
+    refresh();
+    // Back from the phone's settings, where a fingerprint may have been added.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
     });
     return () => {
       alive = false;
+      sub.remove();
     };
   }, []);
+
+  const [biometricsBusy, setBiometricsBusy] = useState(false);
+  const biometricName = deviceStatus?.biometricName || 'fingerprint';
+
+  const handleBiometricsToggle = async (value: boolean) => {
+    if (biometricsBusy) return;
+    setBiometricsBusy(true);
+    try {
+      // Asks the way Connect is set now: turning it on needs the PIN, so
+      // nobody can let their own finger in on an unlocked phone.
+      const unlock = await authenticateWithDevice(
+        `Unlock to turn ${value ? 'on' : 'off'} ${biometricName} unlock`,
+      );
+      if (!unlock.ok) {
+        explainDeviceAuthFailure(`Unlock with ${biometricName}`, unlock);
+        return;
+      }
+      await setBiometricUnlockEnabled(value);
+      setDeviceStatus(await getDeviceSecurityStatus());
+      showSuccess(
+        value
+          ? `Connect now unlocks with your ${biometricName}`
+          : "Connect now asks for this phone's PIN, pattern or password",
+      );
+    } catch {
+      showError("Couldn't save this setting");
+    } finally {
+      setBiometricsBusy(false);
+    }
+  };
 
   const handleToggleDeviceLogin = async () => {
     if (isTogglingDevice) return;
@@ -552,6 +591,33 @@ const AccountSettings = () => {
 
       {deviceStatus?.supported ? (
         <SettingsCard title="This phone">
+          {!deviceStatus.canChooseBiometrics ? null : deviceStatus.hasBiometrics ? (
+            <SettingsSwitchRow
+              label={`Unlock with ${biometricName}`}
+              tip={`Used everywhere Connect asks for this phone's lock: opening the app, secure messages, signing in and account changes. The ${biometricName} reader starts at once, and you can always use your PIN, pattern or password instead. Turn it off to be asked only for those.`}
+              value={deviceStatus.usesBiometrics}
+              onValueChange={handleBiometricsToggle}
+              disabled={biometricsBusy}
+            />
+          ) : (
+            <SettingsRow
+              label={`Unlock with ${biometricName}`}
+              tip="Used everywhere Connect asks for this phone's lock: opening the app, secure messages, signing in and account changes."
+              note={
+                deviceStatus.hasBiometricHardware
+                  ? `No ${biometricName} added to this phone yet`
+                  : 'This phone has no fingerprint or face reader that apps can use'
+              }
+            >
+              {deviceStatus.hasBiometricHardware ? (
+                <SettingsButton
+                  title="Set up"
+                  accessibilityLabel={`Add a ${biometricName} to this phone`}
+                  onPress={() => void openBiometricSetup()}
+                />
+              ) : null}
+            </SettingsRow>
+          )}
           <SettingsSwitchRow
             label={`Sign in with ${lockName}`}
             tip="Use this phone's lock instead of typing your password. Changing your password turns this off on your other phones."
