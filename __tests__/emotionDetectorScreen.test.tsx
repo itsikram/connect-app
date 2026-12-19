@@ -191,8 +191,11 @@ describe('emotion detector page at work', () => {
   it('reports the mood, the session and what it only leans towards', async () => {
     let shown = averageFace();
     const lab = openPage(() => shown);
+    // The model gets ready while the screen is read; the camera waits for Start.
+    expect(lab.posted.map((message) => message.type)).toEqual(['loaded', 'loading']);
     lab.command({ type: 'start' });
     await lab.pass(2500);
+    expect(lab.posted.filter((message) => message.type === 'loading')).toHaveLength(1);
     expect(lab.last('ready')).toMatchObject({ delegate: 'GPU', width: 640, height: 480 });
     shown = averageFace('Angry');
     await lab.pass(2000);
@@ -201,7 +204,9 @@ describe('emotion detector page at work', () => {
     expect(lab.last('frame').moods.Angry).toBeGreaterThan(1000);
     shown = averageFace('Fear', { strength: 0.4 });
     await lab.pass(2000);
-    expect(lab.last('frame')).toMatchObject({ emotion: 'Neutral', maybe: 'Fear' });
+    expect(lab.last('frame')).toMatchObject({ emotion: 'Neutral', maybe: 'Fear', mood: 'Unsure' });
+    expect(lab.last('frame').moods.Unsure).toBeGreaterThan(0);
+    expect(lab.last('expression')).toMatchObject({ label: 'Unsure' });
     lab.command({ type: 'stop' });
     expect(lab.track.stop).toHaveBeenCalled();
   });
@@ -228,7 +233,7 @@ describe('emotion detector page at work', () => {
     const taught = await guided('train');
     expect(taught).toMatchObject({ kind: 'train', weak: [] });
     expect(Object.keys(taught.profile.faces)).toHaveLength(7);
-    expect(await guided('check')).toMatchObject({ right: 14, total: 14 });
+    expect(await guided('check')).toMatchObject({ right: 14, wrong: 0, unsure: 0, total: 14 });
   });
 });
 
@@ -258,7 +263,7 @@ describe('EmotionDetectorScreen', () => {
     expect(mockWebView.commands).toEqual([{ type: 'start' }]);
     await page({ type: 'ready', delegate: 'GPU', width: 640, height: 480, loadMs: 2400 });
     await page(FRAME);
-    await page({ type: 'expression', label: 'Smiling', expression: 'none', emoji: '😄', confidence: 0.9 });
+    await page({ type: 'expression', label: 'Smiling', expression: 'none' });
     const shown = texts(tree);
     expect(shown).toContain('Happy');
     expect(shown).toContain('93% sure');
@@ -266,8 +271,12 @@ describe('EmotionDetectorScreen', () => {
     expect(shown).toContain('75%');
     expect(shown).toContain('20 frames a second');
 
-    await page({ ...FRAME, label: 'Neutral', emotion: 'Neutral', maybe: 'Sad', probabilities: { Sad: 0.64 } });
-    expect(texts(tree)).toContain('Maybe sad, 64% sure');
+    // Not sure enough to name it: the screen says so, never "Relaxed".
+    const leaning = { ...FRAME, label: 'Neutral', emotion: 'Neutral', probabilities: { Neutral: 0.2, Sad: 0.64 } };
+    await page({ ...leaning, mood: 'Unsure', maybe: 'Sad' });
+    expect(texts(tree)).toContain('Maybe sad\n64% sure');
+    await page({ ...leaning, mood: 'Unsure' });
+    expect(texts(tree)).toContain('No clear mood on your face');
 
     // Leaving the screen releases the camera.
     mockFocus.focused = false;
@@ -293,13 +302,13 @@ describe('EmotionDetectorScreen', () => {
     await press(tree, 'Check accuracy');
     expect(lastCommand()).toEqual({ type: 'guide', kind: 'check' });
     const steps = [
-      { label: 'Sad', seen: 'Neutral', ok: false, unsure: true },
-      { label: 'Fear', seen: 'Surprised', ok: false, unsure: false },
-      { label: 'Smiling', seen: 'Smiling', ok: true, unsure: false },
+      { label: 'Sad', seen: 'Unsure', ok: false, unsure: true, leaned: true },
+      { label: 'Fear', seen: 'Surprised', ok: false, unsure: false, leaned: false },
+      { label: 'Smiling', seen: 'Smiling', ok: true, unsure: false, leaned: false },
     ];
-    await page({ type: 'guide-done', kind: 'check', right: 12, total: 14, steps });
+    await page({ type: 'guide-done', kind: 'check', right: 12, wrong: 1, unsure: 1, total: 14, steps });
     const shown = texts(tree);
-    expect(shown).toContain('86%');
+    expect(shown).toContain('12 right · 1 wrong · 1 not sure');
     expect(shown).toContain('leaned that way, but not sure enough');
     expect(shown).toContain('read as 😲 Surprised');
     expect(JSON.parse(mockStorage.get(EMOTION_CHECK_KEY)!)).toMatchObject({ right: 12, total: 14, trained: true });

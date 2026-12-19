@@ -15,12 +15,12 @@ import { FACE_MODEL_JS } from './faceModelPage';
  *   guide { kind: 'train' | 'check' } | guide-cancel
  * Events go to React Native as JSON through window.ReactNativeWebView:
  *   loaded | loading | ready { delegate, width, height, loadMs }
- *   frame { label, expression, emoji, confidence, face, reliable, emotion,
+ *   frame { label, mood, expression, emoji, confidence, face, reliable, emotion,
  *           maybe, probabilities, moods: { label: ms }, guide, fps, ms,
  *           delegate }   (about 8 a second; guide is createGuidedRun's state)
- *   expression { label, expression, emoji, confidence }   (on each change)
+ *   expression { label, expression }   (on each change; label may be Unsure)
  *   guide-done { kind: 'train', profile, weak }
- *   guide-done { kind: 'check', right, total, steps }
+ *   guide-done { kind: 'check', right, wrong, unsure, total, steps }
  *   camera-error { name, message } | camera-ended | unsupported { message }
  * The camera is video only; nothing leaves the phone.
  */
@@ -159,6 +159,8 @@ ${FACE_MODEL_JS}
     } else {
       var score = scoreCheck(done.run.steps());
       message.right = score.right;
+      message.wrong = score.wrong;
+      message.unsure = score.unsure;
       message.total = score.total;
       message.steps = score.steps;
     }
@@ -180,6 +182,7 @@ ${FACE_MODEL_JS}
       post({
         type: 'frame',
         label: out.label,
+        mood: ownMood(out.label, inside),
         expression: out.expression,
         emoji: out.emoji,
         confidence: round(out.confidence),
@@ -202,13 +205,13 @@ ${FACE_MODEL_JS}
       var out = classifier.update(seen.frame, startedAt);
       var inside = classifier.inspect();
       drawOverlay(seen.landmarks, inside.reliable !== false);
-      countMood(inside.face ? out.label : null, startedAt);
+      countMood(inside.face ? ownMood(out.label, inside) : null, startedAt);
       if (guide) {
         guide.run.add(inside, startedAt);
         if (guide.run.state(startedAt).phase === 'done') finishGuide();
       }
       if (out.changed && out.label) {
-        post({ type: 'expression', label: out.label, expression: out.expression, emoji: out.emoji, confidence: round(out.confidence) });
+        post({ type: 'expression', label: ownMood(out.label, inside), expression: out.expression });
       }
       recent.push({ at: startedAt, ms: performance.now() - startedAt });
       while (recent.length && startedAt - recent[0].at > 2000) recent.shift();
@@ -299,6 +302,9 @@ ${FACE_MODEL_JS}
   };
   window.addEventListener('pagehide', stop);
   post({ type: 'loaded' });
+  // Gets ready while the person reads the screen, so Start is quick. If it
+  // fails, Start tries again and reports it.
+  model.load().catch(function () {});
 })();
 </script>
 </body>

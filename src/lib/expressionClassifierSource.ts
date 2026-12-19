@@ -1083,6 +1083,16 @@ function pickEmotion(probabilities, current, enter = ENTER_PROBABILITY) {
   };
 }
 
+/**
+ * What the emotion detector screen calls the shown label. A chat says
+ * "Neutral" whenever no mood is sure enough; the person themself should not
+ * read "Relaxed" for a face that probably is not: that is "Unsure".
+ */
+function ownMood(label, inside) {
+  const relaxed = inside && inside.probabilities ? inside.probabilities.Neutral : 1;
+  return label === "Neutral" && relaxed < MAYBE_PROBABILITY ? "Unsure" : label;
+}
+
 // A face that is only a little more likely relaxed than not teaches nothing.
 const relaxedShare = (probability) => clamp01((probability - RELAXED_FROM) / (1 - RELAXED_FROM));
 
@@ -1309,8 +1319,8 @@ function createExpressionClassifier(options) {
 
   /**
    * The last frame's internals, for the emotion detector screen: each mood's
-   * probability, the one it only leans towards ('maybe'), speech state, the label waiting to be shown, and the face
-   * vector the guided runs record.
+   * probability, the one it only leans towards ('maybe'), speech state, the
+   * label waiting to be shown, and the face vector the guided runs record.
    */
   function inspect() {
     return last;
@@ -1367,7 +1377,8 @@ function createGuidedRun(labels, options) {
     const step = list[index];
     if (elapsed >= readyMs && seen && seen.face && seen.reliable) {
       step.vectors.push(seen.vector);
-      step.seen[seen.emotion] = (step.seen[seen.emotion] || 0) + 1;
+      const mood = ownMood(seen.emotion, seen);
+      step.seen[mood] = (step.seen[mood] || 0) + 1;
       if (seen.maybe === step.label) step.leaned += 1;
     }
     if (elapsed < readyMs + holdMs) return;
@@ -1435,9 +1446,9 @@ function buildFaceProfile(steps, now) {
 }
 
 /**
- * A finished CHECK_ORDER run: how many faces were read right, and for each
- * what was shown most of the time. 'unsure': nothing was shown, but it leaned
- * towards the right face.
+ * A finished CHECK_ORDER run: how many faces were read right, how many wrong,
+ * and on how many it said it was not sure. For each face 'seen' is what was
+ * shown most of the time; 'leaned': not sure, but it was leaning the right way.
  */
 function scoreCheck(steps) {
   const scored = steps.map((step) => {
@@ -1445,9 +1456,17 @@ function scoreCheck(steps) {
     for (const label of Object.keys(step.seen)) {
       if (seen === null || step.seen[label] > step.seen[seen]) seen = label;
     }
-    const ok = seen === step.label;
-    return { label: step.label, seen, ok, unsure: !ok && step.leaned * 2 >= step.vectors.length };
+    const unsure = seen === "Unsure";
+    return {
+      label: step.label,
+      seen,
+      ok: seen === step.label,
+      unsure,
+      leaned: unsure && step.leaned * 2 >= step.vectors.length,
+    };
   });
-  return { right: scored.filter((step) => step.ok).length, total: scored.length, steps: scored };
+  const right = scored.filter((step) => step.ok).length;
+  const unsure = scored.filter((step) => step.unsure).length;
+  return { right, unsure, wrong: scored.length - right - unsure, total: scored.length, steps: scored };
 }
 `;

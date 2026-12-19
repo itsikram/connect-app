@@ -5,6 +5,7 @@ import {
   Linking,
   SafeAreaView,
   ScrollView,
+  type ScrollViewInstance,
   StatusBar,
   StyleSheet,
   Text,
@@ -54,6 +55,8 @@ type GuideState = {
 
 type FrameInfo = {
   label: string | null;
+  /** The label, or "Unsure" when the face is probably not relaxed either. */
+  mood: string | null;
   expression: string;
   emoji: string | null;
   confidence: number;
@@ -69,7 +72,7 @@ type FrameInfo = {
   delegate: string | null;
 };
 
-type HistoryItem = { at: number; label: string; expression: string; emoji: string };
+type HistoryItem = { at: number; label: string; expression: string };
 type Notice = { tone: 'good' | 'warn' | 'bad'; text: string };
 type Phase = 'idle' | 'starting' | 'running' | 'error';
 
@@ -87,7 +90,9 @@ const SPOKEN: Record<string, { name: string; emoji: string; color: string }> = {
   Laughing: { name: 'Laughing', emoji: '😂', color: '#FBBF24' },
   Speaking: { name: 'Speaking', emoji: '🗣️', color: '#12C8EA' },
 };
-const look = (label: string) => FACES[label] || SPOKEN[label] || { name: label, emoji: '', color: '#94A3B8' };
+const UNSURE = { name: 'Not sure', emoji: '🤔', color: '#64748B' };
+const look = (label: string) =>
+  FACES[label] || SPOKEN[label] || (label === 'Unsure' ? UNSURE : { name: label, emoji: '', color: '#94A3B8' });
 // "Speaking • happy"
 const fullName = (label: string, expression?: string) =>
   `${look(label).name}${expression && expression !== 'none' ? ` • ${expression}` : ''}`;
@@ -134,7 +139,7 @@ const EmotionDetectorScreen = () => {
   const isFocused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
   const webViewRef = useRef<WebView<{}>>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const pageLoadedRef = useRef(false);
   // A guided run asked for before the camera was running.
   const queuedGuideRef = useRef<GuideState['kind'] | null>(null);
@@ -284,6 +289,8 @@ const EmotionDetectorScreen = () => {
       const result: EmotionCheck = {
         at: Date.now(),
         right: Number(data.right) || 0,
+        wrong: Number(data.wrong) || 0,
+        unsure: Number(data.unsure) || 0,
         total: Number(data.total) || 0,
         trained: !!profileRef.current,
         steps: Array.isArray(data.steps) ? data.steps : [],
@@ -348,12 +355,7 @@ const EmotionDetectorScreen = () => {
         case 'expression':
           setHistory((items) =>
             [
-              {
-                at: Date.now(),
-                label: String(data.label),
-                expression: String(data.expression || 'none'),
-                emoji: String(data.emoji || look(data.label).emoji),
-              },
+              { at: Date.now(), label: String(data.label), expression: String(data.expression || 'none') },
               ...items,
             ].slice(0, HISTORY_SIZE),
           );
@@ -404,6 +406,22 @@ const EmotionDetectorScreen = () => {
     ? 'Turn your face to the camera.'
     : null;
   const seen = live && !trouble ? frame : null;
+  // The big line under the camera. Not sure is said as it is, with what it
+  // leans to; "Relaxed" is only for a face that is.
+  const unsure = seen?.mood === 'Unsure';
+  const maybe = seen?.maybe || null;
+  const maybeSure = maybe && seen ? `${pct(seen.probabilities[maybe])} sure` : '';
+  const now = !seen?.label
+    ? { emoji: '', label: live ? 'Looking…' : 'Not running', meta: trouble || (live ? 'One moment' : 'Press Start and look at the camera') }
+    : !unsure
+    ? {
+        emoji: seen.emoji || look(seen.label).emoji,
+        label: fullName(seen.label, seen.expression),
+        meta: maybe ? `Maybe ${look(maybe).name.toLowerCase()}, ${maybeSure}` : `${pct(seen.confidence)} sure`,
+      }
+    : maybe
+    ? { emoji: look(maybe).emoji, label: `Maybe ${look(maybe).name.toLowerCase()}`, meta: maybeSure }
+    : { emoji: UNSURE.emoji, label: UNSURE.name, meta: 'No clear mood on your face' };
   const moodMs = Object.entries(frame?.moods || {});
   const moodTotal = moodMs.reduce((sum, [, ms]) => sum + ms, 0);
   const moodShare = moodMs
@@ -451,7 +469,7 @@ const EmotionDetectorScreen = () => {
           {!live ? (
             <View style={styles.previewCover} pointerEvents="none">
               {phase === 'starting' ? (
-                <Text style={styles.previewText}>Starting the camera…</Text>
+                <Text style={styles.previewText}>Starting… The first time takes a little longer.</Text>
               ) : (
                 <Text style={styles.previewEmoji}>😊</Text>
               )}
@@ -484,21 +502,10 @@ const EmotionDetectorScreen = () => {
 
         {!asked ? (
           <View style={[styles.panel, styles.current, panel]} accessibilityLiveRegion="polite">
-            <Text style={styles.currentEmoji}>
-              {seen?.label ? seen.emoji || look(seen.label).emoji : '·'}
-            </Text>
+            {now.emoji ? <Text style={[styles.currentEmoji, unsure && styles.unsure]}>{now.emoji}</Text> : null}
             <View style={styles.flex}>
-              <Text style={[styles.currentLabel, { color: colors.text.primary }]}>
-                {seen?.label ? fullName(seen.label, seen.expression) : live ? 'Looking…' : 'Not running'}
-              </Text>
-              <Text style={[styles.meta, { color: colors.text.secondary }]}>
-                {trouble ||
-                  (seen?.maybe
-                    ? `Maybe ${look(seen.maybe).name.toLowerCase()}, ${pct(seen.probabilities[seen.maybe])} sure`
-                    : seen?.label
-                    ? `${pct(seen.confidence)} sure`
-                    : 'Press Start and look at the camera')}
-              </Text>
+              <Text style={[styles.currentLabel, { color: colors.text.primary }]}>{now.label}</Text>
+              <Text style={[styles.meta, { color: colors.text.secondary }]}>{now.meta}</Text>
             </View>
           </View>
         ) : null}
@@ -566,7 +573,7 @@ const EmotionDetectorScreen = () => {
               key={label}
               label={label}
               value={seen?.probabilities?.[label] || 0}
-              active={seen?.emotion === label}
+              active={unsure ? label === maybe : seen?.emotion === label}
             />
           ))}
         </View>
@@ -605,25 +612,30 @@ const EmotionDetectorScreen = () => {
 
           <Text style={[styles.subTitle, { color: colors.text.primary }]}>Accuracy check</Text>
           {check ? (
-            <View style={styles.checkRow}>
+            <View style={styles.checkResult}>
               <Text style={[styles.checkScore, { color: colors.text.primary }]}>
-                {pct(check.right / check.total)}
+                {`${check.right} right · ${check.wrong} wrong · ${check.unsure} not sure`}
               </Text>
-              <Text style={[styles.meta, styles.flex, { color: colors.text.secondary }]}>
-                {check.right} of {check.total} faces read right on {new Date(check.at).toLocaleDateString()}
+              <Text style={[styles.meta, { color: colors.text.secondary }]}>
+                Of {check.total} faces on {new Date(check.at).toLocaleDateString()}
                 {check.trained ? '' : ', before teaching it your face'}.
+                {check.unsure
+                  ? ' Not sure means it said so instead of guessing: make the face bigger, with light on your face.'
+                  : ''}
               </Text>
             </View>
           ) : (
             <Text style={[styles.meta, { color: colors.text.secondary }]}>
-              It asks for 14 faces in a mixed order and counts how many it reads right.
+              It asks for 14 faces in a mixed order and counts what it reads right, wrong, and is not sure of.
             </Text>
           )}
           {misses.map((step, index) => (
             <Text key={`${step.label}-${index}`} style={[styles.meta, { color: colors.text.secondary }]}>
               {look(step.label).emoji} {look(step.label).name}:{' '}
               {step.unsure
-                ? 'leaned that way, but not sure enough'
+                ? step.leaned
+                  ? 'leaned that way, but not sure enough'
+                  : 'not sure'
                 : `read as ${step.seen ? `${look(step.seen).emoji} ${look(step.seen).name}` : 'nothing'}`}
             </Text>
           ))}
@@ -663,7 +675,7 @@ const EmotionDetectorScreen = () => {
               <View key={`${item.at}-${index}`} style={[styles.historyRow, { borderColor: glassHairline(colors) }]}>
                 <Text style={[styles.historyTime, { color: colors.text.secondary }]}>{clockText(item.at)}</Text>
                 <Text style={[styles.historyLabel, { color: colors.text.primary }]} numberOfLines={1}>
-                  {item.emoji} {fullName(item.label, item.expression)}
+                  {look(item.label).emoji} {fullName(item.label, item.expression)}
                 </Text>
               </View>
             ))}
@@ -712,7 +724,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0b0f17',
     padding: 16,
   },
-  previewText: { color: '#cbd5e1', textAlign: 'center', fontSize: 14 },
+  previewText: { color: '#cbd5e1', textAlign: 'center', fontSize: 14, paddingHorizontal: 24 },
   previewEmoji: { fontSize: 56, opacity: 0.5 },
   ask: {
     position: 'absolute',
@@ -756,14 +768,15 @@ const styles = StyleSheet.create({
   panel: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 },
   current: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   currentEmoji: { fontSize: 40, minWidth: 48, textAlign: 'center' },
+  unsure: { opacity: 0.55 },
   currentLabel: { fontSize: 22, fontWeight: '700' },
   meta: { fontSize: 13, lineHeight: 18 },
   flex: { flex: 1 },
   bold: { fontWeight: '700' },
   sectionTitle: { fontSize: 15, fontWeight: '700', marginBottom: 4 },
   subTitle: { fontSize: 14, fontWeight: '700', marginTop: 8 },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  checkScore: { fontSize: 28, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  checkResult: { gap: 2 },
+  checkScore: { fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 22 },
   barLabel: { width: 128, fontSize: 13 },
   barTrack: { flex: 1, height: 8, borderRadius: 4, overflow: 'hidden' },

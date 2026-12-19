@@ -16,9 +16,12 @@ export type FaceProfile = { version: number; at: number; faces: Record<string, n
 export type EmotionCheck = {
   at: number;
   right: number;
+  wrong: number;
+  /** Faces it said it was not sure of, instead of guessing. */
+  unsure: number;
   total: number;
   trained: boolean;
-  steps: { label: string; seen: string | null; ok: boolean; unsure?: boolean }[];
+  steps: { label: string; seen: string | null; ok: boolean; unsure?: boolean; leaned?: boolean }[];
 };
 
 const read = async <T>(key: string): Promise<T | null> => {
