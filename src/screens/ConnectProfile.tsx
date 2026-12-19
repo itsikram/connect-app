@@ -1,4 +1,4 @@
-import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
+import { screenImage } from '../lib/imageUrl';
 import React from 'react';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
 
@@ -9,7 +9,6 @@ import { useTheme } from '../contexts/ThemeContext'
 import { useSocket } from '../contexts/SocketContext'
 import api, { connectAPI } from '../lib/api'
 import PostItem from '../components/Post'
-import PostVideo from '../components/post/PostVideo'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { hideTabBarForChat } from '../lib/chatScreenChrome'
 import ProfileImage from '../components/ProfileImage'
@@ -687,9 +686,7 @@ const ConnectProfile = () => {
                             {images.map((uri, idx) => (
                                 <TouchableOpacity key={uri + idx} onPress={() => { setImageViewerIndex(idx); setImageViewerOpen(true); }}>
                                     <View style={[styles.mediaCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
-                                        {isVideoFileUrl(uri)
-                                            ? <PostVideo uri={uri} style={styles.mediaImage} still />
-                                            : <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />}
+                                        <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
                                     </View>
                                 </TouchableOpacity>
                             ))}
@@ -705,9 +702,7 @@ const ConnectProfile = () => {
                                 <TouchableOpacity style={styles.viewerNavLeft} onPress={() => setImageViewerIndex(i => Math.max(0, i - 1))}>
                                     <Icon name="chevron-left" size={28} color={themeColors.text.secondary} />
                                 </TouchableOpacity>
-                                {isVideoFileUrl(images[imageViewerIndex])
-                                    ? <PostVideo key={imageViewerIndex} uri={images[imageViewerIndex]} style={styles.mediaImage} autoPlay />
-                                    : <Image source={{ uri: images[imageViewerIndex] }} style={styles.mediaImage} />}
+                                <Image source={{ uri: images[imageViewerIndex] }} style={styles.mediaImage} />
                                 <TouchableOpacity style={styles.viewerNavRight} onPress={() => setImageViewerIndex(i => Math.min(images.length - 1, i + 1))}>
                                     <Icon name="chevron-right" size={28} color={themeColors.text.secondary} />
                                 </TouchableOpacity>
