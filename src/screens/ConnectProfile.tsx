@@ -1,4 +1,4 @@
-import { screenImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
 import React from 'react';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
 
@@ -9,6 +9,7 @@ import { useTheme } from '../contexts/ThemeContext'
 import { useSocket } from '../contexts/SocketContext'
 import api, { connectAPI } from '../lib/api'
 import PostItem from '../components/Post'
+import PostVideo from '../components/post/PostVideo'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { hideTabBarForChat } from '../lib/chatScreenChrome'
 import ProfileImage from '../components/ProfileImage'
@@ -412,8 +413,15 @@ const ConnectProfile = () => {
         setConnectActionLoading('send');
         
         try {
-            await connectAPI.sendConnectRequest(connectId, relationTypes);
-            setConnectStatus('outgoing');
+            const response = await connectAPI.sendConnectRequest(connectId, relationTypes);
+            if (response.data?.myProfile) {
+                // The official account connects at once: there is no request to wait for.
+                dispatch(setProfile({ ...myProfile, ...response.data.myProfile }));
+                setConnectStatus('connects');
+                setIsConnect(true);
+            } else {
+                setConnectStatus('outgoing');
+            }
             await ConnectCacheManager.removeProfile(myProfile._id, 'suggestions', connectId);
         } catch (error) {
             console.error('Error sending connect request:', error);
@@ -532,7 +540,7 @@ const ConnectProfile = () => {
                 );
             default:
                 return (
-                    <Pressable style={[styles.button, styles.primaryButton]} onPress={() => setRelationshipMode('send')} disabled={Boolean(connectActionLoading)}>
+                    <Pressable style={[styles.button, styles.primaryButton]} onPress={() => (connectData?.isOfficial ? handleSendConnectRequest([]) : setRelationshipMode('send'))} disabled={Boolean(connectActionLoading)}>
                         {connectActionLoading === 'send' ? <ActivityIndicator size="small" color={themeColors.text.inverse} /> : <><Icon name="person-add" size={18} color={themeColors.text.inverse} />
                         <Text style={[styles.buttonText, { color: themeColors.text.inverse }]}>Add Connect</Text></>}
                     </Pressable>
@@ -679,7 +687,9 @@ const ConnectProfile = () => {
                             {images.map((uri, idx) => (
                                 <TouchableOpacity key={uri + idx} onPress={() => { setImageViewerIndex(idx); setImageViewerOpen(true); }}>
                                     <View style={[styles.mediaCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
-                                        <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
+                                        {isVideoFileUrl(uri)
+                                            ? <PostVideo uri={uri} style={styles.mediaImage} still />
+                                            : <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />}
                                     </View>
                                 </TouchableOpacity>
                             ))}
@@ -695,7 +705,9 @@ const ConnectProfile = () => {
                                 <TouchableOpacity style={styles.viewerNavLeft} onPress={() => setImageViewerIndex(i => Math.max(0, i - 1))}>
                                     <Icon name="chevron-left" size={28} color={themeColors.text.secondary} />
                                 </TouchableOpacity>
-                                <Image source={{ uri: images[imageViewerIndex] }} style={styles.mediaImage} />
+                                {isVideoFileUrl(images[imageViewerIndex])
+                                    ? <PostVideo key={imageViewerIndex} uri={images[imageViewerIndex]} style={styles.mediaImage} autoPlay />
+                                    : <Image source={{ uri: images[imageViewerIndex] }} style={styles.mediaImage} />}
                                 <TouchableOpacity style={styles.viewerNavRight} onPress={() => setImageViewerIndex(i => Math.min(images.length - 1, i + 1))}>
                                     <Icon name="chevron-right" size={28} color={themeColors.text.secondary} />
                                 </TouchableOpacity>
