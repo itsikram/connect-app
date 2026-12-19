@@ -14,6 +14,9 @@ const ACCOUNT_KEYS = new Set([
   'bloodPressureReadings',
   'heartRateHistory',
   'heartRateMode',
+  // What "Teach it your face" learned, and the last accuracy check (lib/faceProfile.ts)
+  'emotion_face_profile',
+  'emotion_accuracy_check',
   // Recovery entries waiting to be sent: they must never go out as someone else
   '@connect/recovery-outbox',
   '@connect/recovery-dashboard',

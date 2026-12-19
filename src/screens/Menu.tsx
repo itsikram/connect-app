@@ -96,7 +96,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: 'more',
     title: 'More',
-    ids: ['fitness', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'settings'],
+    ids: ['fitness', 'emotion-detector', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'settings'],
   },
   {
     id: 'internet',
@@ -227,6 +227,7 @@ const Menu = () => {
       habits: menu('Habits'),
       flashcards: menu('Flashcards'),
       fitness: menu('FitnessDashboard'),
+      'emotion-detector': menu('EmotionDetector'),
       'heart-rate': menu('HeartRate'),
       'blood-pressure': menu('BloodPressure'),
       recovery: menu('RecoveryHome'),
@@ -244,7 +245,6 @@ const Menu = () => {
       drive: menu('GoogleDrive'),
       photos: menu('GooglePhotos'),
       permissions: () => go('Settings', { tab: 'permissions' }),
-      'expression-test': menu('ExpressionTest'),
       about: menu('About'),
     };
   }, [go, setChessGameActive]);
@@ -325,7 +325,7 @@ const Menu = () => {
             [
               ...sections.flatMap((section) => section.tiles),
               ...quickTiles,
-              ...tilesFor(['permissions', 'expression-test', 'about']),
+              ...tilesFor(['permissions', 'about']),
             ],
             query,
           )
@@ -418,7 +418,6 @@ const Menu = () => {
 
   const helpRows: MenuRowItem[] = [
     { id: 'permissions', label: 'Permissions', hint: 'Microphone, camera, calls', faIcon: 'shield-alt' },
-    { id: 'expression-test', label: 'Expression test', hint: 'Check live expression detection', faIcon: 'smile' },
     { id: 'about', label: 'About', hint: 'Version and updates', faIcon: 'info-circle' },
   ]
     .filter((row) => isAvailable(row.id))

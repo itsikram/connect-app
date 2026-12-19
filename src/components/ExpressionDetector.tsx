@@ -3,6 +3,7 @@ import { AppState, DeviceEventEmitter, StyleSheet, View } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { EXPRESSION_DETECTOR_HTML } from '../lib/expressionDetectorHtml';
 import { isCallBusy } from '../lib/callSession';
+import { FaceProfile, loadFaceProfile } from '../lib/faceProfile';
 
 export type DetectedExpression = {
   label: string;
@@ -190,11 +191,24 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
     return () => clearTimeout(timer);
   }, [running]);
 
-  const send = useCallback((type: 'start' | 'stop') => {
+  const send = useCallback((message: { type: 'start' | 'stop' } | { type: 'profile'; profile: FaceProfile | null }) => {
     webViewRef.current?.injectJavaScript(
-      `window.__exprHandle && window.__exprHandle(${JSON.stringify({ type })}); true;`,
+      `window.__exprHandle && window.__exprHandle(${JSON.stringify(message)}); true;`,
     );
   }, []);
+
+  // What the page knows about this person's own faces; it starts with nothing.
+  const sentProfileAtRef = useRef(0);
+  const start = useCallback(() => {
+    send({ type: 'start' });
+    // Read again each time: it may have been taught, or forgotten, meanwhile.
+    loadFaceProfile().then((profile) => {
+      const at = profile?.at || 0;
+      if (at === sentProfileAtRef.current || !pageLoadedRef.current) return;
+      sentProfileAtRef.current = at;
+      send({ type: 'profile', profile });
+    });
+  }, [send]);
 
   const runningRef = useRef(running);
   runningRef.current = running;
@@ -209,15 +223,16 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
     else clearRestart();
     if (!pageLoadedRef.current) return;
     if (running && cameraDeniedRef.current) return;
-    send(running ? 'start' : 'stop');
-  }, [running, send]);
+    if (running) start();
+    else send({ type: 'stop' });
+  }, [running, send, start]);
 
   // Layout cleanup: runs while the WebView ref is still attached, so the
   // page releases the camera before the view goes away.
   useLayoutEffect(
     () => () => {
       clearRestart();
-      send('stop');
+      send({ type: 'stop' });
     },
     [send],
   );
@@ -233,7 +248,8 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
       switch (data?.type) {
         case 'loaded':
           pageLoadedRef.current = true;
-          if (runningRef.current && !cameraDeniedRef.current) send('start');
+          sentProfileAtRef.current = 0;
+          if (runningRef.current && !cameraDeniedRef.current) start();
           break;
         case 'ready':
           unavailable.failures = 0;
@@ -276,7 +292,7 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
           recent.push(now);
           restartTimerRef.current = setTimeout(() => {
             restartTimerRef.current = null;
-            if (runningRef.current && !cameraDeniedRef.current) send('start');
+            if (runningRef.current && !cameraDeniedRef.current) start();
           }, CAMERA_RESTART_DELAYS_MS[recent.length - 1]);
           break;
         }
@@ -299,7 +315,7 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
           break;
       }
     },
-    [send, reportUnavailable],
+    [start, reportUnavailable],
   );
 
   const onPageGone = useCallback(() => {

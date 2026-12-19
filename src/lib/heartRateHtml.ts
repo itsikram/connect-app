@@ -1,5 +1,5 @@
 import { PULSE_ESTIMATOR_JS } from './pulseEstimatorSource';
-import { TASKS_VISION_VERSION } from './expressionDetectorHtml';
+import { TASKS_VISION_VERSION } from './faceModelPage';
 
 /**
  * Camera page for HeartRateScreen (Menu → Heart rate).

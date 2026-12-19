@@ -37,6 +37,7 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   health: { title: 'Health', faIcon: 'heartbeat', colors: ['#22C55E', '#15803D'] },
   'heart-rate': { title: 'Heart rate', faIcon: 'heart', colors: ['#F43F5E', '#BE123C'] },
   'blood-pressure': { title: 'Blood pressure', faIcon: 'stethoscope', colors: ['#8B5CF6', '#6D28D9'] },
+  'emotion-detector': { title: 'Emotions', faIcon: 'smile', colors: ['#F59E0B', '#B45309'] },
   recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: ['#EC4899', '#BE185D'] },
   marketplace: { title: 'Marketplace', faIcon: 'store', colors: ['#14B8A6', '#0F766E'] },
   wallet: { title: 'Wallet', faIcon: 'wallet', colors: ['#F59E0B', '#B45309'] },
@@ -61,7 +62,6 @@ export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
   drive: { title: 'Drive', faIcon: 'google-drive', brand: true, colors: ['#F59E0B', '#B45309'] },
   photos: { title: 'Photos', faIcon: 'camera-retro', colors: ['#A855F7', '#7E22CE'] },
   permissions: { title: 'Permissions', faIcon: 'shield-alt', colors: ['#0EA5E9', '#0369A1'] },
-  'expression-test': { title: 'Expression test', faIcon: 'smile', colors: ['#F59E0B', '#B45309'] },
   about: { title: 'About', faIcon: 'info-circle', colors: ['#64748B', '#334155'] },
   // Not built yet: shown under "Coming soon" only.
   whatsapp: { title: 'WhatsApp', faIcon: 'whatsapp', brand: true, colors: ['#22C55E', '#15803D'] },
@@ -99,6 +99,7 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   fitness: 'fitness workout gym meal weight exercise',
   'heart-rate': 'pulse bpm',
   'blood-pressure': 'bp cuff systolic diastolic',
+  'emotion-detector': 'emotion detector face expression mood feeling',
   recovery: 'quit smoking drugs rehab',
   wallet: 'coins money payment',
   settings: 'privacy account theme dark mode language notifications password',
@@ -114,6 +115,5 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   drive: 'google files cloud storage',
   photos: 'google pictures images',
   permissions: 'microphone camera location allow',
-  'expression-test': 'face emotion mood',
   about: 'version update app info',
 };

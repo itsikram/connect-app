@@ -97,6 +97,7 @@ export type AgentActionName =
   | 'navigate_fitness_coach'
   | 'navigate_fitness_food'
   | 'navigate_fitness_progress'
+  | 'navigate_emotion_detector'
   | 'navigate_heart_rate'
   | 'navigate_blood_pressure'
   | 'navigate_walkie_talkie'
@@ -365,6 +366,7 @@ const ACTIONS: readonly [
   ['navigate_fitness_coach', 'Open fitness coach'],
   ['navigate_fitness_food', 'Open food suggestions'],
   ['navigate_fitness_progress', 'Open fitness progress'],
+  ['navigate_emotion_detector', 'Open emotion detector'],
   ['navigate_heart_rate', 'Open heart rate'],
   ['navigate_blood_pressure', 'Open blood pressure'],
   ['navigate_walkie_talkie', 'Open Walkie-talkie'],
@@ -895,6 +897,7 @@ const navigationTargets: Partial<
   navigate_fitness_coach: ['Menu', { screen: 'FitnessCoach' }],
   navigate_fitness_food: ['Menu', { screen: 'FitnessRecommendations' }],
   navigate_fitness_progress: ['Menu', { screen: 'FitnessProgress' }],
+  navigate_emotion_detector: ['Menu', { screen: 'EmotionDetector' }],
   navigate_heart_rate: ['Menu', { screen: 'HeartRate' }],
   navigate_blood_pressure: ['Menu', { screen: 'BloodPressure' }],
   navigate_walkie_talkie: ['Menu', { screen: 'WalkieTalkie' }],
