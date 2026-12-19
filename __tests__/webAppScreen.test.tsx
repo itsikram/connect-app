@@ -55,6 +55,7 @@ jest.mock('../src/components/VoiceTextInput', () => {
 jest.mock('../src/lib/ytDownload', () => ({
   extractYouTubeVideoId: (url: string) => /[?&]v=([\w-]{11})/.exec(url)?.[1] ?? null,
 }));
+jest.mock('../src/lib/ytDownloadManager', () => ({ isBackgroundDownloadActive: () => false }));
 jest.mock('../src/components/YoutubeDownloadUI', () => ({
   YoutubeDownloadBanner: () => null,
   YoutubeDownloadSheet: (props: any) => {

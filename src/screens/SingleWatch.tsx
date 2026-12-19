@@ -30,7 +30,7 @@ import UserPP from '../components/UserPP';
 import VoiceTextInput from '../components/VoiceTextInput';
 import { RootState } from '../store';
 import { saveWatchVideoFromUrl } from '../lib/saveWatchVideo';
-import { subscribeWatchDownloads, WatchDownloadJob } from '../utils/watchDownloadProgress';
+import { isWatchDownloadActive, subscribeWatchDownloads, WatchDownloadJob } from '../utils/watchDownloadProgress';
 import { fitWatchContainSize, useWatchTokens } from '../theme/watchTokens';
 import WatchSkeleton from '../components/skeleton/WatchSkeleton';
 import { useToast } from '../contexts/ToastContext';
@@ -303,6 +303,7 @@ const SingleWatch = () => {
         showInfo('Already saved to Downloads');
         return;
       }
+      if (result.reason === 'cancelled') return;
       showSuccess('Video saved to Downloads');
     } catch (err: any) {
       showError(err?.message || 'Failed to download video');
@@ -420,7 +421,7 @@ const SingleWatch = () => {
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: t.chromeText }]}>Watch</Text>
           <TouchableOpacity onPress={handleDownload} style={styles.headerBtn}>
-            {downloadJob?.status === 'downloading' ? (
+            {isWatchDownloadActive(downloadJob) ? (
               <ActivityIndicator size="small" color={t.primary} />
             ) : (
               <Icon
@@ -567,7 +568,7 @@ const SingleWatch = () => {
               ) : null}
               <TouchableOpacity onPress={handleDownload} style={styles.action}>
                 <View style={chromeBtn}>
-                  {downloadJob?.status === 'downloading' ? (
+                  {isWatchDownloadActive(downloadJob) ? (
                     <ActivityIndicator size="small" color={t.primary} />
                   ) : (
                     <Icon
@@ -578,7 +579,7 @@ const SingleWatch = () => {
                   )}
                 </View>
                 <Text style={[styles.actionLabel, { color: t.chromeMuted }]}>
-                  {downloadJob?.status === 'downloading' ? `${Math.round(downloadJob.percent)}%` : 'Save'}
+                  {downloadJob?.status === 'waiting' ? 'Waiting' : downloadJob?.status === 'downloading' ? `${Math.round(downloadJob.percent)}%` : 'Save'}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={handleOpenPip} style={styles.action}>

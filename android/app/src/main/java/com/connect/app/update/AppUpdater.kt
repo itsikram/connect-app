@@ -505,11 +505,12 @@ object AppUpdater {
   /** Time away before an update may close the app: it can be behind a camera or file picker. */
   const val AWAY_MS = 5 * 60 * 1000L
 
-  // Foreground services that mean a call, voice or playback is going on.
+  // Foreground services that mean a call, voice, playback or download is going on.
   private val BUSY_SERVICES = setOf(
     "com.connect.app.OngoingCallService",
     "com.connect.app.IncomingCallRingService",
     "com.connect.app.SpokenMessageService",
+    "com.connect.app.download.DownloadService",
     "app.notifee.core.ForegroundService",
     "expo.modules.video.playbackService.ExpoVideoPlaybackService"
   )

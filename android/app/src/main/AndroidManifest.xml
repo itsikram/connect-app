@@ -295,6 +295,12 @@
         </intent-filter>
       </receiver>
 
+      <!-- Video and song downloads go on while the app is off the screen -->
+      <service
+        android:name="com.connect.app.download.DownloadService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
+
       <service
         android:name="com.connect.app.overlay.FloatingOverlayService"
         android:exported="false"

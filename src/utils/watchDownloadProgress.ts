@@ -1,4 +1,5 @@
-export type WatchDownloadStatus = 'downloading' | 'completed' | 'failed';
+/** waiting: other downloads are before it (lib/downloadQueue.ts). */
+export type WatchDownloadStatus = 'waiting' | 'downloading' | 'completed' | 'failed';
 
 export type WatchDownloadJob = {
   id: string;
@@ -14,6 +15,9 @@ type Listener = (list: WatchDownloadJob[]) => void;
 
 const listeners = new Set<Listener>();
 const downloadsById: Record<string, WatchDownloadJob> = {};
+
+export const isWatchDownloadActive = (job?: WatchDownloadJob | null) =>
+  job?.status === 'waiting' || job?.status === 'downloading';
 
 const snapshot = () =>
   Object.values(downloadsById).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
@@ -47,7 +51,7 @@ export const startWatchDownload = (id: string, title = 'Watch video', thumbnail 
     id: key,
     title,
     thumbnail,
-    status: 'downloading',
+    status: 'waiting',
     percent: 0,
     error: '',
     startedAt: Date.now(),

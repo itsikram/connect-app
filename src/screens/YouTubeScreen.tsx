@@ -9,6 +9,7 @@ import {
   useBackgroundDownloadJobs,
   useBackgroundDownloadToasts,
 } from '../components/YoutubeDownloadUI';
+import { isBackgroundDownloadActive } from '../lib/ytDownloadManager';
 
 type PageVideo = {
   url: string;
@@ -100,7 +101,7 @@ const YouTubeScreen = () => {
   });
   const [optionsVisible, setOptionsVisible] = useState(false);
   const jobs = useBackgroundDownloadJobs();
-  const activeJobs = jobs.filter((job) => job.status === 'running');
+  const activeJobs = jobs.filter(isBackgroundDownloadActive);
 
   const hasVideo = !!(pageVideo.videoId || extractYouTubeVideoId(currentUrl));
 

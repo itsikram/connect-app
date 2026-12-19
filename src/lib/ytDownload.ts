@@ -73,8 +73,30 @@ export function youtubeThumbnailUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
+// The server gives no sign of life for this many checks (about half an hour):
+// it has lost the job. Counted in checks, as the phone may sleep in between.
+const MAX_CHECKS_WITHOUT_CHANGE = 1800;
+
+/** Throws once the same progress has come back too many times in a row. */
+export function createStallGuard() {
+  let last = '';
+  let same = 0;
+  return (data: Partial<YtDownloadProgress>) => {
+    const now = `${data.status}|${data.stage}|${data.pct}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same < MAX_CHECKS_WITHOUT_CHANGE) return;
+    const error = new Error('The server stopped working on this download. Please try again.') as Error & {
+      isJobFailure?: boolean;
+    };
+    error.isJobFailure = true;
+    throw error;
+  };
+}
+
 export function getStageLabel(stage?: string): string {
   const labels: Record<string, string> = {
+    waiting: 'Waiting for its turn…',
     starting: 'Starting…',
     preparing: 'Preparing on server…',
     downloading: 'Downloading on server…',
@@ -145,6 +167,7 @@ export async function pollYoutubeDownloadProgress({
   intervalMs?: number;
 }): Promise<YtDownloadProgress> {
   let failures = 0;
+  const checkStall = createStallGuard();
 
   while (true) {
     if (shouldCancel?.()) {
@@ -168,6 +191,7 @@ export async function pollYoutubeDownloadProgress({
         jobError.isJobFailure = true;
         throw jobError;
       }
+      checkStall(data);
     } catch (err: any) {
       if (err?.message === 'Download cancelled' || err?.isJobFailure) throw err;
       failures += 1;
