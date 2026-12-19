@@ -410,6 +410,9 @@ const EmotionDetectorScreen = () => {
   // leans to; "Relaxed" is only for a face that is.
   const unsure = seen?.mood === 'Unsure';
   const maybe = seen?.maybe || null;
+  // The bar that stands out: the mood read, or the one it leans to.
+  const leading = seen?.emotion === 'Neutral' && seen.probabilities.Neutral < 0.5 ? maybe : seen?.emotion;
+  const named = !!seen?.expression && seen.expression !== 'none';
   const maybeSure = maybe && seen ? `${pct(seen.probabilities[maybe])} sure` : '';
   const now = !seen?.label
     ? { emoji: '', label: live ? 'Looking…' : 'Not running', meta: trouble || (live ? 'One moment' : 'Press Start and look at the camera') }
@@ -417,7 +420,7 @@ const EmotionDetectorScreen = () => {
     ? {
         emoji: seen.emoji || look(seen.label).emoji,
         label: fullName(seen.label, seen.expression),
-        meta: maybe ? `Maybe ${look(maybe).name.toLowerCase()}, ${maybeSure}` : `${pct(seen.confidence)} sure`,
+        meta: maybe && !named ? `Maybe ${look(maybe).name.toLowerCase()}, ${maybeSure}` : `${pct(seen.confidence)} sure`,
       }
     : maybe
     ? { emoji: look(maybe).emoji, label: `Maybe ${look(maybe).name.toLowerCase()}`, meta: maybeSure }
@@ -573,7 +576,7 @@ const EmotionDetectorScreen = () => {
               key={label}
               label={label}
               value={seen?.probabilities?.[label] || 0}
-              active={unsure ? label === maybe : seen?.emotion === label}
+              active={label === leading}
             />
           ))}
         </View>
