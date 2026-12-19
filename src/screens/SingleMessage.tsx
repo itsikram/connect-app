@@ -99,6 +99,7 @@ import { getSocket } from '../socket/socket';
 import ExpressionDetector, {
   type DetectedExpression,
 } from '../components/ExpressionDetector';
+import { createExpressionSharer } from '../lib/expressionSharing';
 import {
   emitStartAudioCall,
   emitStartVideoCall,
@@ -275,9 +276,6 @@ const messageCopyText = (msg: any): string => {
 // expo-camera selects the physical camera through `facing`; it does not expose
 // the device object used by the old camera implementation.
 const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
-// Friends get at most one expression update per this interval; the latest
-// one is always sent.
-const DEVICE_EMIT_MIN_INTERVAL_MS = 200;
 
 const messageTokenPattern = /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})/giu;
 
@@ -2282,85 +2280,46 @@ const SingleMessage = () => {
   // on the phone). Only label changes go to the friend, straight over the
   // signed-in socket. The face-service pipeline below is the fallback for
   // phones whose WebView cannot run the model.
-  const deviceDetectorTargetRef = useRef({
-    profileId: myProfile?._id as string | undefined,
-    connectId: connect?._id as string | undefined,
-  });
-  deviceDetectorTargetRef.current = {
-    profileId: myProfile?._id,
-    connectId: connect?._id,
-  };
-  const deviceEmitRef = useRef<{
-    lastKey: string | null;
-    lastSentAt: number;
-    timer: ReturnType<typeof setTimeout> | null;
-    latest: DetectedExpression | null;
-  }>({ lastKey: null, lastSentAt: 0, timer: null, latest: null });
-
-  const sendDeviceExpression = useCallback(() => {
-    const state = deviceEmitRef.current;
-    const item = state.latest;
-    const { profileId, connectId } = deviceDetectorTargetRef.current;
-    if (!item || !profileId || !connectId || !shareFaceModeEnabledRef.current) {
-      return;
-    }
-    const key = `${item.label}|${item.expression}`;
-    if (key === state.lastKey) return;
-    // Sent when the socket is back (see the effect below), never queued:
-    // a backlog of old expressions is worth nothing to the friend.
-    if (!isConnectedRef.current) return;
-    state.lastKey = key;
-    state.lastSentAt = Date.now();
-    const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
-    emit(
-      'emotion_change',
-      {
-        profileId,
-        connectId,
-        emotion: `${emoji} ${item.label}`,
-        emotionText: item.label,
-        emoji,
-        confidence: item.confidence,
-        quality: item.confidence,
-        expression: item.expression || 'none',
-        source: 'device',
-      },
-      (ack: any) => {
-        if (!ack?.ok) {
-          console.warn(
-            '[SingleMessage] ⚠️ Expression delivery was not acknowledged:',
-            ack,
-          );
-        }
-      },
-    );
-  }, [emit]);
+  const emitRef = useRef(emit);
+  emitRef.current = emit;
+  const expressionSharer = useMemo(
+    () =>
+      createExpressionSharer({
+        get connected() {
+          return isConnectedRef.current;
+        },
+        emit: (event, data, ack) => emitRef.current(event, data, ack),
+      }),
+    [],
+  );
+  const myProfileId = myProfile?._id as string | undefined;
+  const friendId = connect?._id as string | undefined;
 
   const handleDeviceExpression = useCallback(
     (item: DetectedExpression) => {
       const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
       setMyEmotion(`${emoji} ${item.label}`);
-      const state = deviceEmitRef.current;
-      state.latest = item;
-      if (state.timer) return;
-      // At most one update per DEVICE_EMIT_MIN_INTERVAL_MS; the latest wins.
-      const wait = DEVICE_EMIT_MIN_INTERVAL_MS - (Date.now() - state.lastSentAt);
-      if (wait <= 0) {
-        sendDeviceExpression();
-        return;
-      }
-      state.timer = setTimeout(() => {
-        state.timer = null;
-        sendDeviceExpression();
-      }, wait);
+      if (!shareFaceModeEnabledRef.current) return;
+      expressionSharer.share(
+        { ...item, emoji },
+        { profileId: myProfileId, connectId: friendId },
+      );
     },
-    [sendDeviceExpression],
+    [expressionSharer, myProfileId, friendId],
   );
+
+  // This screen can be reused for another chat: the expression shown belongs
+  // to the previous friend, and the new one has not seen mine yet.
+  useEffect(() => {
+    setConnectEmotion('');
+    setConnectExpression(null);
+    expressionSharer.moveTo({ profileId: myProfileId, connectId: friendId });
+  }, [expressionSharer, myProfileId, friendId]);
 
   // Catch the friend up on the current expression after a reconnect.
   useEffect(() => {
-    if (isConnected) sendDeviceExpression();
-  }, [isConnected, sendDeviceExpression]);
+    if (isConnected) expressionSharer.reconnected();
+  }, [isConnected, expressionSharer]);
 
   const deviceDetectorWanted =
     expressionDetectorMode === 'device' &&
@@ -2380,19 +2339,13 @@ const SingleMessage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceDetectorWanted, shouldUseCamera, isCameraPermissionGranted]);
 
-  // Forget what was sent when detection stops, so the friend gets the current
-  // expression again as soon as it restarts.
+  // The camera goes off (a call, another screen, the background, the setting):
+  // the friend is told, and gets the current expression again as soon as it
+  // restarts.
   useEffect(() => {
-    if (deviceDetectorWanted && shouldUseCamera) return;
-    const state = deviceEmitRef.current;
-    if (state.timer) clearTimeout(state.timer);
-    deviceEmitRef.current = {
-      lastKey: null,
-      lastSentAt: 0,
-      timer: null,
-      latest: null,
-    };
-  }, [deviceDetectorWanted, shouldUseCamera, connect?._id]);
+    if (!shouldUseCamera) return undefined;
+    return () => expressionSharer.stop();
+  }, [shouldUseCamera, expressionSharer]);
 
   const handleDeviceDetectorUnavailable = useCallback((reason: string) => {
     console.warn(
@@ -2786,6 +2739,7 @@ const SingleMessage = () => {
             ...context,
           },
         );
+        expressionSharer.sentElsewhere(String(payload.connectId));
         applicationSocket.emit('emotion_change', payload, (result: any) => {
           console.log(
             '[SingleMessage] 📡 Application server detection acknowledgement:',
