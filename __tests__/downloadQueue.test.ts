@@ -185,3 +185,20 @@ it('gives up on a job the server has lost', () => {
   const moving = createStallGuard();
   for (let i = 0; i < 4000; i += 1) moving({ ...same, pct: Math.floor(i / 100) });
 });
+
+it('tries again once when the download server has a passing failure', async () => {
+  const normal = mockApi.get.getMockImplementation() as any;
+  const isStart = (url: string) => /v%3D/.test(url);
+  mockApi.get.mockImplementation(async (url: string) =>
+    isStart(url)
+      ? { data: { status: 'accepted', progress_id: 'p' } }
+      : { data: { status: 'failed', error: 'Background job failed. See server logs.' } });
+  const job = youtube('retry1');
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  expect(statusOf(job.id)).toBe('running');
+  mockApi.get.mockImplementation(normal);
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  expect(mockSaves).toHaveLength(1);
+  mockSaves[0].finish();
+  expect((await waitForBackgroundDownload(job.id))?.status).toBe('completed');
+}, 20000);

@@ -321,13 +321,18 @@ async function requestGalleryPermission(): Promise<boolean> {
   }
 }
 
-async function addAssetToAlbum(asset: any, MediaLibrary: any): Promise<void> {
+/**
+ * Creates the file inside the album. Saving first and moving it there makes
+ * Android ask "Allow Connect to modify this video?" every time, and nobody can
+ * answer that while the app is off the screen.
+ */
+async function createInAlbum(uri: string, MediaLibrary: any): Promise<void> {
   const existing = await MediaLibrary.getAlbumAsync(GALLERY_ALBUM_NAME);
   if (existing) {
-    await MediaLibrary.addAssetsToAlbumAsync([asset], existing, false);
+    await MediaLibrary.createAssetAsync(uri, existing);
     return;
   }
-  await MediaLibrary.createAlbumAsync(GALLERY_ALBUM_NAME, asset, true);
+  await MediaLibrary.createAlbumAsync(GALLERY_ALBUM_NAME, undefined, false, uri);
 }
 
 export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
@@ -340,12 +345,15 @@ export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
   const MediaLibrary = await getMediaLibrary();
 
   try {
-    const asset = await MediaLibrary.createAssetAsync(uri);
-    try {
-      await addAssetToAlbum(asset, MediaLibrary);
-    } catch (albumError) {
-      console.warn('Created gallery asset but album update failed:', albumError);
-    }
+    await createInAlbum(uri, MediaLibrary);
+    return true;
+  } catch (albumError) {
+    // Music, for one, is not allowed in the pictures folder the album is in.
+    console.warn('Could not save into the album, saving outside it:', albumError);
+  }
+
+  try {
+    await MediaLibrary.createAssetAsync(uri);
     return true;
   } catch (createError) {
     console.warn('createAssetAsync failed, trying saveToLibraryAsync:', createError);
@@ -362,10 +370,7 @@ export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
     const name = uri.split('/').pop() || `media-${Date.now()}.mp4`;
     const cacheUri = `${(FileSystem as any).cacheDirectory || ''}${name}`;
     await FileSystem.copyAsync({ from: uri, to: cacheUri });
-    const copied = await MediaLibrary.createAssetAsync(toFileUri(cacheUri));
-    try {
-      await addAssetToAlbum(copied, MediaLibrary);
-    } catch (_) {}
+    await MediaLibrary.createAssetAsync(toFileUri(cacheUri));
     return true;
   } catch (copyError) {
     console.error('Failed to save media to Photos/Gallery:', copyError);
