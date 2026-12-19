@@ -1,4 +1,4 @@
-import { screenImage, sizedImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage, sizedImage } from '../lib/imageUrl';
 import React, { useState, useEffect, memo, useRef, useCallback } from 'react';
 import {
   View,
@@ -39,6 +39,7 @@ import {
   uniquePlacedReacts,
 } from './post/ReactIcons';
 import EditAudienceModal from './post/EditAudienceModal';
+import PostVideo from './post/PostVideo';
 import {
   FeedHiddenCard,
   FeedMenuItems,
@@ -1905,41 +1906,58 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
           >
             {postImageUrls
               .slice(0, showAllGallery ? postImageUrls.length : 4)
-              .map((url, index) => (
-                <TouchableOpacity
-                  key={`${url}-${index}`}
-                  onPress={
-                    !showAllGallery && index === 3 && postImageUrls.length > 4
-                      ? () => setShowAllGallery(true)
-                      : openSinglePost
-                  }
-                  activeOpacity={0.9}
-                  style={[
-                    styles.postGalleryItem,
-                    showAllGallery ? styles.postGalleryItemExpanded : null,
-                    gallerySize === 2 ? styles.postGalleryItemTwo : null,
-                    gallerySize === 3 && index === 0
-                      ? styles.postGalleryLead
-                      : null,
-                  ]}
-                >
-                  <Image
-                    source={{ uri: sizedImage(getAssetUrl(url), 320) }}
-                    style={styles.postGalleryImage}
-                    resizeMode="cover"
-                  />
-                  {!showAllGallery &&
-                  index === 3 &&
-                  postImageUrls.length > 4 ? (
-                    <View style={styles.postGalleryMore} pointerEvents="none">
-                      <Text style={styles.postGalleryMoreText}>Show more</Text>
-                      <Text style={styles.postGalleryMoreCount}>
-                        +{postImageUrls.length - 4}
-                      </Text>
-                    </View>
-                  ) : null}
-                </TouchableOpacity>
-              ))}
+              .map((url, index) => {
+                const key = `${url}-${index}`;
+                const isVideo = isVideoFileUrl(url);
+                const showsMore =
+                  !showAllGallery && index === 3 && postImageUrls.length > 4;
+                const itemStyle = [
+                  styles.postGalleryItem,
+                  showAllGallery ? styles.postGalleryItemExpanded : null,
+                  gallerySize === 2 ? styles.postGalleryItemTwo : null,
+                  gallerySize === 3 && index === 0
+                    ? styles.postGalleryLead
+                    : null,
+                ];
+                // Not inside a button: pressing play would open the post
+                if (isVideo && !showsMore) {
+                  return (
+                    <PostVideo key={key} uri={getAssetUrl(url)} style={itemStyle} />
+                  );
+                }
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    onPress={
+                      showsMore ? () => setShowAllGallery(true) : openSinglePost
+                    }
+                    activeOpacity={0.9}
+                    style={itemStyle}
+                  >
+                    {isVideo ? (
+                      <PostVideo
+                        uri={getAssetUrl(url)}
+                        style={styles.postGalleryImage}
+                        still
+                      />
+                    ) : (
+                      <Image
+                        source={{ uri: sizedImage(getAssetUrl(url), 320) }}
+                        style={styles.postGalleryImage}
+                        resizeMode="cover"
+                      />
+                    )}
+                    {showsMore ? (
+                      <View style={styles.postGalleryMore} pointerEvents="none">
+                        <Text style={styles.postGalleryMoreText}>Show more</Text>
+                        <Text style={styles.postGalleryMoreCount}>
+                          +{postImageUrls.length - 4}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
             {showAllGallery ? (
               <TouchableOpacity
                 onPress={() => setShowAllGallery(false)}
@@ -1951,6 +1969,11 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               </TouchableOpacity>
             ) : null}
           </View>
+        ) : isVideoFileUrl(postImageUrls[0]) ? (
+          <PostVideo
+            key={postImageUrls[0]}
+            uri={getAssetUrl(postImageUrls[0])}
+          />
         ) : postImageUrls.length === 1 ? (
           <TouchableOpacity
             onPress={openSinglePost}

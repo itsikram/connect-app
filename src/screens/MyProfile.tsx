@@ -1,4 +1,4 @@
-import { screenImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
 import React from 'react';
 import {
   View,
@@ -23,6 +23,7 @@ import { RootState } from '../store';
 import { useTheme } from '../contexts/ThemeContext';
 import api, { connectAPI, userAPI } from '../lib/api';
 import PostItem from '../components/Post';
+import PostVideo from '../components/post/PostVideo';
 import * as ImagePicker from 'expo-image-picker';
 import { useDispatch } from 'react-redux';
 import {
@@ -926,7 +927,11 @@ const MyProfile = () => {
                       },
                     ]}
                   >
-                    <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
+                    {isVideoFileUrl(uri) ? (
+                      <PostVideo uri={uri} style={styles.mediaImage} still />
+                    ) : (
+                      <Image source={{ uri: screenImage(uri) }} style={styles.mediaImage} />
+                    )}
                   </View>
                 </TouchableOpacity>
               ))}
@@ -961,10 +966,19 @@ const MyProfile = () => {
                     color={themeColors.text.secondary}
                   />
                 </TouchableOpacity>
-                <Image
-                  source={{ uri: images[imageViewerIndex] }}
-                  style={styles.mediaImage}
-                />
+                {isVideoFileUrl(images[imageViewerIndex]) ? (
+                  <PostVideo
+                    key={imageViewerIndex}
+                    uri={images[imageViewerIndex]}
+                    style={styles.mediaImage}
+                    autoPlay
+                  />
+                ) : (
+                  <Image
+                    source={{ uri: images[imageViewerIndex] }}
+                    style={styles.mediaImage}
+                  />
+                )}
                 <TouchableOpacity
                   style={styles.viewerNavRight}
                   onPress={() =>
