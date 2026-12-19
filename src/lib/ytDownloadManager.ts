@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { downloadVideoAndSave } from './downloads';
+import { DOWNLOAD_CANCELLED, cancelWaitingDownload, enqueueDownload, reportDownloadProgress } from './downloadQueue';
+import { askToNotify, downloadVideoAndSave } from './downloads';
 import {
   isFacebookMediaUrl,
   pollFacebookDownloadProgress,
@@ -13,7 +14,8 @@ import {
   startYoutubeDownloadJob,
 } from './ytDownload';
 
-export type BackgroundDownloadStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+/** waiting: other downloads are before it (downloadQueue.ts). */
+export type BackgroundDownloadStatus = 'waiting' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 export type BackgroundDownloadJob = {
   id: string;
@@ -32,6 +34,9 @@ export type BackgroundDownloadJob = {
   source?: 'youtube' | 'facebook';
   /** Saved to the phone's gallery when the job finishes. */
   savedToDevice?: boolean;
+  /** Set when the job is done: where the server keeps the video, and its Watch. */
+  fileUrl?: string;
+  watchId?: string;
 };
 
 export type StartBackgroundDownloadOptions = {
@@ -40,6 +45,8 @@ export type StartBackgroundDownloadOptions = {
   quality?: number;
   audioOnly?: boolean;
   postAsWatch?: boolean;
+  /** Off: the server only fetches it and posts it to Watch. On by default. */
+  saveToDevice?: boolean;
 };
 
 type Listener = (jobs: BackgroundDownloadJob[]) => void;
@@ -52,8 +59,40 @@ const lastNotifyAt = new Map<string, number>();
 const DOWNLOADS_CHANNEL = 'downloads';
 let channelReady = false;
 
+const STATUS_ORDER: BackgroundDownloadStatus[] = ['running', 'waiting', 'failed', 'completed', 'cancelled'];
+
+// The running one first, then the waiting ones in the order they will run.
+// (A Map keeps the order in which jobs were added, and so does sort.)
 function snapshot(): BackgroundDownloadJob[] {
-  return Array.from(jobs.values()).sort((a, b) => b.id.localeCompare(a.id));
+  return Array.from(jobs.values()).sort(
+    (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
+  );
+}
+
+export const isBackgroundDownloadActive = (job?: BackgroundDownloadJob | null) =>
+  job?.status === 'waiting' || job?.status === 'running';
+
+/** Runs the job when it is its turn. One cancelled before that just goes away. */
+function queueJob(job: BackgroundDownloadJob, run: (job: BackgroundDownloadJob) => Promise<void>) {
+  jobs.set(job.id, job);
+  // Asked now: when its turn comes the app may be off the screen.
+  askToNotify();
+  enqueueDownload(job.id, job.title, () => {
+    patchJob(job.id, { status: 'running', stage: 'starting', progress: 2 });
+    return run(jobs.get(job.id) || job);
+  }).catch(() => {
+    patchJob(job.id, { status: 'cancelled', stage: 'failed', error: DOWNLOAD_CANCELLED });
+    forget(job.id);
+  });
+  emit();
+  return jobs.get(job.id) || job;
+}
+
+function forget(id: string) {
+  jobs.delete(id);
+  lastNotifyAt.delete(id);
+  cancelledIds.delete(id);
+  emit();
 }
 
 function emit() {
@@ -88,6 +127,12 @@ async function ensureDownloadChannel() {
 }
 
 async function updateJobNotification(job: BackgroundDownloadJob, force = false) {
+  if (
+    job.status === 'running' &&
+    reportDownloadProgress(job.title, job.progress, getStageLabel(job.stage), force)
+  ) {
+    return;
+  }
   const now = Date.now();
   const last = lastNotifyAt.get(job.id) || 0;
   if (!force && now - last < 1500) return;
@@ -118,11 +163,10 @@ async function updateJobNotification(job: BackgroundDownloadJob, force = false) 
   } catch (_) {}
 }
 
-async function runJob(job: BackgroundDownloadJob) {
+async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean) {
   const isCancelled = () => cancelledIds.has(job.id);
 
   try {
-    await Notifications.requestPermissionsAsync();
     await updateJobNotification(job, true);
 
     const json = await startYoutubeDownloadJob({
@@ -132,7 +176,7 @@ async function runJob(job: BackgroundDownloadJob) {
       audioOnly: job.audioOnly,
     });
 
-    if (isCancelled()) throw new Error('Download cancelled');
+    if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
 
     const startedTitle = json?.title || json?.download_title || job.title;
     patchJob(job.id, {
@@ -144,6 +188,7 @@ async function runJob(job: BackgroundDownloadJob) {
     let fileUrl = json?.file_url;
     let finalTitle = startedTitle;
     let watchPosted = json?.watch_posted;
+    let watchId = json?.watch_id;
 
     if (json?.status === 'accepted' && json.progress_id) {
       const completed = await pollYoutubeDownloadProgress({
@@ -163,57 +208,56 @@ async function runJob(job: BackgroundDownloadJob) {
       fileUrl = completed.file_url;
       finalTitle = completed.title || finalTitle;
       watchPosted = completed.watch_posted;
+      watchId = completed.watch_id;
     } else if (!(json?.status === 'completed' && json.file_url)) {
       throw new Error(json?.error || json?.message || 'Unexpected response from download server');
     }
 
-    if (isCancelled()) throw new Error('Download cancelled');
+    if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
     if (!fileUrl) throw new Error('Download finished but no file URL was returned');
 
-    patchJob(job.id, {
-      title: finalTitle,
-      stage: 'saving',
-      progress: Math.max(jobs.get(job.id)?.progress || 0, 5),
-    });
-    const saving = jobs.get(job.id);
-    if (saving) await updateJobNotification(saving, true);
+    if (saveToDevice) {
+      patchJob(job.id, {
+        title: finalTitle,
+        stage: 'saving',
+        progress: Math.max(jobs.get(job.id)?.progress || 0, 5),
+      });
+      const saving = jobs.get(job.id);
+      if (saving) await updateJobNotification(saving, true);
 
-    await downloadVideoAndSave(fileUrl, finalTitle, {
-      extension: job.audioOnly ? 'mp3' : 'mp4',
-      thumbnail: `https://i.ytimg.com/vi/${job.videoId}/hqdefault.jpg`,
-      silent: true,
-      isCancelled,
-      onProgress: (pct) => {
-        patchJob(job.id, { stage: 'saving', progress: pct });
-        const latest = jobs.get(job.id);
-        if (latest) updateJobNotification(latest);
-      },
-    });
+      await downloadVideoAndSave(fileUrl, finalTitle, {
+        extension: job.audioOnly ? 'mp3' : 'mp4',
+        thumbnail: `https://i.ytimg.com/vi/${job.videoId}/hqdefault.jpg`,
+        silent: true,
+        isCancelled,
+        onProgress: (pct) => {
+          patchJob(job.id, { stage: 'saving', progress: pct });
+          const latest = jobs.get(job.id);
+          if (latest) updateJobNotification(latest);
+        },
+      });
+    }
 
     patchJob(job.id, {
       status: 'completed',
       stage: 'completed',
       progress: 100,
       title: finalTitle,
-      watchPosted: !!watchPosted,
+      // A video that was in Watch already comes back with its id only.
+      watchPosted: !!watchPosted || (job.postAsWatch && !!watchId),
+      fileUrl,
+      watchId,
     });
     const done = jobs.get(job.id);
     if (done) await updateJobNotification(done, true);
 
-    setTimeout(() => {
-      jobs.delete(job.id);
-      lastNotifyAt.delete(job.id);
-      cancelledIds.delete(job.id);
-      emit();
-    }, 8000);
+    setTimeout(() => forget(job.id), 8000);
   } catch (error: any) {
-    if (isCancelled() || error?.message === 'Download cancelled') {
-      patchJob(job.id, { status: 'cancelled', stage: 'failed', error: 'Download cancelled' });
+    if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) {
+      patchJob(job.id, { status: 'cancelled', stage: 'failed', error: DOWNLOAD_CANCELLED });
       const cancelled = jobs.get(job.id);
       if (cancelled) await updateJobNotification(cancelled, true);
-      jobs.delete(job.id);
-      cancelledIds.delete(job.id);
-      emit();
+      forget(job.id);
       return;
     }
 
@@ -237,7 +281,7 @@ export function getBackgroundDownloadJobs(): BackgroundDownloadJob[] {
 }
 
 export function getActiveBackgroundDownloads(): BackgroundDownloadJob[] {
-  return snapshot().filter((job) => job.status === 'running');
+  return snapshot().filter(isBackgroundDownloadActive);
 }
 
 export function subscribeBackgroundDownloads(listener: Listener): () => void {
@@ -246,9 +290,25 @@ export function subscribeBackgroundDownloads(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
+/** The job once it is completed, failed or cancelled. */
+export function waitForBackgroundDownload(id: string): Promise<BackgroundDownloadJob | null> {
+  return new Promise((resolve) => {
+    let last = jobs.get(id) || null;
+    const check = () => {
+      const job = jobs.get(id);
+      if (job) last = job;
+      if (job && isBackgroundDownloadActive(job)) return;
+      listeners.delete(check);
+      resolve(last);
+    };
+    listeners.add(check);
+    check();
+  });
+}
+
 export function cancelBackgroundDownload(id: string) {
   const job = jobs.get(id);
-  if (!job || job.status !== 'running') return;
+  if (!job || !isBackgroundDownloadActive(job) || cancelWaitingDownload(id)) return;
   cancelledIds.add(id);
   patchJob(id, { stage: 'failed' });
 }
@@ -256,7 +316,7 @@ export function cancelBackgroundDownload(id: string) {
 export function dismissBackgroundDownload(id: string) {
   const job = jobs.get(id);
   if (!job) return;
-  if (job.status === 'running') {
+  if (isBackgroundDownloadActive(job)) {
     cancelBackgroundDownload(id);
     return;
   }
@@ -306,7 +366,6 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
     });
 
   try {
-    await Notifications.requestPermissionsAsync();
     await updateJobNotification(job, true);
 
     let savedToDevice = false;
@@ -319,7 +378,7 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
         await saveOnPhone(extras.videoUrl);
         savedToDevice = true;
       } catch (error: any) {
-        if (isCancelled() || error?.message === 'Download cancelled') throw error;
+        if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) throw error;
         console.warn('Direct Facebook download failed, using the server:', error?.message);
       }
     }
@@ -331,7 +390,7 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
         caption: extras.caption,
         postAsWatch: job.postAsWatch,
       });
-      if (isCancelled()) throw new Error('Download cancelled');
+      if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
       if (!started?.progress_id) throw new Error(started?.error || 'The server did not start the download');
       patchJob(job.id, { stage: 'preparing', progress: 5 });
 
@@ -369,20 +428,13 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
     });
     const finished = jobs.get(job.id);
     if (finished) await updateJobNotification(finished, true);
-    setTimeout(() => {
-      jobs.delete(job.id);
-      lastNotifyAt.delete(job.id);
-      cancelledIds.delete(job.id);
-      emit();
-    }, 8000);
+    setTimeout(() => forget(job.id), 8000);
   } catch (error: any) {
-    if (isCancelled() || error?.message === 'Download cancelled') {
-      patchJob(job.id, { status: 'cancelled', stage: 'failed', error: 'Download cancelled' });
+    if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) {
+      patchJob(job.id, { status: 'cancelled', stage: 'failed', error: DOWNLOAD_CANCELLED });
       const cancelled = jobs.get(job.id);
       if (cancelled) await updateJobNotification(cancelled, true);
-      jobs.delete(job.id);
-      cancelledIds.delete(job.id);
-      emit();
+      forget(job.id);
       return;
     }
     const status = error?.response?.status;
@@ -409,33 +461,32 @@ export function startBackgroundFacebookDownload(options: StartFacebookDownloadOp
   }
   const key = options.videoId || options.pageUrl || options.videoUrl || '';
   const alreadyRunning = snapshot().find(
-    (job) => job.source === 'facebook' && job.status === 'running' && job.url === key,
+    (job) => job.source === 'facebook' && isBackgroundDownloadActive(job) && job.url === key,
   );
-  if (alreadyRunning) throw new Error('This video is already downloading');
+  if (alreadyRunning) throw new Error('This video is already in your downloads queue');
 
   const job: BackgroundDownloadJob = {
-    id: `fb-${Date.now()}`,
+    id: `fb-${options.videoId || ''}-${Date.now()}`,
     videoId: options.videoId || '',
     url: key,
     title: options.title || 'Facebook video',
     audioOnly: false,
     quality: 0,
     postAsWatch: options.postAsWatch,
-    stage: 'starting',
-    progress: 2,
-    status: 'running',
+    stage: 'waiting',
+    progress: 0,
+    status: 'waiting',
     source: 'facebook',
   };
-  jobs.set(job.id, job);
-  emit();
-  runFacebookJob(job, {
-    pageUrl: options.pageUrl,
-    videoUrl: options.videoUrl || '',
-    caption: options.caption,
-    thumbnail: options.thumbnail,
-    saveToDevice: options.saveToDevice,
-  });
-  return job;
+  return queueJob(job, (current) =>
+    runFacebookJob(current, {
+      pageUrl: options.pageUrl,
+      videoUrl: options.videoUrl || '',
+      caption: options.caption,
+      thumbnail: options.thumbnail,
+      saveToDevice: options.saveToDevice,
+    }),
+  );
 }
 
 export function startBackgroundYoutubeDownload(options: StartBackgroundDownloadOptions): BackgroundDownloadJob {
@@ -445,10 +496,10 @@ export function startBackgroundYoutubeDownload(options: StartBackgroundDownloadO
   }
 
   const alreadyRunning = snapshot().find(
-    (job) => job.videoId === videoId && job.status === 'running' && job.audioOnly === !!options.audioOnly,
+    (job) => job.source !== 'facebook' && job.videoId === videoId && isBackgroundDownloadActive(job) && job.audioOnly === !!options.audioOnly,
   );
   if (alreadyRunning) {
-    throw new Error('This video is already downloading');
+    throw new Error('This video is already in your downloads queue');
   }
 
   const job: BackgroundDownloadJob = {
@@ -459,13 +510,11 @@ export function startBackgroundYoutubeDownload(options: StartBackgroundDownloadO
     audioOnly: !!options.audioOnly,
     quality: options.quality || 1080,
     postAsWatch: options.audioOnly ? false : !!options.postAsWatch,
-    stage: 'starting',
-    progress: 2,
-    status: 'running',
+    stage: 'waiting',
+    progress: 0,
+    status: 'waiting',
   };
 
-  jobs.set(job.id, job);
-  emit();
-  runJob(job);
-  return job;
+  const saveToDevice = options.saveToDevice !== false;
+  return queueJob(job, (current) => runJob(current, saveToDevice));
 }

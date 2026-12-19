@@ -59,10 +59,10 @@ import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
 import {
   extractYouTubeVideoId,
+  getStageLabel,
   isYouTubeVideoUrl,
-  pollYoutubeDownloadProgress,
-  startYoutubeDownloadJob,
 } from '../lib/ytDownload';
+import { startBackgroundYoutubeDownload, waitForBackgroundDownload } from '../lib/ytDownloadManager';
 import {
   YoutubeDownloadBanner,
   YoutubeDownloadSheet,
@@ -163,13 +163,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [searchScope, setSearchScope] = useState<'all' | 'watch' | 'youtube'>('all');
   const [libraryQuery, setLibraryQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'queue' | 'library' | 'saved' | 'add'>('queue');
-  const [youtubeDownload, setYoutubeDownload] = useState<{
-    queueId: string;
-    title: string;
-    percent: number;
-    stage: string;
-    error?: string;
-  } | null>(null);
+  // Up next entry -> its download, shown under it.
+  const [youtubeDownloads, setYoutubeDownloads] = useState<Record<string, string>>({});
   // Video picked for the YouTube download sheet (same flow as the YouTube screen).
   const [downloadTarget, setDownloadTarget] = useState<{
     videoId: string;
@@ -1149,91 +1144,42 @@ const MediaPlayer = ({ route, navigation }: any) => {
       if (!downloadQueueId) {
         throw new Error('Could not add the video to the playlist.');
       }
-      setYoutubeDownload({
-        queueId: downloadQueueId,
-        title: result.title || 'YouTube video',
-        percent: 2,
-        stage: 'Starting download…',
-      });
-      const started = await startYoutubeDownloadJob({
+      // Waits for its turn in the downloads queue, like every other download.
+      const job = startBackgroundYoutubeDownload({
         url: result.url,
-        height: 1080,
+        title: result.title || 'YouTube video',
+        quality: 1080,
         postAsWatch: true,
+        saveToDevice: false,
       });
-      const replaceWithWatch = (completed: any) => {
-        if (!completed?.file_url) return;
+      setYoutubeDownloads((prev) => ({ ...prev, [downloadQueueId]: job.id }));
+      waitForBackgroundDownload(job.id).then(async (done) => {
+        if (done?.status !== 'completed' || !done.fileUrl) return;
         const watchItem = normalizePlaylistItem({
-          id: completed.watch_id ? `watch-${completed.watch_id}` : selectedVideo.id,
-          sourceId: completed.watch_id || selectedVideo.sourceId,
-          url: completed.file_url,
-          title: completed.title || result.title || 'YouTube video',
+          id: done.watchId ? `watch-${done.watchId}` : selectedVideo.id,
+          sourceId: done.watchId || selectedVideo.sourceId,
+          url: done.fileUrl,
+          title: done.title || result.title || 'YouTube video',
           thumbnail: result.thumbnail || '',
-          type: completed.watch_id ? 'watch' : selectedVideo.type,
+          type: done.watchId ? 'watch' : selectedVideo.type,
           online: true,
           youtubeId,
         });
-        if (!watchItem) return;
-        setCustomVideos((prev) => prev.filter((video) => video.id !== newVideo.id));
-        setPlayQueue((prev) => prev.map((item) => item.videoId === selectedVideo.id
-          ? { ...item, videoId: watchItem.id, url: watchItem.url, title: watchItem.title, thumbnail: watchItem.thumbnail, type: watchItem.type }
-          : item));
-      };
-      if (started.status === 'completed') {
-        replaceWithWatch(started);
-        setYoutubeDownload((prev) => ({
-          ...(prev || { queueId: downloadQueueId, title: result.title || 'YouTube video' }),
-          percent: 100,
-          stage: 'Complete',
-        }));
+        if (watchItem) {
+          setCustomVideos((prev) => prev.filter((video) => video.id !== newVideo.id));
+          setPlayQueue((prev) => prev.map((item) => item.videoId === selectedVideo.id
+            ? { ...item, videoId: watchItem.id, url: watchItem.url, title: watchItem.title, thumbnail: watchItem.thumbnail, type: watchItem.type }
+            : item));
+        }
         await refreshLibrary({ showSpinner: false });
-        setTimeout(() => setYoutubeDownload(null), 2500);
-        return;
-      }
-      if (started.status === 'accepted' && started.progress_id) {
-        pollYoutubeDownloadProgress({
-          progressId: started.progress_id,
-          onUpdate: (data) => setYoutubeDownload((prev) => ({
-            ...(prev || {
-              queueId: downloadQueueId,
-              title: result.title || 'YouTube video',
-            }),
-            percent: Math.max(prev?.percent || 0, Math.round(Number(data.pct) || 0)),
-            stage: data.stage || 'Downloading…',
-          })),
-        }).then(async (completed) => {
-          replaceWithWatch(completed);
-          setYoutubeDownload((prev) => ({
-            ...(prev || { queueId: downloadQueueId, title: result.title || 'YouTube video' }),
-            percent: 100,
-            stage: 'Complete',
-          }));
-          await refreshLibrary({ showSpinner: false });
-          setTimeout(() => setYoutubeDownload(null), 2500);
-        }).catch((error) => {
-          setYoutubeDownload((prev) => ({
-            ...(prev || {
-              queueId: downloadQueueId,
-              title: result.title || 'YouTube video',
-              percent: 0,
-              stage: 'Downloading…',
-            }),
-            stage: 'Failed',
-            error: error?.message,
-          }));
-          Alert.alert('Download failed', error?.message || 'YouTube download failed.');
-        });
-      } else if (started.status !== 'completed') {
-        throw new Error(started.error || started.message || 'Could not start YouTube download.');
-      }
-      Alert.alert('Download started', 'Added to your playlist and posting to Watch in the background.');
+      }).catch((error) => console.warn('Could not update the playlist:', error?.message));
+      Alert.alert(
+        job.status === 'waiting' ? 'Added to the queue' : 'Download started',
+        job.status === 'waiting'
+          ? 'Added to your playlist. It downloads when the one before it is done.'
+          : 'Added to your playlist and posting to Watch in the background.',
+      );
     } catch (error: any) {
-      setYoutubeDownload({
-        queueId: downloadQueueId || '',
-        title: result.title || 'YouTube video',
-        percent: 0,
-        stage: 'Failed',
-        error: error?.message,
-      });
       Alert.alert('Download failed', error?.message || 'Could not start YouTube download.');
     }
   }, [addToPlayQueue, playVideoNow, allVideos, refreshLibrary, watchVideos]);
@@ -1971,6 +1917,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                 {playQueue.length > 0 ? (
                   playQueue.map((item, index) => {
                     const isCurrent = usingQueue && index === queueIndex;
+                    const download = backgroundDownloads.find((job) => job.id === youtubeDownloads[item.queueId]);
                     return (
                       <Pressable
                         key={item.queueId}
@@ -2007,17 +1954,17 @@ const MediaPlayer = ({ route, navigation }: any) => {
                               ? `Now playing · ${playPass} of ${clampPlayCount(item.playCount)}`
                               : `${getTypeLabel(item.type)} · plays ${clampPlayCount(item.playCount)}×`}
                           </Text>
-                          {youtubeDownload?.queueId === item.queueId ? (
+                          {download ? (
                             <View style={styles.downloadProgress}>
                               <View style={styles.downloadProgressHeader}>
                                 <Text style={[styles.itemMeta, { color: t.primary, fontWeight: '700' }]}>
-                                  {youtubeDownload.percent}%
+                                  {Math.round(download.progress)}%
                                 </Text>
                                 <Text
-                                  style={[styles.itemMeta, { flex: 1, color: youtubeDownload.error ? t.error : t.muted }]}
+                                  style={[styles.itemMeta, { flex: 1, color: download.error ? t.error : t.muted }]}
                                   numberOfLines={1}
                                 >
-                                  {youtubeDownload.error || youtubeDownload.stage}
+                                  {download.error || getStageLabel(download.stage)}
                                 </Text>
                               </View>
                               <View style={[styles.downloadTrack, { backgroundColor: t.chipBg }]}>
@@ -2025,8 +1972,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                                   style={[
                                     styles.downloadFill,
                                     {
-                                      width: `${Math.min(100, Math.max(0, youtubeDownload.percent))}%`,
-                                      backgroundColor: youtubeDownload.error ? t.error : t.primary,
+                                      width: `${Math.min(100, Math.max(0, download.progress))}%`,
+                                      backgroundColor: download.error ? t.error : t.primary,
                                     },
                                   ]}
                                 />

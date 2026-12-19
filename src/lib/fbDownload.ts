@@ -1,4 +1,5 @@
 import api from './api';
+import { createStallGuard } from './ytDownload';
 import type { YtDownloadProgress } from './ytDownload';
 
 /** What the Facebook page script found for the video on screen. */
@@ -84,6 +85,7 @@ export async function pollFacebookDownloadProgress({
   intervalMs?: number;
 }): Promise<YtDownloadProgress> {
   let failures = 0;
+  const checkStall = createStallGuard();
   while (true) {
     if (shouldCancel?.()) throw new Error('Download cancelled');
     try {
@@ -100,6 +102,7 @@ export async function pollFacebookDownloadProgress({
         jobError.isJobFailure = true;
         throw jobError;
       }
+      checkStall(data);
     } catch (err: any) {
       if (err?.message === 'Download cancelled' || err?.isJobFailure) throw err;
       failures += 1;
@@ -128,7 +131,7 @@ export const FACEBOOK_PAGE_SCRIPT = `
   };
   var URL_RE = /\\\\?"(browser_native_hd_url|browser_native_sd_url|playable_url_quality_hd|playable_url|hd_src_no_ratelimit|hd_src|sd_src_no_ratelimit|sd_src)\\\\?"\\s*:\\s*\\\\?"(https?:[^"]+?)\\\\?"/g;
   var LINK_RE = /\\/(reels?|videos?|watch|share\\/[rv])\\/|[?&](v|video_id|story_fbid)=|\\/(posts|permalink)\\//i;
-  var NOISE_RE = /^(like|comment|share|send|follow|following|reply|more|see more|see less|reels?|watch|original audio|sponsored|\\d[\\d.,]*\\s*[kmb]?\\s*(views?|likes?|comments?|shares?|reactions?|plays?)?)$/i;
+  var NOISE_RE = /^(like|comment|share|send|follow|following|reply|more|see more|see less|reels?|watch|original audio|sponsored|(tap to )?(un)?mute|log in|open app|see full post|watch more reels like this|explore these popular topics\\.?|\\d[\\d.,]*\\s*[kmb]?\\s*(views?|likes?|comments?|shares?|reactions?|plays?)?)$/i;
 
   function post(msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
@@ -173,6 +176,19 @@ export const FACEBOOK_PAGE_SCRIPT = `
   function absolute(href) {
     try { return new URL(href, location.href).href; } catch (e) { return ''; }
   }
+  /** The post on Facebook's current mobile pages, which have no links or article tags to go by. */
+  function postBoxOf(video) {
+    var vr = video.getBoundingClientRect(), box = video;
+    var limit = vr.height > innerHeight * 0.8 ? vr.height * 1.25 : vr.height + innerHeight * 0.75;
+    for (var el = video.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (el.getBoundingClientRect().height > limit) break;
+      var others = 0, vids = el.querySelectorAll('video');
+      for (var i = 0; i < vids.length; i++) if (vids[i] !== video && vids[i].getBoundingClientRect().height > 80) others++;
+      if (others) break;
+      box = el;
+    }
+    return box;
+  }
   /** Smallest ancestor that holds the video plus its post links / caption. */
   function containerOf(video) {
     var el = video, vr = video.getBoundingClientRect();
@@ -186,7 +202,7 @@ export const FACEBOOK_PAGE_SCRIPT = `
         for (var j = 0; j < links.length; j++) if (LINK_RE.test(links[j].getAttribute('href') || '')) return el;
       }
     }
-    return el || document.body;
+    return postBoxOf(video);
   }
   function dataStoreOf(video) {
     var el = video;
@@ -196,8 +212,30 @@ export const FACEBOOK_PAGE_SCRIPT = `
     }
     return null;
   }
+  /** Facebook's own number for the file, carried inside fbcdn links. */
+  function assetOf(url) {
+    try {
+      var efg = new URL(url).searchParams.get('efg');
+      var m = /"xpv_asset_id":"?(\\d+)/.exec(atob(efg.replace(/-/g, '+').replace(/_/g, '/')));
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  var firstAsset = {};
+  /** Swiping to another reel can leave the first reel's address in place: is it still about this video? */
+  function addressFits(video) {
+    var id = videoIdFrom(location.href), asset = assetOf(video.currentSrc || video.src || '');
+    if (!id || !asset) return true;
+    var ogUrl = document.querySelector('meta[property="og:url"]'), ogVideo = document.querySelector('meta[property="og:video"]');
+    if (ogUrl && ogVideo && videoIdFrom(ogUrl.getAttribute('content')) === id) {
+      var own = assetOf(ogVideo.getAttribute('content'));
+      if (own) return own === asset;
+    }
+    if (!firstAsset[id]) firstAsset[id] = asset;
+    return firstAsset[id] === asset;
+  }
   function permalinkFor(video, box, store) {
-    var here = location.href;
+    var fits = addressFits(video);
+    var here = fits ? location.href : '';
     if (LINK_RE.test(here) && videoIdFrom(here)) {
       // Reel / video page: only trust it when this is the only big video.
       var big = 0, vids = document.querySelectorAll('video');
@@ -219,10 +257,55 @@ export const FACEBOOK_PAGE_SCRIPT = `
   }
   function cleanText(t) {
     return String(t || '').replace(/\\u00a0/g, ' ')
+      .replace(/^\\s*[.…]+\\s*(see more|more)?\\s*\\n/i, '')
       .replace(/(\\s*[.…]{1,3})?\\s*(see more|… more|\\.\\.\\. more|more)\\s*$/i, '')
       .replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
   }
+  /** The page's own description, only while it still describes the video on screen. */
+  function metaCaption(video) {
+    if (!addressFits(video)) return '';
+    var id = videoIdFrom(location.href);
+    var url = document.querySelector('meta[property="og:url"]');
+    if (!id || !url || videoIdFrom(url.getAttribute('content')) !== id) return '';
+    var og = document.querySelector('meta[property="og:description"]');
+    return og ? cleanText(og.getAttribute('content')) : '';
+  }
+  function inlineOnly(el) {
+    for (var k = el.firstElementChild; k; k = k.nextElementSibling) if (!/^(inline|none|contents)/.test(getComputedStyle(k).display)) return false;
+    return true;
+  }
+  /** Caption by position: above a feed video, or over the lower part of a full-screen reel. */
+  function captionByPlace(box, video) {
+    var vr = video.getBoundingClientRect(), full = vr.height > innerHeight * 0.8;
+    var nodes = box.querySelectorAll('span, div, p'), best = '';
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i], own = false;
+      for (var c = n.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && c.data.trim()) own = true;
+      if (!own) continue;
+      // Hashtags and links split a caption into pieces: step out to the whole paragraph.
+      while (n.parentElement && n.parentElement !== box && /^inline/.test(getComputedStyle(n).display) && inlineOnly(n.parentElement)) n = n.parentElement;
+      if (n.contains(video) || n.closest('[role="dialog"], [role="link"], a, nav, header')) continue;
+      var r = n.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (full ? r.top < vr.top + vr.height * 0.4 || r.top > vr.bottom : r.bottom > vr.top + 8) continue;
+      var t = cleanText(n.innerText || n.textContent);
+      if (t.length < 2 || NOISE_RE.test(t) || /^[·\\s]*$/.test(t) || /^\\d+\\s*[a-z]{1,3}$/i.test(t)) continue;
+      // A label that is not the text itself says what the block is (comment, profile, buttons).
+      var skip = false;
+      for (var e = n; e && e !== box; e = e.parentElement) {
+        var label = e.getAttribute('aria-label') || '';
+        if (label && t.slice(0, 15) !== label.trim().slice(0, 15)) { skip = true; break; }
+        if (/^(view comments?|profile)/i.test(label)) { skip = true; break; }
+      }
+      if (!skip && t.length > best.length) best = t;
+    }
+    return best;
+  }
   function captionFrom(box, video) {
+    var meta = metaCaption(video);
+    if (meta) return meta.slice(0, 5000);
+    // Without links to go by, the longest text is often a comment: go by position only.
+    if (box === postBoxOf(video)) return captionByPlace(box, video).slice(0, 5000);
     var sel = '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-testid="post_message"], .story_body_container p, [data-sigil*="expose"], div[dir="auto"], span[dir="auto"], h1, h2, p';
     var nodes = box.querySelectorAll(sel);
     var best = '', bestScore = 0;
@@ -237,15 +320,13 @@ export const FACEBOOK_PAGE_SCRIPT = `
       if (n.closest('a[href*="/profile"], a[role="link"] strong, h2 a, h3 a, strong')) score *= 0.2;
       if (score > bestScore) { best = t; bestScore = score; }
     }
-    if (!best && LINK_RE.test(location.href)) {
-      var og = document.querySelector('meta[property="og:description"], meta[name="description"]');
-      if (og) best = cleanText(og.getAttribute('content'));
-    }
     return best.slice(0, 5000);
   }
   function authorFrom(box) {
     var a = box.querySelector('h2 a, h3 a, strong a, a[href*="/profile.php"], [data-sigil*="actor"] a');
-    return a ? cleanText(a.innerText || a.textContent).slice(0, 80) : '';
+    if (a) return cleanText(a.innerText || a.textContent).slice(0, 80);
+    var pic = box.querySelector('[aria-label^="Profile picture of "]');
+    return pic ? pic.getAttribute('aria-label').slice(19, 99).trim() : '';
   }
   function findUrlInText(text, videoId) {
     if (!text) return '';
@@ -310,7 +391,7 @@ export const FACEBOOK_PAGE_SCRIPT = `
     var poster = video.poster || '';
     if (!poster) {
       var ogi = document.querySelector('meta[property="og:image"]');
-      if (ogi && LINK_RE.test(location.href)) poster = ogi.getAttribute('content') || '';
+      if (ogi && metaCaption(video)) poster = ogi.getAttribute('content') || '';
     }
     post({
       type: 'fb-grab', ok: true,
@@ -326,7 +407,8 @@ export const FACEBOOK_PAGE_SCRIPT = `
 
   var lastVisible = null;
   function tick() {
-    var visible = !!mainVideo();
+    var video = mainVideo(), visible = !!video;
+    if (video) addressFits(video);
     if (visible !== lastVisible) { lastVisible = visible; post({ type: 'fb-video', visible: visible }); }
   }
   setInterval(tick, 1200);

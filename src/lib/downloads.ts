@@ -1,7 +1,8 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
+import { DOWNLOAD_CANCELLED, reportDownloadProgress } from './downloadQueue';
 import { saveThumbnail } from './mediaThumbnails';
 
 export const GALLERY_ALBUM_NAME = 'Connect';
@@ -75,12 +76,43 @@ export async function ensureDownloadsDir(): Promise<string> {
   return DOWNLOADS_DIR;
 }
 
+// A file gets its real name only once it is complete. Until then it ends in
+// this, so one cut off half-way is never listed or taken for a saved video.
+const PART = '.part';
+let leftoversRemoved: Promise<void> | null = null;
+
+/** Half files from when the app was closed during a download. */
+function removeLeftovers(): Promise<void> {
+  leftoversRemoved = leftoversRemoved || (async () => {
+    try {
+      const names = await FileSystem.readDirectoryAsync(DOWNLOADS_DIR);
+      for (const name of names.filter((n) => n.endsWith(PART))) {
+        await FileSystem.deleteAsync(`${DOWNLOADS_DIR}${name}`, { idempotent: true });
+      }
+    } catch (_) {}
+  })();
+  return leftoversRemoved;
+}
+
+// The gallery can ask the user something, which waits until the app is opened.
+const GALLERY_TIMEOUT_MS = 60000;
+
+const withTimeout = <T>(work: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Timed out')), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+};
+
 export type DownloadSaveOptions = {
   onProgress?: (percent: number, written: number, total: number) => void;
   extension?: 'mp4' | 'mp3' | 'm4a';
   isCancelled?: () => boolean;
   silent?: boolean;
   exactName?: boolean;
+  /** What notifications call it; the file name when left out. */
+  label?: string;
   /** The video's or song's picture, saved with it. */
   thumbnail?: string;
 };
@@ -118,6 +150,7 @@ export async function downloadVideoAndSave(
   options: DownloadSaveOptions = {},
 ): Promise<string> {
   await ensureDownloadsDir();
+  await removeLeftovers();
   const ext = options.extension || 'mp4';
   const extRe = new RegExp(`\\.(${ext}|mp4|mp3|m4a)(\\b|$)`, 'i');
 
@@ -148,19 +181,21 @@ export async function downloadVideoAndSave(
   }
 
   if (!options.silent) {
-    await Notifications.requestPermissionsAsync();
+    await askToNotify();
   }
   if (Platform.OS !== 'web') {
     await requestGalleryPermission();
   }
 
   const notificationId = `dl-${Date.now()}`;
-  if (!options.silent) {
+  const partFile = `${toFile}${PART}`;
+  const label = options.label || baseName;
+  if (!options.silent && !reportDownloadProgress(label, 0, '', true)) {
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
           title: 'Downloading',
-          body: `${baseName} — preparing...`,
+          body: `${label} — preparing...`,
         },
         trigger: null,
         identifier: notificationId,
@@ -169,22 +204,29 @@ export async function downloadVideoAndSave(
   }
 
   try {
+    let stopped = false;
     const downloadResumable = FileSystem.createDownloadResumable(
       url,
-      toFile,
+      partFile,
       {},
       (downloadProgressInfo) => {
-        if (options.isCancelled?.()) return;
+        if (options.isCancelled?.()) {
+          if (!stopped) {
+            stopped = true;
+            downloadResumable.cancelAsync().catch(() => {});
+          }
+          return;
+        }
         const total = downloadProgressInfo.totalBytesExpectedToWrite || 0;
         const written = downloadProgressInfo.totalBytesWritten || 0;
         const pct = total > 0 ? Math.min(99, Math.round((written / total) * 100)) : 0;
         options.onProgress?.(pct, written, total);
 
-        if (!options.silent) {
+        if (!options.silent && !reportDownloadProgress(label, pct)) {
           Notifications.scheduleNotificationAsync({
             content: {
               title: `Downloading ${pct}%`,
-              body: `${baseName} — ${pct}% complete`,
+              body: `${label} — ${pct}% complete`,
             },
             trigger: null,
             identifier: notificationId,
@@ -196,20 +238,20 @@ export async function downloadVideoAndSave(
     const result = await downloadResumable.downloadAsync();
 
     if (options.isCancelled?.()) {
-      try { await FileSystem.deleteAsync(toFile, { idempotent: true }); } catch (_) {}
-      throw new Error('Download cancelled');
+      throw new Error(DOWNLOAD_CANCELLED);
     }
 
     if (result && result.status === 200) {
+      await FileSystem.moveAsync({ from: partFile, to: toFile });
       options.onProgress?.(100, 0, 0);
-      const savedUri = toFileUri(result.uri);
+      const savedUri = toFileUri(toFile);
       if (options.thumbnail) {
         await rememberThumbnail(toFile.slice(DOWNLOADS_DIR.length), options.thumbnail);
         await saveThumbnail(options.thumbnail);
       }
       if (Platform.OS !== 'web') {
         try {
-          await saveToDeviceGallery(savedUri);
+          await withTimeout(saveToDeviceGallery(savedUri), GALLERY_TIMEOUT_MS);
         } catch (galleryError) {
           console.warn('Gallery save failed, file remains in Downloads:', galleryError);
         }
@@ -221,8 +263,8 @@ export async function downloadVideoAndSave(
             content: {
               title: 'Download complete',
               body: Platform.OS === 'ios'
-                ? `${baseName} — saved to Photos`
-                : `${baseName} — saved to Gallery`,
+                ? `${label} — saved to Photos`
+                : `${label} — saved to Gallery`,
             },
             trigger: null,
             identifier: notificationId,
@@ -235,12 +277,13 @@ export async function downloadVideoAndSave(
 
     throw new Error(`Download failed with status ${result?.status}`);
   } catch (error) {
+    try { await FileSystem.deleteAsync(partFile, { idempotent: true }); } catch (_) {}
     if (!options.silent) {
       try {
         await Notifications.scheduleNotificationAsync({
           content: {
             title: options.isCancelled?.() ? 'Download cancelled' : 'Download failed',
-            body: baseName,
+            body: label,
           },
           trigger: null,
           identifier: notificationId,
@@ -251,10 +294,22 @@ export async function downloadVideoAndSave(
   }
 }
 
+/** Asks only while the app is on screen: elsewhere the answer would never come. */
+export async function askToNotify(): Promise<void> {
+  if (AppState.currentState !== 'active') return;
+  try {
+    await Notifications.requestPermissionsAsync();
+  } catch (_) {}
+}
+
 async function requestGalleryPermission(): Promise<boolean> {
   try {
     const MediaLibrary = await getMediaLibrary();
     const granular = ['video', 'audio', 'photo'] as any[];
+    if (AppState.currentState !== 'active') {
+      const known = await MediaLibrary.getPermissionsAsync(false, granular);
+      return known.status === 'granted' || known.accessPrivileges === 'limited';
+    }
     let permission = await MediaLibrary.requestPermissionsAsync(false, granular);
     if (permission.status !== 'granted') {
       permission = await MediaLibrary.requestPermissionsAsync(true, granular);

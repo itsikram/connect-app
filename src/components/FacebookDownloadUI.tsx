@@ -23,6 +23,7 @@ import {
   isFacebookMediaUrl,
 } from '../lib/fbDownload';
 import { startBackgroundFacebookDownload } from '../lib/ytDownloadManager';
+import { QUEUED_MESSAGE } from '../lib/downloadQueue';
 
 const FB_BLUE = '#1877F2';
 const MAX_CAPTION = 5000;
@@ -177,7 +178,7 @@ export function FacebookDownloadSheet({ visible, onClose, video, error }: Props)
     if (!video) return;
     const text = caption.trim();
     try {
-      startBackgroundFacebookDownload({
+      const job = startBackgroundFacebookDownload({
         pageUrl: video.pageUrl,
         videoUrl: video.videoUrl,
         videoId: video.videoId,
@@ -189,7 +190,9 @@ export function FacebookDownloadSheet({ visible, onClose, video, error }: Props)
       });
       onClose();
       showInfo(
-        postAsWatch && saveToDevice
+        job.status === 'waiting'
+          ? QUEUED_MESSAGE
+          : postAsWatch && saveToDevice
           ? 'Downloading and posting to Watch…'
           : postAsWatch
           ? 'Posting to Watch in the background…'
