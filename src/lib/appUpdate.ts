@@ -147,6 +147,10 @@ export function addStatusListener(
  */
 export function describeUpdateError(message?: string, code?: number): string {
   const text = String(message || '');
+  // First: Android reports a Play Protect block with the code of a cancelled install.
+  if (code === 2 || /BLOCKED|USER_RESTRICTED|VERIFICATION/i.test(text)) {
+    return "Google Play Protect or the phone's security app stopped the install. Open connect-bd.online/download-app to see what to tap.";
+  }
   if (code === 3 || /ABORTED|cancel/i.test(text)) {
     return 'The install was cancelled.';
   }
@@ -164,9 +168,6 @@ export function describeUpdateError(message?: string, code?: number): string {
   }
   if (/VERSION_DOWNGRADE/i.test(text)) {
     return 'The update is older than the installed app.';
-  }
-  if (code === 2 || /BLOCKED|USER_RESTRICTED|VERIFICATION/i.test(text)) {
-    return 'The phone or its security app blocked the install. Allow it, or install the update from the website.';
   }
   if (code === 4 || /not a valid APK|PARSE_FAILED|INVALID/i.test(text)) {
     return 'The downloaded file is damaged or not a valid app. Try again later.';

@@ -49,10 +49,6 @@
 -keep class com.facebook.hermes.** { *; }
 -keep class com.facebook.jni.** { *; }
 
-# Keep react-native-background-actions classes
--keep class com.asterinet.react.bgactions.** { *; }
--dontwarn com.asterinet.react.bgactions.**
-
 # Keep background service classes
 -keep class com.connect.app.ConnectFirebaseMessagingService { *; }
 -keep class com.connect.app.IncomingCallNotifier { *; }

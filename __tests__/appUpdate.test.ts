@@ -291,4 +291,12 @@ test('describeUpdateError explains common install failures', () => {
   ).toMatch(/signed differently/);
   expect(describeUpdateError(undefined, 6)).toMatch(/storage/i);
   expect(describeUpdateError('Install failed (3)', 3)).toMatch(/cancelled/);
+  expect(describeUpdateError('INSTALL_FAILED_ABORTED: User rejected permissions', 3)).toMatch(/cancelled/);
+  // Codes Android really uses: 3 for a Play Protect block, 7 for a phone that restricts installs.
+  expect(
+    describeUpdateError('INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed', 3),
+  ).toMatch(/Play Protect.*download-app/);
+  expect(
+    describeUpdateError('INSTALL_FAILED_USER_RESTRICTED: Install canceled by user', 7),
+  ).toMatch(/Play Protect/);
 });

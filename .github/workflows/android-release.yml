@@ -90,6 +90,9 @@ jobs:
             exit 1
           }
 
+      - name: Check that Play Protect will not block it
+        run: bash .github/scripts/check-apk.sh android/app/build/outputs/apk/release/app-release.apk
+
       # Signed with the public debug key at this point; `sign` replaces that.
       - uses: actions/upload-artifact@v4
         with:

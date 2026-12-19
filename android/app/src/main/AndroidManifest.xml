@@ -16,9 +16,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
          io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -44,7 +42,6 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29"
@@ -64,6 +61,13 @@
     <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.USE_SIP" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <!-- Also unused: the app never asks for phone state, and no service here
+         runs as a camera or phone-call one. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" tools:node="remove" />
 
     <!-- Self-update: install the newer APK set in admin (see update/AppUpdater.kt) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -318,15 +322,6 @@
           <action android:name="android.intent.action.MEDIA_BUTTON" />
         </intent-filter>
       </service>
-
-      <!-- React Native Background Actions foreground service (continues running when app is closed) -->
-      <service
-        android:name="com.asterinet.react.bgactions.RNBackgroundActionsTask"
-        android:exported="false"
-        android:enabled="true"
-        android:stopWithTask="false"
-        android:process=":bg"
-        android:foregroundServiceType="dataSync|mediaPlayback|phoneCall" />
 
       <!-- Boot receiver to restart background services after device reboot -->
       <receiver

@@ -466,13 +466,25 @@ object AppUpdater {
     readyVersion(context)?.let { notifyReady(context, it) }
   }
 
+  /**
+   * Play Protect or the phone's own security stopped the install. Android reports
+   * these with the codes of other failures: a failed check as "aborted", a phone
+   * that restricts installs as "incompatible". Only the message tells them apart.
+   */
+  fun isBlockedByPhone(message: String?): Boolean =
+    message != null && (message.contains("VERIFICATION") || message.contains("USER_RESTRICTED"))
+
   /** An install session failed with PackageInstaller.STATUS_* [code]. */
   fun onInstallFailed(context: Context, code: Int, message: String?) {
-    if (code == PackageInstaller.STATUS_FAILURE_ABORTED) return // the user said no
+    val blocked = isBlockedByPhone(message)
+    if (code == PackageInstaller.STATUS_FAILURE_ABORTED && !blocked) return // the user said no
     val key = prefs(context).getString(KEY_INSTALLING, null) ?: return
-    when (code) {
-      PackageInstaller.STATUS_FAILURE_CONFLICT,
-      PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> refuse(context, key, message ?: "Install failed ($code)")
+    when {
+      // May pass once the user allows it, so pause instead of giving up on the version.
+      blocked -> noteFailure(context, key, message ?: "Install failed ($code)")
+      code == PackageInstaller.STATUS_FAILURE_CONFLICT ||
+        code == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+        refuse(context, key, message ?: "Install failed ($code)")
       else -> {
         // Damaged on the way: get a fresh copy next time.
         if (code == PackageInstaller.STATUS_FAILURE_INVALID) dropDownload(context)

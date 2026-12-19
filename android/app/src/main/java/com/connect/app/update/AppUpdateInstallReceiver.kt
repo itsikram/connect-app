@@ -59,7 +59,9 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
 
     if (status != PackageInstaller.STATUS_SUCCESS) AppUpdater.onInstallFailed(context, status, message)
     // Dropped above, not cancelled by the user.
-    if (background && status == PackageInstaller.STATUS_FAILURE_ABORTED) return
+    if (background && status == PackageInstaller.STATUS_FAILURE_ABORTED &&
+      !AppUpdater.isBlockedByPhone(message)
+    ) return
     AppUpdateModule.emitInstallStatus(
       if (status == PackageInstaller.STATUS_SUCCESS) "success" else "failed",
       message ?: "Install failed ($status)",
