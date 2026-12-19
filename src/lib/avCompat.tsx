@@ -207,6 +207,25 @@ const pauseOtherAudibleVideos = (current: any) => {
   });
 };
 
+/** Keeps `player` to that rule, for as long as the component is shown. */
+export const useOneAudibleVideo = (player: any) => {
+  useEffect(() => {
+    activeVideoPlayers.add(player);
+    // Also covers playback started from native controls or fullscreen, and a
+    // playing player being unmuted.
+    const onAudible = () => {
+      if (player.playing && !player.muted) pauseOtherAudibleVideos(player);
+    };
+    const playingSubscription = player.addListener('playingChange', onAudible);
+    const mutedSubscription = player.addListener('mutedChange', onAudible);
+    return () => {
+      playingSubscription.remove();
+      mutedSubscription.remove();
+      activeVideoPlayers.delete(player);
+    };
+  }, [player]);
+};
+
 export const ResizeMode = { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'fill' } as const;
 export const supportsNativeVideoBackgroundPlayback = true;
 
@@ -308,21 +327,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     shouldPlay,
   ]);
 
-  useEffect(() => {
-    activeVideoPlayers.add(player);
-    // Also covers playback started from native controls or fullscreen, and a
-    // playing player being unmuted.
-    const onAudible = () => {
-      if (player.playing && !player.muted) pauseOtherAudibleVideos(player);
-    };
-    const playingSubscription = player.addListener('playingChange', onAudible);
-    const mutedSubscription = player.addListener('mutedChange', onAudible);
-    return () => {
-      playingSubscription.remove();
-      mutedSubscription.remove();
-      activeVideoPlayers.delete(player);
-    };
-  }, [player]);
+  useOneAudibleVideo(player);
 
   useEffect(() => {
     // Expo Go cannot apply this app's expo-video config plugin, so its shared

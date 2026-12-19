@@ -1,5 +1,5 @@
 import { Dimensions, PixelRatio } from 'react-native';
-import { imageAtWidth, screenImage, sizedImage } from '../src/lib/imageUrl';
+import { imageAtWidth, isVideoFileUrl, screenImage, sizedImage } from '../src/lib/imageUrl';
 import { getProfileImageSource } from '../src/lib/profileImage';
 
 jest.mock('../src/lib/config', () => ({
@@ -41,6 +41,16 @@ test('everything else is left alone', () => {
   ]) {
     expect(imageAtWidth(url, 100)).toBe(url);
   }
+});
+
+test('video links are told apart from pictures', () => {
+  const video = PHOTO.replace('photo.jpg', 'video-1797693623020-funny-452.mp4');
+  expect(isVideoFileUrl(video)).toBe(true);
+  expect(isVideoFileUrl(`${video}?w=960`)).toBe(true);
+  expect(isVideoFileUrl('/uploads/CLIP.MOV#t=1')).toBe(true);
+  expect(isVideoFileUrl(PHOTO)).toBe(false);
+  expect(isVideoFileUrl('https://x.com/my.mp4.jpg')).toBe(false);
+  expect(isVideoFileUrl(null)).toBe(false);
 });
 
 test('avatars use a small copy', () => {

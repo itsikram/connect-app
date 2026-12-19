@@ -1,4 +1,4 @@
-import { screenImage, sizedImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage, sizedImage } from '../lib/imageUrl';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -53,6 +53,7 @@ import {
 } from '../components/post/ReactIcons';
 import SinglePostSkeleton from '../components/skeleton/SinglePostSkeleton';
 import EditAudienceModal from '../components/post/EditAudienceModal';
+import PostVideo from '../components/post/PostVideo';
 import VerifiedName from '../components/VerifiedName';
 import CacheManager from '../utils/cacheManager';
 import { POST_UPDATED_EVENT, emitPostUpdated } from '../utils/postEvents';
@@ -431,6 +432,13 @@ const SinglePost = () => {
       aspectRatio: 1,
       borderRadius: 8,
       backgroundColor: themeColors.gray[100],
+    },
+    videoContainer: {
+      width: '100%',
+    },
+    multiVideo: {
+      aspectRatio: 1,
+      borderRadius: 8,
     },
     imageOverlay: {
       position: 'absolute',
@@ -1936,7 +1944,8 @@ const SinglePost = () => {
             {/* Photos - Display exactly like Post component */}
             {postImageUrls.length > 0 && (
               <View style={styles.attachmentContainer}>
-                {post.type === 'profilePic' ? (
+                {post.type === 'profilePic' &&
+                !isVideoFileUrl(postImageUrls[0]) ? (
                   <TouchableOpacity
                     onPress={() => openImageModal(postImageUrls[0])}
                   >
@@ -1950,10 +1959,22 @@ const SinglePost = () => {
                     style={
                       postImageUrls.length > 1
                         ? styles.multiImageContainer
+                        : isVideoFileUrl(postImageUrls[0])
+                        ? styles.videoContainer
                         : undefined
                     }
                   >
-                    {postImageUrls.map((imageUrl, index) => (
+                    {postImageUrls.map((imageUrl, index) => isVideoFileUrl(imageUrl) ? (
+                      <PostVideo
+                        key={`${imageUrl}-${index}`}
+                        uri={getAssetUrl(imageUrl)}
+                        style={
+                          postImageUrls.length > 1
+                            ? [styles.multiImageItem, styles.multiVideo]
+                            : undefined
+                        }
+                      />
+                    ) : (
                       <TouchableOpacity
                         key={`${imageUrl}-${index}`}
                         onPress={() => openImageModal(imageUrl)}
