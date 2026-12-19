@@ -326,7 +326,7 @@ async function requestGalleryPermission(): Promise<boolean> {
  * Android ask "Allow Connect to modify this video?" every time, and nobody can
  * answer that while the app is off the screen.
  */
-async function createInAlbum(uri: string, MediaLibrary: any): Promise<void> {
+export async function createInAlbum(uri: string, MediaLibrary: any): Promise<void> {
   const existing = await MediaLibrary.getAlbumAsync(GALLERY_ALBUM_NAME);
   if (existing) {
     await MediaLibrary.createAssetAsync(uri, existing);
