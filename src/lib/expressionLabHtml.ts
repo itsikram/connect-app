@@ -1,23 +1,26 @@
 import { EXPRESSION_CLASSIFIER_JS } from './expressionClassifierSource';
-import { TASKS_VISION_VERSION } from './expressionDetectorHtml';
+import { FACE_MODEL_JS } from './faceModelPage';
 
 /**
- * Visible camera page for ExpressionTestScreen (Menu → Expression test).
+ * Visible camera page for EmotionDetectorScreen (Menu → Emotions).
  *
- * Runs exactly what a chat runs in its hidden detector (MediaPipe Face
- * Landmarker from the same CDN release, the shared classifier in
- * expressionClassifierSource.ts), but shows the camera with the tracked face
- * points drawn on it and reports what the classifier sees, so a user can
- * check that detection is quick and right on their phone.
+ * Runs exactly what a chat runs in its hidden detector (the face model from
+ * faceModelPage.ts, the shared classifier in expressionClassifierSource.ts),
+ * but shows the camera with the tracked face points drawn on it and reports
+ * what the classifier sees. The guided runs ("Teach it your face", the
+ * accuracy check) happen in here too, as they need every analysed picture.
  *
- * Commands arrive through window.__labHandle({ type }): start | stop
+ * Commands arrive through window.__labHandle({ type }):
+ *   start | stop | profile { profile }   (what the person taught, or null)
+ *   guide { kind: 'train' | 'check' } | guide-cancel
  * Events go to React Native as JSON through window.ReactNativeWebView:
  *   loaded | loading | ready { delegate, width, height, loadMs }
- *   frame { label, expression, emoji, confidence, face, reliable, emotion,
- *           scores, features, speaking, laughing, jawTransitions,
- *           jawAmplitude, candidate, candidateExpression, pendingMs,
- *           fps, ms, delegate }   (about 8 a second)
- *   expression { label, expression, emoji, confidence }   (on each change)
+ *   frame { label, mood, expression, emoji, confidence, face, reliable, emotion,
+ *           maybe, probabilities, moods: { label: ms }, guide, fps, ms,
+ *           delegate }   (about 8 a second; guide is createGuidedRun's state)
+ *   expression { label, expression }   (on each change; label may be Unsure)
+ *   guide-done { kind: 'train', profile, weak }
+ *   guide-done { kind: 'check', right, wrong, unsure, total, steps }
  *   camera-error { name, message } | camera-ended | unsupported { message }
  * The camera is video only; nothing leaves the phone.
  */
@@ -41,13 +44,10 @@ export const EXPRESSION_LAB_HTML = `<!DOCTYPE html>
 </div>
 <script>
 ${EXPRESSION_CLASSIFIER_JS}
+${FACE_MODEL_JS}
 </script>
 <script>
 (function () {
-  var VERSION = '${TASKS_VISION_VERSION}';
-  var BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + VERSION;
-  var MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-  var FRAME_INTERVAL_MS = 66;
   var REPORT_EVERY_MS = 125;
   var MAX_CONSECUTIVE_ERRORS = 5;
   // Face outline, brows, eyes, nose and lips.
@@ -59,13 +59,15 @@ ${EXPRESSION_CLASSIFIER_JS}
   var video = document.getElementById('video');
   var canvas = document.getElementById('overlay');
   var stream = null;
-  var landmarker = null;
-  var loading = null;
-  var delegate = null;
-  var useCpu = false;
   var runId = 0;
   var timer = null;
   var classifier = createExpressionClassifier();
+  var model = createFaceModel(function () { post({ type: 'loading' }); });
+  var pace = createPace();
+  // The shown label's share of this session, and the guided run in progress.
+  var moods = {};
+  var moodAt = null;
+  var guide = null;
 
   function post(message) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (e) {}
@@ -83,42 +85,6 @@ ${EXPRESSION_CLASSIFIER_JS}
     return out;
   }
 
-  function createLandmarker(vision, fileset, kind) {
-    return vision.FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate: kind },
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: false,
-      minFaceDetectionConfidence: 0.5,
-      minFacePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5
-    }).then(function (created) { delegate = kind; return created; });
-  }
-
-  function loadLandmarker() {
-    if (landmarker) return Promise.resolve(landmarker);
-    if (loading) return loading;
-    post({ type: 'loading' });
-    loading = import(BASE + '/vision_bundle.mjs').then(function (vision) {
-      return vision.FilesetResolver.forVisionTasks(BASE + '/wasm').then(function (fileset) {
-        if (useCpu) return createLandmarker(vision, fileset, 'CPU');
-        return createLandmarker(vision, fileset, 'GPU').catch(function () {
-          useCpu = true;
-          return createLandmarker(vision, fileset, 'CPU');
-        });
-      });
-    }).then(function (created) {
-      landmarker = created;
-      loading = null;
-      return created;
-    }, function (error) {
-      loading = null;
-      throw error;
-    });
-    return loading;
-  }
-
   function stopCamera() {
     if (stream) stream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
     stream = null;
@@ -131,7 +97,7 @@ ${EXPRESSION_CLASSIFIER_JS}
       return Promise.reject({ name: 'NotSupportedError', message: 'getUserMedia is not available' });
     }
     return navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
       audio: false
     }).then(function (granted) {
       if (id !== runId || stream) {
@@ -175,87 +141,118 @@ ${EXPRESSION_CLASSIFIER_JS}
     }
   }
 
+  function countMood(label, now) {
+    // A gap (app hidden, nobody in view) is not time spent in a mood.
+    if (moodAt !== null && label && now - moodAt < 1000) moods[label] = (moods[label] || 0) + (now - moodAt);
+    moodAt = label ? now : null;
+  }
+
+  function finishGuide() {
+    var done = guide;
+    guide = null;
+    var message = { type: 'guide-done', kind: done.kind };
+    if (done.kind === 'train') {
+      var built = buildFaceProfile(done.run.steps(), Date.now());
+      if (built.profile) classifier.setProfile(built.profile);
+      message.profile = built.profile;
+      message.weak = built.weak;
+    } else {
+      var score = scoreCheck(done.run.steps());
+      message.right = score.right;
+      message.wrong = score.wrong;
+      message.unsure = score.unsure;
+      message.total = score.total;
+      message.steps = score.steps;
+    }
+    post(message);
+  }
+
   function loop(id) {
     var lastVideoTime = -1;
     var errors = 0;
     var recent = [];
     var lastReport = 0;
 
+    function report(out, inside, now) {
+      var span = recent.length > 1 ? (recent[recent.length - 1].at - recent[0].at) / 1000 : 0;
+      var total = 0;
+      for (var r = 0; r < recent.length; r++) total += recent[r].ms;
+      var state = guide ? guide.run.state(now) : null;
+      if (state) state.kind = guide.kind;
+      post({
+        type: 'frame',
+        label: out.label,
+        mood: ownMood(out.label, inside),
+        expression: out.expression,
+        emoji: out.emoji,
+        confidence: round(out.confidence),
+        face: !!inside.face,
+        reliable: inside.reliable !== false,
+        emotion: inside.emotion || null,
+        maybe: inside.maybe || null,
+        probabilities: roundAll(inside.probabilities),
+        moods: moods,
+        guide: state,
+        fps: span > 0 ? Math.round(((recent.length - 1) / span) * 10) / 10 : 0,
+        ms: recent.length ? Math.round(total / recent.length) : 0,
+        delegate: model.delegate()
+      });
+    }
+
+    function analyse(startedAt) {
+      var seen = model.read(video, startedAt);
+      errors = 0;
+      var out = classifier.update(seen.frame, startedAt);
+      var inside = classifier.inspect();
+      drawOverlay(seen.landmarks, inside.reliable !== false);
+      countMood(inside.face ? ownMood(out.label, inside) : null, startedAt);
+      if (guide) {
+        guide.run.add(inside, startedAt);
+        if (guide.run.state(startedAt).phase === 'done') finishGuide();
+      }
+      if (out.changed && out.label) {
+        post({ type: 'expression', label: ownMood(out.label, inside), expression: out.expression });
+      }
+      recent.push({ at: startedAt, ms: performance.now() - startedAt });
+      while (recent.length && startedAt - recent[0].at > 2000) recent.shift();
+      if (startedAt - lastReport >= REPORT_EVERY_MS) {
+        lastReport = startedAt;
+        report(out, inside, startedAt);
+      }
+    }
+
+    function giveUp(error) {
+      if (id !== runId) return;
+      stop();
+      post({ type: 'unsupported', message: errorText(error) });
+    }
+
     function tick() {
       timer = null;
       if (id !== runId) return;
       if (document.hidden) { timer = setTimeout(tick, 500); return; }
       var startedAt = performance.now();
-      if (landmarker && video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+      if (model.ready() && video.readyState >= 2 && video.videoWidth > 0) {
+        if (video.currentTime === lastVideoTime) {
+          timer = setTimeout(tick, pace.retry(startedAt));
+          return;
+        }
         lastVideoTime = video.currentTime;
         try {
-          var result = landmarker.detectForVideo(video, startedAt);
-          errors = 0;
-          var landmarks = result && result.faceLandmarks && result.faceLandmarks[0];
-          var shapes = result && result.faceBlendshapes && result.faceBlendshapes[0];
-          var frame = null;
-          if (landmarks && shapes && shapes.categories) {
-            frame = { blendshapes: blendshapeMap(shapes.categories), pose: poseFromLandmarks(landmarks) };
-          }
-          var out = classifier.update(frame, startedAt);
-          var inside = classifier.inspect();
-          drawOverlay(landmarks, inside.reliable !== false);
-          if (out.changed && out.label) {
-            post({ type: 'expression', label: out.label, expression: out.expression, emoji: out.emoji, confidence: round(out.confidence) });
-          }
-          var spent = performance.now() - startedAt;
-          recent.push({ at: startedAt, ms: spent });
-          while (recent.length && startedAt - recent[0].at > 2000) recent.shift();
-          if (startedAt - lastReport >= REPORT_EVERY_MS) {
-            lastReport = startedAt;
-            var span = recent.length > 1 ? (recent[recent.length - 1].at - recent[0].at) / 1000 : 0;
-            var total = 0;
-            for (var r = 0; r < recent.length; r++) total += recent[r].ms;
-            post({
-              type: 'frame',
-              label: out.label,
-              expression: out.expression,
-              emoji: out.emoji,
-              confidence: round(out.confidence),
-              face: !!inside.face,
-              reliable: inside.reliable !== false,
-              emotion: inside.emotion || null,
-              scores: roundAll(inside.scores),
-              features: roundAll(inside.features),
-              speaking: !!inside.speaking,
-              laughing: !!inside.laughing,
-              jawTransitions: inside.jawTransitions || 0,
-              jawAmplitude: round(inside.jawAmplitude),
-              candidate: inside.candidate || null,
-              candidateExpression: inside.candidateExpression || 'none',
-              pendingMs: Math.round(inside.pendingMs || 0),
-              fps: span > 0 ? Math.round(((recent.length - 1) / span) * 10) / 10 : 0,
-              ms: recent.length ? Math.round(total / recent.length) : 0,
-              delegate: delegate
-            });
-          }
+          analyse(startedAt);
         } catch (error) {
           errors += 1;
           if (errors >= MAX_CONSECUTIVE_ERRORS) {
-            if (!useCpu) {
-              useCpu = true;
-              try { if (landmarker && landmarker.close) landmarker.close(); } catch (e) {}
-              landmarker = null;
-              loadLandmarker().then(function () {
-                if (id === runId) { errors = 0; timer = setTimeout(tick, 0); }
-              }, function (loadError) {
-                if (id === runId) { stop(); post({ type: 'unsupported', message: errorText(loadError) }); }
-              });
-              return;
-            }
-            stop();
-            post({ type: 'unsupported', message: errorText(error) });
+            var retry = model.retryOnCpu();
+            if (!retry) { giveUp(error); return; }
+            retry.then(function () {
+              if (id === runId) { errors = 0; timer = setTimeout(tick, 0); }
+            }, giveUp);
             return;
           }
         }
       }
-      var used = performance.now() - startedAt;
-      timer = setTimeout(tick, Math.max(FRAME_INTERVAL_MS - used, used * 0.5, 15));
+      timer = setTimeout(tick, pace.next(startedAt, performance.now() - startedAt));
     }
     tick();
   }
@@ -265,19 +262,22 @@ ${EXPRESSION_CLASSIFIER_JS}
     if (timer) clearTimeout(timer);
     timer = null;
     classifier.reset();
+    moods = {};
+    moodAt = null;
+    guide = null;
     var startedAt = performance.now();
     var cameraFailed = false;
     var camera = startCamera(id).catch(function (error) {
       cameraFailed = true;
       if (id === runId) post({ type: 'camera-error', name: (error && error.name) || 'Error', message: errorText(error) });
     });
-    var model = loadLandmarker().catch(function (error) {
+    var loaded = model.load().catch(function (error) {
       if (id === runId) { stop(); post({ type: 'unsupported', message: errorText(error) }); }
       throw error;
     });
-    Promise.all([camera, model]).then(function () {
+    Promise.all([camera, loaded]).then(function () {
       if (id !== runId || cameraFailed) return;
-      post({ type: 'ready', delegate: delegate, width: video.videoWidth, height: video.videoHeight, loadMs: Math.round(performance.now() - startedAt) });
+      post({ type: 'ready', delegate: model.delegate(), width: video.videoWidth, height: video.videoHeight, loadMs: Math.round(performance.now() - startedAt) });
       loop(id);
     }, function () {});
   }
@@ -286,6 +286,7 @@ ${EXPRESSION_CLASSIFIER_JS}
     runId += 1;
     if (timer) clearTimeout(timer);
     timer = null;
+    guide = null;
     stopCamera();
     clearOverlay();
   }
@@ -294,9 +295,16 @@ ${EXPRESSION_CLASSIFIER_JS}
     if (!command || typeof command !== 'object') return;
     if (command.type === 'start') start();
     else if (command.type === 'stop') stop();
+    else if (command.type === 'profile') classifier.setProfile(command.profile);
+    else if (command.type === 'guide') {
+      guide = { kind: command.kind, run: createGuidedRun(command.kind === 'train' ? TRAIN_ORDER : CHECK_ORDER()) };
+    } else if (command.type === 'guide-cancel') guide = null;
   };
   window.addEventListener('pagehide', stop);
   post({ type: 'loaded' });
+  // Gets ready while the person reads the screen, so Start is quick. If it
+  // fails, Start tries again and reports it.
+  model.load().catch(function () {});
 })();
 </script>
 </body>

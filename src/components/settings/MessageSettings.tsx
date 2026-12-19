@@ -93,8 +93,8 @@ const MessageSettings = () => {
           onValueChange={isShareEmotion => void save({ isShareEmotion })}
         />
         <SettingsLinkRow
-          label="Try face mode on your camera"
-          onPress={() => navigation.navigate('ExpressionTest')}
+          label="Open the emotion detector"
+          onPress={() => navigation.navigate('EmotionDetector')}
         />
       </SettingsCard>
 

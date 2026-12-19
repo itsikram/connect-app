@@ -33,10 +33,22 @@ jest.mock('react-native-webview', () => {
   return { WebView };
 });
 
+const mockStorage = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
+    setItem: jest.fn(async (key: string, value: string) => void mockStorage.set(key, value)),
+    removeItem: jest.fn(async (key: string) => void mockStorage.delete(key)),
+  },
+}));
 jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => mockCallBusy }));
 
 import { EXPRESSION_CLASSIFIER_JS } from '../src/lib/expressionClassifierSource';
 import { EXPRESSION_DETECTOR_HTML } from '../src/lib/expressionDetectorHtml';
+import { FACE_MODEL_JS } from '../src/lib/faceModelPage';
+import { FACE_PROFILE_KEY } from '../src/lib/faceProfile';
+import { averageFace } from './helpers/averageFaces';
 import { AppState, DeviceEventEmitter } from 'react-native';
 import ExpressionDetector, {
   CAMERA_RESTART_DELAYS_MS,
@@ -56,38 +68,19 @@ type Classifier = {
 };
 
 const classifierApi = new Function(
-  `${EXPRESSION_CLASSIFIER_JS}; return { createExpressionClassifier, blendshapeMap, poseFromLandmarks };`,
-)() as {
-  createExpressionClassifier: () => Classifier;
-  blendshapeMap: (categories: any) => Record<string, number>;
-  poseFromLandmarks: (landmarks: any) => { reliable: boolean };
-};
+  `${EXPRESSION_CLASSIFIER_JS}; return { createExpressionClassifier };`,
+)() as { createExpressionClassifier: () => Classifier };
 
 declare const __dirname: string;
 const testDir = __dirname;
 
 const STEP = 1000 / 15;
-const REST = {
-  mouthSmileLeft: 0.03,
-  mouthSmileRight: 0.04,
-  jawOpen: 0.02,
-  browInnerUp: 0.08,
-  browDownLeft: 0.12,
-  browDownRight: 0.12,
-  eyeSquintLeft: 0.15,
-  eyeSquintRight: 0.15,
-  mouthPressLeft: 0.1,
-  mouthPressRight: 0.1,
-  mouthShrugLower: 0.1,
-};
 
-function run(classifier: Classifier, clock: { t: number }, ms: number, shapes: any) {
+function run(classifier: Classifier, clock: { t: number }, ms: number, frameAt: any) {
   const changes: { t: number; label: string | null; expression: string }[] = [];
   const end = clock.t + ms;
   while (clock.t < end) {
-    const value = typeof shapes === 'function' ? shapes(clock.t) : shapes;
-    const frame = value === null ? null : { blendshapes: { ...REST, ...value }, pose: { reliable: true } };
-    const out = classifier.update(frame, clock.t);
+    const out = classifier.update(typeof frameAt === 'function' ? frameAt(clock.t) : frameAt, clock.t);
     if (out.changed) changes.push({ t: clock.t, label: out.label, expression: out.expression });
     clock.t += STEP;
   }
@@ -106,21 +99,26 @@ describe('classifier copy used by the detector page', () => {
     expect(EXPRESSION_CLASSIFIER_JS.trim()).toBe(web);
   });
 
-  it('labels a smile, speech and a relaxed face quickly', () => {
+  it('names every mood of a clear face quickly', () => {
+    for (const label of ['Smiling', 'Surprised', 'Fear', 'Angry', 'Sad', 'Disgust']) {
+      const classifier = classifierApi.createExpressionClassifier();
+      const clock = { t: 0 };
+      expect(run(classifier, clock, 2500, averageFace()).map((c) => c.label)).toEqual(['Neutral']);
+      const madeAt = clock.t;
+      const seen = run(classifier, clock, 1500, averageFace(label));
+      expect(seen.map((c) => c.label)).toEqual([label]);
+      expect(seen[0].t - madeAt).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('sees speech within about a second', () => {
     const classifier = classifierApi.createExpressionClassifier();
     const clock = { t: 0 };
-    expect(run(classifier, clock, 1000, {}).map((c) => c.label)).toEqual(['Neutral']);
-
-    const smileAt = clock.t;
-    const smile = run(classifier, clock, 1000, { mouthSmileLeft: 0.75, mouthSmileRight: 0.75 });
-    expect(smile.map((c) => c.label)).toEqual(['Smiling']);
-    expect(smile[0].t - smileAt).toBeLessThanOrEqual(400);
-
-    run(classifier, clock, 1500, {});
+    run(classifier, clock, 2500, averageFace());
     const talkAt = clock.t;
-    const talk = run(classifier, clock, 2000, (t: number) => ({
-      jawOpen: 0.04 + 0.26 * (0.5 + 0.5 * Math.sin((2 * Math.PI * 3 * t) / 1000)),
-    }));
+    const talk = run(classifier, clock, 2000, (t: number) =>
+      averageFace('Neutral', { shapes: { jawOpen: 0.04 + 0.26 * (0.5 + 0.5 * Math.sin((2 * Math.PI * 3 * t) / 1000)) } }),
+    );
     expect(talk.map((c) => c.label)).toEqual(['Speaking']);
     expect(talk[0].t - talkAt).toBeLessThanOrEqual(1100);
   });
@@ -128,8 +126,8 @@ describe('classifier copy used by the detector page', () => {
   it('keeps the last label instead of reporting an empty frame as Neutral', () => {
     const classifier = classifierApi.createExpressionClassifier();
     const clock = { t: 0 };
-    run(classifier, clock, 1000, {});
-    run(classifier, clock, 1000, { mouthSmileLeft: 0.75, mouthSmileRight: 0.75 });
+    run(classifier, clock, 2500, averageFace());
+    run(classifier, clock, 1000, averageFace('Smiling'));
     expect(run(classifier, clock, 3000, null)).toEqual([]);
     expect(classifier.update(null, clock.t)).toMatchObject({ label: 'Smiling', face: false });
   });
@@ -143,6 +141,7 @@ describe('detector page', () => {
   it('embeds the classifier and fills in every placeholder', () => {
     expect(scripts).toHaveLength(2);
     expect(scripts[0]).toContain('function createExpressionClassifier');
+    expect(scripts[0]).toContain('function createFaceModel');
     expect(EXPRESSION_DETECTOR_HTML).not.toContain('${');
     expect(EXPRESSION_DETECTOR_HTML).toContain("var VERSION = '0.10.22-rc.20250304'");
   });
@@ -171,27 +170,13 @@ function loadPageScript(importModel: (url: string) => Promise<any>) {
         new Promise((resolve, reject) => requests.push({ constraints, resolve, reject })),
     },
   };
-  const pageScript = [...EXPRESSION_DETECTOR_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1].replace(
-    /\bimport\(/g,
-    '__import(',
-  );
-  new Function(
-    'window',
-    'document',
-    'navigator',
-    '__import',
-    'createExpressionClassifier',
-    'blendshapeMap',
-    'poseFromLandmarks',
-    pageScript,
-  )(
+  const pageScript = [...EXPRESSION_DETECTOR_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
+  const sharedModel = FACE_MODEL_JS.replace(/\bimport\(/g, '__import(');
+  new Function('window', 'document', 'navigator', '__import', `${EXPRESSION_CLASSIFIER_JS}\n${sharedModel}\n${pageScript}`)(
     win,
     doc,
     nav,
     importModel,
-    classifierApi.createExpressionClassifier,
-    classifierApi.blendshapeMap,
-    classifierApi.poseFromLandmarks,
   );
   const command = (type: string) => win.__exprHandle({ type });
   return { posted, requests, video, command };
@@ -286,6 +271,7 @@ describe('ExpressionDetector', () => {
   beforeEach(() => {
     mockPages.length = 0;
     mockCallBusy = false;
+    mockStorage.clear();
     __resetExpressionDetectorForTests();
     (AppState.addEventListener as jest.Mock).mockImplementation((_type: string, listener: any) => {
       appStateListener = listener;
@@ -313,6 +299,24 @@ describe('ExpressionDetector', () => {
       tree.update(<ExpressionDetector active={false} onExpression={onExpression} />);
     });
     expect(lastCommand()).toEqual({ type: 'stop' });
+    await act(async () => tree.unmount());
+  });
+
+  it('tells the page what the person taught about their face, once', async () => {
+    const profile = { version: 1, at: 5, faces: { Neutral: [0.1] } };
+    mockStorage.set(FACE_PROFILE_KEY, JSON.stringify(profile));
+    const tree = await render(<ExpressionDetector active onExpression={jest.fn()} />);
+    await page({ type: 'loaded' });
+    expect(current().commands).toEqual([{ type: 'start' }, { type: 'profile', profile }]);
+    await setCallBusy(true);
+    await setCallBusy(false);
+    expect(current().commands.filter((c) => c.type === 'profile')).toHaveLength(1);
+
+    // Forgotten on the emotion detector screen meanwhile.
+    mockStorage.clear();
+    await setCallBusy(true);
+    await setCallBusy(false);
+    expect(lastCommand()).toEqual({ type: 'profile', profile: null });
     await act(async () => tree.unmount());
   });
 
