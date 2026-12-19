@@ -163,7 +163,12 @@ async function updateJobNotification(job: BackgroundDownloadJob, force = false) 
   } catch (_) {}
 }
 
-async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean) {
+/** The download server sometimes fails within seconds and works on the next try. */
+const isPassingServerFailure = (error: any) =>
+  !!error?.isJobFailure && /background job failed|try again in a moment/i.test(error?.message || '');
+const SERVER_RETRY_DELAY_MS = 3000;
+
+async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry = true): Promise<void> {
   const isCancelled = () => cancelledIds.has(job.id);
 
   try {
@@ -259,6 +264,12 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean) {
       if (cancelled) await updateJobNotification(cancelled, true);
       forget(job.id);
       return;
+    }
+
+    if (retry && isPassingServerFailure(error)) {
+      patchJob(job.id, { stage: 'preparing' });
+      await new Promise(resolve => setTimeout(resolve, SERVER_RETRY_DELAY_MS));
+      return runJob(job, saveToDevice, false);
     }
 
     const status = error?.response?.status;
