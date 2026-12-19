@@ -126,6 +126,13 @@ if (Notifications && TaskManager) {
     console.warn('Failed to register background notification task', error);
   });
 }
+// Started by DownloadService.kt: keeps downloads going off the screen.
+if (Platform.OS === 'android') {
+  AppRegistry.registerHeadlessTask(
+    'ConnectDownloads',
+    () => require('./src/lib/downloadQueue').downloadsHeadlessTask,
+  );
+}
 // react-native-reanimated removed for Expo compatibility
 
 // Global error handler for unhandled errors

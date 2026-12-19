@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import { listDownloads, deleteDownload, DownloadItem } from '../lib/downloads';
-import { getWatchSavedMetaMap, parseWatchIdFromFileName, removeWatchSavedMeta, saveWatchVideoFromUrl } from '../lib/saveWatchVideo';
-import { subscribeWatchDownloads, WatchDownloadJob } from '../utils/watchDownloadProgress';
+import { getWatchSavedMetaMap, cancelWatchVideoDownload, parseWatchIdFromFileName, removeWatchSavedMeta, saveWatchVideoFromUrl } from '../lib/saveWatchVideo';
+import { isWatchDownloadActive, subscribeWatchDownloads, WatchDownloadJob } from '../utils/watchDownloadProgress';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { Thumbnail } from '../components/Thumbnail';
@@ -13,6 +13,7 @@ import { getStageLabel } from '../lib/ytDownload';
 import {
   BackgroundDownloadJob,
   cancelBackgroundDownload,
+  isBackgroundDownloadActive,
   subscribeBackgroundDownloads,
 } from '../lib/ytDownloadManager';
 import { glassFill } from '../theme/glass';
@@ -63,8 +64,8 @@ const DownloadsScreen = () => {
   const [jobs, setJobs] = useState<BackgroundDownloadJob[]>([]);
   const [watchJobs, setWatchJobs] = useState<WatchDownloadJob[]>([]);
   const [deletingPreviousId, setDeletingPreviousId] = useState<string | null>(null);
-  const activeJobs = jobs.filter((job) => job.status === 'running');
-  const activeWatchJobs = watchJobs.filter((job) => job.status === 'downloading' || job.status === 'failed');
+  const activeJobs = jobs.filter(isBackgroundDownloadActive);
+  const activeWatchJobs = watchJobs.filter((job) => isWatchDownloadActive(job) || job.status === 'failed');
 
   const loadPreviousDownloads = useCallback(async () => {
     setLoadingPrevious(true);
@@ -168,15 +169,15 @@ const DownloadsScreen = () => {
 
   const galleryLabel = Platform.OS === 'ios' ? 'Also saved to Photos' : 'Also saved to Gallery';
 
-  const handleRestorePrevious = async (item: any) => {
+  const handleRestorePrevious = async (item: any, quiet = false) => {
     const watchId = String(item?.videoId || item?._id || '');
     const sourceUrl = getPreviousItemUrl(item);
     if (!watchId || !sourceUrl) {
-      Alert.alert('Restore unavailable', 'This previous download has no saved source URL to restore.');
+      if (!quiet) Alert.alert('Restore unavailable', 'This previous download has no saved source URL to restore.');
       return false;
     }
 
-    setRestoringPrevious(watchId);
+    if (!quiet) setRestoringPrevious(watchId);
     try {
       const result = await saveWatchVideoFromUrl({
         _id: watchId,
@@ -192,15 +193,16 @@ const DownloadsScreen = () => {
         await loadPreviousDownloads();
         return true;
       }
+      if (quiet || result?.reason === 'cancelled') return false;
 
       Alert.alert('Restore failed', 'This previous download could not be restored.');
       return false;
     } catch (error) {
       console.warn('[DownloadsScreen] Failed to restore previous download:', error);
-      Alert.alert('Restore failed', 'This previous download could not be restored.');
+      if (!quiet) Alert.alert('Restore failed', 'This previous download could not be restored.');
       return false;
     } finally {
-      setRestoringPrevious(null);
+      if (!quiet) setRestoringPrevious(null);
     }
   };
 
@@ -233,11 +235,10 @@ const DownloadsScreen = () => {
     if (restoringAllPrevious || previousDownloads.length === 0) return;
     setRestoringAllPrevious(true);
     try {
-      let restoredCount = 0;
-      for (const item of previousDownloads) {
-        const didRestore = await handleRestorePrevious(item);
-        if (didRestore) restoredCount += 1;
-      }
+      // All at once: the download queue still saves them one by one, and knows
+      // there is more to come when the app goes off the screen.
+      const restored = await Promise.all(previousDownloads.map((item) => handleRestorePrevious(item, true)));
+      const restoredCount = restored.filter(Boolean).length;
       await loadPreviousDownloads();
       if (restoredCount > 0) {
         await load();
@@ -387,6 +388,8 @@ const DownloadsScreen = () => {
                     <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
                       {job.status === 'failed' ? (
                         <Icon name="error" size={22} color={themeColors.status?.error || '#E53935'} />
+                      ) : job.status === 'waiting' ? (
+                        <Icon name="schedule" size={22} color={themeColors.text.secondary} />
                       ) : (
                         <ActivityIndicator size="small" color={themeColors.primary} />
                       )}
@@ -398,9 +401,14 @@ const DownloadsScreen = () => {
                       <Text style={[styles.meta, { color: themeColors.text.secondary }]}>
                         {job.status === 'failed'
                           ? job.error || 'Download failed'
-                          : `Saving Watch video · ${Math.round(job.percent)}%`}
+                          : job.status === 'waiting'
+                            ? getStageLabel('waiting')
+                            : `Saving Watch video · ${Math.round(job.percent)}%`}
                       </Text>
                     </View>
+                    <TouchableOpacity style={[styles.btn, { backgroundColor: themeColors.status?.error || '#E53935' }]} onPress={() => cancelWatchVideoDownload(job.id)}>
+                      <Text style={styles.btnText}>{job.status === 'failed' ? 'Remove' : 'Cancel'}</Text>
+                    </TouchableOpacity>
                   </View>
                 ))}
                 {activeJobs.map((job) => (
@@ -409,14 +417,18 @@ const DownloadsScreen = () => {
                     style={[styles.row, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: themeColors.surface.secondary }]}
                   >
                     <View style={[styles.iconWrap, { backgroundColor: themeColors.background.secondary }]}>
-                      <ActivityIndicator size="small" color={themeColors.primary} />
+                      {job.status === 'waiting' ? (
+                        <Icon name="schedule" size={22} color={themeColors.text.secondary} />
+                      ) : (
+                        <ActivityIndicator size="small" color={themeColors.primary} />
+                      )}
                     </View>
                     <View style={styles.info}>
                       <Text style={[styles.name, { color: themeColors.text.primary }]} numberOfLines={2}>
                         {job.title}
                       </Text>
                       <Text style={[styles.meta, { color: themeColors.text.secondary }]}>
-                        {getStageLabel(job.stage)} · {Math.round(job.progress)}%
+                        {getStageLabel(job.stage)}{job.status === 'waiting' ? '' : ` · ${Math.round(job.progress)}%`}
                       </Text>
                     </View>
                     <TouchableOpacity style={[styles.btn, { backgroundColor: themeColors.status?.error || '#E53935' }]} onPress={() => cancelBackgroundDownload(job.id)}>

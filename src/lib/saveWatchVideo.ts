@@ -8,11 +8,14 @@ import {
   sanitizeFileName,
   toFileUri,
 } from './downloads';
+import { DOWNLOAD_CANCELLED, cancelWaitingDownload, enqueueDownload } from './downloadQueue';
 import { saveThumbnail } from './mediaThumbnails';
 import {
   completeWatchDownload,
   failWatchDownload,
   getWatchDownload,
+  isWatchDownloadActive,
+  removeWatchDownload,
   startWatchDownload,
   updateWatchDownload,
 } from '../utils/watchDownloadProgress';
@@ -93,6 +96,20 @@ const saveWatchToBackend = async (id: string, watch: any, sourceUrl: string) => 
   }
 };
 
+const cancelledIds = new Set<string>();
+const queueId = (watchId: string) => `watch-${watchId}`;
+
+export const cancelWatchVideoDownload = (watchId: string) => {
+  const id = String(watchId);
+  const job = getWatchDownload(id);
+  if (!job) return;
+  if (!isWatchDownloadActive(job)) {
+    removeWatchDownload(id);
+    return;
+  }
+  if (!cancelWaitingDownload(queueId(id))) cancelledIds.add(id);
+};
+
 export const saveWatchVideoFromUrl = async (watch: {
   _id?: string;
   videoUrl?: string;
@@ -108,7 +125,7 @@ export const saveWatchVideoFromUrl = async (watch: {
   }
 
   const existingJob = getWatchDownload(id);
-  if (existingJob?.status === 'downloading') {
+  if (isWatchDownloadActive(existingJob)) {
     return { ok: false, reason: 'in-progress' as const, title: watchTitle(watch) };
   }
 
@@ -133,21 +150,32 @@ export const saveWatchVideoFromUrl = async (watch: {
   startWatchDownload(id, title, thumbnail);
 
   try {
-    const uri = await downloadVideoAndSave(url, watchFileName(id).replace(/\.mp4$/i, ''), {
-      extension: 'mp4',
-      exactName: true,
-      thumbnail,
-      onProgress: (percent) => {
-        updateWatchDownload(id, { percent, status: 'downloading' });
-      },
+    const uri = await enqueueDownload(queueId(id), title, () => {
+      updateWatchDownload(id, { status: 'downloading' });
+      return downloadVideoAndSave(url, watchFileName(id).replace(/\.mp4$/i, ''), {
+        extension: 'mp4',
+        exactName: true,
+        label: title,
+        thumbnail,
+        isCancelled: () => cancelledIds.has(id),
+        onProgress: (percent) => {
+          updateWatchDownload(id, { percent, status: 'downloading' });
+        },
+      });
     });
     await putWatchSavedMeta(id, meta);
     await saveWatchToBackend(id, watch, url);
     completeWatchDownload(id);
     return { ok: true, reason: 'downloaded' as const, title, uri };
   } catch (err: any) {
+    if (cancelledIds.has(id) || err?.message === DOWNLOAD_CANCELLED) {
+      removeWatchDownload(id);
+      return { ok: false, reason: 'cancelled' as const, title };
+    }
     const message = err?.message || 'Failed to download video';
     failWatchDownload(id, message);
     throw err;
+  } finally {
+    cancelledIds.delete(id);
   }
 };

@@ -9,7 +9,7 @@ jest.setTimeout(60000);
 
 const mockNavigation = { canGoBack: jest.fn(() => true), goBack: jest.fn(), navigate: jest.fn() };
 const mockWebView = { props: null as any, injectJavaScript: jest.fn() };
-const mockStartFb = jest.fn();
+const mockStartFb = jest.fn((..._args: any[]) => ({ status: 'running' }));
 const mockInfo = jest.fn();
 const mockToast = { showToast: jest.fn(), showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn() };
 
@@ -40,6 +40,7 @@ jest.mock('../src/components/YoutubeDownloadUI', () => ({
 jest.mock('../src/lib/ytDownloadManager', () => ({
   startBackgroundFacebookDownload: (...args: any[]) => mockStartFb(...args),
 }));
+jest.mock('../src/lib/config', () => ({ __esModule: true, default: { SOCKET_BASE_URL: 'http://srv' } }));
 jest.mock('../src/lib/fbDownload', () => {
   const actual = jest.requireActual('../src/lib/fbDownload');
   return { ...actual, fetchFacebookVideoInfo: (...args: any[]) => mockInfo(...args) };

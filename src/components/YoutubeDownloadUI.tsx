@@ -25,9 +25,11 @@ import {
   BackgroundDownloadJob,
   cancelBackgroundDownload,
   dismissBackgroundDownload,
+  isBackgroundDownloadActive,
   startBackgroundYoutubeDownload,
   subscribeBackgroundDownloads,
 } from '../lib/ytDownloadManager';
+import { QUEUED_MESSAGE } from '../lib/downloadQueue';
 
 /**
  * YouTube download UI shared by the YouTube and Media Player screens: the
@@ -52,7 +54,7 @@ export function useBackgroundDownloadToasts(jobs: BackgroundDownloadJob[]) {
   const { showSuccess, showError } = useToast();
   useEffect(() => {
     jobs.forEach(job => {
-      if (job.status === 'running') return;
+      if (isBackgroundDownloadActive(job)) return;
       if (notifiedJobs.has(job.id)) return;
       notifiedJobs.add(job.id);
       if (job.status === 'completed') {
@@ -261,7 +263,7 @@ export function YoutubeDownloadSheet({
       return;
     }
     try {
-      startBackgroundYoutubeDownload({
+      const job = startBackgroundYoutubeDownload({
         url: watchUrl,
         title: title || `YouTube ${videoId}`,
         quality: selectedQuality,
@@ -270,7 +272,9 @@ export function YoutubeDownloadSheet({
       });
       onClose();
       showInfo(
-        audioOnly
+        job.status === 'waiting'
+          ? QUEUED_MESSAGE
+          : audioOnly
           ? 'Audio download started in the background'
           : 'Download started in the background',
       );
@@ -411,7 +415,7 @@ export function YoutubeDownloadSheet({
   );
 }
 
-/** Floating progress card for the newest background download. */
+/** Floating progress card for the running download. */
 export function YoutubeDownloadBanner({
   jobs,
 }: {
@@ -421,7 +425,7 @@ export function YoutubeDownloadBanner({
   const navigation = useNavigation();
   const bannerJob = jobs[0];
   if (!bannerJob) return null;
-  const activeJobs = jobs.filter(job => job.status === 'running');
+  const waitingCount = jobs.filter(job => job.status === 'waiting').length;
 
   return (
     <View style={styles.bannerWrap} pointerEvents="box-none">
@@ -460,8 +464,8 @@ export function YoutubeDownloadBanner({
                   ? 'Saved in background'
                   : bannerJob.status === 'failed'
                   ? 'Download failed'
-                  : activeJobs.length > 1
-                  ? `${activeJobs.length} downloads in background`
+                  : waitingCount > 0
+                  ? `Downloading · ${waitingCount} waiting`
                   : 'Downloading in background'}
               </Text>
               <Text style={styles.bannerSub} numberOfLines={1}>
@@ -476,7 +480,7 @@ export function YoutubeDownloadBanner({
           <TouchableOpacity
             style={styles.bannerBtn}
             onPress={() =>
-              bannerJob.status === 'running'
+              isBackgroundDownloadActive(bannerJob)
                 ? cancelBackgroundDownload(bannerJob.id)
                 : dismissBackgroundDownload(bannerJob.id)
             }

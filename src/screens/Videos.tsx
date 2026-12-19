@@ -37,6 +37,7 @@ import { useToast } from '../contexts/ToastContext';
 import WatchSkeleton from '../components/skeleton/WatchSkeleton';
 import { saveWatchVideoFromUrl } from '../lib/saveWatchVideo';
 import {
+  isWatchDownloadActive,
   subscribeWatchDownloads,
   WatchDownloadJob,
 } from '../utils/watchDownloadProgress';
@@ -186,6 +187,7 @@ const VideoItem = ({
         showInfo('Already saved to Downloads');
         return;
       }
+      if (result.reason === 'cancelled') return;
       showSuccess('Video saved to Downloads');
     } catch (err: any) {
       showError(err?.message || 'Failed to download video');
@@ -488,7 +490,7 @@ const VideoItem = ({
             </TouchableOpacity>
             <TouchableOpacity onPress={handleDownload} activeOpacity={0.8} style={styles.sideAction}>
               <View style={[styles.sideBtn, { backgroundColor: t.btnBg, borderColor: t.chipBorder }]}>
-                {downloadJob?.status === 'downloading' ? (
+                {isWatchDownloadActive(downloadJob) ? (
                   <ActivityIndicator size="small" color={t.primary} />
                 ) : (
                   <Icon
@@ -499,7 +501,7 @@ const VideoItem = ({
                 )}
               </View>
               <Text style={[styles.sideCount, { color: t.chromeMuted }]}>
-                {downloadJob?.status === 'downloading' ? `${Math.round(downloadJob.percent)}%` : 'Save'}
+                {downloadJob?.status === 'waiting' ? 'Waiting' : downloadJob?.status === 'downloading' ? `${Math.round(downloadJob.percent)}%` : 'Save'}
               </Text>
             </TouchableOpacity>
           </>

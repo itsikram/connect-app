@@ -7,7 +7,7 @@ jest.mock('../src/lib/api', () => ({
   __esModule: true,
   default: { get: (...a: any[]) => mockApi.get(...a), post: (...a: any[]) => mockApi.post(...a) },
 }));
-jest.mock('../src/lib/downloads', () => ({ downloadVideoAndSave: (...a: any[]) => mockSave(...a) }));
+jest.mock('../src/lib/downloads', () => ({ askToNotify: async () => {}, downloadVideoAndSave: (...a: any[]) => mockSave(...a) }));
 jest.mock('expo-notifications', () => ({
   requestPermissionsAsync: jest.fn(async () => ({})),
   scheduleNotificationAsync: jest.fn(async () => ''),
@@ -29,7 +29,7 @@ function finished(id: string): Promise<BackgroundDownloadJob> {
   return new Promise(resolve => {
     const off = subscribeBackgroundDownloads(list => {
       const job = list.find(j => j.id === id);
-      if (job && job.status !== 'running') {
+      if (job && job.status !== 'running' && job.status !== 'waiting') {
         setTimeout(() => off(), 0);
         resolve(job);
       }
