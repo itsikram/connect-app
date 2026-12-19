@@ -412,8 +412,15 @@ const ConnectProfile = () => {
         setConnectActionLoading('send');
         
         try {
-            await connectAPI.sendConnectRequest(connectId, relationTypes);
-            setConnectStatus('outgoing');
+            const response = await connectAPI.sendConnectRequest(connectId, relationTypes);
+            if (response.data?.myProfile) {
+                // The official account connects at once: there is no request to wait for.
+                dispatch(setProfile({ ...myProfile, ...response.data.myProfile }));
+                setConnectStatus('connects');
+                setIsConnect(true);
+            } else {
+                setConnectStatus('outgoing');
+            }
             await ConnectCacheManager.removeProfile(myProfile._id, 'suggestions', connectId);
         } catch (error) {
             console.error('Error sending connect request:', error);
@@ -532,7 +539,7 @@ const ConnectProfile = () => {
                 );
             default:
                 return (
-                    <Pressable style={[styles.button, styles.primaryButton]} onPress={() => setRelationshipMode('send')} disabled={Boolean(connectActionLoading)}>
+                    <Pressable style={[styles.button, styles.primaryButton]} onPress={() => (connectData?.isOfficial ? handleSendConnectRequest([]) : setRelationshipMode('send'))} disabled={Boolean(connectActionLoading)}>
                         {connectActionLoading === 'send' ? <ActivityIndicator size="small" color={themeColors.text.inverse} /> : <><Icon name="person-add" size={18} color={themeColors.text.inverse} />
                         <Text style={[styles.buttonText, { color: themeColors.text.inverse }]}>Add Connect</Text></>}
                     </Pressable>
