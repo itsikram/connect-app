@@ -15,7 +15,11 @@ class MockPlayer {
   currentTime = 0;
   bufferOptions: any = {};
   videoTrack: any = null;
-  constructor(public uri: string) {}
+  uri = '';
+  async replaceAsync(source: { uri: string }) {
+    this.uri = source.uri;
+    this.currentTime = 0;
+  }
   addListener(name: string, fn: Listener) {
     if (!this.listeners.has(name)) this.listeners.set(name, new Set());
     this.listeners.get(name)!.add(fn);
@@ -38,14 +42,14 @@ class MockPlayer {
 }
 
 const mockPlayers: MockPlayer[] = [];
-const mockMakePlayer = (uri: string) => new MockPlayer(uri);
+const mockMakePlayer = () => new MockPlayer();
 jest.mock('expo-video', () => {
   const { useEffect, useState } = require('react');
   return {
     VideoView: 'VideoView',
-    useVideoPlayer: (source: any, setup: any) => {
+    useVideoPlayer: (_source: any, setup: any) => {
       const [player] = useState(() => {
-        const created = mockMakePlayer(source.uri);
+        const created = mockMakePlayer();
         setup(created);
         return created;
       });
@@ -77,7 +81,9 @@ const uriOf = (index: number) => `https://x.com/api/media/drive1/clip-${index}.m
 const page = (props: any = {}) => (
   <>{spots.map((_, index) => <PostVideo key={index} uri={uriOf(index)} {...props} />)}</>
 );
-const wait = (ms = 600) => act(async () => { jest.advanceTimersByTime(ms); });
+const pass = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+/** Long enough to get a player, and for its view to be drawn. */
+const wait = async () => { await pass(600); await pass(60); };
 // The preset's View never answers measureInWindow. The videos are asked in
 // order, so the first one to be asked is the first on the page.
 let boxes: any[] = [];
@@ -131,11 +137,24 @@ it('shows the first frame without playing, and plays with controls when pressed'
   expect(buttons('Play post video')).toHaveLength(0);
 });
 
-it('makes players only for the videos close to the screen, and lets go of them', async () => {
-  await show([100, 1000, 2500, 9000]);
+it('gives a player its video only once there is a view to draw on', async () => {
+  spots = [100];
+  boxes = [];
+  await act(async () => { tree = renderer.create(page()); });
+  await pass(600);
+  expect([views().length, mockPlayers.map(p => p.uri)]).toEqual([1, ['']]);
+  await pass(60);
+  expect(mockPlayers.map(p => p.uri)).toEqual([uriOf(0)]);
+});
+
+it('makes players only for the videos on screen, and lets go of them', async () => {
+  await show([100, 700, 810, 9000]);
   expect(mockPlayers.map(p => p.uri)).toEqual([uriOf(0), uriOf(1)]);
   await scrollTo(9000);
   expect(mockPlayers.map(p => p.uri)).toEqual([uriOf(3)]);
+  // Only just above the screen: its view may be gone already
+  await scrollTo(9401);
+  expect(mockPlayers).toHaveLength(0);
 });
 
 it('never has more than four players, also with many videos on screen', async () => {
@@ -150,7 +169,7 @@ it('never has more than four players, also with many videos on screen', async ()
 
 it('makes no player for videos that rush past', async () => {
   await show([5000]);
-  await act(async () => { scrolled = 4000; jest.advanceTimersByTime(250); });
+  await act(async () => { scrolled = 4500; jest.advanceTimersByTime(250); });
   expect(mockPlayers).toHaveLength(0);
   await act(async () => { jest.advanceTimersByTime(250); });
   expect(mockPlayers).toHaveLength(1);
@@ -175,10 +194,19 @@ it('stops when scrolled away, and when another screen opens', async () => {
   await scrollTo(0);
   expect(player().playing).toBe(false);
   await act(async () => player().play());
+  player().currentTime = 3;
   mockScreen.focused = false;
-  await act(async () => tree.update(page({ uri: uriOf(0) + '?' })));
+  await act(async () => tree.update(page({ still: false })));
   await wait();
-  expect(mockPlayers[0].playing).toBe(false);
+  // That screen can take the view away, and the picture with it
+  expect(mockPlayers).toHaveLength(0);
+
+  // Back here: one frame, at the spot where it stopped
+  mockScreen.focused = true;
+  await act(async () => tree.update(page()));
+  await wait();
+  expect(player().playing).toBe(false);
+  expect(player().currentTime).toBe(3);
 });
 
 it('keeps playing in full screen', async () => {
@@ -209,6 +237,7 @@ it('can be tried again after an error', async () => {
   await act(async () => player().become('error'));
   expect(player()).toBeUndefined();
   await press('Reload post video');
+  await wait();
   expect(player().status).toBe('loading');
   expect(buttons('Reload post video')).toHaveLength(0);
 });
@@ -227,8 +256,15 @@ it('is only a picture inside a button, without sound or touches', async () => {
   expect(tree.root.findAll(n => n.props?.pointerEvents === 'none' && n.props.collapsable === false).length).toBeGreaterThan(0);
 });
 
-it('plays at once in a viewer', async () => {
+it('plays at once in a viewer, but not again by itself after another screen', async () => {
   await show([100], { autoPlay: true });
   expect(player().playing).toBe(true);
   expect(views()[0].props.nativeControls).toBe(true);
+  mockScreen.focused = false;
+  await act(async () => tree.update(page({ autoPlay: true, still: false })));
+  await wait();
+  mockScreen.focused = true;
+  await act(async () => tree.update(page({ autoPlay: true })));
+  await wait();
+  expect(player().playing).toBe(false);
 });

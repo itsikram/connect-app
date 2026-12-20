@@ -14,6 +14,8 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useOneAudibleVideo } from '../../lib/avCompat';
 import { watchVideo, type WatchedVideo } from '../../lib/videosOnScreen';
 
+/** Frames it takes Android to give a new view something to draw on. */
+const FRAMES_TO_SURFACE = 3;
 const MAX_HEIGHT = 620;
 const MIN_HEIGHT = 180;
 
@@ -43,7 +45,7 @@ type PlayerProps = {
   onFailed: () => void;
 };
 
-/** The player itself. Only there while the post is close to the screen. */
+/** The player itself. Only there while the post is on screen. */
 const Player = ({
   uri,
   still,
@@ -55,11 +57,10 @@ const Player = ({
   onPausedAt,
   onFailed,
 }: PlayerProps) => {
-  const player: VideoPlayer = useVideoPlayer({ uri }, created => {
+  const player: VideoPlayer = useVideoPlayer(null, created => {
     created.muted = still;
     // Just enough for the first frame, until someone presses play
     if (!started) created.bufferOptions = { preferredForwardBufferDuration: 1 };
-    if (startAt) created.currentTime = startAt;
   });
   const [status, setStatus] = useState(player.status);
   useOneAudibleVideo(player);
@@ -75,25 +76,55 @@ const Player = ({
     const shape = (size?: { width: number; height: number }) => {
       if (size?.width && size.height) callbacks.current.onShape(size.width / size.height);
     };
+    const keepPlace = () => {
+      const at = player.currentTime;
+      callbacks.current.onPausedAt(at < player.duration - 0.3 ? at : 0);
+    };
     const subscriptions = [
       player.addListener('statusChange', event => update(event.status)),
       player.addListener('videoTrackChange', event => shape(event.videoTrack?.size)),
       player.addListener('playingChange', event => {
-        if (event.isPlaying) return;
-        const at = player.currentTime;
-        callbacks.current.onPausedAt(at < player.duration - 0.3 ? at : 0);
+        if (!event.isPlaying) keepPlace();
       }),
     ];
     update(player.status);
     shape(player.videoTrack?.size);
     pauseRef.current = () => {
-      if (player.playing) player.pause();
+      if (!player.playing) return;
+      // Now: the player may be gone before it says that it paused
+      keepPlace();
+      player.pause();
     };
     return () => {
       subscriptions.forEach(subscription => subscription.remove());
       pauseRef.current = () => {};
     };
   }, [player, pauseRef]);
+
+  // The video comes once the view can draw: see videosOnScreen
+  const from = useRef(startAt).current;
+  useEffect(() => {
+    let gone = false;
+    let framesLeft = FRAMES_TO_SURFACE;
+    const load = async () => {
+      try {
+        await player.replaceAsync({ uri });
+        if (!gone && from) player.currentTime = from;
+      } catch {
+        if (!gone) callbacks.current.onFailed();
+      }
+    };
+    const onFrame = () => {
+      framesLeft -= 1;
+      if (framesLeft) frame = requestAnimationFrame(onFrame);
+      else load();
+    };
+    let frame = requestAnimationFrame(onFrame);
+    return () => {
+      gone = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [player, uri, from]);
 
   useEffect(() => {
     if (!started) return;
@@ -129,8 +160,8 @@ const Player = ({
 
 /**
  * A post whose media is a video file. It shows the first frame and plays when
- * pressed; nothing is loaded until the post is close to the screen, and it
- * stops when it is scrolled away.
+ * pressed; nothing is loaded until the post is on screen, and it stops when it
+ * is scrolled away.
  */
 const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoProps) => {
   const focused = useIsFocused();
@@ -156,12 +187,15 @@ const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoPro
 
   useEffect(() => watchVideo(watched), [watched]);
 
-  // Scrolled far away: back to one still frame, the one where it stopped
+  // Scrolled away: back to one still frame, the one where it stopped
+  const wasLive = useRef(false);
   useEffect(() => {
-    if (live) return;
-    setStarted(current => current && autoPlay);
-    setFailed(false);
-  }, [live, autoPlay]);
+    if (!live && wasLive.current) {
+      setStarted(false);
+      setFailed(false);
+    }
+    wasLive.current = live;
+  }, [live]);
 
   const onShape = (next: number) => {
     shapes.set(uri, next);
