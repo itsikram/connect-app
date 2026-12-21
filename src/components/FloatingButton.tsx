@@ -89,7 +89,7 @@ export default function FloatingButton({
       icon: 'home',
       label: 'Home',
       onPress: () => console.log('Home pressed'),
-      color: '#4CAF50',
+      color: '#0790B0',
     },
     {
       id: 'message',
@@ -103,14 +103,14 @@ export default function FloatingButton({
       icon: 'camera-alt',
       label: 'Camera',
       onPress: () => console.log('Camera pressed'),
-      color: '#FF9800',
+      color: '#0790B0',
     },
     {
       id: 'profile',
       icon: 'person',
       label: 'Profile',
       onPress: () => console.log('Profile pressed'),
-      color: '#9C27B0',
+      color: '#0790B0',
     },
   ];
 

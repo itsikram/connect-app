@@ -374,7 +374,7 @@ const CameraScreen = () => {
               <IconIonic
                 name={flash === 'off' ? 'flash-off' : flash === 'on' ? 'flash' : 'flash-outline'}
                 size={24}
-                color={flash === 'off' ? '#fff' : '#FFD60A'}
+                color={flash === 'off' ? '#fff' : '#12C8EA'}
               />
               {flash === 'auto' && <Text style={styles.flashLetter}>A</Text>}
             </TouchableOpacity>
@@ -383,7 +383,7 @@ const CameraScreen = () => {
               style={[styles.iconButton, timer > 0 && styles.iconButtonActive]}
               onPress={cycleTimer}
             >
-              <IconIonic name="timer-outline" size={24} color={timer > 0 ? '#FFD60A' : '#fff'} />
+              <IconIonic name="timer-outline" size={24} color={timer > 0 ? '#12C8EA' : '#fff'} />
               {timer > 0 && <Text style={styles.timerBadgeText}>{timer}</Text>}
             </TouchableOpacity>
 
@@ -391,7 +391,7 @@ const CameraScreen = () => {
               style={[styles.iconButton, showFilters && styles.iconButtonActive]}
               onPress={() => setShowFilters((prev) => !prev)}
             >
-              <IconIonic name="color-filter-outline" size={24} color={showFilters ? '#FFD60A' : '#fff'} />
+              <IconIonic name="color-filter-outline" size={24} color={showFilters ? '#12C8EA' : '#fff'} />
             </TouchableOpacity>
           </View>
         </View>
@@ -449,7 +449,7 @@ const CameraScreen = () => {
                       maximumValue={100}
                       step={1}
                       onValueChange={setIntensity}
-                      minimumTrackTintColor="#FFD60A"
+                      minimumTrackTintColor="#12C8EA"
                       maximumTrackTintColor="rgba(255,255,255,0.25)"
                       thumbTintColor="#FFFFFF"
                       style={styles.slider}
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   iconButtonActive: {
-    borderColor: 'rgba(255,214,10,0.45)',
+    borderColor: 'rgba(18,200,234,0.45)',
   },
   flashLetter: {
     position: 'absolute',
@@ -606,7 +606,7 @@ const styles = StyleSheet.create({
     bottom: 6,
     fontSize: 9,
     fontWeight: '800',
-    color: '#FFD60A',
+    color: '#12C8EA',
   },
   timerBadge: {
     position: 'absolute',
@@ -616,7 +616,7 @@ const styles = StyleSheet.create({
     height: 16,
     paddingHorizontal: 4,
     borderRadius: 8,
-    backgroundColor: '#FFD60A',
+    backgroundColor: '#12C8EA',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -694,8 +694,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   filterThumbActive: {
-    borderColor: '#FFD60A',
-    shadowColor: '#FFD60A',
+    borderColor: '#12C8EA',
+    shadowColor: '#12C8EA',
     shadowOpacity: 0.9,
     shadowRadius: 0,
     shadowOffset: { width: 0, height: 0 },
@@ -709,7 +709,7 @@ const styles = StyleSheet.create({
     maxWidth: 74,
   },
   filterLabelActive: {
-    color: '#FFD60A',
+    color: '#12C8EA',
   },
   intensityRow: {
     marginTop: 2,
@@ -757,7 +757,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   modeTextActive: {
-    color: '#FFD60A',
+    color: '#12C8EA',
   },
   captureRow: {
     flexDirection: 'row',

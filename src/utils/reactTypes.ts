@@ -2,17 +2,15 @@ export const REACT_TYPES = ['like', 'love', 'haha', 'wow', 'sad', 'angry'] as co
 
 export type ReactType = (typeof REACT_TYPES)[number];
 
-export const REACT_LIST: { key: ReactType; label: string; emoji: string }[] = [
-  { key: 'like', label: 'Like', emoji: '👍' },
-  { key: 'love', label: 'Love', emoji: '❤️' },
-  { key: 'haha', label: 'Haha', emoji: '😆' },
-  { key: 'wow', label: 'Wow', emoji: '😮' },
-  { key: 'sad', label: 'Sad', emoji: '😢' },
-  { key: 'angry', label: 'Angry', emoji: '😡' },
+// Shown with ReactIcon (components/post/ReactIcons.tsx).
+export const REACT_LIST: { key: ReactType; label: string }[] = [
+  { key: 'like', label: 'Like' },
+  { key: 'love', label: 'Love' },
+  { key: 'haha', label: 'Haha' },
+  { key: 'wow', label: 'Wow' },
+  { key: 'sad', label: 'Sad' },
+  { key: 'angry', label: 'Angry' },
 ];
-
-export const getReactEmoji = (type?: string) =>
-  REACT_LIST.find((item) => item.key === String(type || '').toLowerCase())?.emoji || '👍';
 
 export const getReactLabel = (type?: string) =>
   REACT_LIST.find((item) => item.key === String(type || '').toLowerCase())?.label || 'Like';

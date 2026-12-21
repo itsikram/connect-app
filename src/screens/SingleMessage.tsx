@@ -2,7 +2,8 @@ import { screenImage, sizedImage } from '../lib/imageUrl';
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
-import type { SharedContent, SharedFile } from '../lib/shareIntent';
+import { uploadChatFile } from '../lib/chatUpload';
+import { openLink, trimLink } from '../lib/linkText';
 import React, {
   useState,
   useRef,
@@ -116,6 +117,7 @@ import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
 import MoodRainbow from '../components/MoodRainbow';
+import { EmojiReact } from '../components/post/ReactIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -260,7 +262,8 @@ const messageCopyText = (msg: any): string => {
 // the device object used by the old camera implementation.
 const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
 
-const messageTokenPattern = /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})/giu;
+const messageTokenPattern =
+  /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})|\b((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
 
 const MessageText = ({
   children,
@@ -280,6 +283,22 @@ const MessageText = ({
   while ((match = messageTokenPattern.exec(value))) {
     const hashtag = match[2];
     if (match.index > lastIndex) parts.push(value.slice(lastIndex, match.index));
+    if (match[3]) {
+      const link = trimLink(match[3]);
+      parts.push(
+        <Text
+          key={`link-${match.index}`}
+          accessibilityRole="link"
+          onPress={() => openLink(link)}
+          style={[style, { textDecorationLine: 'underline' }]}
+        >
+          {link}
+        </Text>,
+      );
+      lastIndex = match.index + link.length;
+      messageTokenPattern.lastIndex = lastIndex;
+      continue;
+    }
     if (match[1]) parts.push(match[1]);
     parts.push(
       <Text
@@ -4948,23 +4967,19 @@ const SingleMessage = () => {
     setPendingAttachmentLocal(normalizedAsset.uri);
 
     try {
-      const formData: any = new FormData();
-      formData.append('file', {
-        uri: normalizedAsset.uri,
-        name: normalizedAsset.fileName,
-        type: normalizedAsset.mimeType,
-      } as any);
-
-      if (connect?._id) formData.append('recipient', String(connect._id));
-      const uploadRes = await api.post('/upload/chat/image', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (progressEvent: any) => {
-          updateUploadProgressState(progressEvent, setUploadProgress);
+      const secureUrl = await uploadChatFile(
+        'image',
+        {
+          uri: normalizedAsset.uri,
+          name: normalizedAsset.fileName,
+          mimeType: normalizedAsset.mimeType,
         },
-      } as any);
-
-      const secureUrl = uploadRes?.data?.secure_url || uploadRes?.data?.url;
-      if (!secureUrl) throw new Error('Upload failed');
+        String(connect?._id || ''),
+        {
+          onProgress: fraction =>
+            updateUploadProgressState({ loaded: fraction, total: 1 }, setUploadProgress),
+        },
+      );
 
       setUploadProgress(100);
       setPendingAttachment(secureUrl);
@@ -5068,33 +5083,9 @@ const SingleMessage = () => {
       const image = asset.mimeType?.startsWith('image/');
       setPendingAttachmentLocal(image ? asset.uri : null);
 
-      const formData: any = new FormData();
-      if (Platform.OS === 'web' && asset.file) {
-        formData.append('file', asset.file);
-      } else {
-        formData.append('file', {
-          uri: asset.uri,
-          name: asset.name || 'attachment',
-          type: asset.mimeType || 'application/octet-stream',
-        } as any);
-      }
-
-      if (connect?._id) formData.append('recipient', String(connect._id));
-      const uploadRes = await api.post('/upload/chat/file', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (progressEvent: any) => {
-          try {
-            const total = progressEvent.total;
-            const loaded = progressEvent.loaded || 0;
-            if (total) {
-              setUploadProgress(Math.floor((loaded / total) * 100));
-            }
-          } catch (e) {}
-        },
-      } as any);
-
-      const secureUrl = uploadRes?.data?.secure_url || uploadRes?.data?.url;
-      if (!secureUrl) throw new Error('Upload failed');
+      const secureUrl = await uploadChatFile('file', asset, String(connect?._id || ''), {
+        onProgress: fraction => setUploadProgress(Math.floor(fraction * 100)),
+      });
       setUploadProgress(100);
       setPendingAttachment(secureUrl);
       setPendingAttachmentLocal(image ? asset.uri : null);
@@ -5138,50 +5129,6 @@ const SingleMessage = () => {
       Alert.alert('Video picker unavailable', 'Could not select a video.');
     }
   };
-
-  // Content shared to Connect from another app (components/ShareTargetSheet).
-  // Text goes into the composer; files are attached one at a time, since a
-  // chat message carries one attachment. The next file is attached after the
-  // previous one is sent or removed.
-  const sharedContent: SharedContent | undefined = route?.params?.sharedContent;
-  const appliedShareIdRef = useRef<string | null>(null);
-  const sharedFileQueueRef = useRef<SharedFile[]>([]);
-  const [sharedQueueTick, setSharedQueueTick] = useState(0);
-
-  const attachSharedFile = (file: SharedFile) => {
-    if (file.mimeType?.startsWith('image/')) {
-      return uploadImageAsset({
-        uri: file.uri,
-        fileName: file.name,
-        mimeType: file.mimeType,
-      });
-    }
-    return uploadFileAsset({
-      uri: file.uri,
-      name: file.name,
-      mimeType: file.mimeType,
-    });
-  };
-
-  useEffect(() => {
-    if (!sharedContent?.id || appliedShareIdRef.current === sharedContent.id) {
-      return;
-    }
-    appliedShareIdRef.current = sharedContent.id;
-    if (sharedContent.text) setInputText(sharedContent.text);
-    sharedFileQueueRef.current = [...(sharedContent.files || [])];
-    setSharedQueueTick(tick => tick + 1);
-    navigation.setParams?.({ sharedContent: undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedContent?.id]);
-
-  useEffect(() => {
-    if (isUploading || pendingAttachment) return;
-    const next = sharedFileQueueRef.current.shift();
-    if (!next) return;
-    attachSharedFile(next).finally(() => setSharedQueueTick(tick => tick + 1));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedQueueTick, isUploading, pendingAttachment]);
 
   const toggleAttachTray = () => {
     if (isUploading || !isConnected) return;
@@ -6044,27 +5991,27 @@ const SingleMessage = () => {
                     )
                       .slice(0, 4)
                       .map(([emoji, count]) => (
-                        <Text
+                        <View
                           key={emoji}
                           style={{
-                            fontSize: 14,
-                            lineHeight: 18,
+                            flexDirection: 'row',
+                            alignItems: 'center',
                             marginHorizontal: 2,
                           }}
                         >
-                          {emoji}
+                          <EmojiReact emoji={emoji} size={18} />
                           {count > 1 ? (
                             <Text
                               style={{
                                 fontSize: 10,
+                                marginLeft: 3,
                                 color: themeColors.text.secondary,
                               }}
                             >
-                              {' '}
                               {count}
                             </Text>
                           ) : null}
-                        </Text>
+                        </View>
                       ))}
                   </View>
                 ) : null}
@@ -6632,13 +6579,13 @@ const SingleMessage = () => {
                         width: 40,
                         height: 40,
                         borderRadius: 20,
-                        backgroundColor: '#F59E0B25',
+                        backgroundColor: `${themeColors.primary}20`,
                         alignItems: 'center',
                         justifyContent: 'center',
                         marginRight: 14,
                       }}
                     >
-                      <Icon name="settings-voice" size={22} color="#F59E0B" />
+                      <Icon name="settings-voice" size={22} color={themeColors.primary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text
@@ -7111,7 +7058,7 @@ const SingleMessage = () => {
                         borderColor: chatTheme.colors.accent,
                       }}
                     >
-                      <Text style={{ fontSize: 20 }}>{emoji}</Text>
+                      <EmojiReact emoji={emoji} size={26} />
                     </TouchableOpacity>
                   );
                 })}
@@ -8284,13 +8231,13 @@ const SingleMessage = () => {
                       width: 40,
                       height: 40,
                       borderRadius: 20,
-                      backgroundColor: '#FFA50015',
+                      backgroundColor: `${themeColors.primary}20`,
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 15,
                     }}
                   >
-                    <Icon name="volume-off" size={20} color="#FFA500" />
+                    <Icon name="volume-off" size={20} color={themeColors.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
@@ -8894,13 +8841,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#4CAF5020',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="access-time" size={24} color="#4CAF50" />
+                          <Icon name="access-time" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text
@@ -8975,13 +8922,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#FFC10720',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="mood" size={24} color="#FFC107" />
+                          <Icon name="mood" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text
@@ -9034,13 +8981,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#9C27B020',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="flash-on" size={24} color="#9C27B0" />
+                          <Icon name="flash-on" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text

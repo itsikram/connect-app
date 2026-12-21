@@ -645,7 +645,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
             />
             {isConnectPlus ? (
               <View style={[styles.plusBadge, { borderColor: palette.barSolid }]}>
-                <Icon name="star" size={9} color="#3A2A00" />
+                <Icon name="star" size={9} color="#062D3B" />
               </View>
             ) : null}
           </HeaderButton>
@@ -670,12 +670,15 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
         visible={searchOpen}
         initialQuery={searchInitialQuery}
         onClose={() => setSearchOpen(false)}
+        onOpenNotifications={() => setNotifOpen(true)}
+        onOpenAIAgent={onOpenAIAgent}
+        onOpenAIVoice={onLongPressAIAgent}
       />
     </Animated.View>
   );
 };
 
-const CONNECT_PLUS_COLOR = '#F5B301';
+const CONNECT_PLUS_COLOR = '#12C8EA';
 
 const styles = StyleSheet.create({
   container: {

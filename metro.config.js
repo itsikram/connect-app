@@ -1,5 +1,6 @@
 const { getDefaultConfig } = require('expo/metro-config');
 const { withTunnelBoost } = require('./scripts/expo-control/tunnelBoost');
+const { withConnectIcons } = require('./scripts/connect-icons/resolver');
 
 /**
  * Metro configuration for Expo
@@ -27,4 +28,4 @@ config.resolver = {
 
 // Compresses bundles for Expo Go over a tunnel; only active when launched by
 // the expo-control daemon (EXPO_TUNNEL_BOOST=1).
-module.exports = withTunnelBoost(config);
+module.exports = withTunnelBoost(withConnectIcons(config, __dirname));

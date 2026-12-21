@@ -221,7 +221,7 @@ describe('notifications', () => {
 
   it('uses the types the server sends, and only real photos', () => {
     expect(getNotificationInfo({ type: 'connectReq' }).icon).toBe('person-add');
-    expect(getNotificationInfo({ type: 'postReact', data: { reactType: 'love' } }).icon).toBe('favorite');
+    expect(getNotificationInfo({ type: 'postReact', data: { reactType: 'love' } }).react).toBe('love');
     expect(getNotificationInfo({ type: 'unknown' }).icon).toBe('notifications');
     expect(getNotificationInfo({ icon: '/logo192.png' }).avatar).toBe('');
     expect(getNotificationInfo({ icon: 'https://example.com/a.jpg' }).avatar).toBe('https://example.com/a.jpg');

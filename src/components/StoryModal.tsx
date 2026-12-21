@@ -29,6 +29,7 @@ import {
   sameProfileId,
   uniqueReactCount,
 } from '../utils/reactTypes';
+import { ReactIcon } from './post/ReactIcons';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 const ACCENT = '#12C8EA';
@@ -462,8 +463,10 @@ const StoryModal: React.FC<StoryModalProps> = ({
                     style={[styles.reactButton, selected && styles.reactButtonSelected]}
                     onPress={() => clickStoryReact(react.key)}
                     activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={react.label}
                   >
-                    <Text style={styles.reactEmoji}>{react.emoji}</Text>
+                    <ReactIcon type={react.key} size={30} />
                   </TouchableOpacity>
                 );
               })}
@@ -663,9 +666,6 @@ const styles = StyleSheet.create({
     borderColor: ACCENT,
     transform: [{ scale: 1.08 }],
     backgroundColor: 'rgba(18,200,234,0.16)',
-  },
-  reactEmoji: {
-    fontSize: 24,
   },
   peekComposer: {
     flexDirection: 'row',

@@ -169,6 +169,7 @@ import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
 import {
   addNewMessage,
+  applyRelationship,
   editChatMessage,
   fetchChatList,
   updateUnreadMessageCount,
@@ -688,7 +689,7 @@ function TabBarWithLudoCheck(props: any) {
         },
         {
           name: 'Connects',
-          icon: 'users',
+          icon: 'user-friends',
           label: 'Connects',
           component: ConnectsStack,
           color: '#2196F3',
@@ -1023,6 +1024,7 @@ function AppContent() {
     return () => request.abort();
   }, [myProfile?._id, dispatch]);
 
+  const chatsLoadedForRef = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
     if (!isConnected) return;
 
@@ -1140,6 +1142,24 @@ function AppContent() {
       }
     };
     on('connectCacheUpdate', handleConnectCacheUpdate);
+
+    // Connect requests are in the message list too: change the row at once,
+    // then load the list again.
+    const loadChats = () => {
+      if (!myProfile?._id) return;
+      dispatch(fetchChatList(myProfile._id)).then(() => {
+        dispatch(updateUnreadMessageCount(myProfile._id));
+      });
+    };
+    const handleRelationshipUpdate = (event: any) => {
+      if (!myProfile?._id) return;
+      dispatch(applyRelationship({ event, myId: String(myProfile._id) }));
+      loadChats();
+    };
+    on('connectRelationshipUpdate', handleRelationshipUpdate);
+    // This runs when the connection is (back) up: something may have been missed.
+    if (chatsLoadedForRef.current === myProfile?._id) loadChats();
+    chatsLoadedForRef.current = myProfile?._id;
 
     let handleNewMessage = (data: any, allowToast = false) => {
       let { updatedMessage, senderName, senderPP } = data || {};
@@ -1290,6 +1310,7 @@ function AppContent() {
       off('is_active', handleIsActive);
       off('friend_location_update', handleConnectLocationUpdate);
       off('connectCacheUpdate', handleConnectCacheUpdate);
+      off('connectRelationshipUpdate', handleRelationshipUpdate);
     };
   }, [isConnected, on, off, myProfile?._id]);
 
@@ -1693,7 +1714,7 @@ function AppContentInner({
               ) : null}
             </SafeAreaView>
             <MinimizedCallBar />
-            <ShareTargetSheet user={user} />
+            <ShareTargetSheet user={user} loading={isInitializing} />
             {aiAgentMounted || aiAgentVisible ? (
               <AIAgentModal
                 visible={aiAgentVisible}

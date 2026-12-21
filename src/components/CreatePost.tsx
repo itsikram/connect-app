@@ -21,11 +21,28 @@ import {
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { glassHairline } from '../theme/glass';
+import { UPLOAD_TIMEOUT_MS } from '../lib/chatUpload';
+
+// Making a Watch thumbnail reads the video on the server first.
+const PUBLISH_TIMEOUT_MS = 90000;
 
 type CreatePostProps = {
   onPostCreated?: (post: any) => void;
   seedCaption?: string;
   seedNonce?: number;
+  /**
+   * Opens right away, without the card on the feed, holding what another app
+   * shared to Connect (ShareTargetSheet.tsx).
+   */
+  shared?: SharedPost;
+  /** The shared composer was closed; `posted` when something was published. */
+  onClosed?: (posted: boolean) => void;
+};
+export type SharedPost = {
+  text: string;
+  /** Photos, or one video. */
+  files: Array<{ uri: string; name: string; mimeType: string }>;
+  asWatch?: boolean;
 };
 type PostData = {
   caption: string;
@@ -55,13 +72,46 @@ type TagProfile = {
   profilePic?: string;
 };
 
-const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) => {
+const EMPTY_POST: PostData = {
+  caption: '',
+  urls: null,
+  gallery: [],
+  type: null,
+  uploadAsWatch: false,
+  imageDataUrl: undefined,
+  mediaMimeType: undefined,
+  mediaFileName: undefined,
+  imageAssets: undefined,
+  location: '',
+  feelings: '',
+  audience: 3, // Default: Only Me
+};
+
+const sharedPostData = ({ text, files, asWatch }: SharedPost): PostData => {
+  const first = files[0];
+  if (!first) return { ...EMPTY_POST, caption: text };
+  const isVideo = first.mimeType.startsWith('video/');
+  return {
+    ...EMPTY_POST,
+    caption: text,
+    urls: first.uri,
+    type: isVideo ? 'video' : 'image',
+    uploadAsWatch: isVideo && Boolean(asWatch),
+    mediaMimeType: first.mimeType,
+    mediaFileName: first.name,
+    imageAssets: isVideo
+      ? undefined
+      : files.map(file => ({ uri: file.uri, fileName: file.name, mimeType: file.mimeType })),
+  };
+};
+
+const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }: CreatePostProps) => {
   const { user } = useContext(AuthContext);
   const { colors: themeColors, isDarkMode } = useTheme();
   const { settings } = useSettings();
   const { showToast } = useModernToast();
   
-  const [isModalVisible, setModalVisible] = useState(false);
+  const [isModalVisible, setModalVisible] = useState(Boolean(shared));
   const [isUploading, setIsUploading] = useState(false);
   const [isWritingCaption, setIsWritingCaption] = useState(false);
   // "Help me write": rewrite the draft in a chosen style, with one-step undo.
@@ -78,20 +128,12 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   const [isTagPickerVisible, setIsTagPickerVisible] = useState(false);
   const [tagProfiles, setTagProfiles] = useState<TagProfile[]>([]);
   const [isLoadingTagProfiles, setIsLoadingTagProfiles] = useState(false);
-  const [postData, setPostData] = useState<PostData>({
-    caption: '',
-    urls: null,
-    gallery: [],
-    type: null,
-    uploadAsWatch: false,
-    imageDataUrl: undefined,
-    mediaMimeType: undefined,
-    mediaFileName: undefined,
-      imageAssets: undefined,
-    location: '',
-    feelings: '',
-    audience: 3, // Default: Only Me
-  });
+  const [postData, setPostData] = useState<PostData>(() => (shared ? sharedPostData(shared) : EMPTY_POST));
+  // Shown in the composer itself: a toast would be hidden behind it.
+  const [submitError, setSubmitError] = useState('');
+  // Uploads already done, so that trying again does not send them twice.
+  const uploadedRef = useRef(new Map<string, string>());
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   const defaultFeelings: { label: string; value: string; emoji?: string }[] = [
     { label: 'None', value: '' },
@@ -128,23 +170,17 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
     }
     setModalVisible(true);
   };
-  const closeModal = () => {
-    if (isUploading) return;
+  const closeModal = (posted = false) => {
+    if (isUploading) {
+      // Shared files can be big: closing stops the upload and keeps the draft.
+      if (shared) uploadAbortRef.current?.abort();
+      return;
+    }
     setModalVisible(false);
-    setPostData({
-      caption: '',
-      urls: null,
-      gallery: [],
-      type: null,
-      uploadAsWatch: false,
-      imageDataUrl: undefined,
-      mediaMimeType: undefined,
-      mediaFileName: undefined,
-      imageAssets: undefined,
-      location: '',
-      feelings: '',
-      audience: 3,
-    });
+    setPostData(EMPTY_POST);
+    setSubmitError('');
+    uploadedRef.current.clear();
+    onClosed?.(posted);
   };
 
   const handleCaptionChange = (text: string) => {
@@ -401,6 +437,9 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   const handlePostSubmit = useCallback(async () => {
     if (!postData.caption && !postData.urls) return;
     setIsUploading(true);
+    setSubmitError('');
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       let uploadedUrl = postData.urls;
       let uploadedImageUrls: string[] = [];
@@ -415,6 +454,11 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
             uploadedImageUrls.push(imageAsset.uri);
             continue;
           }
+          const done = uploadedRef.current.get(imageAsset.uri);
+          if (done) {
+            uploadedImageUrls.push(done);
+            continue;
+          }
           const formData = new FormData();
           const normalizedAsset = normalizeImageAsset(imageAsset);
           const fileData = {
@@ -424,15 +468,20 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           } as any;
           formData.append('image', fileData);
           const uploadRes = await api.post('/upload/', formData, {
+            timeout: UPLOAD_TIMEOUT_MS,
+            signal: controller.signal,
             onUploadProgress: (progressEvent: any) => {
               if (progressEvent?.total) setUploadProgress(progressEvent.loaded / progressEvent.total);
             },
           });
           const imageUrl = uploadRes.data.secure_url || uploadRes.data.url;
           if (uploadRes.status !== 200 || !imageUrl) throw new Error('Image upload successful but no URL returned');
+          uploadedRef.current.set(imageAsset.uri, imageUrl);
           uploadedImageUrls.push(imageUrl);
         }
         uploadedUrl = uploadedImageUrls[0] || '';
+      } else if (postData.urls && uploadedRef.current.has(postData.urls)) {
+        uploadedUrl = uploadedRef.current.get(postData.urls) as string;
       } else if (postData.urls && typeof postData.urls === 'string' && !/^https?:\/\//i.test(postData.urls)) {
         // Validate file URI
         if (!postData.urls || postData.urls.trim() === '') {
@@ -488,6 +537,8 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
         
         setUploadProgress(0);
         const uploadRes = await api.post(uploadEndpoint, formData, {
+          timeout: UPLOAD_TIMEOUT_MS,
+          signal: controller.signal,
           onUploadProgress: (progressEvent: any) => {
             try {
               if (progressEvent && progressEvent.total) {
@@ -503,12 +554,16 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           if (!uploadedUrl) {
             throw new Error('Upload successful but no URL returned');
           }
+          uploadedRef.current.set(postData.urls, uploadedUrl);
           console.log('Upload successful:', uploadRes.data);
         } else {
           console.log('Upload failed with status:', uploadRes.status);
           throw new Error(`Upload failed with status: ${uploadRes.status}`);
         }
       }
+      if (controller.signal.aborted) return;
+      // From here on it is being published: closing no longer stops it.
+      uploadAbortRef.current = null;
       const isWatchPost = postData.type === 'video' && postData.uploadAsWatch;
       let res;
 
@@ -518,7 +573,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           videoUrl: uploadedUrl || '',
           feeling: postData.feelings,
           audience: postData.audience,
-        });
+        }, { timeout: PUBLISH_TIMEOUT_MS });
       } else {
         const postFormData = new FormData();
         postFormData.append('caption', postData.caption);
@@ -528,32 +583,38 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
         postFormData.append('feelings', postData.feelings);
         postFormData.append('location', postData.location);
         postFormData.append('audience', String(postData.audience || 3));
-        res = await api.post('/post/create', postFormData);
+        res = await api.post('/post/create', postFormData, { timeout: PUBLISH_TIMEOUT_MS });
       }
 
       if (res.status === 200) {
         if (!isWatchPost && onPostCreated) onPostCreated(res.data.post);
-        closeModal();
+        closeModal(true);
         showToast({
           type: 'success',
-          title: 'Post Created!',
-          message: 'Your post has been shared successfully.',
+          title: isWatchPost ? 'Added to Watch!' : 'Post Created!',
+          message: isWatchPost
+            ? 'Your video is on Watch now.'
+            : 'Your post has been shared successfully.',
         });
       }
     } catch (e: any) {
+      if (controller.signal.aborted) return;
       console.log('Error creating post:', e);
       const providerBlocked = e?.response?.data?.code === 'MEDIA_PROVIDER_BLOCKED';
-      showToast({
-        type: 'error',
-        title: 'Failed to Create Post',
-        message: providerBlocked
-          ? 'Media uploads are temporarily unavailable. Please try again after the storage provider review is resolved.'
+      const message = providerBlocked
+        ? 'Media uploads are temporarily unavailable. Please try again after the storage provider review is resolved.'
+        : e?.response?.status === 413
+          ? 'This file is too big to upload.'
           : e?.response?.data?.message ||
             e?.response?.data?.error ||
-            'Something went wrong. Please try again.',
-      });
+            (!e?.response && e?.message === 'Network Error'
+              ? 'No internet connection. Nothing is lost: try again when you are online.'
+              : 'Something went wrong. Please try again.');
+      setSubmitError(message);
+      showToast({ type: 'error', title: 'Failed to Create Post', message });
     } finally {
       // clear progress UI
+      uploadAbortRef.current = null;
       setUploadProgress(null);
       setIsUploading(false);
     }
@@ -570,6 +631,439 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
   const inputBg = themeColors.surface.secondary;
   const inputText = themeColors.text.primary;
   const borderColor = glassHairline(themeColors);
+
+  const composer = (
+    <Modal
+      visible={isModalVisible}
+      animationType="slide"
+      transparent={true}
+      onRequestClose={() => closeModal()}
+    >
+      <KeyboardSafeView force>
+      <View style={styles.modalOverlay}>
+        <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={() => closeModal()} />
+        <View style={[styles.modalContent, { backgroundColor: modalBg }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
+            <Text style={[styles.modalTitle, { color: textColor }]} numberOfLines={1}>{shared && postData.uploadAsWatch ? 'Add to Watch' : 'Create a Post'}</Text>
+            <TouchableOpacity
+              onPress={() => closeModal()}
+              style={[styles.closeButton, { backgroundColor: feed.chipBg, borderColor: feed.postBorder }]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={shared && isUploading ? 'Cancel upload' : 'Close'}
+            >
+              <Icon name="close" size={22} color={textColor} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.modalBody}>
+            <View style={styles.cpmHeader}>
+              {user?.profile?.profilePic ? (
+                <ProfileImage uri={user.profile.profilePic} pixelSize={80} style={styles.profilePic} />
+              ) : (
+                <Image source={require('../assets/images/logo.png')} style={styles.profilePic} />
+              )}
+              <Text style={[styles.profileName, { color: textColor }]}>{profileName}</Text>
+            </View>
+            <View style={styles.feelingsLocationRow}>
+              <View style={styles.feelingsContainer}>
+                <Text style={[styles.label, { color: textColor }]}>Feelings:</Text>
+                <TouchableOpacity
+                  onPress={openFeelingsPicker}
+                  style={[styles.input, { backgroundColor: inputBg, borderColor, flexDirection: 'row', alignItems: 'center' }]}
+                >
+                  <Icon name="mood" size={18} color={themeColors.primary} />
+                  <Text style={{ marginLeft: 8, color: inputText }}>
+                    {postData.feelings
+                      ? defaultFeelings.find(f => f.value === postData.feelings)?.label || postData.feelings
+                      : 'Select feeling'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.locationContainer}>
+                <Text style={[styles.label, { color: textColor }]}>Location:</Text>
+                <VoiceTextInput
+                  style={[styles.input, { backgroundColor: inputBg, color: inputText, borderColor }]}
+                  placeholder="Location..."
+                  placeholderTextColor={isDarkMode ? themeColors.gray[400] : themeColors.gray[600]}
+                  value={postData.location}
+                  onChangeText={handleLocationChange}
+                />
+              </View>
+            </View>
+            <View style={styles.tagAudienceRow}>
+              <View style={styles.tagContainer}>
+                <Text style={[styles.label, { color: textColor }]}>Tag:</Text>
+                <TouchableOpacity
+                  onPress={openTagPicker}
+                  style={[
+                    styles.metaPill,
+                    {
+                      backgroundColor: postData.caption.includes('@[')
+                        ? `${themeColors.primary}22`
+                        : inputBg,
+                      borderColor: postData.caption.includes('@[')
+                        ? themeColors.primary
+                        : borderColor,
+                    },
+                  ]}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tag profiles"
+                >
+                  <Icon name="person-add" size={17} color={themeColors.primary} />
+                  <Text numberOfLines={1} style={[styles.metaPillText, { color: inputText }]}>
+                    {postData.caption.includes('@[') ? 'Profiles tagged' : 'Tag profiles'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.audienceContainer}>
+                <Text style={[styles.label, { color: textColor }]}>Audience:</Text>
+                <TouchableOpacity
+                  onPress={openAudiencePicker}
+                  style={[styles.input, { backgroundColor: inputBg, borderColor, flexDirection: 'row', alignItems: 'center' }]}
+                >
+                  <Icon name={audienceOptions.find(a => a.value === postData.audience)?.icon || 'public'} size={18} color={themeColors.primary} />
+                  <Text numberOfLines={1} style={{ marginLeft: 8, color: inputText }}>
+                    {audienceOptions.find(a => a.value === postData.audience)?.label || 'Public'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+            <View style={styles.captionActionRow}>
+              <Text style={[styles.label, { color: textColor }]}>Caption:</Text>
+            </View>
+            <MentionTextInput
+              myProfileId={user?.profile?._id || user?._id}
+              style={[styles.captionInput, { backgroundColor: inputBg, color: inputText, borderColor }]}
+              placeholder={textInputPlaceholder}
+              placeholderTextColor={isDarkMode ? themeColors.gray[400] : themeColors.gray[600]}
+              value={postData.caption}
+              onChangeText={handleCaptionChange}
+              multiline
+              rightAccessory={
+                <TouchableOpacity
+                  onPress={handleWriteCaption}
+                  disabled={isWritingCaption || isUploading || isRewriting}
+                  accessibilityRole="button"
+                  accessibilityLabel={isWritingCaption ? 'Writing caption with AI' : 'Write caption with AI'}
+                  hitSlop={8}
+                  style={{ paddingHorizontal: 8 }}
+                >
+                  <Icon
+                    name="auto-awesome"
+                    size={20}
+                    color={isWritingCaption ? themeColors.gray[400] : themeColors.primary}
+                  />
+                </TouchableOpacity>
+              }
+            />
+            <View style={styles.writeAssistRow}>
+              <TouchableOpacity
+                onPress={() => setShowWriteModes((open) => !open)}
+                disabled={isRewriting || isWritingCaption}
+                accessibilityRole="button"
+                accessibilityLabel="Help me write"
+                accessibilityState={{ expanded: showWriteModes, busy: isRewriting }}
+                style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
+              >
+                {isRewriting ? (
+                  <ActivityIndicator size="small" color={themeColors.primary} />
+                ) : (
+                  <Icon name="edit-note" size={18} color={themeColors.primary} />
+                )}
+                <Text style={[styles.writeChipText, { color: inputText }]}>
+                  {isRewriting ? 'Rewriting…' : 'Help me write'}
+                </Text>
+              </TouchableOpacity>
+              {captionBeforeRewrite !== null && !isRewriting && (
+                <TouchableOpacity
+                  onPress={undoHelpMeWrite}
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo AI rewrite"
+                  style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
+                >
+                  <Icon name="undo" size={18} color={themeColors.primary} />
+                  <Text style={[styles.writeChipText, { color: inputText }]}>Undo</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {showWriteModes && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.writeModesRow}
+              >
+                {WRITE_MODES.map((mode) => {
+                  const disabled = isRewriting || !postData.caption.trim();
+                  return (
+                    <TouchableOpacity
+                      key={mode.id}
+                      onPress={() => handleHelpMeWrite(mode.id)}
+                      disabled={disabled}
+                      accessibilityRole="button"
+                      accessibilityLabel={mode.label}
+                      style={[
+                        styles.writeChip,
+                        { borderColor, backgroundColor: inputBg, opacity: disabled && writingMode !== mode.id ? 0.5 : 1 },
+                      ]}
+                    >
+                      {writingMode === mode.id ? (
+                        <ActivityIndicator size="small" color={themeColors.primary} />
+                      ) : (
+                        <Icon name={mode.icon} size={16} color={themeColors.primary} />
+                      )}
+                      <Text style={[styles.writeChipText, { color: inputText }]}>{mode.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+            {showWriteModes && !postData.caption.trim() && (
+              <Text style={[styles.writeHint, { color: themeColors.text.secondary }]}>
+                Write a few words first, then pick a style.
+              </Text>
+            )}
+            {postData.type === 'image' && postData.urls && (
+              <View style={styles.attachmentGalleryPreview}>
+                {(postData.imageAssets?.length
+                  ? postData.imageAssets
+                  : [{ uri: postData.urls }]
+                ).map((asset, index) => (
+                  <View
+                    key={`${asset.uri}-${index}`}
+                    style={[
+                      styles.attachmentGalleryItem,
+                      (postData.imageAssets?.length || 1) === 1 &&
+                        styles.attachmentGallerySingleItem,
+                    ]}
+                  >
+                    <Image
+                      source={{ uri: asset.uri }}
+                      style={[
+                        styles.attachmentGalleryImage,
+                        (postData.imageAssets?.length || 1) === 1 &&
+                          styles.attachmentGallerySingleImage,
+                      ]}
+                    />
+                    <TouchableOpacity
+                      style={styles.removePreviewButton}
+                      onPress={() => removeSelectedImage(index)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove image ${index + 1}`}
+                      disabled={isUploading}
+                    >
+                      <Icon name="close" size={18} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+            {postData.type === 'image' && postData.urls && (
+              <TouchableOpacity
+                style={[styles.addMoreImagesButton, { borderColor, backgroundColor: inputBg }]}
+                onPress={() => pickMedia('image')}
+                disabled={isUploading}
+                accessibilityRole="button"
+                accessibilityLabel="Add more images"
+              >
+                <Icon name="add-photo-alternate" size={20} color={themeColors.primary} />
+                <Text style={[styles.addMoreImagesText, { color: textColor }]}>Add more images</Text>
+              </TouchableOpacity>
+            )}
+            {postData.urls && postData.type === 'video' && (
+              <View style={{ marginVertical: 8 }}>
+                {isUploading ? (
+                  <>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                      <ActivityIndicator size="small" color={themeColors.primary} />
+                      <Text style={{ color: themeColors.primary, marginLeft: 8, fontWeight: '600' }}>
+                        {uploadProgress === null ? 'Uploading video...' : 'Uploading video'}
+                      </Text>
+                    </View>
+                    <View style={{ height: 8, backgroundColor: themeColors.gray?.[300] || '#eee', borderRadius: 6, overflow: 'hidden' }}>
+                      <View
+                        style={{
+                          width: `${Math.min(100, Math.max(0, Math.round((uploadProgress || 0) * 100)))}%`,
+                          height: '100%',
+                          backgroundColor: themeColors.primary,
+                        }}
+                      />
+                    </View>
+                    <Text style={{ color: themeColors.primary, marginTop: 6 }}>
+                      {uploadProgress === null ? 'Preparing upload...' : `${Math.round(uploadProgress * 100)}% uploaded`}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={{ color: themeColors.primary }} numberOfLines={1}>
+                    {shared && postData.mediaFileName ? postData.mediaFileName : 'Video selected'}
+                  </Text>
+                )}
+              </View>
+            )}
+            {postData.type === 'video' && (
+              <TouchableOpacity
+                onPress={() => setPostData((prev) => ({ ...prev, uploadAsWatch: !prev.uploadAsWatch }))}
+                disabled={isUploading}
+                style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: postData.uploadAsWatch, disabled: isUploading }}
+              >
+                <Icon
+                  name={postData.uploadAsWatch ? 'check-box' : 'check-box-outline-blank'}
+                  size={24}
+                  color={postData.uploadAsWatch ? themeColors.primary : themeColors.text.secondary}
+                />
+                <View style={{ marginLeft: 8, flex: 1 }}>
+                  <Text style={{ color: textColor, fontWeight: '600' }}>Upload as Watch</Text>
+                  <Text style={{ color: themeColors.text.secondary, fontSize: 12 }}>
+                    Share this video in Watch
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            )}
+            <View style={styles.attachmentRow}>
+              <ModernButton
+                title="Add Photo"
+                onPress={() => pickMedia('image')}
+                variant="glass"
+                size="small"
+                icon={<Icon name="photo-camera" size={18} color={themeColors.primary} />}
+                style={{ flex: 1, marginRight: 8 }}
+                disabled={isUploading || postData.type === 'video'}
+              />
+              <ModernButton
+                title="Add Video"
+                onPress={() => pickMedia('video')}
+                variant="glass"
+                size="small"
+                icon={<Icon name="videocam" size={18} color={themeColors.primary} />}
+                style={{ flex: 1 }}
+                disabled={isUploading}
+              />
+            </View>
+            {submitError ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{ color: themeColors.status?.error || '#DC2626', marginTop: 12 }}
+              >
+                {submitError}
+              </Text>
+            ) : null}
+            <ModernButton
+              title={isUploading ? "Posting..." : "Post Now"}
+              onPress={handlePostSubmit}
+              disabled={isUploading}
+              loading={isUploading}
+              variant="primary"
+              fullWidth
+              icon={!isUploading ? <Icon name="send" size={20} color="#FFFFFF" /> : undefined}
+              style={{ marginTop: 16 }}
+            />
+          </View>
+          </ScrollView>
+        </View>
+        {isAudiencePickerVisible ? (
+          <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
+            <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeAudiencePicker} />
+            <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
+              <Text style={[styles.modalTitle, { color: textColor }]}>Select Audience</Text>
+              <FlatList
+                data={audienceOptions}
+                keyExtractor={(item) => item.value.toString()}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    onPress={() => selectAudience(item.value)}
+                    style={{ paddingVertical: 14, flexDirection: 'row', alignItems: 'center' }}
+                    activeOpacity={0.7}
+                  >
+                    <Icon name={item.icon} size={20} color={themeColors.primary} style={{ marginRight: 12 }} />
+                    <Text style={{ color: textColor, fontSize: 16 }}>{item.label}</Text>
+                    {postData.audience === item.value && (
+                      <Icon name="check" size={20} color={themeColors.primary} style={{ marginLeft: 'auto' }} />
+                    )}
+                  </TouchableOpacity>
+                )}
+                ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
+              />
+            </View>
+          </View>
+        ) : null}
+        {isFeelingsPickerVisible ? (
+          <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
+            <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeFeelingsPicker} />
+            <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
+              <Text style={[styles.modalTitle, { color: textColor }]}>Select Feeling</Text>
+              <FlatList
+                data={defaultFeelings}
+                keyExtractor={(item) => item.value}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    onPress={() => selectFeeling(item.value)}
+                    style={{ paddingVertical: 10, flexDirection: 'row', alignItems: 'center' }}
+                    activeOpacity={0.7}
+                  >
+                    {item.emoji ? <Text style={{ fontSize: 18, marginRight: 8 }}>{item.emoji}</Text> : null}
+                    <Text style={{ color: textColor, fontSize: 16 }}>{item.label}</Text>
+                  </TouchableOpacity>
+                )}
+                ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
+              />
+            </View>
+          </View>
+        ) : null}
+        {isTagPickerVisible ? (
+          <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
+            <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeTagPicker} />
+            <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
+              <Text style={[styles.modalTitle, { color: textColor }]}>Tag profiles</Text>
+              {isLoadingTagProfiles ? (
+                <ActivityIndicator color={themeColors.primary} />
+              ) : (
+                <FlatList
+                  data={tagProfiles}
+                  keyExtractor={(item) => item._id}
+                  ListEmptyComponent={
+                    <Text style={[styles.emptyPickerText, { color: themeColors.gray[500] }]}>
+                      No connected profiles to tag yet.
+                    </Text>
+                  }
+                  renderItem={({ item }) => {
+                    const displayName = item.fullName || item.displayName || item.username || 'User';
+                    return (
+                      <TouchableOpacity
+                        onPress={() => selectTagProfile(item)}
+                        style={styles.tagProfileOption}
+                        activeOpacity={0.7}
+                      >
+                        {item.profilePic ? (
+                          <ProfileImage uri={item.profilePic} pixelSize={64} style={styles.tagProfileImage} />
+                        ) : (
+                          <View style={[styles.tagProfileFallback, { backgroundColor: `${themeColors.primary}22` }]}>
+                            <Icon name="person" size={20} color={themeColors.primary} />
+                          </View>
+                        )}
+                        <View style={styles.tagProfileCopy}>
+                          <Text style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>{displayName}</Text>
+                          {item.username ? (
+                            <Text style={{ color: themeColors.gray[500], marginTop: 2 }}>@{item.username}</Text>
+                          ) : null}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  }}
+                  ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
+                />
+              )}
+            </View>
+          </View>
+        ) : null}
+      </View>
+      </KeyboardSafeView>
+    </Modal>
+  );
+  if (shared) return composer;
 
   return (
     <View style={[styles.composerCard, { backgroundColor: feed.composerBg, borderColor: feed.cardBorder }]}>
@@ -595,7 +1089,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           onPress={() => { openModal(); pickMedia('image'); }}
           activeOpacity={0.75}
         >
-          <Icon name="photo-library" size={22} color={isDarkMode ? "#45bd62" : "#16A34A"} />
+          <Icon name="photo-library" size={22} color={themeColors.primary} />
           <Text style={[styles.composerActionText, { color: feed.postText }]}>Photo/video</Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -603,430 +1097,12 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           onPress={() => { openModal(); pickMedia('video'); }}
           activeOpacity={0.75}
         >
-          <Icon name="videocam" size={22} color={isDarkMode ? "#f3425f" : "#E11D48"} />
+          <Icon name="videocam" size={22} color={themeColors.primary} />
           <Text style={[styles.composerActionText, { color: feed.postText }]}>Live Video</Text>
         </TouchableOpacity>
       </View>
 
-      <Modal
-        visible={isModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={closeModal}
-      >
-        <KeyboardSafeView force>
-        <View style={styles.modalOverlay}>
-          <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeModal} />
-          <View style={[styles.modalContent, { backgroundColor: modalBg }]}>
-            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <View style={[styles.modalHeader, { borderBottomColor: borderColor }]}>
-              <Text style={[styles.modalTitle, { color: textColor }]} numberOfLines={1}>Create a Post</Text>
-              <TouchableOpacity
-                onPress={closeModal}
-                style={[styles.closeButton, { backgroundColor: feed.chipBg, borderColor: feed.postBorder }]}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <Icon name="close" size={22} color={textColor} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.modalBody}>
-              <View style={styles.cpmHeader}>
-                {user?.profile?.profilePic ? (
-                  <ProfileImage uri={user.profile.profilePic} pixelSize={80} style={styles.profilePic} />
-                ) : (
-                  <Image source={require('../assets/images/logo.png')} style={styles.profilePic} />
-                )}
-                <Text style={[styles.profileName, { color: textColor }]}>{profileName}</Text>
-              </View>
-              <View style={styles.feelingsLocationRow}>
-                <View style={styles.feelingsContainer}>
-                  <Text style={[styles.label, { color: textColor }]}>Feelings:</Text>
-                  <TouchableOpacity
-                    onPress={openFeelingsPicker}
-                    style={[styles.input, { backgroundColor: inputBg, borderColor, flexDirection: 'row', alignItems: 'center' }]}
-                  >
-                    <Icon name="mood" size={18} color={themeColors.primary} />
-                    <Text style={{ marginLeft: 8, color: inputText }}>
-                      {postData.feelings
-                        ? defaultFeelings.find(f => f.value === postData.feelings)?.label || postData.feelings
-                        : 'Select feeling'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={styles.locationContainer}>
-                  <Text style={[styles.label, { color: textColor }]}>Location:</Text>
-                  <VoiceTextInput
-                    style={[styles.input, { backgroundColor: inputBg, color: inputText, borderColor }]}
-                    placeholder="Location..."
-                    placeholderTextColor={isDarkMode ? themeColors.gray[400] : themeColors.gray[600]}
-                    value={postData.location}
-                    onChangeText={handleLocationChange}
-                  />
-                </View>
-              </View>
-              <View style={styles.tagAudienceRow}>
-                <View style={styles.tagContainer}>
-                  <Text style={[styles.label, { color: textColor }]}>Tag:</Text>
-                  <TouchableOpacity
-                    onPress={openTagPicker}
-                    style={[
-                      styles.metaPill,
-                      {
-                        backgroundColor: postData.caption.includes('@[')
-                          ? `${themeColors.primary}22`
-                          : inputBg,
-                        borderColor: postData.caption.includes('@[')
-                          ? themeColors.primary
-                          : borderColor,
-                      },
-                    ]}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel="Tag profiles"
-                  >
-                    <Icon name="person-add" size={17} color={themeColors.primary} />
-                    <Text numberOfLines={1} style={[styles.metaPillText, { color: inputText }]}>
-                      {postData.caption.includes('@[') ? 'Profiles tagged' : 'Tag profiles'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={styles.audienceContainer}>
-                  <Text style={[styles.label, { color: textColor }]}>Audience:</Text>
-                  <TouchableOpacity
-                    onPress={openAudiencePicker}
-                    style={[styles.input, { backgroundColor: inputBg, borderColor, flexDirection: 'row', alignItems: 'center' }]}
-                  >
-                    <Icon name={audienceOptions.find(a => a.value === postData.audience)?.icon || 'public'} size={18} color={themeColors.primary} />
-                    <Text numberOfLines={1} style={{ marginLeft: 8, color: inputText }}>
-                      {audienceOptions.find(a => a.value === postData.audience)?.label || 'Public'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-              <View style={styles.captionActionRow}>
-                <Text style={[styles.label, { color: textColor }]}>Caption:</Text>
-              </View>
-              <MentionTextInput
-                myProfileId={user?.profile?._id || user?._id}
-                style={[styles.captionInput, { backgroundColor: inputBg, color: inputText, borderColor }]}
-                placeholder={textInputPlaceholder}
-                placeholderTextColor={isDarkMode ? themeColors.gray[400] : themeColors.gray[600]}
-                value={postData.caption}
-                onChangeText={handleCaptionChange}
-                multiline
-                rightAccessory={
-                  <TouchableOpacity
-                    onPress={handleWriteCaption}
-                    disabled={isWritingCaption || isUploading || isRewriting}
-                    accessibilityRole="button"
-                    accessibilityLabel={isWritingCaption ? 'Writing caption with AI' : 'Write caption with AI'}
-                    hitSlop={8}
-                    style={{ paddingHorizontal: 8 }}
-                  >
-                    <Icon
-                      name="auto-awesome"
-                      size={20}
-                      color={isWritingCaption ? themeColors.gray[400] : themeColors.primary}
-                    />
-                  </TouchableOpacity>
-                }
-              />
-              <View style={styles.writeAssistRow}>
-                <TouchableOpacity
-                  onPress={() => setShowWriteModes((open) => !open)}
-                  disabled={isRewriting || isWritingCaption}
-                  accessibilityRole="button"
-                  accessibilityLabel="Help me write"
-                  accessibilityState={{ expanded: showWriteModes, busy: isRewriting }}
-                  style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
-                >
-                  {isRewriting ? (
-                    <ActivityIndicator size="small" color={themeColors.primary} />
-                  ) : (
-                    <Icon name="edit-note" size={18} color={themeColors.primary} />
-                  )}
-                  <Text style={[styles.writeChipText, { color: inputText }]}>
-                    {isRewriting ? 'Rewriting…' : 'Help me write'}
-                  </Text>
-                </TouchableOpacity>
-                {captionBeforeRewrite !== null && !isRewriting && (
-                  <TouchableOpacity
-                    onPress={undoHelpMeWrite}
-                    accessibilityRole="button"
-                    accessibilityLabel="Undo AI rewrite"
-                    style={[styles.writeChip, { borderColor, backgroundColor: inputBg }]}
-                  >
-                    <Icon name="undo" size={18} color={themeColors.primary} />
-                    <Text style={[styles.writeChipText, { color: inputText }]}>Undo</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-              {showWriteModes && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={styles.writeModesRow}
-                >
-                  {WRITE_MODES.map((mode) => {
-                    const disabled = isRewriting || !postData.caption.trim();
-                    return (
-                      <TouchableOpacity
-                        key={mode.id}
-                        onPress={() => handleHelpMeWrite(mode.id)}
-                        disabled={disabled}
-                        accessibilityRole="button"
-                        accessibilityLabel={mode.label}
-                        style={[
-                          styles.writeChip,
-                          { borderColor, backgroundColor: inputBg, opacity: disabled && writingMode !== mode.id ? 0.5 : 1 },
-                        ]}
-                      >
-                        {writingMode === mode.id ? (
-                          <ActivityIndicator size="small" color={themeColors.primary} />
-                        ) : (
-                          <Icon name={mode.icon} size={16} color={themeColors.primary} />
-                        )}
-                        <Text style={[styles.writeChipText, { color: inputText }]}>{mode.label}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              )}
-              {showWriteModes && !postData.caption.trim() && (
-                <Text style={[styles.writeHint, { color: themeColors.text.secondary }]}>
-                  Write a few words first, then pick a style.
-                </Text>
-              )}
-              {postData.type === 'image' && postData.urls && (
-                <View style={styles.attachmentGalleryPreview}>
-                  {(postData.imageAssets?.length
-                    ? postData.imageAssets
-                    : [{ uri: postData.urls }]
-                  ).map((asset, index) => (
-                    <View
-                      key={`${asset.uri}-${index}`}
-                      style={[
-                        styles.attachmentGalleryItem,
-                        (postData.imageAssets?.length || 1) === 1 &&
-                          styles.attachmentGallerySingleItem,
-                      ]}
-                    >
-                      <Image
-                        source={{ uri: asset.uri }}
-                        style={[
-                          styles.attachmentGalleryImage,
-                          (postData.imageAssets?.length || 1) === 1 &&
-                            styles.attachmentGallerySingleImage,
-                        ]}
-                      />
-                      <TouchableOpacity
-                        style={styles.removePreviewButton}
-                        onPress={() => removeSelectedImage(index)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove image ${index + 1}`}
-                        disabled={isUploading}
-                      >
-                        <Icon name="close" size={18} color="#fff" />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-              )}
-              {postData.type === 'image' && postData.urls && (
-                <TouchableOpacity
-                  style={[styles.addMoreImagesButton, { borderColor, backgroundColor: inputBg }]}
-                  onPress={() => pickMedia('image')}
-                  disabled={isUploading}
-                  accessibilityRole="button"
-                  accessibilityLabel="Add more images"
-                >
-                  <Icon name="add-photo-alternate" size={20} color={themeColors.primary} />
-                  <Text style={[styles.addMoreImagesText, { color: textColor }]}>Add more images</Text>
-                </TouchableOpacity>
-              )}
-              {postData.urls && postData.type === 'video' && (
-                <View style={{ marginVertical: 8 }}>
-                  {isUploading ? (
-                    <>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-                        <ActivityIndicator size="small" color={themeColors.primary} />
-                        <Text style={{ color: themeColors.primary, marginLeft: 8, fontWeight: '600' }}>
-                          {uploadProgress === null ? 'Uploading video...' : 'Uploading video'}
-                        </Text>
-                      </View>
-                      <View style={{ height: 8, backgroundColor: themeColors.gray?.[300] || '#eee', borderRadius: 6, overflow: 'hidden' }}>
-                        <View
-                          style={{
-                            width: `${Math.min(100, Math.max(0, Math.round((uploadProgress || 0) * 100)))}%`,
-                            height: '100%',
-                            backgroundColor: themeColors.primary,
-                          }}
-                        />
-                      </View>
-                      <Text style={{ color: themeColors.primary, marginTop: 6 }}>
-                        {uploadProgress === null ? 'Preparing upload...' : `${Math.round(uploadProgress * 100)}% uploaded`}
-                      </Text>
-                    </>
-                  ) : (
-                    <Text style={{ color: themeColors.primary }}>Video selected</Text>
-                  )}
-                </View>
-              )}
-              {postData.type === 'video' && (
-                <TouchableOpacity
-                  onPress={() => setPostData((prev) => ({ ...prev, uploadAsWatch: !prev.uploadAsWatch }))}
-                  disabled={isUploading}
-                  style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: postData.uploadAsWatch, disabled: isUploading }}
-                >
-                  <Icon
-                    name={postData.uploadAsWatch ? 'check-box' : 'check-box-outline-blank'}
-                    size={24}
-                    color={postData.uploadAsWatch ? themeColors.primary : themeColors.text.secondary}
-                  />
-                  <View style={{ marginLeft: 8, flex: 1 }}>
-                    <Text style={{ color: textColor, fontWeight: '600' }}>Upload as Watch</Text>
-                    <Text style={{ color: themeColors.text.secondary, fontSize: 12 }}>
-                      Share this video in Watch
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              )}
-              <View style={styles.attachmentRow}>
-                <ModernButton
-                  title="Add Photo"
-                  onPress={() => pickMedia('image')}
-                  variant="glass"
-                  size="small"
-                  icon={<Icon name="photo-camera" size={18} color={themeColors.primary} />}
-                  style={{ flex: 1, marginRight: 8 }}
-                  disabled={isUploading || postData.type === 'video'}
-                />
-                <ModernButton
-                  title="Add Video"
-                  onPress={() => pickMedia('video')}
-                  variant="glass"
-                  size="small"
-                  icon={<Icon name="videocam" size={18} color={themeColors.primary} />}
-                  style={{ flex: 1 }}
-                  disabled={isUploading}
-                />
-              </View>
-              <ModernButton
-                title={isUploading ? "Posting..." : "Post Now"}
-                onPress={handlePostSubmit}
-                disabled={isUploading}
-                loading={isUploading}
-                variant="primary"
-                fullWidth
-                icon={!isUploading ? <Icon name="send" size={20} color="#FFFFFF" /> : undefined}
-                style={{ marginTop: 16 }}
-              />
-            </View>
-            </ScrollView>
-          </View>
-          {isAudiencePickerVisible ? (
-            <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
-              <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeAudiencePicker} />
-              <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
-                <Text style={[styles.modalTitle, { color: textColor }]}>Select Audience</Text>
-                <FlatList
-                  data={audienceOptions}
-                  keyExtractor={(item) => item.value.toString()}
-                  renderItem={({ item }) => (
-                    <TouchableOpacity
-                      onPress={() => selectAudience(item.value)}
-                      style={{ paddingVertical: 14, flexDirection: 'row', alignItems: 'center' }}
-                      activeOpacity={0.7}
-                    >
-                      <Icon name={item.icon} size={20} color={themeColors.primary} style={{ marginRight: 12 }} />
-                      <Text style={{ color: textColor, fontSize: 16 }}>{item.label}</Text>
-                      {postData.audience === item.value && (
-                        <Icon name="check" size={20} color={themeColors.primary} style={{ marginLeft: 'auto' }} />
-                      )}
-                    </TouchableOpacity>
-                  )}
-                  ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
-                />
-              </View>
-            </View>
-          ) : null}
-          {isFeelingsPickerVisible ? (
-            <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
-              <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeFeelingsPicker} />
-              <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
-                <Text style={[styles.modalTitle, { color: textColor }]}>Select Feeling</Text>
-                <FlatList
-                  data={defaultFeelings}
-                  keyExtractor={(item) => item.value}
-                  renderItem={({ item }) => (
-                    <TouchableOpacity
-                      onPress={() => selectFeeling(item.value)}
-                      style={{ paddingVertical: 10, flexDirection: 'row', alignItems: 'center' }}
-                      activeOpacity={0.7}
-                    >
-                      {item.emoji ? <Text style={{ fontSize: 18, marginRight: 8 }}>{item.emoji}</Text> : null}
-                      <Text style={{ color: textColor, fontSize: 16 }}>{item.label}</Text>
-                    </TouchableOpacity>
-                  )}
-                  ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
-                />
-              </View>
-            </View>
-          ) : null}
-          {isTagPickerVisible ? (
-            <View style={[StyleSheet.absoluteFill, styles.pickerOverlay]}>
-              <Pressable style={[StyleSheet.absoluteFill, styles.pickerBackdrop]} onPress={closeTagPicker} />
-              <View style={[styles.modalContent, styles.pickerContent, { backgroundColor: modalBg }]}>
-                <Text style={[styles.modalTitle, { color: textColor }]}>Tag profiles</Text>
-                {isLoadingTagProfiles ? (
-                  <ActivityIndicator color={themeColors.primary} />
-                ) : (
-                  <FlatList
-                    data={tagProfiles}
-                    keyExtractor={(item) => item._id}
-                    ListEmptyComponent={
-                      <Text style={[styles.emptyPickerText, { color: themeColors.gray[500] }]}>
-                        No connected profiles to tag yet.
-                      </Text>
-                    }
-                    renderItem={({ item }) => {
-                      const displayName = item.fullName || item.displayName || item.username || 'User';
-                      return (
-                        <TouchableOpacity
-                          onPress={() => selectTagProfile(item)}
-                          style={styles.tagProfileOption}
-                          activeOpacity={0.7}
-                        >
-                          {item.profilePic ? (
-                            <ProfileImage uri={item.profilePic} pixelSize={64} style={styles.tagProfileImage} />
-                          ) : (
-                            <View style={[styles.tagProfileFallback, { backgroundColor: `${themeColors.primary}22` }]}>
-                              <Icon name="person" size={20} color={themeColors.primary} />
-                            </View>
-                          )}
-                          <View style={styles.tagProfileCopy}>
-                            <Text style={{ color: textColor, fontSize: 16, fontWeight: '600' }}>{displayName}</Text>
-                            {item.username ? (
-                              <Text style={{ color: themeColors.gray[500], marginTop: 2 }}>@{item.username}</Text>
-                            ) : null}
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    }}
-                    ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: borderColor }} />}
-                  />
-                )}
-              </View>
-            </View>
-          ) : null}
-        </View>
-        </KeyboardSafeView>
-      </Modal>
+      {composer}
 
     </View>
   );

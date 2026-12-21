@@ -182,6 +182,8 @@
             <category android:name="android.intent.category.DEFAULT" />
             <data android:mimeType="*/*" />
         </intent-filter>
+        <!-- Recent chats as people in the share sheet (share/SharePeople.kt) -->
+        <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
 
       <!-- Headless JS service to relaunch background JS after kill/boot -->

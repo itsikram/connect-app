@@ -11,7 +11,7 @@ import GlassBackground from '../../components/glass/GlassBackground';
 
 type CalendarEvent = { id: number; title: string; time: string; date: string; createdAt: string };
 
-const ACCENT = '#F43F5E';
+const ACCENT = '#057A97';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -107,12 +107,12 @@ const CalendarScreen = () => {
                     style={[
                       styles.dayCircle,
                       isToday && { backgroundColor: ACCENT },
-                      isSelected && !isToday && { borderColor: ACCENT, borderWidth: 2 },
+                      isSelected && !isToday && { borderColor: colors.primary, borderWidth: 2 },
                     ]}
                   >
                     <Text style={[styles.dayNumber, { color: isToday ? '#FFFFFF' : colors.text.primary }]}>{day}</Text>
                   </View>
-                  <View style={[styles.dot, { backgroundColor: hasEvents ? ACCENT : 'transparent' }]} />
+                  <View style={[styles.dot, { backgroundColor: hasEvents ? colors.primary : 'transparent' }]} />
                 </TouchableOpacity>
               );
             })}

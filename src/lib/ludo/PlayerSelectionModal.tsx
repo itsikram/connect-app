@@ -15,6 +15,7 @@ import type { ConnectUser, Player } from './types';
 import ProfileImage from '../../components/ProfileImage';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import VoiceTextInput from '../../components/VoiceTextInput';
+import { MaterialIcons } from '../../components/icons/ConnectIcon';
 
 interface PlayerSelectionModalProps {
   show: boolean;
@@ -82,7 +83,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
       <View style={styles.backdrop}>
         <View style={styles.modal}>
           <TouchableOpacity style={styles.close} onPress={onCancel}>
-            <Text style={styles.closeText}>×</Text>
+            <MaterialIcons name="close" size={24} color={THEME.muted} />
           </TouchableOpacity>
           <Text style={styles.icon}>🎲</Text>
           <Text style={styles.title}>Start New Game</Text>
@@ -99,7 +100,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                     style={[styles.choice, active && styles.choiceActive]}
                     onPress={() => onPlayerCountChange(count)}
                   >
-                    {active && <Text style={styles.check}>✓</Text>}
+                    {active && <MaterialIcons name="check" size={16} color={THEME.accent} style={styles.check} />}
                     <View style={styles.dots}>
                       {countDots(count).map((idx) => (
                         <View
@@ -305,7 +306,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  closeText: { color: THEME.muted, fontSize: 28, lineHeight: 30 },
   icon: { fontSize: 28, textAlign: 'center', marginTop: 6 },
   title: {
     color: THEME.text,
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.accent,
     backgroundColor: 'rgba(46, 196, 182, 0.12)',
   },
-  check: { position: 'absolute', top: 6, right: 8, color: THEME.accent, fontWeight: '800' },
+  check: { position: 'absolute', top: 6, right: 8 },
   dots: { flexDirection: 'row', gap: 4, marginBottom: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   choiceCount: { color: THEME.text, fontSize: 20, fontWeight: '800' },
