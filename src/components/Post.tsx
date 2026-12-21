@@ -18,6 +18,7 @@ import {
 import Modal from './SystemBarsModal';
 import { useSelector } from 'react-redux';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../lib/photoPermission';
 import moment from 'moment';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -47,6 +48,7 @@ import {
   FeedSheets,
   usePostFeed,
 } from './post/PostFeedControls';
+import { useReport } from './report/useReport';
 import KeyboardSafeView from './KeyboardSafeView';
 import CacheManager from '../utils/cacheManager';
 import { emitPostUpdated } from '../utils/postEvents';
@@ -335,6 +337,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const isAuth = sameId(post.author, myProfileId);
   // "Show more / fewer like this", "Snooze", "Why am I seeing this?", "Report".
   const closePostMenu = useCallback(() => setIsPostOption(false), []);
+  const report = useReport();
   const postFeed = usePostFeed(post, {
     onMenuClose: closePostMenu,
     viewerId: myProfileId,
@@ -751,7 +754,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     if (isPostingComment || isUploadingCommentAttachment) return;
     try {
       const permission =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
+        await requestPhotoPermission();
       if (permission.status !== 'granted') {
         Alert.alert(
           'Permission needed',
@@ -1235,7 +1238,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                 </Text>
               ) : null}
             </View>
-            {isMine || isAuth ? (
+            {myProfileId ? (
               <View style={styles.fbOptionsWrap}>
                 <TouchableOpacity
                   onPress={() => setCommentMenuId(menuOpen ? null : c._id)}
@@ -1267,27 +1270,53 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                         </Text>
                       </TouchableOpacity>
                     ) : null}
-                    <TouchableOpacity
-                      onPress={() => {
-                        setCommentMenuId(null);
-                        if (isReply && parentId) handleDeleteReply(parentId, c);
-                        else handleDeleteComment(c);
-                      }}
-                      disabled={deletingId === c._id}
-                    >
-                      <Text
-                        style={[
-                          styles.fbOptionsDanger,
-                          { color: themeColors.status?.error || '#FF4444' },
-                        ]}
+                    {isMine || isAuth ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setCommentMenuId(null);
+                          if (isReply && parentId) handleDeleteReply(parentId, c);
+                          else handleDeleteComment(c);
+                        }}
+                        disabled={deletingId === c._id}
                       >
-                        {deletingId === c._id
-                          ? 'Deleting...'
-                          : isReply
-                          ? 'Delete Reply'
-                          : 'Delete Comment'}
-                      </Text>
-                    </TouchableOpacity>
+                        <Text
+                          style={[
+                            styles.fbOptionsDanger,
+                            { color: themeColors.status?.error || '#FF4444' },
+                          ]}
+                        >
+                          {deletingId === c._id
+                            ? 'Deleting...'
+                            : isReply
+                            ? 'Delete Reply'
+                            : 'Delete Comment'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {!isMine ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setCommentMenuId(null);
+                          report.open({
+                            kind: 'comment',
+                            contentId: c._id,
+                            profileId: commentAuthorId(c),
+                            name: commentAuthorName(c),
+                            text: body,
+                          });
+                        }}
+                        accessibilityRole="button"
+                      >
+                        <Text
+                          style={[
+                            styles.fbOptionsDanger,
+                            { color: themeColors.status?.error || '#FF4444' },
+                          ]}
+                        >
+                          {isReply ? 'Report Reply' : 'Report Comment'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                 ) : null}
               </View>
@@ -1722,6 +1751,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
         </Modal>
 
         <FeedSheets feed={postFeed} post={post} />
+        {report.sheet}
 
         <Modal
           visible={showDeleteConfirmation}

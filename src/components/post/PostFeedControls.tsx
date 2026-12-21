@@ -228,7 +228,7 @@ export const FeedReasonLine = ({ reason }: { reason: Reason }) => {
   );
 };
 
-const MenuRow = ({
+export const FeedMenuRow = ({
   icon,
   title,
   subtitle,
@@ -273,33 +273,33 @@ export const FeedMenuItems = ({ feed, post }: { feed: PostFeed; post: any }) => 
   const name = firstName(post?.author);
   return (
     <>
-      <MenuRow
+      <FeedMenuRow
         icon="thumb-up-off-alt"
         title="Show more like this"
         subtitle="More posts like this one in your feed"
         onPress={feed.showMore}
       />
-      <MenuRow
+      <FeedMenuRow
         icon="visibility-off"
         title="Show fewer like this"
         subtitle="Hide this post and see fewer like it"
         onPress={feed.hide}
       />
-      <MenuRow
+      <FeedMenuRow
         icon="notifications-paused"
         title={`Snooze ${name} for 30 days`}
         subtitle="Take a break from their posts"
         onPress={feed.snooze}
       />
       {post?.feedContext ? (
-        <MenuRow
+        <FeedMenuRow
           icon="help-outline"
           title="Why am I seeing this?"
           subtitle="What put this post in your feed"
           onPress={() => feed.open('why')}
         />
       ) : null}
-      <MenuRow
+      <FeedMenuRow
         icon="flag"
         title="Report post"
         subtitle="Tell us what is wrong with it"
@@ -374,7 +374,7 @@ export const FeedHiddenCard = ({ feed, post }: { feed: PostFeed; post: any }) =>
   );
 };
 
-const Sheet = ({
+export const FeedSheet = ({
   title,
   onClose,
   children,
@@ -415,6 +415,38 @@ const Sheet = ({
   );
 };
 
+/** The reasons to choose from in a report sheet. */
+export const ReportReasonList = ({
+  busy,
+  onPick,
+}: {
+  busy: boolean;
+  onPick: (reason: string) => void;
+}) => {
+  const tokens = useFeedTokens();
+  return (
+    <ScrollView style={styles.reasons}>
+      {REPORT_REASONS.map((reason, index) => (
+        <TouchableOpacity
+          key={reason}
+          style={[
+            styles.reasonRow,
+            { borderBottomColor: tokens.postBorder },
+            index === REPORT_REASONS.length - 1 && styles.rowLast,
+          ]}
+          onPress={() => onPick(reason)}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={reason}
+        >
+          <Text style={[styles.reasonRowText, { color: tokens.postText }]}>{reason}</Text>
+          <Icon name="chevron-right" size={20} color={tokens.postTextMuted} />
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  );
+};
+
 /** The "Why am I seeing this?" and "Report post" sheets. */
 export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
   const { colors } = useTheme();
@@ -423,7 +455,7 @@ export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
   if (feed.sheet === 'why') {
     const lines: WhyLine[] = Array.isArray(post?.feedContext?.why) ? post.feedContext.why : [];
     return (
-      <Sheet title="Why you're seeing this post" onClose={feed.closeSheet}>
+      <FeedSheet title="Why you're seeing this post" onClose={feed.closeSheet}>
         <View style={styles.sheetBody}>
           {lines.length ? (
             lines.map(line => (
@@ -455,35 +487,17 @@ export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
             <Text style={[styles.pillText, { color: colors.primary }]}>Feed settings</Text>
           </TouchableOpacity>
         </View>
-      </Sheet>
+      </FeedSheet>
     );
   }
   if (feed.sheet === 'report') {
     return (
-      <Sheet title="Report post" onClose={feed.closeSheet}>
+      <FeedSheet title="Report post" onClose={feed.closeSheet}>
         <Text style={[styles.note, styles.reportNote, { color: tokens.postTextMuted }]}>
           What is wrong with this post? Only our team sees your report.
         </Text>
-        <ScrollView style={styles.reasons}>
-          {REPORT_REASONS.map((reason, index) => (
-            <TouchableOpacity
-              key={reason}
-              style={[
-                styles.reasonRow,
-                { borderBottomColor: tokens.postBorder },
-                index === REPORT_REASONS.length - 1 && styles.rowLast,
-              ]}
-              onPress={() => void feed.report(reason)}
-              disabled={feed.busy}
-              accessibilityRole="button"
-              accessibilityLabel={reason}
-            >
-              <Text style={[styles.reasonRowText, { color: tokens.postText }]}>{reason}</Text>
-              <Icon name="chevron-right" size={20} color={tokens.postTextMuted} />
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-      </Sheet>
+        <ReportReasonList busy={feed.busy} onPick={(reason) => void feed.report(reason)} />
+      </FeedSheet>
     );
   }
   return null;

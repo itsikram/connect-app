@@ -161,6 +161,7 @@ import {
   selectUnreadForCatchUp,
 } from '../services/chatCatchUpService';
 import { glassFill, glassHairline } from '../theme/glass';
+import { useReport } from '../components/report/useReport';
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -4946,6 +4947,24 @@ const SingleMessage = () => {
     }
   }, [connect?._id, myProfile?._id, isBlocking, patchMyBlockedUsers]);
 
+  const report = useReport({
+    onBlocked: (profileId) => patchMyBlockedUsers(true, profileId),
+  });
+  const reportMessage = () => {
+    setContextMenuVisible(false);
+    if (!selectedMessage) return;
+    report.open({
+      kind: 'message',
+      contentId: selectedMessage._id,
+      profileId: connect?._id,
+      name: connect?.fullName,
+      // A secure message stays between the two people.
+      text: isSecureMessage(selectedMessage)
+        ? undefined
+        : selectedMessage.message || selectedMessage.attachment,
+    });
+  };
+
   const openUserInfo = useCallback(async () => {
     if (!connect?._id) return;
     setOptionMenuVisible(false);
@@ -7387,6 +7406,33 @@ const SingleMessage = () => {
                 </TouchableOpacity>
               )}
 
+              {selectedMessage && selectedMessage.senderId !== myProfile?._id && (
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    paddingHorizontal: 16,
+                    borderTopWidth: 1,
+                    borderTopColor: glassHairline(themeColors),
+                  }}
+                  onPress={reportMessage}
+                  accessibilityRole="button"
+                  accessibilityLabel="Report message"
+                >
+                  <Icon name="flag" size={20} color={themeColors.status.error} />
+                  <Text
+                    style={{
+                      marginLeft: 12,
+                      fontSize: 16,
+                      color: themeColors.status.error,
+                    }}
+                  >
+                    Report
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               {selectedMessage?.senderId === myProfile?._id && (
                 <TouchableOpacity
                   style={{
@@ -7418,6 +7464,8 @@ const SingleMessage = () => {
             </View>
           </Pressable>
         </Modal>
+
+        {report.sheet}
 
         <Modal
           visible={Boolean(translation)}
@@ -8346,6 +8394,60 @@ const SingleMessage = () => {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  key="report-user"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 15,
+                    borderBottomWidth: 1,
+                    borderBottomColor: glassHairline(themeColors),
+                  }}
+                  onPress={() => {
+                    setOptionMenuVisible(false);
+                    report.open({
+                      kind: 'profile',
+                      profileId: connect?._id,
+                      name: connect?.fullName,
+                    });
+                  }}
+                  accessibilityRole="button"
+                >
+                  <View
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: themeColors.status.error + '15',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 15,
+                    }}
+                  >
+                    <Icon name="flag" size={20} color={themeColors.status.error} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontSize: 16,
+                        fontWeight: '500',
+                        color: themeColors.status.error,
+                      }}
+                    >
+                      Report User
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: themeColors.status.error + '80',
+                        marginTop: 2,
+                      }}
+                    >
+                      Tell us what is wrong
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                   key="block-user"
                   style={{
                     flexDirection: 'row',
@@ -8433,7 +8535,7 @@ const SingleMessage = () => {
                     >
                       {isBlocked
                         ? 'Unblock this user'
-                        : 'Block and report this user'}
+                        : 'Stop their messages and calls'}
                     </Text>
                   </View>
                   {isBlocking && (

@@ -36,6 +36,7 @@ import {
   supportsNativeVideoBackgroundPlayback,
 } from '../lib/avCompat';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../lib/photoPermission';
 import { RootState } from '../store';
 import { useWatchPipOptional } from '../contexts/WatchPipContext';
 import { buildLibraryPipPayloadFromVideo } from '../utils/watchPipHelpers';
@@ -57,10 +58,12 @@ import { useNowPlaying } from '../lib/mediaCover';
 import { useAudioEqualizer } from '../hooks/useAudioEqualizer';
 import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
+import { PLAY_STORE } from '../config/store';
 import {
   extractYouTubeVideoId,
   getStageLabel,
   isYouTubeVideoUrl,
+  searchYoutube,
 } from '../lib/ytDownload';
 import { startBackgroundYoutubeDownload, waitForBackgroundDownload } from '../lib/ytDownloadManager';
 import {
@@ -122,11 +125,14 @@ const TABS = [
   { id: 'add', label: 'Add', icon: 'add-circle-outline' },
 ] as const;
 
-const SEARCH_SCOPES = [
-  { id: 'all', label: 'All' },
-  { id: 'watch', label: 'Watches' },
-  { id: 'youtube', label: 'YouTube' },
-] as const;
+// The Google Play version only searches Connect's own videos.
+const SEARCH_SCOPES = PLAY_STORE
+  ? []
+  : ([
+      { id: 'all', label: 'All' },
+      { id: 'watch', label: 'Watches' },
+      { id: 'youtube', label: 'YouTube' },
+    ] as const);
 
 const MediaPlayer = ({ route, navigation }: any) => {
   const t = useWatchTokens();
@@ -232,12 +238,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
         .finally(() => {
           if (!cancelled) setWatchSearching(false);
         });
-      api
-        .get('/yt-download/youtube/search', {
-          params: { q: query, maxResults: 8, _ts: Date.now() },
-        })
-        .then((response) => {
-          if (!cancelled) setYoutubeResults(response.data?.items || []);
+      searchYoutube(query)
+        .then((items) => {
+          if (!cancelled) setYoutubeResults(items);
         })
         .catch(() => {
           if (!cancelled) {
@@ -396,8 +399,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [currentPlayback, allVideos]);
   // YouTube source of the current video (a Watch saved from YouTube, or a
   // YouTube link), so it can be downloaded like on the YouTube screen.
-  const currentYoutubeId =
-    currentVideo?.youtubeId || extractYouTubeVideoId(currentVideo?.url || '');
+  const currentYoutubeId = PLAY_STORE
+    ? null
+    : currentVideo?.youtubeId || extractYouTubeVideoId(currentVideo?.url || '');
 
   const currentTrackKey = currentPlayback
     ? `${currentPlayback.queueId}:${currentPlayback.url}`
@@ -1284,7 +1288,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const handleFileUpload = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission = await requestPhotoPermission();
       if (!permission.granted) return;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
@@ -1551,7 +1555,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
             <VoiceTextInput
               wrapperStyle={styles.searchInputWrap}
               style={[styles.searchInput, { color: t.text }]}
-              placeholder="Search Watches & YouTube"
+              placeholder={PLAY_STORE ? 'Search Watches' : 'Search Watches & YouTube'}
               placeholderTextColor={t.placeholder}
               value={searchQuery}
               onChangeText={(text) => {
@@ -1844,7 +1848,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                 </View>
                 <Text style={[styles.emptyTitle, { color: t.text }]}>Nothing playing yet</Text>
                 <Text style={[styles.emptyHint, { color: t.muted }]}>
-                  Search Watches or YouTube above, pick something from your library, or add a video link.
+                  Search Watches{PLAY_STORE ? '' : ' or YouTube'} above, pick something from your library, or add a video link.
                 </Text>
                 <View style={styles.emptyActions}>
                   <Pressable
@@ -2271,7 +2275,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     <Icon name="search-off" size={32} color={t.tertiary} />
                     <Text style={[styles.emptyListTitle, { color: t.text }]}>No videos match</Text>
                     <Text style={[styles.hint, { color: t.tertiary }]}>
-                      Try another filter, or search Watches & YouTube at the top.
+                      Try another filter, or search Watches{PLAY_STORE ? '' : ' & YouTube'} at the top.
                     </Text>
                   </View>
                 )}
@@ -2354,7 +2358,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                   t.chromeElevation,
                 ]}
               >
-                <View style={styles.scopeRow}>
+                <View style={SEARCH_SCOPES.length ? styles.scopeRow : null}>
                   {SEARCH_SCOPES.map((scope) => {
                     const active = searchScope === scope.id;
                     const count =
@@ -2452,7 +2456,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     </View>
                   ) : null}
 
-                  {searchScope !== 'watch' ? (
+                  {searchScope !== 'watch' && !PLAY_STORE ? (
                     <View style={[styles.resultSection, searchScope === 'all' && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
                       <View style={styles.sectionHeader}>
                         <View style={[styles.sectionIcon, { backgroundColor: 'rgba(255,0,0,0.12)' }]}>

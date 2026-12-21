@@ -187,6 +187,7 @@ import UpdateModal from './src/components/UpdateModal';
 import ShareTargetSheet from './src/components/ShareTargetSheet';
 import { useAutoUpdate } from './src/hooks/useAutoUpdate';
 import { initServerUrl } from './src/lib/serverUrl';
+import { PLAY_STORE } from './src/config/store';
 import { usesLiveServer } from './src/lib/config';
 
 const Tab = createBottomTabNavigator();
@@ -1731,7 +1732,8 @@ function App() {
   // Request native permissions only. Browser builds must remain usable offline
   // and do not expose the native location permission API.
   React.useEffect(() => {
-    if (Platform.OS !== 'web') {
+    // The Google Play version does not use the location, so it does not ask.
+    if (Platform.OS !== 'web' && !PLAY_STORE) {
       void requestLocationPermission();
     }
   }, []);

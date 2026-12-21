@@ -8,14 +8,9 @@ import android.os.Process
 import android.util.Log
 import android.os.Build
 import com.connect.app.CallNotificationPackage
-import com.connect.app.adblock.AdBlockPackage
-import com.connect.app.overlay.FloatingOverlayPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
-import com.connect.app.update.AppUpdatePackage
-import com.connect.app.update.AppUpdater
-import com.connect.app.vpn.VpnProxyPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -82,17 +77,14 @@ class MainApplication : Application(), ReactApplication {
       }
       remainingCameraPackages.forEach { filteredPackages.remove(it) }
 
-      filteredPackages.add(FloatingOverlayPackage())
+      filteredPackages.addAll(StoreFeatures.backgroundPackages())
       filteredPackages.add(CallNotificationPackage())
       return filteredPackages
     }
 
-    packages.add(FloatingOverlayPackage())
+    packages.addAll(StoreFeatures.packages())
     packages.add(CallNotificationPackage())
-    packages.add(AppUpdatePackage())
     packages.add(ShareIntentPackage())
-    packages.add(VpnProxyPackage())
-    packages.add(AdBlockPackage())
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
     return packages
@@ -100,8 +92,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    // Updates install by themselves only while the app is off the screen.
-    AppUpdater.watch(this)
+    StoreFeatures.onApplicationCreate(this)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = getSystemService(NotificationManager::class.java)
       manager.createNotificationChannel(

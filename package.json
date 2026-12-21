@@ -10,6 +10,8 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "test": "jest",
+    "test:play": "jest --config jest.play.config.js",
+    "check:play": "python -I scripts/check_play_bundle.py",
     "tunnel": "expo start --tunnel --go",
     "control": "node scripts/expo-control/index.js",
     "check:apk": "python -I scripts/check_apk.py",

@@ -94,6 +94,14 @@ export function createStallGuard() {
   };
 }
 
+/** YouTube search on our server. */
+export async function searchYoutube(query: string, maxResults = 8): Promise<any[]> {
+  const response = await api.get('/yt-download/youtube/search', {
+    params: { q: query, maxResults, _ts: Date.now() },
+  });
+  return Array.isArray(response.data?.items) ? response.data.items : [];
+}
+
 export function getStageLabel(stage?: string): string {
   const labels: Record<string, string> = {
     waiting: 'Waiting for its turn…',

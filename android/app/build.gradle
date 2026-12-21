@@ -26,6 +26,14 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Two versions come out of this code (docs/google-play/README.md): "website", the APK
+// on connect-bd.online, and "play", without what Google Play does not allow. Metro
+// reads the same variable (scripts/play/storeBuild.js), so set it for the whole build.
+def connectStore = System.getenv("EXPO_PUBLIC_STORE") ?: "website"
+if (!["website", "play"].contains(connectStore)) {
+    throw new GradleException("EXPO_PUBLIC_STORE must be 'website' or 'play', not '${connectStore}'")
+}
+
 def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBuilds') ?: true).toBoolean()
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
@@ -79,6 +87,13 @@ android {
         }
     }
 
+    sourceSets {
+        main.java.srcDirs += "src/${connectStore}/java"
+        if (connectStore == "play") {
+            release.manifest.srcFile "src/play/AndroidManifest.xml"
+        }
+    }
+
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
@@ -120,6 +135,11 @@ android {
             path "src/main/jni/CMakeLists.txt"
         }
     }
+}
+
+// Bundle the JavaScript again when the other version is built.
+tasks.matching { it.name ==~ /createBundle.*JsAndAssets/ }.configureEach {
+    inputs.property("connectStore", connectStore)
 }
 
 ["pickFirsts", "excludes", "merges", "doNotStrip"].each { prop ->

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Linking,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -18,6 +19,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import {
+  SettingsLinkRow,
   SettingsPrimaryButton,
   SettingsSecondaryButton,
   SettingsSwitchRow,
@@ -36,6 +38,7 @@ import {
   useAppUpdateState,
 } from '../hooks/useAutoUpdate';
 import { config } from '../lib/config';
+import { LEGAL_LINKS } from '../config/legalLinks';
 import { useToast } from '../contexts/ToastContext';
 import { glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
@@ -52,6 +55,13 @@ const INSTALLER_NAMES: Record<string, string> = {
   'com.google.android.apps.nbu.files': 'Files by Google',
   'com.google.android.documentsui': 'Files',
 };
+
+const LEGAL_ROWS = [
+  { label: 'Privacy Policy', url: LEGAL_LINKS.privacy },
+  { label: 'Terms of Service', url: LEGAL_LINKS.terms },
+  { label: 'Child safety', url: LEGAL_LINKS.childSafety },
+  { label: 'Delete my account', url: LEGAL_LINKS.deleteAccount },
+];
 
 const ABI_NAMES: Record<string, string> = {
   arm64: '64-bit ARM (arm64-v8a)',
@@ -385,6 +395,12 @@ const AboutScreen = () => {
             ) : null}
           </Section>
         ) : null}
+
+        <Section title="Rules and privacy" icon="gavel">
+          {LEGAL_ROWS.map(({ label, url }) => (
+            <SettingsLinkRow key={label} label={label} onPress={() => void Linking.openURL(url)} />
+          ))}
+        </Section>
 
         <Section title="App" icon="info-outline">
           <InfoRows rows={appRows} />

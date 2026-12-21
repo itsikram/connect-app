@@ -38,6 +38,7 @@ import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
 import { BelowGlassHeader } from '../components/glass';
+import { useReport } from '../components/report/useReport';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const PLAYER_MAX_H = Math.min(420, Math.round(SCREEN_WIDTH * 0.72));
@@ -130,6 +131,7 @@ const SingleWatch = () => {
     !!sourceUri,
   );
   const authorId = watch?.author?._id || (watch?.author as unknown as string);
+  const report = useReport();
   const isOwn = authorId && myProfile?._id && String(authorId) === String(myProfile._id);
 
   const fetchWatch = useCallback(async () => {
@@ -435,7 +437,24 @@ const SingleWatch = () => {
             <TouchableOpacity onPress={handleDelete} style={styles.headerBtn}>
               <Icon name="trash-outline" size={22} color={t.error} />
             </TouchableOpacity>
-          ) : null}
+          ) : (
+            <TouchableOpacity
+              onPress={() =>
+                report.open({
+                  kind: 'watch',
+                  contentId: watch._id,
+                  profileId: String(authorId || ''),
+                  name: displayName(watch.author),
+                  text: watch.caption,
+                })
+              }
+              style={styles.headerBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Report video"
+            >
+              <Icon name="flag-outline" size={22} color={t.chromeText} />
+            </TouchableOpacity>
+          )}
         </View>
 
         <ScrollView
@@ -726,6 +745,7 @@ const SingleWatch = () => {
           </TouchableOpacity>
         </KeyboardSafeView>
       </Modal>
+      {report.sheet}
     </SafeAreaView>
     </BelowGlassHeader>
   );

@@ -7,6 +7,7 @@ import { Button } from 'react-native-paper';
 import { Picker } from '@react-native-picker/picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Logo from '../components/Logo';
+import LegalNote from '../components/LegalNote';
 import { useTheme } from '../contexts/ThemeContext';
 import Toast from 'react-native-toast-message';
 import { AuthContext } from '../contexts/AuthContext';
@@ -545,6 +546,7 @@ const RegisterScreen = () => {
               />
               <Text style={[styles.googleText, { color: themeColors.text.primary }]}>Sign up with Google</Text>
             </TouchableOpacity>
+            <LegalNote action="creating an account" />
             <TouchableOpacity onPress={() => navigation.navigate(adding ? ADD_ACCOUNT_SCREEN : 'Login')} disabled={isLoading} style={styles.loginLink}><Text style={{ color: themeColors.text.secondary }}>Already have an account? </Text><Text style={{ color: themeColors.primary, fontWeight: '700' }}>Login</Text></TouchableOpacity>
             <Toast />
           </View>

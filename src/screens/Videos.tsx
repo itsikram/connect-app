@@ -46,6 +46,7 @@ import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
 import { useGlassHeaderInset } from '../components/glass';
+import { useReport } from '../components/report/useReport';
 
 type Video = {
   _id: string;
@@ -150,6 +151,7 @@ const VideoItem = ({
     ),
   );
   const [followBusy, setFollowBusy] = useState(false);
+  const report = useReport();
   const isOwnWatch = sameId(post?.author?._id || post?.author, myId);
   const { pip: currentPip, isPipActive } = useWatchPip();
 
@@ -410,7 +412,33 @@ const VideoItem = ({
             </View>
             <Text style={[styles.sideCount, { color: t.chromeMuted }]}>Delete</Text>
           </TouchableOpacity>
-        ) : null}
+        ) : (
+          <TouchableOpacity
+            onPress={() =>
+              report.open({
+                kind: 'watch',
+                contentId: post._id,
+                profileId: String(post?.author?._id || post?.author || ''),
+                name: post?.author?.fullName,
+                text: post?.caption,
+              })
+            }
+            activeOpacity={0.8}
+            style={styles.sideAction}
+            accessibilityRole="button"
+            accessibilityLabel="Report video"
+          >
+            <View
+              style={[
+                styles.sideBtn,
+                { backgroundColor: t.btnBg, borderColor: t.chipBorder },
+              ]}
+            >
+              <Icon name="flag-outline" size={20} color={t.chromeText} />
+            </View>
+            <Text style={[styles.sideCount, { color: t.chromeMuted }]}>Report</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={() =>
             navigation.navigate('SingleWatch', { watchId: post._id })
@@ -567,6 +595,7 @@ const VideoItem = ({
         )}
       </View>
 
+      {report.sheet}
       <Modal
         visible={shareOpen}
         transparent

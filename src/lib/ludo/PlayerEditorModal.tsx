@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Modal from '../../components/SystemBarsModal';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../photoPermission';
 import { PLAYER_EMOJIS, PLAYER_LETTERS, THEME } from './constants';
 import type { ConnectUser, Player } from './types';
 import ProfileImage from '../../components/ProfileImage';
@@ -70,7 +71,7 @@ export const PlayerEditorModal: React.FC<PlayerEditorModalProps> = ({
 
   const pickAvatar = async () => {
     onPlaySound?.('buttonClick');
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permission = await requestPhotoPermission();
     if (permission.status !== 'granted') return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,

@@ -1,5 +1,6 @@
 import { Alert, AppState, NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PLAY_STORE } from '../config/store';
 
 /**
  * Android settings that decide whether the incoming call screen can pop up
@@ -129,7 +130,8 @@ export async function ensureIncomingCallScreenPermissions(): Promise<void> {
     );
   }
 
-  if (!status.overlay) {
+  // The Google Play version does not declare this permission.
+  if (!status.overlay && !PLAY_STORE) {
     await requestSetting(
       'overlay',
       'Show calls over other apps',

@@ -92,3 +92,6 @@ android/app/src/main/assets/index.android.bundle
 **/hs_err_pid*.log
 **/replay_pid*.log
 android/build_output.txt
+
+# Python (scripts/*.py)
+__pycache__/

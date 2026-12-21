@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../../lib/photoPermission';
 import { useTheme } from '../../contexts/ThemeContext';
 import { fitnessApi } from '../../services/fitnessApi';
 import { compatibleImagePickerOptions } from '../../utils/imageUpload';
@@ -77,7 +78,7 @@ export const FitnessMeal = ({ navigation, route }: Props) => {
   };
 
   const pickImage = async (camera: boolean) => {
-    const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const permission = camera ? await ImagePicker.requestCameraPermissionsAsync() : await requestPhotoPermission();
     if (!permission.granted) {
       Alert.alert(camera ? 'Camera permission needed' : 'Photo permission needed', 'You can still add this meal manually.');
       return;

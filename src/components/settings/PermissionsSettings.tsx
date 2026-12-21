@@ -6,6 +6,7 @@ import * as MediaLibrary from 'expo-media-library';
 import { Camera } from 'expo-camera';
 import { Audio } from '../../lib/avCompat';
 import { getIncomingCallScreenStatus } from '../../lib/incomingCallScreenPermissions';
+import { PLAY_STORE } from '../../config/store';
 import { useTheme } from '../../contexts/ThemeContext';
 import { SettingsButton, SettingsCard, SettingsLinkRow, SettingsRow } from './settingsUi';
 
@@ -28,7 +29,11 @@ type RuntimeItem = {
   request: () => Promise<PermissionResult>;
 };
 
-const RUNTIME: RuntimeItem[] = [
+// Not declared by the Google Play version: it never uses the location, and
+// photos come from the phone's own picker.
+const LEFT_OUT_OF_PLAY = new Set(['location', 'media']);
+
+const ALL_RUNTIME: RuntimeItem[] = [
   {
     id: 'microphone',
     icon: 'mic',
@@ -70,6 +75,7 @@ const RUNTIME: RuntimeItem[] = [
     request: () => MediaLibrary.requestPermissionsAsync(),
   },
 ];
+const RUNTIME = ALL_RUNTIME.filter((item) => !PLAY_STORE || !LEFT_OUT_OF_PLAY.has(item.id));
 
 const stateOf = (result?: PermissionResult | null): State => {
   if (!result) return 'unknown';
@@ -217,14 +223,16 @@ const PermissionsSettings = () => {
             actionTitle={callScreen && !callScreen.fullScreenIntent ? 'Turn on' : undefined}
             onAction={() => openNative('openFullScreenIntentSettings')}
           />
-          <Row
-            icon="picture-in-picture"
-            title="Show over other apps"
-            purpose="Opens the incoming call screen while you are using another app."
-            state={callScreen ? (callScreen.overlay ? 'granted' : 'off') : 'unknown'}
-            actionTitle={callScreen && !callScreen.overlay ? 'Turn on' : undefined}
-            onAction={() => openNative('openOverlaySettings')}
-          />
+          {PLAY_STORE ? null : (
+            <Row
+              icon="picture-in-picture"
+              title="Show over other apps"
+              purpose="Opens the incoming call screen while you are using another app."
+              state={callScreen ? (callScreen.overlay ? 'granted' : 'off') : 'unknown'}
+              actionTitle={callScreen && !callScreen.overlay ? 'Turn on' : undefined}
+              onAction={() => openNative('openOverlaySettings')}
+            />
+          )}
           {callScreen?.xiaomi ? (
             <Row
               icon="phonelink-lock"

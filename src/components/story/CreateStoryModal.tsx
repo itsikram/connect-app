@@ -13,6 +13,7 @@ import Modal from '../SystemBarsModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../../lib/photoPermission';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import api, { storyAPI } from '../../lib/api';
@@ -91,7 +92,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
   const pickImage = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission = await requestPhotoPermission();
       if (permission.status !== 'granted') {
         setUploadError('Photo library permission is required to add a story.');
         return;

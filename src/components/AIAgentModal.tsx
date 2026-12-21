@@ -113,9 +113,10 @@ import { RootState } from '../store';
 import api, { connectAPI, profileAPI, userAPI } from '../lib/api';
 import { emitStartAudioCall, emitStartVideoCall } from '../lib/callEvents';
 import { navigate as navigateWithQueue } from '../lib/navigationService';
-import { extractYouTubeVideoId, toWatchUrl } from '../lib/ytDownload';
-import { startBackgroundYoutubeDownload } from '../lib/ytDownloadManager';
+import { startAgentYoutubeDownload } from '../lib/agentYoutube';
 import { glassFill, glassHairline } from '../theme/glass';
+import { PLAY_STORE } from '../config/store';
+import { useReport } from './report/useReport';
 
 interface Props {
   visible: boolean;
@@ -1776,31 +1777,9 @@ const AIAgentModal: React.FC<Props> = ({
         quality?: number;
         audioOnly?: boolean;
       }) => {
-        let url =
-          options.url || (options.videoId ? toWatchUrl(options.videoId) : null);
-        let title = options.title;
-        let thumbnail = options.thumbnail;
-        if (!url && options.query) {
-          const response = await api.get('/yt-download/youtube/search', {
-            params: { q: options.query, maxResults: 1, _ts: Date.now() },
-          });
-          const result = Array.isArray(response.data?.items)
-            ? response.data.items[0]
-            : null;
-          url = String(result?.url || '').trim() || null;
-          title = title || String(result?.title || '').trim() || undefined;
-          thumbnail =
-            thumbnail || String(result?.thumbnail || '').trim() || undefined;
-        }
-        if (!url || !extractYouTubeVideoId(url)) {
-          throw new Error('I could not find a downloadable YouTube video.');
-        }
-        const job = startBackgroundYoutubeDownload({
-          url,
-          title: title || `YouTube ${extractYouTubeVideoId(url)}`,
-          quality: options.quality || 1080,
-          audioOnly: options.audioOnly,
-        });
+        const { url, title, thumbnail } = await startAgentYoutubeDownload(
+          options,
+        );
         await minimizeForAction();
         await navigateWithQueue('Menu', {
           screen: 'MediaPlayer',
@@ -1811,7 +1790,6 @@ const AIAgentModal: React.FC<Props> = ({
             autoplay: true,
           },
         });
-        if (!job) throw new Error('Could not start the YouTube download.');
       },
       startLudo: openLudo,
       inviteLudoPlayer,
@@ -2687,12 +2665,17 @@ const AIAgentModal: React.FC<Props> = ({
       prompt: 'What are my open tasks?',
       tint: '#8B5CF6',
     },
-    {
-      icon: 'ondemand-video',
-      title: 'YouTube',
-      prompt: 'Search YouTube for lo-fi music',
-      tint: '#EF4444',
-    },
+    // The Google Play version has no YouTube.
+    ...(PLAY_STORE
+      ? []
+      : [
+          {
+            icon: 'ondemand-video' as const,
+            title: 'YouTube',
+            prompt: 'Search YouTube for lo-fi music',
+            tint: '#EF4444',
+          },
+        ]),
     {
       icon: 'sports-esports',
       title: 'Games',
@@ -2716,6 +2699,7 @@ const AIAgentModal: React.FC<Props> = ({
   const [copiedMessageId, setCopiedMessageId] = React.useState<string | null>(
     null,
   );
+  const report = useReport();
   const copyMessage = React.useCallback(async (item: AgentMessage) => {
     const text = [
       item.content,
@@ -2946,25 +2930,39 @@ const AIAgentModal: React.FC<Props> = ({
               ))}
             </View>
           ) : null}
-          <Text
-            style={[
-              styles.time,
-              isUser && styles.userTime,
-              {
-                color:
-                  copiedMessageId === item.id
-                    ? colors.primary
-                    : colors.text.tertiary,
-              },
-            ]}
-          >
-            {copiedMessageId === item.id
-              ? 'Copied'
-              : new Date(item.timestamp).toLocaleTimeString([], {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
-          </Text>
+          <View style={styles.timeRow}>
+            <Text
+              style={[
+                styles.time,
+                isUser && styles.userTime,
+                {
+                  color:
+                    copiedMessageId === item.id
+                      ? colors.primary
+                      : colors.text.tertiary,
+                },
+              ]}
+            >
+              {copiedMessageId === item.id
+                ? 'Copied'
+                : new Date(item.timestamp).toLocaleTimeString([], {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+            </Text>
+            {!isUser && item.content && !item.streaming ? (
+              <Pressable
+                onPress={() =>
+                  report.open({ kind: 'ai', contentId: item.id, text: item.content })
+                }
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Report this answer"
+              >
+                <Icon name="outlined-flag" size={15} color={colors.text.tertiary} />
+              </Pressable>
+            ) : null}
+          </View>
         </Pressable>
       </View>
     );
@@ -3953,6 +3951,7 @@ const AIAgentModal: React.FC<Props> = ({
               </View>
             </KeyboardAvoidingView>
           </View>
+          {report.sheet}
         </Modal>
       )}
       {visible && minimized && (
@@ -4461,6 +4460,7 @@ const styles = StyleSheet.create({
   messageText: { fontSize: 15, lineHeight: 22 },
   time: { fontSize: 10, marginTop: 4, marginHorizontal: 6 },
   userTime: { textAlign: 'right' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   runningRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   runningText: { fontSize: 13, fontWeight: '600' },
   resultCard: {
