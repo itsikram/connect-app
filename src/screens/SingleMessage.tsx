@@ -114,6 +114,7 @@ import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
+import MoodRainbow from '../components/MoodRainbow';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -6708,6 +6709,7 @@ const SingleMessage = () => {
           backgroundColor: chatTheme.colors.headerBg,
         }}
       >
+        <MoodRainbow friendId={friendId} active={isFocused && isAppActive} />
         {isInitialLoading ? (
           <View
             style={{
