@@ -5,6 +5,7 @@ import path from 'path';
 import { APP_SEARCH_ITEMS, availableAppSearchItems } from '../src/data/appSearchIndex';
 import { SETTINGS_SECTIONS } from '../src/components/settings/sections';
 import { searchAppItems, suggestAppItems } from '../src/utils/appSearch';
+import { CONNECT_ICONS, FA_NAMES } from '../src/components/icons/connectIcons';
 
 const read = (file: string) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const menu = read('src/screens/Menu.tsx');
@@ -22,7 +23,9 @@ it('has an id, a name, a line under it and an icon the app has, for each item', 
   expect(new Set(ids).size).toBe(ids.length);
   for (const item of APP_SEARCH_ITEMS) {
     expect(item.label && item.hint && item.colors.length === 2).toBeTruthy();
-    expect([item.id, icons[item.brand ? 'brands' : 'solid'].includes(item.faIcon)]).toEqual([item.id, true]);
+    // A brand's logo comes from the icon pack, every other icon is one of ours.
+    const drawn = item.brand ? icons.brands.includes(item.faIcon) : FA_NAMES[item.faIcon] in CONNECT_ICONS;
+    expect([item.id, drawn]).toEqual([item.id, true]);
     expect([item.id, Boolean(item.target) !== Boolean(item.action)]).toEqual([item.id, true]);
   }
 });
