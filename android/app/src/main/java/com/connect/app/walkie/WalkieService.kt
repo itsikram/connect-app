@@ -815,8 +815,10 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
         context,
         autoJoin = data["autoJoin"] == "1",
         sessionRunning = active,
-        spokenMessagePlaying = com.connect.app.SpokenMessageService.isPlaying
+        spokenMessagePlaying = com.connect.app.SpokenMessageService.isPlaying,
+        sameSession = inSessionWith(account, peer)
       )
+      if (decision == WalkiePolicy.Invite.IGNORE) return true
       // Android lets a closed app start this service from a high-priority
       // push only; a downgraded one becomes a notification instead.
       if (decision == WalkiePolicy.Invite.JOIN && highPriority &&
@@ -824,6 +826,18 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
       ) return true
       showInvite(context, account, peer, name, pic, quiet = decision == WalkiePolicy.Invite.DROP)
       return true
+    }
+
+    /** This service already has a session (running or standing by) with [peer] for [account]. */
+    private fun inSessionWith(account: String?, peer: String): Boolean {
+      if (!active) return false
+      val session = try {
+        JSONObject(state ?: return false)
+      } catch (_: Exception) {
+        return false
+      }
+      return session.optString("peerId") == peer &&
+        (account.isNullOrEmpty() || session.optString("accountId") == account)
     }
 
     private fun inviteTag(account: String?, peer: String?) = "$INVITE_TAG:${account.orEmpty()}:${peer.orEmpty()}"
