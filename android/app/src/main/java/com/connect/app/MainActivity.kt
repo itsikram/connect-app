@@ -34,6 +34,7 @@ class MainActivity : ReactActivity() {
     ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
     // Battery savers may have closed the app and the ad blocker with it.
     AdBlock.resume(this)
   }
@@ -106,6 +107,7 @@ class MainActivity : ReactActivity() {
     ShareIntentModule.onShareIntent(intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
   }
 
   override fun invokeDefaultOnBackPressed() {

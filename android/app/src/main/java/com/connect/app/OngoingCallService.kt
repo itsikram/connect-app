@@ -124,6 +124,9 @@ class OngoingCallService : Service() {
 
     /** @return false when Android refused to start it (app not on screen). */
     fun start(context: Context, peerName: String?, isVideo: Boolean): Boolean {
+      // The call gets the speaker and the microphone: a walkie-talkie running
+      // in the background stops at once (WalkiePolicy).
+      com.connect.app.walkie.WalkieService.onCallStarted(context)
       val intent = Intent(context, OngoingCallService::class.java)
         .putExtra(EXTRA_VIDEO, isVideo)
         .putExtra(EXTRA_PEER, peerName)

@@ -12,9 +12,10 @@ import { WALKIE_ENGINE_SOURCE } from './walkieEngineSource';
 //     { kind: 'state', state }           engine state, for the native header/pill
 //     { kind: 'log', args }
 //   app -> page (injectJavaScript):
-//     __walkie.start({ peerId, peerName })
+//     __walkie.start({ peerId, peerName, auto, light })   auto: joined by itself (Auto join)
+//     __walkie.setAutoJoin(on) / __walkie.adopt()
 //     __walkie.handle(event, payload)    a walkie:* socket event
-//     __walkie.rejoin() / __walkie.leave() / __walkie.release()
+//     __walkie.rejoin() / __walkie.leave(idle) / __walkie.release()
 
 const PAGE_SCRIPT = String.raw`
 (function () {
@@ -68,18 +69,22 @@ const PAGE_SCRIPT = String.raw`
     start: function (o) {
       if (engine) engine.leave();
       peerName = o.peerName || 'your connect';
+      document.body.className = o.light ? 'light' : '';
       engine = createWalkieEngine({
         send: function (event, payload) { post({ kind: 'send', event: event, payload: payload }); },
         onState: function (s) { render(s); post({ kind: 'state', state: s }); },
         log: function () { post({ kind: 'log', args: Array.prototype.slice.call(arguments).map(String) }); }
       });
       engine.unlockAudio();
-      engine.join(o.peerId);
+      engine.join(o.peerId, { auto: !!o.auto });
     },
     handle: function (event, payload) { if (engine) engine.handle(event, payload); },
     rejoin: function () { if (engine) engine.rejoin(); },
     release: function () { up(); },
-    leave: function () { if (engine) engine.leave(); engine = null; }
+    setAutoJoin: function (on) { if (engine) engine.setAutoJoin(!!on); },
+    adopt: function () { if (engine) engine.adopt(); },
+    setLight: function (light) { document.body.className = light ? 'light' : ''; },
+    leave: function (idle) { if (engine) engine.leave(idle ? { idle: true } : undefined); engine = null; }
   };
   post({ kind: 'ready' });
 })();
@@ -104,6 +109,10 @@ html, body { margin: 0; height: 100%; background: #111b21; color: #e7eef1;
 .ptt.me { transform: scale(0.96); background: radial-gradient(circle at 35% 30%, #f43f5e, #be123c); box-shadow: 0 0 0 14px rgba(244,63,94,0.2); }
 .ptt.them { background: radial-gradient(circle at 35% 30%, #10b981, #047857); box-shadow: 0 0 0 14px rgba(16,185,129,0.2); }
 .hint { margin: 0; font-size: 13px; opacity: 0.65; text-align: center; line-height: 1.4; }
+body.light { background: #f4f7f8; color: #10242c; }
+body.light .status-ready { color: #0b7a55; }
+body.light .status-error { color: #c0263b; }
+body.light .ptt { border-color: rgba(16,36,44,0.12); }
 `;
 
 export const WALKIE_HTML = `<!DOCTYPE html>

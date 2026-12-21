@@ -49,6 +49,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { openWalkieTalkie } from '../lib/walkie';
 import { isWalkieActive, onWalkieActiveChange } from '../lib/walkieSession';
+import { useMicBusy } from '../lib/micSession';
 import Slider from '@react-native-community/slider';
 // react-native-permissions replaced with expo-permissions for Expo compatibility
 import { Audio } from '../lib/avCompat';
@@ -717,6 +718,8 @@ const SingleMessage = () => {
     return () => subscription.remove();
   }, []);
   const [isRecording, setIsRecording] = useState(false);
+  // The walkie-talkie does not join by itself into a recording.
+  useMicBusy('voice-message', isRecording);
   const [recordSecs, setRecordSecs] = useState(0);
   const [recordTime, setRecordTime] = useState('00:00');
   const [recordMeter, setRecordMeter] = useState(0.12);
