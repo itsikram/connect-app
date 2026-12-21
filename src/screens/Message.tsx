@@ -20,8 +20,10 @@ import { RootState, AppDispatch } from '../store';
 import UserPP from '../components/UserPP';
 import VoiceTextInput from '../components/VoiceTextInput';
 import AIAgentModal from '../components/AIAgentModal';
+import RequestActions from '../components/RequestActions';
+import { contactTime, requestText } from '../lib/requestContacts';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { hideTabBarForChat } from '../lib/chatScreenChrome';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSocket } from '../contexts/SocketContext';
@@ -208,9 +210,12 @@ const ConversationRow = React.memo(
     myId,
     colors,
     onPress,
+    request,
   }: {
     person: any;
     last?: any;
+    /** Here because of a pending connect request. */
+    request?: { kind: 'received' | 'sent'; at?: string };
     unreadCount: number;
     isOnline: boolean;
     showDivider: boolean;
@@ -218,7 +223,11 @@ const ConversationRow = React.memo(
     colors: any;
     onPress: () => void;
   }) => {
-    const preview = getLastMessagePreview(last);
+    const asking = requestText({ request, messages: last ? [last] : [] });
+    const preview = asking
+      ? { text: asking, kind: 'text' as PreviewKind }
+      : getLastMessagePreview(last);
+    const time = last?.timestamp || request?.at;
     const isOutgoing = last && idsMatch(last.senderId, myId);
     const isUnread = unreadCount > 0;
     const previewIcon = PREVIEW_ICONS[preview.kind];
@@ -235,7 +244,7 @@ const ConversationRow = React.memo(
         accessibilityLabel={`${person?.fullName || 'User'}${
           isOnline ? ', online' : ''
         }. ${isOutgoing ? 'You: ' : ''}${preview.text}. ${getShortTimeAgo(
-          last?.timestamp,
+          time,
         )}${isUnread ? `. ${unreadCount} unread` : ''}`}
         style={({ pressed }) => [
           styles.conversationRow,
@@ -268,14 +277,14 @@ const ConversationRow = React.memo(
             >
               {person?.fullName || 'User'}
             </Text>
-            {last?.timestamp ? (
+            {time ? (
               <Text
                 style={[
                   styles.conversationTime,
                   { color: isUnread ? colors.primary : colors.text.tertiary },
                 ]}
               >
-                {getShortTimeAgo(last.timestamp)}
+                {getShortTimeAgo(time)}
               </Text>
             ) : null}
           </View>
@@ -310,6 +319,14 @@ const ConversationRow = React.memo(
                 {isOutgoing ? `You: ${preview.text}` : preview.text}
               </Text>
             </View>
+            {request?.kind === 'received' && myId ? (
+              <RequestActions
+                personId={String(person._id)}
+                name={person?.fullName || 'User'}
+                myId={myId}
+                colors={colors}
+              />
+            ) : null}
             {isUnread ? (
               <View
                 style={[
@@ -429,6 +446,23 @@ const Message = React.memo(() => {
     }
   }, [dispatch, profileData?._id]);
 
+  // Every time the list is opened again it is asked anew: what is in memory
+  // may be from before someone asked to connect.
+  const openedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      const myId = profileData?._id;
+      if (!myId) return;
+      if (!openedBefore.current) {
+        openedBefore.current = true; // the effect above is loading it
+        return;
+      }
+      dispatch(fetchChatList(myId)).then(() => {
+        dispatch(updateUnreadMessageCount(myId));
+      });
+    }, [dispatch, profileData?._id]),
+  );
+
   useEffect(() => {
     if (chatList && chatList.length > 0 && profileData?._id) {
       const timeoutId = setTimeout(() => {
@@ -449,11 +483,8 @@ const Message = React.memo(() => {
 
   const sortedChatList = useMemo(() => {
     const list = [...(chatList || [])].filter(item => item?.person?._id);
-    return list.sort((a: any, b: any) => {
-      const aTs = new Date(a?.messages?.[0]?.timestamp || 0).getTime();
-      const bTs = new Date(b?.messages?.[0]?.timestamp || 0).getTime();
-      return bTs - aTs;
-    });
+    // By the last message or the connect request.
+    return list.sort((a: any, b: any) => contactTime(b) - contactTime(a));
   }, [chatList]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -603,6 +634,7 @@ const Message = React.memo(() => {
           myId={profileData?._id}
           colors={themeColors}
           onPress={() => openChat(item?.person)}
+          request={item?.request}
         />
       );
     },

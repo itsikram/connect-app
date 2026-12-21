@@ -412,7 +412,8 @@ export const userAPI = {
 
 export const chatAPI = {
   getChatList: (profileId: string): Promise<AxiosResponse> =>
-    api.get(`/message/chatList?profileId=${profileId}`),
+    // `requests`: with the people of pending connect requests.
+    api.get(`/message/chatList?profileId=${profileId}&requests=1`),
   deleteConversation: (
     profileId: string,
     connectId: string,
