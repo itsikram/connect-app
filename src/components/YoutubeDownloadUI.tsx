@@ -239,6 +239,8 @@ type SheetProps = {
   subtitle?: string;
   thumbnail?: string;
   defaultPostAsWatch?: boolean;
+  /** Opened to put the video on Watch (ShareTargetSheet.tsx): say so. */
+  forWatch?: boolean;
 };
 
 export function YoutubeDownloadSheet({
@@ -248,7 +250,8 @@ export function YoutubeDownloadSheet({
   title,
   subtitle,
   thumbnail,
-  defaultPostAsWatch = false,
+  forWatch = false,
+  defaultPostAsWatch = forWatch,
 }: SheetProps) {
   const { styles, textSecondary, primary } = useDownloadStyles();
   const { showError, showInfo } = useToast();
@@ -276,6 +279,8 @@ export function YoutubeDownloadSheet({
           ? QUEUED_MESSAGE
           : audioOnly
           ? 'Audio download started in the background'
+          : forWatch && postAsWatch
+          ? 'Getting the video. It will be on Watch soon.'
           : 'Download started in the background',
       );
     } catch (error: any) {
@@ -298,7 +303,7 @@ export function YoutubeDownloadSheet({
         />
         <View style={styles.sheet}>
           <View style={styles.sheetHandle} />
-          <Text style={styles.sheetTitle}>Download video</Text>
+          <Text style={styles.sheetTitle}>{forWatch ? 'Put this video on Watch' : 'Download video'}</Text>
           <ScrollView showsVerticalScrollIndicator={false}>
             <View style={styles.videoRow}>
               {videoId || thumbnail ? (
@@ -405,7 +410,11 @@ export function YoutubeDownloadSheet({
                 color="#fff"
               />
               <Text style={styles.confirmText}>
-                {audioOnly ? 'Download audio' : 'Download'}
+                {audioOnly
+                  ? 'Download audio'
+                  : forWatch && postAsWatch
+                  ? 'Post to Watch'
+                  : 'Download'}
               </Text>
             </TouchableOpacity>
           </View>
