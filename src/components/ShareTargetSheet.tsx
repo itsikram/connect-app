@@ -1,222 +1,306 @@
 import React from 'react';
-import {
-  FlatList,
-  Image,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, AppState, DeviceEventEmitter, Platform } from 'react-native';
 import { useSelector } from 'react-redux';
-import Icon from 'react-native-vector-icons/MaterialIcons';
 import type { RootState } from '../store';
-import UserPP from './UserPP';
-import { useTheme } from '../contexts/ThemeContext';
-import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
-import { GLASS_RADIUS } from '../theme/glass';
-import { navigate } from '../lib/navigationService';
-import { subscribeToShares, type SharedContent } from '../lib/shareIntent';
+import {
+  finishShare,
+  setSharePeople,
+  subscribeToShares,
+  type SharedContent,
+  type SharedFile,
+  type ShareProgress,
+} from '../lib/shareIntent';
+import { shareChoices, videoLinkIn, type ShareChoice } from '../lib/shareRules';
+import type { SharePerson } from '../lib/shareSender';
+import { savedChatPeople } from '../lib/recentChats';
 import { useAppLockShown } from '../lib/appLockState';
+import { navigate } from '../lib/navigationService';
+import { useToast } from '../contexts/ToastContext';
+import { getBackgroundDownloadJobs } from '../lib/ytDownloadManager';
+import CreatePost from './CreatePost';
+import CreateStoryModal from './story/CreateStoryModal';
+import { YoutubeDownloadSheet } from './YoutubeDownloadUI';
+import { FacebookDownloadSheet } from './FacebookDownloadUI';
+import ShareMenu from './share/ShareMenu';
+import ShareSendSheet from './share/ShareSendSheet';
 
-type Person = { _id: string; fullName?: string; profilePic?: string };
+type Step = 'menu' | ShareChoice | 'between';
 
-const describeShare = (share: SharedContent) => {
-  const count = share.files.length;
-  if (count === 0) return share.text;
-  const kinds = new Set(share.files.map(f => (f.mimeType || '').split('/')[0]));
-  const label =
-    kinds.size === 1 && kinds.has('image')
-      ? 'photo'
-      : kinds.size === 1 && kinds.has('video')
-        ? 'video'
-        : 'file';
-  return count === 1
-    ? share.files[0].name || `1 ${label}`
-    : `${count} ${label}s`;
-};
+/** iOS drops a modal that opens while the one before it is still closing. */
+const MODAL_SWAP_MS = Platform.OS === 'ios' ? 500 : 0;
+const DIRECT_PEOPLE = 4;
 
 /**
- * Shown when another app shares something to Connect from the Android share
- * sheet: pick a conversation, then the chat opens with the text and file(s)
- * ready to send. Waits until the user is signed in.
+ * Shown when another app shares something to Connect: a menu with Story, Post,
+ * Watch and Send. Each opens the app's own screen for it, already filled in;
+ * nothing is published before the user taps its button. The share waits until
+ * the user is signed in and App lock is open, and it is kept through a restart
+ * of the app's code (switching accounts) until it is used or cancelled.
  */
-export default function ShareTargetSheet({ user }: { user: any }) {
-  const [share, setShare] = React.useState<SharedContent | null>(null);
-  const [query, setQuery] = React.useState('');
+export default function ShareTargetSheet({
+  user,
+  loading = false,
+}: {
+  user: any;
+  /** Not known yet whether someone is signed in: the app is starting. */
+  loading?: boolean;
+}) {
+  const [queue, setQueue] = React.useState<SharedContent[]>([]);
+  const [progress, setProgress] = React.useState<ShareProgress | null>(null);
+  const [step, setStep] = React.useState<Step>('menu');
+  const [removed, setRemoved] = React.useState<string[]>([]);
   const appLocked = useAppLockShown();
-  const { colors, isDarkMode } = useTheme() as any;
-
-  const chats = useSelector((state: RootState) => (state as any).chat?.chats);
+  const { showInfo } = useToast();
   const profile = useSelector((state: RootState) => state.profile as any);
+  const myId = String(profile?._id || '');
+
+  const queueRef = React.useRef(queue);
+  queueRef.current = queue;
+  const stepRef = React.useRef(step);
+  stepRef.current = step;
+  const progressHiddenRef = React.useRef(false);
 
   React.useEffect(
     () =>
-      subscribeToShares(next => {
-        setQuery('');
-        setShare(next);
-      }),
+      subscribeToShares(
+        next => {
+          setProgress(null);
+          if (progressHiddenRef.current) {
+            // Cancelled while it was still being copied.
+            progressHiddenRef.current = false;
+            finishShare(next);
+            return;
+          }
+          const [open, ...waiting] = queueRef.current;
+          if (!open || stepRef.current === 'menu') {
+            // Nothing was done with the one on screen: the new one replaces it.
+            if (open) finishShare(open);
+            setRemoved([]);
+            setQueue([next, ...waiting]);
+            setStep(next.person ? 'send' : 'menu');
+            return;
+          }
+          setQueue([...queueRef.current, next]);
+          Alert.alert('One more thing to share', 'It opens when you finish or close this one.');
+        },
+        next => {
+          if (!next) progressHiddenRef.current = false;
+          else if (progressHiddenRef.current) return;
+          setProgress(next);
+        },
+      ),
+    // showInfo is a new function on every render of its provider.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
-  const people = React.useMemo(() => {
-    const seen = new Set<string>();
-    const list: Person[] = [];
-    const add = (p: any) => {
-      const id = p?._id ? String(p._id) : '';
-      if (!id || seen.has(id)) return;
-      seen.add(id);
-      list.push(p);
+  // Said once per share, and not while the app is still starting.
+  const waitingId = !user && !loading ? queue[0]?.id : undefined;
+  React.useEffect(() => {
+    if (waitingId) showInfo('Sign in to share this. Connect keeps it for you.', 5000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingId]);
+
+  // The people Android offers next to the apps in its share sheet.
+  const signedIn = Boolean(user);
+  React.useEffect(() => {
+    if (loading) return undefined;
+    if (!signedIn) {
+      setSharePeople([], '');
+      return undefined;
+    }
+    if (!myId) return undefined; // not loaded yet
+    let active = true;
+    let last = '';
+    const update = async () => {
+      const people = (await savedChatPeople(myId)).slice(0, DIRECT_PEOPLE).map(person => ({
+        id: String(person._id),
+        name: person.fullName || 'User',
+        image: person.profilePic || '',
+      }));
+      const key = JSON.stringify(people);
+      if (!active || key === last) return;
+      last = key;
+      setSharePeople(people, myId);
     };
-    // Recent conversations first, then the rest of the user's connects.
-    (Array.isArray(chats) ? chats : []).forEach((c: any) => add(c?.person));
-    const connects = profile?.connects ?? profile?.friends;
-    (Array.isArray(connects) ? connects : []).forEach(add);
-    const q = query.trim().toLowerCase();
-    return q
-      ? list.filter(p => (p.fullName || '').toLowerCase().includes(q))
-      : list;
-  }, [chats, profile?.connects, profile?.friends, query]);
-
-  // While Connect is locked the share waits, then the sheet opens.
-  if (!share || !user || appLocked) return null;
-
-  const close = () => setShare(null);
-  const sendTo = (person: Person) => {
-    const shared = share;
-    setShare(null);
-    navigate('Message', {
-      screen: 'SingleMessage',
-      params: { connect: person, sharedContent: shared },
+    update();
+    // Leaving Connect is when another app may share: use the newest chats.
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'background') update();
     });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [loading, signedIn, myId]);
+
+  const original = queue[0];
+  const share = React.useMemo<SharedContent | undefined>(
+    () => original && { ...original, files: original.files.filter(file => !removed.includes(file.uri)) },
+    [original, removed],
+  );
+  const videoLink = React.useMemo(() => (share && !share.files.length ? videoLinkIn(share.text) : null), [share]);
+  const facebookVideo = React.useMemo(
+    () =>
+      videoLink?.source === 'facebook'
+        ? { pageUrl: videoLink.url, videoUrl: '', caption: '', thumbnail: '', videoId: '', author: '' }
+        : null,
+    [videoLink],
+  );
+  const sharedPost = React.useMemo(
+    () => share && { text: share.text, files: share.files, asWatch: step === 'watch' },
+    [share, step],
+  );
+
+  // While Connect is locked or signed out the share waits, then it opens.
+  if (!signedIn || appLocked) return null;
+
+  if (!share || !original) {
+    if (!progress) return null;
+    return (
+      <ShareMenu
+        share={null}
+        progress={progress}
+        onClose={() => {
+          progressHiddenRef.current = true;
+          setProgress(null);
+        }}
+      />
+    );
+  }
+
+  const openStep = (next: Step) => {
+    if (!MODAL_SWAP_MS) {
+      setStep(next);
+      return;
+    }
+    setStep('between');
+    setTimeout(() => setStep(now => (now === 'between' ? next : now)), MODAL_SWAP_MS);
+  };
+  const done = () => {
+    finishShare(original);
+    setRemoved([]);
+    setQueue(list => list.filter(item => item !== original));
+    openStep(queue[1]?.person ? 'send' : 'menu');
+  };
+  /** Closed without publishing: back to the menu, the share is still there. */
+  const back = () => openStep('menu');
+  const removeFile = (file: SharedFile) => {
+    if (share.files.length === 1 && !share.text) done();
+    else setRemoved(list => [...list, file.uri]);
   };
 
-  const textColor = colors?.text?.primary || (isDarkMode ? '#fff' : '#111');
-  const subColor = colors?.text?.secondary || '#888';
-  const bg = colors?.background?.primary || (isDarkMode ? '#111' : '#fff');
-  const border = colors?.border?.primary || '#8884';
-  const firstImage = share.files.find(f => f.mimeType?.startsWith('image/'));
-  const sheetBg = useGlassFillColor(bg);
+  switch (step) {
+    case 'menu':
+      return (
+        <ShareMenu
+          share={share}
+          choices={shareChoices(share)}
+          onChoose={openStep}
+          onRemoveFile={removeFile}
+          onClose={done}
+        />
+      );
+    case 'send':
+      return (
+        <ShareSendSheet
+          share={share}
+          myId={myId}
+          onBack={back}
+          onDone={(people: SharePerson[]) => {
+            done();
+            if (people.length === 1) {
+              navigate('Message', { screen: 'SingleMessage', params: { connect: people[0] } });
+            }
+          }}
+        />
+      );
+    case 'story':
+      return (
+        <StoryStep share={share} profile={profile} onBack={back} onDone={done} />
+      );
+    case 'watch':
+      if (videoLink?.source === 'youtube') {
+        return (
+          <DownloadStep onBack={back} onDone={done}>
+            {close => (
+              <YoutubeDownloadSheet
+                visible
+                onClose={close}
+                videoId={videoLink.videoId}
+                title={share.text.replace(videoLink.url, '').trim().split('\n')[0] || undefined}
+                forWatch
+              />
+            )}
+          </DownloadStep>
+        );
+      }
+      if (facebookVideo) {
+        return (
+          <DownloadStep onBack={back} onDone={done}>
+            {close => <FacebookDownloadSheet visible onClose={close} video={facebookVideo} />}
+          </DownloadStep>
+        );
+      }
+    // falls through: a video file goes to the same composer as a post
+    case 'post':
+      return (
+        <CreatePost
+          shared={sharedPost}
+          onPostCreated={post => DeviceEventEmitter.emit('post:created', post)}
+          onClosed={posted => (posted ? done() : back())}
+        />
+      );
+    default:
+      return null;
+  }
+}
 
+function StoryStep({
+  share,
+  profile,
+  onBack,
+  onDone,
+}: {
+  share: SharedContent;
+  profile: any;
+  onBack: () => void;
+  onDone: () => void;
+}) {
+  const addedRef = React.useRef(0);
   return (
-    <Modal
+    <CreateStoryModal
       visible
-      transparent
-      animationType="slide"
-      onRequestClose={close}
-      statusBarTranslucent
-    >
-      <Pressable style={styles.backdrop} onPress={close} />
-      <View style={[styles.sheet, { backgroundColor: sheetBg }]}>
-        <GlassSheetFill />
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: textColor }]}>Send to…</Text>
-          <Pressable onPress={close} hitSlop={12} accessibilityLabel="Cancel">
-            <Icon name="close" size={24} color={subColor} />
-          </Pressable>
-        </View>
-
-        <View style={[styles.preview, { borderColor: border }]}>
-          {firstImage ? (
-            <Image source={{ uri: firstImage.uri }} style={styles.thumb} />
-          ) : (
-            <Icon
-              name={share.files.length ? 'insert-drive-file' : 'notes'}
-              size={28}
-              color={subColor}
-            />
-          )}
-          <Text
-            style={[styles.previewText, { color: textColor }]}
-            numberOfLines={2}
-          >
-            {describeShare(share)}
-          </Text>
-        </View>
-
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search people"
-          placeholderTextColor={subColor}
-          style={[styles.search, { color: textColor, borderColor: border }]}
-        />
-
-        <FlatList
-          data={people}
-          keyExtractor={p => String(p._id)}
-          keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            <Text style={[styles.empty, { color: subColor }]}>
-              No conversations found
-            </Text>
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              style={styles.row}
-              onPress={() => sendTo(item)}
-              android_ripple={{ color: '#8883' }}
-            >
-              <UserPP image={item.profilePic} size={44} />
-              <Text
-                style={[styles.name, { color: textColor }]}
-                numberOfLines={1}
-              >
-                {item.fullName || 'User'}
-              </Text>
-              <Icon name="send" size={20} color={subColor} />
-            </Pressable>
-          )}
-        />
-      </View>
-    </Modal>
+      profileData={profile}
+      sharedPhotos={share.files}
+      onStoryCreated={() => {
+        addedRef.current += 1;
+      }}
+      // Some added and the rest given up on is done too: going back to the
+      // menu would offer the added ones again.
+      onClose={() => (addedRef.current ? onDone() : onBack())}
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: '#0008' },
-  sheet: {
-    maxHeight: '75%',
-    minHeight: '50%',
-    borderTopLeftRadius: GLASS_RADIUS.sheet,
-    borderTopRightRadius: GLASS_RADIUS.sheet,
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 24,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  title: { fontSize: 18, fontWeight: '700' },
-  preview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    padding: 10,
-    marginBottom: 12,
-  },
-  thumb: { width: 48, height: 48, borderRadius: 8 },
-  previewText: { flex: 1, fontSize: 14 },
-  search: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginBottom: 8,
-    fontSize: 15,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 8,
-  },
-  name: { flex: 1, fontSize: 16 },
-  empty: { textAlign: 'center', marginTop: 24 },
-});
+/** The download sheets close the same way for "started" and "cancelled". */
+function DownloadStep({
+  children,
+  onBack,
+  onDone,
+}: {
+  children: (close: () => void) => React.ReactNode;
+  onBack: () => void;
+  onDone: () => void;
+}) {
+  const [before] = React.useState(() => new Set(getBackgroundDownloadJobs().map(job => job.id)));
+  return (
+    <>
+      {children(() => {
+        const started = getBackgroundDownloadJobs().some(job => !before.has(job.id));
+        if (started) onDone();
+        else onBack();
+      })}
+    </>
+  );
+}
