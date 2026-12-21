@@ -15,33 +15,40 @@ export interface MenuAppStyle {
   colors: [string, string];
 }
 
+/** Tile gradients in the Connect colours. Other companies' apps keep their own. */
+export const BRAND_TILES: Record<'mid' | 'deep' | 'dark', [string, string]> = {
+  mid: ['#06ACCE', '#075F78'],
+  deep: ['#0790B0', '#0A465A'],
+  dark: ['#057A97', '#062D3B'],
+};
+
 export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
-  messages: { title: 'Messages', faIcon: 'comment-dots', colors: ['#22C55E', '#15803D'] },
-  connects: { title: 'Connects', faIcon: 'user-friends', colors: ['#06ACCE', '#075F78'] },
+  messages: { title: 'Messages', faIcon: 'comment-dots', colors: BRAND_TILES.mid },
+  connects: { title: 'Connects', faIcon: 'user-friends', colors: BRAND_TILES.deep },
   // Font Awesome 5 Free (the app's set) has no walkie-talkie; the web uses fa-walkie-talkie.
-  'walkie-talkie': { title: 'Walkie-talkie', faIcon: 'broadcast-tower', colors: ['#F59E0B', '#B45309'] },
-  'find-friends': { title: 'Find friends', faIcon: 'user-plus', colors: ['#14B8A6', '#0F766E'] },
-  videos: { title: 'Videos', faIcon: 'play', colors: ['#F97316', '#C2410C'] },
-  'media-player': { title: 'Media Player', faIcon: 'music', colors: ['#EC4899', '#BE185D'] },
-  'saved-videos': { title: 'Saved videos', faIcon: 'film', colors: ['#8B5CF6', '#6D28D9'] },
-  camera: { title: 'Camera', faIcon: 'camera', colors: ['#0EA5E9', '#0369A1'] },
-  ludo: { title: 'Ludo', faIcon: 'dice', colors: ['#F43F5E', '#F59E0B'] },
-  chess: { title: 'Chess', faIcon: 'chess-knight', colors: ['#6366F1', '#4338CA'] },
+  'walkie-talkie': { title: 'Walkie-talkie', faIcon: 'broadcast-tower', colors: BRAND_TILES.dark },
+  'find-friends': { title: 'Find friends', faIcon: 'user-plus', colors: BRAND_TILES.deep },
+  videos: { title: 'Videos', faIcon: 'play', colors: BRAND_TILES.mid },
+  'media-player': { title: 'Media Player', faIcon: 'music', colors: BRAND_TILES.deep },
+  'saved-videos': { title: 'Saved videos', faIcon: 'film', colors: BRAND_TILES.dark },
+  camera: { title: 'Camera', faIcon: 'camera', colors: BRAND_TILES.deep },
+  ludo: { title: 'Ludo', faIcon: 'dice', colors: BRAND_TILES.dark },
+  chess: { title: 'Chess', faIcon: 'chess-knight', colors: BRAND_TILES.mid },
   youtube: { title: 'YouTube', faIcon: 'youtube', brand: true, colors: ['#EF4444', '#B91C1C'] },
-  notes: { title: 'Notes', faIcon: 'sticky-note', colors: ['#EAB308', '#A16207'] },
-  tasks: { title: 'Tasks', faIcon: 'clipboard-check', colors: ['#10B981', '#047857'] },
-  timer: { title: 'Timer', faIcon: 'stopwatch', colors: ['#A855F7', '#7E22CE'] },
-  calendar: { title: 'Calendar', faIcon: 'calendar-alt', colors: ['#F43F5E', '#BE123C'] },
-  habits: { title: 'Habits', faIcon: 'chart-line', colors: ['#84CC16', '#4D7C0F'] },
-  flashcards: { title: 'Flashcards', faIcon: 'clone', colors: ['#06B6D4', '#0E7490'] },
-  health: { title: 'Health', faIcon: 'heartbeat', colors: ['#22C55E', '#15803D'] },
-  'heart-rate': { title: 'Heart rate', faIcon: 'heart', colors: ['#F43F5E', '#BE123C'] },
-  'blood-pressure': { title: 'Blood pressure', faIcon: 'stethoscope', colors: ['#8B5CF6', '#6D28D9'] },
-  'emotion-detector': { title: 'Emotions', faIcon: 'smile', colors: ['#F59E0B', '#B45309'] },
-  recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: ['#EC4899', '#BE185D'] },
-  marketplace: { title: 'Marketplace', faIcon: 'store', colors: ['#14B8A6', '#0F766E'] },
-  wallet: { title: 'Wallet', faIcon: 'wallet', colors: ['#F59E0B', '#B45309'] },
-  settings: { title: 'Settings', faIcon: 'cog', colors: ['#64748B', '#334155'] },
+  notes: { title: 'Notes', faIcon: 'sticky-note', colors: BRAND_TILES.mid },
+  tasks: { title: 'Tasks', faIcon: 'clipboard-check', colors: BRAND_TILES.deep },
+  timer: { title: 'Timer', faIcon: 'stopwatch', colors: BRAND_TILES.dark },
+  calendar: { title: 'Calendar', faIcon: 'calendar-alt', colors: BRAND_TILES.deep },
+  habits: { title: 'Habits', faIcon: 'chart-line', colors: BRAND_TILES.dark },
+  flashcards: { title: 'Flashcards', faIcon: 'clone', colors: BRAND_TILES.mid },
+  health: { title: 'Health', faIcon: 'heartbeat', colors: BRAND_TILES.mid },
+  'heart-rate': { title: 'Heart rate', faIcon: 'heart', colors: BRAND_TILES.dark },
+  'blood-pressure': { title: 'Blood pressure', faIcon: 'stethoscope', colors: BRAND_TILES.deep },
+  'emotion-detector': { title: 'Emotions', faIcon: 'smile', colors: BRAND_TILES.deep },
+  recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: BRAND_TILES.dark },
+  marketplace: { title: 'Marketplace', faIcon: 'store', colors: BRAND_TILES.mid },
+  wallet: { title: 'Wallet', faIcon: 'wallet', colors: BRAND_TILES.dark },
+  settings: { title: 'Settings', faIcon: 'cog', colors: BRAND_TILES.deep },
 };
 
 /**
@@ -49,11 +56,11 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
  * the whole grid matches: Font Awesome glyph on a two-tone gradient.
  */
 export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
-  gallery: { title: 'Gallery', faIcon: 'images', colors: ['#F472B6', '#BE185D'] },
+  gallery: { title: 'Gallery', faIcon: 'images', colors: BRAND_TILES.mid },
   cricbuzz: { title: 'Cricket', faIcon: 'trophy', colors: ['#22C55E', '#15803D'] },
   facebook: { title: 'Facebook', faIcon: 'facebook-f', brand: true, colors: ['#3B82F6', '#1D4ED8'] },
-  vpnBrowser: { title: 'VPN Browser', faIcon: 'globe', colors: ['#06B6D4', '#0E7490'] },
-  adBlocker: { title: 'Ad blocker', faIcon: 'ban', colors: ['#EF4444', '#B91C1C'] },
+  vpnBrowser: { title: 'VPN Browser', faIcon: 'globe', colors: BRAND_TILES.deep },
+  adBlocker: { title: 'Ad blocker', faIcon: 'ban', colors: BRAND_TILES.dark },
   maps: { title: 'Maps', faIcon: 'map-marked-alt', colors: ['#10B981', '#047857'] },
   contacts: { title: 'Contacts', faIcon: 'address-book', colors: ['#3B82F6', '#1D4ED8'] },
   gmail: { title: 'Gmail', faIcon: 'envelope', colors: ['#EF4444', '#B91C1C'] },
@@ -61,18 +68,18 @@ export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
   calendar: { title: 'Google Calendar', faIcon: 'calendar-day', colors: ['#0EA5E9', '#0369A1'] },
   drive: { title: 'Drive', faIcon: 'google-drive', brand: true, colors: ['#F59E0B', '#B45309'] },
   photos: { title: 'Photos', faIcon: 'camera-retro', colors: ['#A855F7', '#7E22CE'] },
-  permissions: { title: 'Permissions', faIcon: 'shield-alt', colors: ['#0EA5E9', '#0369A1'] },
-  about: { title: 'About', faIcon: 'info-circle', colors: ['#64748B', '#334155'] },
+  permissions: { title: 'Permissions', faIcon: 'shield-alt', colors: BRAND_TILES.mid },
+  about: { title: 'About', faIcon: 'info-circle', colors: BRAND_TILES.deep },
   // Not built yet: shown under "Coming soon" only.
   whatsapp: { title: 'WhatsApp', faIcon: 'whatsapp', brand: true, colors: ['#22C55E', '#15803D'] },
   instagram: { title: 'Instagram', faIcon: 'instagram', brand: true, colors: ['#EC4899', '#BE185D'] },
   twitter: { title: 'Twitter', faIcon: 'twitter', brand: true, colors: ['#0EA5E9', '#0369A1'] },
-  music: { title: 'Music', faIcon: 'music', colors: ['#F97316', '#C2410C'] },
-  calculator: { title: 'Calculator', faIcon: 'calculator', colors: ['#64748B', '#334155'] },
-  weather: { title: 'Weather', faIcon: 'sun', colors: ['#EAB308', '#A16207'] },
-  phone: { title: 'Phone', faIcon: 'phone', colors: ['#22C55E', '#15803D'] },
-  files: { title: 'Files', faIcon: 'folder', colors: ['#F59E0B', '#B45309'] },
-  clock: { title: 'Clock', faIcon: 'clock', colors: ['#6366F1', '#4338CA'] },
+  music: { title: 'Music', faIcon: 'music', colors: BRAND_TILES.mid },
+  calculator: { title: 'Calculator', faIcon: 'calculator', colors: BRAND_TILES.deep },
+  weather: { title: 'Weather', faIcon: 'sun', colors: BRAND_TILES.dark },
+  phone: { title: 'Phone', faIcon: 'phone', colors: BRAND_TILES.deep },
+  files: { title: 'Files', faIcon: 'folder', colors: BRAND_TILES.dark },
+  clock: { title: 'Clock', faIcon: 'clock', colors: BRAND_TILES.mid },
 };
 
 /**

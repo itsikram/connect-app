@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.4.16",
+    "version": "2.4.19",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -218,6 +218,28 @@
         "expo-secure-store",
         {
           "faceIDPermission": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device."
+        }
+      ],
+      "./plugins/withShareExtensionDetails",
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "extensionBundleIdentifier": "com.connect.app.share",
+            "appGroupId": "group.com.connect.app",
+            "activationRule": {
+              "supportsText": true,
+              "supportsWebUrlWithMaxCount": 1,
+              "supportsWebPageWithMaxCount": 1,
+              "supportsImageWithMaxCount": 30,
+              "supportsMovieWithMaxCount": 10,
+              "supportsFileWithMaxCount": 30
+            }
+          },
+          "android": {
+            "enabled": false
+          }
         }
       ]
     ],

@@ -32,7 +32,7 @@ import {
   updateCoverPic,
   updateProfileField,
 } from '../reducers/profileReducer';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import ImageCropModal from '../components/ImageCropModal';
 import ProfileImage from '../components/ProfileImage';
 import ImageWithSkeleton from '../components/ImageWithSkeleton';
@@ -169,6 +169,7 @@ type TabKey = 'Posts' | 'About' | 'Connects' | 'Images' | 'Videos';
 
 const MyProfile = () => {
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const { colors: themeColors } = useTheme();
   const { showSuccess, showError } = useToast();
   const myProfile = useSelector((state: RootState) => state.profile);
@@ -210,6 +211,17 @@ const MyProfile = () => {
   const [showCreateStoryModal, setShowCreateStoryModal] =
     React.useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = React.useState<number>(0);
+
+  // The header search opens one tab, or the story composer. Both are used up
+  // at once, so coming back here later does not open them again.
+  const askedTab: TabKey | undefined = route.params?.tab;
+  const askedStory = Boolean(route.params?.createStory);
+  React.useEffect(() => {
+    if (!askedTab && !askedStory) return;
+    if (askedTab) setActiveTab(askedTab);
+    if (askedStory) setShowCreateStoryModal(true);
+    (navigation as any).setParams({ tab: undefined, createStory: undefined });
+  }, [askedStory, askedTab, navigation]);
   const displayedConnectsCount = connectsLoading ? connectsCount : connects.length;
   const followersCount = myProfile?.followersCount ?? myProfile?.followers?.length ?? 0;
   const followingCount = myProfile?.followingCount ?? myProfile?.following?.length ?? 0;

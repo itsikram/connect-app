@@ -17,7 +17,7 @@ type Props = {
   onClose: () => void;
 };
 
-const ACCENT = '#00a884';
+const ACCENT = '#0790B0';
 
 /**
  * "Share screen" and "Request screen share" rows for the chat's options

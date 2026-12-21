@@ -601,6 +601,7 @@ const AccountSettings = () => {
           {!deviceStatus.canChooseBiometrics ? null : deviceStatus.hasBiometrics ? (
             <SettingsSwitchRow
               label={`Unlock with ${biometricName}`}
+              focusName="Unlock"
               tip={`Used everywhere Connect asks for this phone's lock: opening the app, secure messages, signing in and account changes. The ${biometricName} reader starts at once, and you can always use your PIN, pattern or password instead. Turn it off to be asked only for those.`}
               value={deviceStatus.usesBiometrics}
               onValueChange={handleBiometricsToggle}
@@ -609,6 +610,7 @@ const AccountSettings = () => {
           ) : (
             <SettingsRow
               label={`Unlock with ${biometricName}`}
+              focusName="Unlock"
               tip="Used everywhere Connect asks for this phone's lock: opening the app, secure messages, signing in and account changes."
               note={
                 deviceStatus.hasBiometricHardware
@@ -627,6 +629,7 @@ const AccountSettings = () => {
           )}
           <SettingsSwitchRow
             label={`Sign in with ${lockName}`}
+            focusName="Phone lock sign-in"
             tip="Use this phone's lock instead of typing your password. Changing your password turns this off on your other phones."
             value={deviceLoginOn}
             onValueChange={() => void handleToggleDeviceLogin()}

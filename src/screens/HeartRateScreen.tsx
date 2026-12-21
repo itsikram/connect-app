@@ -39,7 +39,7 @@ export const MEASURE_SECONDS: Record<HeartRateMode, number> = { finger: 20, face
 const HISTORY_KEY = 'heartRateHistory';
 const MODE_KEY = 'heartRateMode';
 const HISTORY_SIZE = 10;
-const ACCENT = '#F43F5E';
+const ACCENT = '#057A97';
 // iPhone WebViews can't turn on the flash, so the face works better there.
 const DEFAULT_MODE: HeartRateMode = Platform.OS === 'ios' ? 'face' : 'finger';
 
@@ -346,7 +346,7 @@ const HeartRateScreen = () => {
                 style={[
                   styles.mode,
                   panel,
-                  active && { borderColor: ACCENT, borderWidth: 2 },
+                  active && { borderColor: colors.primary, borderWidth: 2 },
                   wantRunning && !active && { opacity: 0.5 },
                 ]}
                 onPress={() => chooseMode(m.id)}
@@ -354,7 +354,7 @@ const HeartRateScreen = () => {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: active, disabled: wantRunning }}
               >
-                <Icon name={m.icon} size={22} color={active ? ACCENT : colors.text.secondary} />
+                <Icon name={m.icon} size={22} color={active ? colors.primary : colors.text.secondary} />
                 <View style={styles.modeText}>
                   <Text style={[styles.modeLabel, { color: colors.text.primary }]}>{m.label}</Text>
                   <Text style={[styles.modeHint, { color: colors.text.secondary }]}>{m.hint}</Text>
@@ -364,9 +364,9 @@ const HeartRateScreen = () => {
           })}
         </View>
 
-        <View style={[styles.panel, styles.main, panel, contact && { borderColor: ACCENT }]}>
+        <View style={[styles.panel, styles.main, panel, contact && { borderColor: colors.primary }]}>
           <View style={styles.readout} accessibilityLiveRegion="polite">
-            <Icon name="favorite" size={34} color={ACCENT} />
+            <Icon name="favorite" size={34} color={colors.primary} />
             <Text style={[styles.bpm, { color: colors.text.primary }]}>{shownBpm || '--'}</Text>
             <Text style={[styles.unit, { color: colors.text.secondary }]}>BPM</Text>
           </View>
@@ -481,7 +481,7 @@ const HeartRateScreen = () => {
             <View style={styles.historyHead}>
               <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Recent readings</Text>
               <TouchableOpacity onPress={clearHistory} accessibilityRole="button">
-                <Text style={[styles.link, { color: ACCENT }]}>Clear</Text>
+                <Text style={[styles.link, { color: colors.primary }]}>Clear</Text>
               </TouchableOpacity>
             </View>
             {history.map((item) => (

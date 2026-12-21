@@ -1714,7 +1714,7 @@ function AppContentInner({
               ) : null}
             </SafeAreaView>
             <MinimizedCallBar />
-            <ShareTargetSheet user={user} />
+            <ShareTargetSheet user={user} loading={isInitializing} />
             {aiAgentMounted || aiAgentVisible ? (
               <AIAgentModal
                 visible={aiAgentVisible}

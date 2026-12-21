@@ -29,6 +29,7 @@ import UserPP from './UserPP';
 import VerifiedName from './VerifiedName';
 import VoiceTextInput from './VoiceTextInput';
 import MentionTextInput from './MentionTextInput';
+import { openLink, trimLink } from '../lib/linkText';
 import config from '../lib/config';
 import { useFeedTokens } from '../theme/feedTokens';
 import {
@@ -163,7 +164,7 @@ const renderMentionBody = (
 ) => {
   const value = String(body || '');
   const tokenPattern =
-    /@\[([^\]]+)\]\(([a-f\d]{24})\)|(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{1,50})/giu;
+    /@\[([^\]]+)\]\(([a-f\d]{24})\)|(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{1,50})|\b((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -187,6 +188,21 @@ const renderMentionBody = (
           @{match[1].trim()}
         </Text>,
       );
+    } else if (match[5]) {
+      const link = trimLink(match[5]);
+      parts.push(
+        <Text
+          key={`link-${match.index}`}
+          accessibilityRole="link"
+          style={mentionStyle}
+          onPress={() => openLink(link)}
+        >
+          {link}
+        </Text>,
+      );
+      lastIndex = match.index + link.length;
+      tokenPattern.lastIndex = lastIndex;
+      continue;
     } else {
       const hashtag = match[4];
       parts.push(
@@ -2727,7 +2743,7 @@ const styles = StyleSheet.create({
   },
   selectedReact: {
     fontWeight: 'bold',
-    color: '#ff0000', // Example color for selected reaction
+    color: '#0790b0',
   },
   actionsRow: {
     flexDirection: 'row',

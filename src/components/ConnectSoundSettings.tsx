@@ -131,7 +131,7 @@ const ConnectSoundSettings: React.FC<Props> = ({ connectName, settings, updateSe
   const groupHead = (title: string, key: string) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
       <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text.primary }}>{title}</Text>
-      {savedKey === key ? <Text style={{ fontSize: 12, fontWeight: '600', color: '#4CAF50' }}>Saved</Text> : null}
+      {savedKey === key ? <Text style={{ fontSize: 12, fontWeight: '600', color: colors.primary }}>Saved</Text> : null}
     </View>
   );
 
@@ -152,13 +152,13 @@ const ConnectSoundSettings: React.FC<Props> = ({ connectName, settings, updateSe
             width: 48,
             height: 48,
             borderRadius: 12,
-            backgroundColor: '#EC407A20',
+            backgroundColor: `${colors.primary}20`,
             alignItems: 'center',
             justifyContent: 'center',
             marginRight: 16,
           }}
         >
-          <Icon name="music-note" size={24} color="#EC407A" />
+          <Icon name="music-note" size={24} color={colors.primary} />
         </View>
         <View style={{ flex: 1 }}>
           <Text

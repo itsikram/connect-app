@@ -154,6 +154,12 @@ api.interceptors.request.use(
   async (config: any) => {
     // The server URL can change at runtime (see serverUrl.ts).
     config.baseURL = await resolveApiBaseUrl();
+    // On a phone axios labels a form without a type as url-encoded, and Android
+    // then refuses to send it ("Network Error"). React Native adds the boundary.
+    if (config.data instanceof FormData && !/multipart/i.test(String(config.headers?.['Content-Type'] || ''))) {
+      config.headers = config.headers || {};
+      config.headers['Content-Type'] = 'multipart/form-data';
+    }
     if (
       canFailover() &&
       String(config.method || 'get').toLowerCase() === 'get' &&

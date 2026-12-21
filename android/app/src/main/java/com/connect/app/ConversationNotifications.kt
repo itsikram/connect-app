@@ -12,6 +12,7 @@ import androidx.core.app.Person
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import com.connect.app.share.SharePeople
 
 /**
  * Chat pushes as Android conversation notifications. A plain notification
@@ -41,10 +42,7 @@ object ConversationNotifications {
         .setIcon(avatar)
         .setImportant(true)
         .build()
-      val accountId = data["accountId"]
-      val conversationId =
-        if (!accountId.isNullOrBlank() && AccountStore.hasSeveral(context)) "chat_${senderId}_$accountId"
-        else "chat_$senderId"
+      val conversationId = SharePeople.shortcutId(context, senderId, data["accountId"])
       val shortcut = publishShortcut(context, conversationId, sender, avatar)
 
       // One notification per conversation: earlier unread messages from this
@@ -90,6 +88,7 @@ object ConversationNotifications {
       .setShortLabel(sender.name ?: "Chat")
       .setLongLived(true)
       .setPerson(sender)
+      .setCategories(setOf(SharePeople.CATEGORY))
       .setIcon(avatar ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher))
       .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
       .build()

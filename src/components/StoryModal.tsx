@@ -463,8 +463,10 @@ const StoryModal: React.FC<StoryModalProps> = ({
                     style={[styles.reactButton, selected && styles.reactButtonSelected]}
                     onPress={() => clickStoryReact(react.key)}
                     activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={react.label}
                   >
-                    <ReactIcon type={react.key} size={28} />
+                    <ReactIcon type={react.key} size={30} />
                   </TouchableOpacity>
                 );
               })}

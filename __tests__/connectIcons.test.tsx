@@ -108,7 +108,7 @@ test("the app's screens get our icons, libraries and the sets keep the pack", ()
   expect(asked).toEqual(['react']);
 });
 
-test('chat reactions that are one of our six show its icon', () => {
+test('chat reactions we have a drawing for show it, other emoji stay', () => {
   expect(draw(<EmojiReact emoji="❤️" size={15} />).findByType(ReactIcon).props).toMatchObject({ type: 'love', size: 15 });
-  expect(draw(<EmojiReact emoji="🔥" />).findAllByType(ReactIcon)).toHaveLength(0);
+  expect(draw(<EmojiReact emoji="🙏" />).findAllByType(ReactIcon)).toHaveLength(0);
 });
