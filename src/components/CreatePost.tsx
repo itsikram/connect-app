@@ -604,7 +604,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           activeOpacity={0.75}
         >
           <Icon name="videocam" size={22} color={isDarkMode ? "#f3425f" : "#E11D48"} />
-          <Text style={[styles.composerActionText, { color: feed.postText }]}>Live Video</Text>
+          <Text style={[styles.composerActionText, { color: feed.postText }]}>Video</Text>
         </TouchableOpacity>
       </View>
 

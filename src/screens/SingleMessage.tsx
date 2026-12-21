@@ -162,6 +162,7 @@ import {
 } from '../services/chatCatchUpService';
 import { glassFill, glassHairline } from '../theme/glass';
 import { useReport } from '../components/report/useReport';
+import { savePhoto } from '../lib/savePhoto';
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -4767,14 +4768,6 @@ const SingleMessage = () => {
     setContextMenuVisible(false);
   };
 
-  // Add function to forward message
-  const forwardMessage = () => {
-    if (selectedMessage) {
-      Alert.alert('Forward', 'Forward feature coming soon!');
-      setContextMenuVisible(false);
-    }
-  };
-
   // Image modal functions
   const openImageModal = (imageUrl: string) => {
     setSelectedImage(imageUrl);
@@ -4800,10 +4793,14 @@ const SingleMessage = () => {
     setImageScale(1);
   };
 
-  const downloadImage = () => {
-    // For React Native, you might want to use react-native-fs or similar library
-    // For now, we'll show an alert
-    Alert.alert('Download', 'Download feature coming soon!');
+  const downloadImage = async () => {
+    try {
+      await savePhoto(selectedImage);
+      if (Platform.OS === 'android') ToastAndroid.show('Saved to your gallery', ToastAndroid.SHORT);
+      else Alert.alert('Saved', 'The photo is in your gallery.');
+    } catch (error: any) {
+      Alert.alert('Not saved', error?.message || 'The photo could not be saved.');
+    }
   };
 
   const removePendingAttachment = () => {
@@ -7352,31 +7349,6 @@ const SingleMessage = () => {
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 12,
-                  paddingHorizontal: 16,
-                }}
-                onPress={forwardMessage}
-              >
-                <Icon
-                  name="forward"
-                  size={20}
-                  color={themeColors.text.primary}
-                />
-                <Text
-                  style={{
-                    marginLeft: 12,
-                    fontSize: 16,
-                    color: themeColors.text.primary,
-                  }}
-                >
-                  Forward
-                </Text>
-              </TouchableOpacity>
-
               {canEditMessage(selectedMessage, myProfile?._id) && (
                 <TouchableOpacity
                   style={{
@@ -8274,62 +8246,6 @@ const SingleMessage = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  key="view-media"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 15,
-                    borderBottomWidth: 1,
-                    borderBottomColor: glassHairline(themeColors),
-                  }}
-                  onPress={() => {
-                    setOptionMenuVisible(false);
-                    Alert.alert(
-                      'Media',
-                      'View shared media feature coming soon!',
-                    );
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: themeColors.primary + '15',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 15,
-                    }}
-                  >
-                    <Icon
-                      name="photo-library"
-                      size={20}
-                      color={themeColors.primary}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: '500',
-                        color: themeColors.text.primary,
-                      }}
-                    >
-                      Media & Files
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: themeColors.text.secondary,
-                        marginTop: 2,
-                      }}
-                    >
-                      View shared photos and files
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-
                 {!isBlocked ? (
                   <ScreenShareMenuItems
                     key="screen-share"
@@ -8340,58 +8256,6 @@ const SingleMessage = () => {
                     onClose={() => setOptionMenuVisible(false)}
                   />
                 ) : null}
-
-                <TouchableOpacity
-                  key="mute-notifications"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 15,
-                    borderBottomWidth: 1,
-                    borderBottomColor: glassHairline(themeColors),
-                  }}
-                  onPress={() => {
-                    setOptionMenuVisible(false);
-                    Alert.alert(
-                      'Mute',
-                      'Mute conversation feature coming soon!',
-                    );
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: '#FFA50015',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 15,
-                    }}
-                  >
-                    <Icon name="volume-off" size={20} color="#FFA500" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: '500',
-                        color: themeColors.text.primary,
-                      }}
-                    >
-                      Mute Notifications
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: themeColors.text.secondary,
-                        marginTop: 2,
-                      }}
-                    >
-                      Stop getting notifications from this chat
-                    </Text>
-                  </View>
-                </TouchableOpacity>
 
                 <TouchableOpacity
                   key="report-user"
@@ -8599,68 +8463,6 @@ const SingleMessage = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  key="report-user"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 15,
-                  }}
-                  onPress={() => {
-                    setOptionMenuVisible(false);
-                    Alert.alert('Report', `Report ${connect?.fullName}?`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Report',
-                        style: 'destructive',
-                        onPress: () => {
-                          Alert.alert(
-                            'Report',
-                            'Report user feature coming soon!',
-                          );
-                        },
-                      },
-                    ]);
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: themeColors.status.error + '15',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 15,
-                    }}
-                  >
-                    <Icon
-                      name="flag"
-                      size={20}
-                      color={themeColors.status.error}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: '500',
-                        color: themeColors.status.error,
-                      }}
-                    >
-                      Report User
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: themeColors.status.error + '80',
-                        marginTop: 2,
-                      }}
-                    >
-                      Report inappropriate behavior
-                    </Text>
-                  </View>
-                </TouchableOpacity>
               </ScrollView>
             </View>
           </TouchableOpacity>
