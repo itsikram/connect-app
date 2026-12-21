@@ -325,7 +325,6 @@ const SharedPhotoScreen = () => {
 
   const close = () => navigation.goBack();
   const nearby = [index - 1, index, index + 1].filter(i => photos[i]);
-  const picture = { transform: [{ translateX: move.x }, { translateY: move.y }, { scale: move.scale }] };
 
   return (
     <View
@@ -370,7 +369,13 @@ const SharedPhotoScreen = () => {
           {nearby.map(i => (
             <Animated.View
               key={photos[i].key}
-              style={[styles.page, { left: i * width, width }, i === index ? picture : null]}
+              style={[
+                styles.page,
+                { left: i * width, width },
+                i === index
+                  ? { transform: [{ translateX: move.x }, { translateY: move.y }, { scale: move.scale }] }
+                  : null,
+              ]}
             >
               <Picture
                 photo={photos[i]}
