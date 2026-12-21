@@ -107,7 +107,7 @@ const APP = APP_ONLY_MENU_STYLE;
 const TILES: AppSearchItem[] = [
   tile('messages', WEB.messages, 'Chat with people', 'message chat chats text conversation মেসেজ চ্যাট', chats),
   tile('connects', WEB.connects, 'Your friends and people you know', 'contacts কানেক্ট বন্ধু', connects),
-  tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'ওয়াকি টকি', menu('WalkieTalkie')),
+  tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'push ptt radio auto join background voice ওয়াকি টকি', menu('WalkieTalkie')),
   tile('videos', WEB.videos, 'Watch videos', 'video ভিডিও', ['Videos', { screen: 'VideosMain' }]),
   tile('mediaPlayer', WEB['media-player'], 'Play songs and videos', 'songs playlist video গান', menu('MediaPlayer')),
   tile('downloads', WEB['saved-videos'], 'Watch them without internet', 'download downloaded ডাউনলোড সেভ', menu('Downloads')),
