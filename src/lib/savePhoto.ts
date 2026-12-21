@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import { enqueueDownload } from './downloadQueue';
 import { saveToDeviceGallery } from './downloads';
 import { driveChatFile, loadDriveChatFile } from './privateChatFiles';
 
@@ -25,8 +26,13 @@ export const photoFileName = (url: string, type?: string) => {
   return `connect-photo-${Date.now()}.${extension}`;
 };
 
-/** Saves a photo from a chat in the phone's gallery. Throws when it could not. */
-export async function savePhoto(url: string): Promise<void> {
+/**
+ * Saves a photo from a chat in the phone's gallery, after the downloads that
+ * were asked for before it. Throws when it could not.
+ */
+export const savePhoto = (url: string): Promise<void> => enqueueDownload(url, 'Photo', () => save(url));
+
+async function save(url: string): Promise<void> {
   const folder = `${FileSystem.cacheDirectory}save-photo-${Date.now()}/`;
   await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
   try {

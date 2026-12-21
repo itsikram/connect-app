@@ -41,6 +41,7 @@ jest.mock('../src/lib/voiceMessageAudio', () => ({ createPlayableVoiceSound: (..
 const mockSave = jest.fn(async (_url: string) => {});
 jest.mock('../src/lib/savePhoto', () => ({ savePhoto: (url: string) => mockSave(url) }));
 
+import { enqueueDownload } from '../src/lib/downloadQueue';
 import SharedMediaScreen from '../src/screens/SharedMediaScreen';
 import SharedPhotoScreen from '../src/screens/SharedPhotoScreen';
 
@@ -196,6 +197,19 @@ describe('the full-screen photo', () => {
     expect(texts()).toContain('2 / 3');
     await press(/^Close photo$/);
     expect(mockGoBack).toHaveBeenCalled();
+  });
+
+  test('says so when the photo has to wait for another download', async () => {
+    let finish = () => {};
+    enqueueDownload('video', 'Video', () => new Promise<void>(resolve => (finish = resolve)));
+    mockSave.mockImplementationOnce(url => enqueueDownload(url, 'Photo', async () => {}));
+    await mount(SharedPhotoScreen, { photos, index: 0 });
+    act(() => {
+      button(/^Save photo$/).props.onPress();
+    });
+    expect(texts()).toContain('Waiting…');
+    await act(async () => finish());
+    expect(texts()).toContain('Saved');
   });
 
   test('saves the photo and says so; a failure explains what to do', async () => {

@@ -16,6 +16,7 @@ jest.mock('../src/lib/privateChatFiles', () => ({
 }));
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { enqueueDownload, isDownloadWaiting } from '../src/lib/downloadQueue';
 import { photoFileName, savePhoto } from '../src/lib/savePhoto';
 
 const files = FileSystem as any;
@@ -44,4 +45,16 @@ it('fails loudly when the download or the gallery says no, and leaves nothing be
   mockGallery.mockResolvedValueOnce(false);
   await expect(savePhoto('https://x.com/cat.png')).rejects.toThrow();
   expect(files.deleteAsync).toHaveBeenCalledTimes(2);
+});
+
+it('waits for its turn behind a download that is running', async () => {
+  let finish = () => {};
+  const video = enqueueDownload('video', 'Video', () => new Promise<void>(resolve => (finish = resolve)));
+  const photo = savePhoto('https://x.com/cat.png');
+  await Promise.resolve();
+  expect(isDownloadWaiting('https://x.com/cat.png')).toBe(true);
+  expect(files.downloadAsync).not.toHaveBeenCalled();
+  finish();
+  await Promise.all([video, photo]);
+  expect(mockGallery).toHaveBeenCalledTimes(1);
 });

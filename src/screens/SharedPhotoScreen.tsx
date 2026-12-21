@@ -35,6 +35,7 @@ import {
   type View as Zoom,
 } from '../lib/photoZoom';
 import { driveChatFile } from '../lib/privateChatFiles';
+import { isDownloadWaiting } from '../lib/downloadQueue';
 import { savePhoto } from '../lib/savePhoto';
 
 type Photo = { key: string; url: string; caption: string };
@@ -82,8 +83,13 @@ const Picture = ({ photo, onSize }: { photo: Photo; onSize: (size: Size) => void
   );
 };
 
-type SaveStatus = 'idle' | 'saving' | 'saved';
-const SAVE_LABEL: Record<SaveStatus, string> = { idle: 'Save', saving: 'Saving…', saved: 'Saved' };
+type SaveStatus = 'idle' | 'waiting' | 'saving' | 'saved';
+const SAVE_LABEL: Record<SaveStatus, string> = {
+  idle: 'Save',
+  waiting: 'Waiting…',
+  saving: 'Saving…',
+  saved: 'Saved',
+};
 
 /** Puts the photo in the phone's gallery, and says so. */
 const SaveButton = ({ url }: { url: string }) => {
@@ -97,9 +103,11 @@ const SaveButton = ({ url }: { url: string }) => {
   }, []);
 
   const save = async () => {
-    setStatus('saving');
     try {
-      await savePhoto(url);
+      const saved = savePhoto(url);
+      // Behind a download that was asked for earlier
+      setStatus(isDownloadWaiting(url) ? 'waiting' : 'saving');
+      await saved;
       if (alive.current) setStatus('saved');
     } catch (error) {
       console.warn('Could not save the photo:', error);
@@ -125,7 +133,7 @@ const SaveButton = ({ url }: { url: string }) => {
       accessibilityLiveRegion="polite"
       style={({ pressed }) => [styles.save, styles.center, pressed && styles.pressed]}
     >
-      {status === 'saving' ? (
+      {status === 'saving' || status === 'waiting' ? (
         <ActivityIndicator size="small" color="#FFFFFF" />
       ) : (
         <Icon name={status === 'saved' ? 'check' : 'file-download'} size={20} color="#FFFFFF" />
