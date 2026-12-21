@@ -29,7 +29,7 @@ export const ReactIcon = ({ type, size = 28 }: { type?: string | false | null } 
 
 // Chat saves a message reaction as an emoji. These are the ones Connect has its
 // own drawing for (same list as the website); any other emoji shows as it is.
-const CHAT_REACTS: Record<string, string> = {
+const EMOJI_REACTS: Record<string, string> = {
   '👍': 'like',
   '❤': 'love',
   '😂': 'haha',
@@ -46,8 +46,8 @@ const CHAT_REACTS: Record<string, string> = {
   '💋': 'lips',
 };
 
-export const ChatReactIcon = ({ emoji, size = 18 }: { emoji: string } & IconProps) => {
-  const type = CHAT_REACTS[String(emoji || '').replace(/\uFE0F/g, '')];
+export const EmojiReact = ({ emoji, size = 18 }: { emoji: string } & IconProps) => {
+  const type = EMOJI_REACTS[String(emoji || '').replace(/\uFE0F/g, '')];
   return type ? (
     <ReactIcon type={type} size={size} />
   ) : (

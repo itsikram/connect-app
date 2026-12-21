@@ -16,12 +16,12 @@ import moment from 'moment';
 import api, { storyAPI } from '../../lib/api';
 import ProfileImage from '../ProfileImage';
 import UserPP from '../UserPP';
-import { ReactIcon } from '../post/ReactIcons';
 import {
   getReactLabel,
   profileDisplayName,
   sameProfileId,
 } from '../../utils/reactTypes';
+import { ReactIcon } from '../post/ReactIcons';
 
 const ACCENT = '#12C8EA';
 const SHEET_BG = '#192225';

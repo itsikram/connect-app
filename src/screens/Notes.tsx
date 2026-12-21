@@ -352,7 +352,7 @@ const Notes = () => {
               </>
             ) : (
               <View style={styles.emptyEditor}>
-                <Icon name="sticky-note-2" size={54} color={themeColors.primary} style={styles.emptyIcon} />
+                <Icon name="note" size={54} color={themeColors.primary} style={styles.emptyIcon} />
                 <Text style={[styles.emptyTitle, { color: themeColors.text.primary }]}>No note selected</Text>
                 <Text style={[styles.helper, { color: themeColors.text.secondary }]}>
                   Select a note or create a new one to start writing

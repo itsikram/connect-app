@@ -135,7 +135,7 @@ const Habits = () => {
 
           {habits.length === 0 ? (
             <View style={styles.empty}>
-              <Icon name="insights" size={52} color={colors.primary} style={styles.emptyIcon} />
+              <Icon name="trending-up" size={52} color={colors.primary} style={styles.emptyIcon} />
               <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>No habits yet</Text>
               <Text style={[styles.muted, { color: colors.text.secondary }]}>Create your first habit to start building consistency!</Text>
             </View>

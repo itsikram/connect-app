@@ -20,7 +20,6 @@ import { useSelector } from 'react-redux';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import ProfileImage from './ProfileImage';
 import UserPP from './UserPP';
-import { ReactIcon } from './post/ReactIcons';
 import StoryEngagementSheet from './story/StoryEngagementSheet';
 import { storyAPI } from '../lib/api';
 import { RootState } from '../store';
@@ -30,6 +29,7 @@ import {
   sameProfileId,
   uniqueReactCount,
 } from '../utils/reactTypes';
+import { ReactIcon } from './post/ReactIcons';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 const ACCENT = '#12C8EA';

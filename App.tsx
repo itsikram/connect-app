@@ -688,7 +688,7 @@ function TabBarWithLudoCheck(props: any) {
         },
         {
           name: 'Connects',
-          icon: 'users',
+          icon: 'user-friends',
           label: 'Connects',
           component: ConnectsStack,
           color: '#2196F3',

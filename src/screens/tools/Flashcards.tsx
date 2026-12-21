@@ -158,7 +158,7 @@ const Flashcards = () => {
               cardForm
             ) : !card ? (
               <>
-                <Empty icon="style" title="No cards yet" text="Add your first card to get started!" />
+                <Empty icon="content-copy" title="No cards yet" text="Add your first card to get started!" />
                 <Pill label="+ Add Card" onPress={() => setShowCardForm(true)} color={ACCENT} filled />
               </>
             ) : (

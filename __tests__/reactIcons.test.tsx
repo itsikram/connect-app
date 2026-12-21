@@ -1,14 +1,14 @@
 import React from 'react';
 import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
-import { ChatReactIcon, REACT_TYPES } from '../src/components/post/ReactIcons';
+import { EmojiReact, REACT_TYPES } from '../src/components/post/ReactIcons';
 import { REACT_ART } from '../src/components/post/reactArt';
 import { QUICK_REACTION_PRESETS } from '../src/utils/chatThemes';
 
 const drawsAsText = (emoji: string) => {
   let tree: any;
   act(() => {
-    tree = renderer.create(<ChatReactIcon emoji={emoji} />);
+    tree = renderer.create(<EmojiReact emoji={emoji} />);
   });
   const found = tree.root.findAllByType(Text).length > 0;
   act(() => tree.unmount());

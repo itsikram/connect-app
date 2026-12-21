@@ -109,13 +109,13 @@ import {
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
 import useConnectChatSettings from '../hooks/useConnectChatSettings';
 import { isRomanticMessage, QUICK_REACTION_PRESETS } from '../utils/chatThemes';
-import { ChatReactIcon } from '../components/post/ReactIcons';
 import ChatSettingsModal from '../components/ChatSettingsModal';
 import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
 import MoodRainbow from '../components/MoodRainbow';
+import { EmojiReact } from '../components/post/ReactIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -6050,7 +6050,7 @@ const SingleMessage = () => {
                             marginHorizontal: 2,
                           }}
                         >
-                          <ChatReactIcon emoji={emoji} size={18} />
+                          <EmojiReact emoji={emoji} size={18} />
                           {count > 1 ? (
                             <Text
                               style={{
@@ -7109,7 +7109,7 @@ const SingleMessage = () => {
                         borderColor: chatTheme.colors.accent,
                       }}
                     >
-                      <ChatReactIcon emoji={emoji} size={26} />
+                      <EmojiReact emoji={emoji} size={26} />
                     </TouchableOpacity>
                   );
                 })}

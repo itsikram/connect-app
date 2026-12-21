@@ -8,9 +8,9 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
-import { PRO_TAB_ICONS, ProTabIconName } from './tabBarIcons';
+import { ConnectGlyphView } from './icons/ConnectIcon';
+import { CONNECT_ICONS, FA_NAMES } from './icons/connectIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
 import { GLASS, glassShadow } from '../theme/glass';
@@ -79,26 +79,14 @@ const IOS_GLASS = {
   },
 };
 
-const ProTabIcon = ({
-  name,
-  active,
-  color,
-}: {
-  name: ProTabIconName;
-  active: boolean;
-  color: string;
-}) => {
-  const glyph = PRO_TAB_ICONS[name][active ? 'solid' : 'light'];
-  return (
-    <Svg
-      width={(ICON_SIZE * glyph.width) / glyph.height}
-      height={ICON_SIZE}
-      viewBox={`0 0 ${glyph.width} ${glyph.height}`}
-    >
-      <Path d={glyph.d} fill={color} />
-    </Svg>
-  );
-};
+const ProTabIcon = ({ name, active, color }: { name: string; active: boolean; color: string }) => (
+  <ConnectGlyphView
+    icon={CONNECT_ICONS[FA_NAMES[name]]}
+    size={ICON_SIZE + 5}
+    color={color}
+    tint={active ? 0.45 : undefined}
+  />
+);
 
 const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   state,
@@ -190,10 +178,10 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             ]}
           />
           {tab.iconSet === 'material' ? (
-            <MaterialIcon name={tab.icon} size={ICON_SIZE + 2} color={color} />
+            <MaterialIcon name={tab.icon} size={ICON_SIZE + 5} color={color} />
           ) : (
             <ProTabIcon
-              name={tab.icon as ProTabIconName}
+              name={tab.icon}
               active={isActive}
               color={color}
             />
