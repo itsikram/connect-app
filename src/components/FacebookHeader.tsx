@@ -670,6 +670,9 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
         visible={searchOpen}
         initialQuery={searchInitialQuery}
         onClose={() => setSearchOpen(false)}
+        onOpenNotifications={() => setNotifOpen(true)}
+        onOpenAIAgent={onOpenAIAgent}
+        onOpenAIVoice={onLongPressAIAgent}
       />
     </Animated.View>
   );

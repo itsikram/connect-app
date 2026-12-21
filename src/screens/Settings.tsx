@@ -23,6 +23,7 @@ import {
   SettingsScrollContext,
   type SettingsSaveBar,
 } from '../components/settings/settingsUi';
+import { SettingsFocusProvider, useSettingsFocusPage } from '../components/settings/settingsFocus';
 import {
   findSettingsSection,
   SETTINGS_SECTIONS,
@@ -46,6 +47,7 @@ const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
 /**
  * The list of sections, or one section: navigate('Settings', { tab: 'privacy' }).
  * A section opens as its own page, so back always returns to the list.
+ * The header search also asks for one setting in it: see settingsFocus.tsx.
  */
 const Settings = () => {
   const { colors, isDarkMode } = useTheme();
@@ -56,6 +58,11 @@ const Settings = () => {
   const Page = section ? PAGES[section.id]() : null;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [saveBar, setSaveBar] = useState<SettingsSaveBar | null>(null);
+  const { focus, contentRef, scrollProps } = useSettingsFocusPage(
+    scrollRef,
+    route?.params?.focus,
+    route?.params?.focusAt,
+  );
 
   // Another section opened in the same page starts at its top.
   useEffect(() => {
@@ -85,44 +92,49 @@ const Settings = () => {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
+            {...scrollProps}
           >
-            {section && headerInset > 0 ? (
-              <Text style={[styles.title, { color: colors.text.primary }]} accessibilityRole="header">
-                {title}
-              </Text>
-            ) : null}
+            <View ref={contentRef} collapsable={false}>
+              {section && headerInset > 0 ? (
+                <Text style={[styles.title, { color: colors.text.primary }]} accessibilityRole="header">
+                  {title}
+                </Text>
+              ) : null}
 
-            {Page ? (
-              <SettingsScrollContext.Provider value={scrollRef}>
-                <SettingsSaveBarContext.Provider value={setSaveBar}>
-                  <Page />
-                </SettingsSaveBarContext.Provider>
-              </SettingsScrollContext.Provider>
-            ) : (
-              <SettingsCard>
-                {SETTINGS_SECTIONS.map(item => (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={styles.item}
-                    onPress={() => open(item.id)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.title}. ${item.hint}`}
-                  >
-                    <Icon name={item.icon} size={22} color={colors.primary} />
-                    <View style={styles.itemText}>
-                      <Text style={[styles.itemTitle, { color: colors.text.primary }]}>
-                        {item.title}
-                      </Text>
-                      <Text style={[styles.itemHint, { color: colors.text.secondary }]}>
-                        {item.hint}
-                      </Text>
-                    </View>
-                    <Icon name="chevron-right" size={22} color={colors.text.secondary} />
-                  </TouchableOpacity>
-                ))}
-              </SettingsCard>
-            )}
+              {Page ? (
+                <SettingsScrollContext.Provider value={scrollRef}>
+                  <SettingsSaveBarContext.Provider value={setSaveBar}>
+                    <SettingsFocusProvider value={focus}>
+                      <Page />
+                    </SettingsFocusProvider>
+                  </SettingsSaveBarContext.Provider>
+                </SettingsScrollContext.Provider>
+              ) : (
+                <SettingsCard>
+                  {SETTINGS_SECTIONS.map(item => (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={styles.item}
+                      onPress={() => open(item.id)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.title}. ${item.hint}`}
+                    >
+                      <Icon name={item.icon} size={22} color={colors.primary} />
+                      <View style={styles.itemText}>
+                        <Text style={[styles.itemTitle, { color: colors.text.primary }]}>
+                          {item.title}
+                        </Text>
+                        <Text style={[styles.itemHint, { color: colors.text.secondary }]}>
+                          {item.hint}
+                        </Text>
+                      </View>
+                      <Icon name="chevron-right" size={22} color={colors.text.secondary} />
+                    </TouchableOpacity>
+                  ))}
+                </SettingsCard>
+              )}
+            </View>
           </ScrollView>
 
           {saveBar ? (
