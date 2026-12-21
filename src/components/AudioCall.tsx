@@ -945,7 +945,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
         screen underneath it from the window on iOS, and WebKit then stops
         capturing the microphone in that WebView: the call connected but the
         other side heard nothing. A transparent (overFullScreen) modal keeps it
-        attached — the same setup as the working live voice modal. The call UI
+        attached. The call UI
         below has its own opaque background, so it looks the same.
       */}
       <Modal

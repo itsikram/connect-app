@@ -109,6 +109,14 @@ class MainApplication : Application(), ReactApplication {
           NotificationManager.IMPORTANCE_HIGH
         )
       )
+      // Live voice was removed: take its channel out of the phone's
+      // notification settings and forget a start it had saved.
+      try {
+        manager.deleteNotificationChannel("live_voice_v1")
+        getSharedPreferences("live_voice_push", MODE_PRIVATE).edit().clear().apply()
+      } catch (e: Exception) {
+        Log.w(TAG, "Could not remove the old live voice channel", e)
+      }
       // Per-connection message sounds: the channels must exist before a push
       // drawn by Android itself (app swiped away) arrives on one.
       try {
