@@ -221,11 +221,13 @@ try {
   if (MaterialIcons && MaterialIcons.loadFont) {
     MaterialIcons.loadFont();
   }
-  // FontAwesome5
+  // Company logos (YouTube, Facebook...) come from FontAwesome5's brand font.
+  // That pack has no loadFont, so its tiles stayed blank until first use loaded it.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const FA5 = require('@expo/vector-icons/FontAwesome5').default;
-  if (FA5 && FA5.loadFont) {
-    FA5.loadFont();
+  const logos = require('@expo/vector-icons/FontAwesome5').default.font['FontAwesome5Free-Brand'];
+  if (logos) {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('expo-font').loadAsync({ 'FontAwesome5Free-Brand': logos }).catch(() => {});
   }
 } catch (_) {}
 import App from './App';
