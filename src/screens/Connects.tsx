@@ -289,138 +289,38 @@ const Connects = () => {
     });
   };
 
-  return (
-    <GlassBackground>
-    <ScrollView
-      style={[styles.connectsContent, { backgroundColor: 'transparent' }]}
-      onScroll={onScroll}
-      scrollEventThrottle={16}
-      contentContainerStyle={{ paddingTop: headerInset }}
-      scrollIndicatorInsets={{ top: headerInset }}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={onRefresh}
-          colors={[themeColors.primary]}
-          tintColor={themeColors.primary}
-          progressViewOffset={headerInset}
-        />
-      }
-    >
-      <View style={[styles.sectionContainer, sectionGlass]}>
-        <View style={styles.headingRow}>
-          <Text style={[styles.headingTitle, { color: textColor }]}>
-            Connect Requests
-          </Text>
-          {connectRequests.length > 0 ? (
-            <Text style={[styles.headingCount, { color: subTextColor }]}>{connectRequests.length}</Text>
-          ) : null}
-        </View>
-        <View style={styles.connectGridContainer}>
-          {loading && <ConnectCardSkeleton count={4} />}
-          {!loading &&
-            connectRequests.length > 0 &&
-            connectRequests.map((connect: any) => (
-              <View
-                key={connect._id}
-                style={[styles.connectGridItem, { backgroundColor: cardBg }]}
-              >
-                <TouchableOpacity
-                  style={styles.profileLink}
-                  onPress={() => navigateToConnectProfile(connect)}
-                  disabled={Boolean(profileLoadingId)}
-                  accessibilityRole="link"
-                  accessibilityLabel={`View ${profileDisplayName(connect)} profile`}
-                >
-                  <View style={styles.profilePictureWrapper}>
-                    <ProfileImage
-                      uri={connect.profilePic}
-                      pixelSize={200}
-                      style={styles.profilePicture}
-                    />
-                  </View>
-                </TouchableOpacity>
-                <View style={styles.gridBody}>
-                  <TouchableOpacity
-                    style={styles.profileNameContainer}
-                    onPress={() => navigateToConnectProfile(connect)}
-                    disabled={Boolean(profileLoadingId)}
-                    accessibilityRole="link"
-                  >
-                    <VerifiedName
-                      name={profileDisplayName(connect)}
-                      verified={connect.isVerified}
-                      textStyle={[styles.profileName, { color: textColor }]}
-                      numberOfLines={2}
-                      style={styles.profileNameRow}
-                    />
-                  </TouchableOpacity>
-                  <View style={styles.buttonRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.addConnectBtn,
-                        { backgroundColor: buttonBg },
-                      ]}
-                      onPress={() => {
-                        setRelationshipTarget({ id: connect._id, action: 'accept' });
-                      }}
-                      accessibilityLabel="Accept connect request"
-                      disabled={Boolean(actionLoading)}
-                    >
-                      {actionLoading?.id === connect._id && actionLoading.action === 'accept' ? (
-                        <ActivityIndicator size="small" color={buttonText} />
-                      ) : (
-                        <>
-                          <Icon name="person-add" size={18} color={buttonText} />
-                          <Text style={[styles.buttonLabel, { color: buttonText }]}>Confirm</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.connectionActionBtn,
-                        { backgroundColor: removeBtnBg },
-                      ]}
-                      onPress={() => {
-                        handleDeleteConnectRequest(connect._id);
-                      }}
-                      accessibilityLabel="Delete connect request"
-                      disabled={Boolean(actionLoading)}
-                    >
-                      {actionLoading?.id === connect._id && actionLoading.action === 'delete' ? (
-                        <ActivityIndicator size="small" color={removeBtnText} />
-                      ) : (
-                        <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Delete</Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-            ))}
-          {!loading && connectRequests.length === 0 && (
-            <Text style={[styles.dataNotFound, { color: subTextColor }]}>
-              No new connect requests
-            </Text>
-          )}
-        </View>
+  const requestsSection = (
+    <View key="requests" style={[styles.sectionContainer, sectionGlass]}>
+      <View style={styles.headingRow}>
+        <Text style={[styles.headingTitle, { color: textColor }]}>
+          Connect Requests
+        </Text>
+        {connectRequests.length > 0 ? (
+          <Text style={[styles.headingCount, { color: subTextColor }]}>{connectRequests.length}</Text>
+        ) : null}
       </View>
-
-      <View style={[styles.sectionContainer, sectionGlass]}>
-        <View style={styles.headingRow}>
-          <Text style={[styles.headingTitle, { color: textColor }]}>Sent Requests</Text>
-        </View>
-        <View style={styles.connectGridContainer}>
-          {loading && <ConnectCardSkeleton count={4} />}
-          {!loading && sentRequests.map((connect: any) => (
-            <View key={connect._id} style={[styles.connectGridItem, { backgroundColor: cardBg }]}>
+      <View style={styles.connectGridContainer}>
+        {loading && <ConnectCardSkeleton count={4} />}
+        {!loading &&
+          connectRequests.length > 0 &&
+          connectRequests.map((connect: any) => (
+            <View
+              key={connect._id}
+              style={[styles.connectGridItem, { backgroundColor: cardBg }]}
+            >
               <TouchableOpacity
                 style={styles.profileLink}
                 onPress={() => navigateToConnectProfile(connect)}
                 disabled={Boolean(profileLoadingId)}
                 accessibilityRole="link"
+                accessibilityLabel={`View ${profileDisplayName(connect)} profile`}
               >
                 <View style={styles.profilePictureWrapper}>
-                  <ProfileImage uri={connect.profilePic} pixelSize={200} style={styles.profilePicture} />
+                  <ProfileImage
+                    uri={connect.profilePic}
+                    pixelSize={200}
+                    style={styles.profilePicture}
+                  />
                 </View>
               </TouchableOpacity>
               <View style={styles.gridBody}>
@@ -438,127 +338,232 @@ const Connects = () => {
                     style={styles.profileNameRow}
                   />
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.connectionActionBtn, { backgroundColor: removeBtnBg }]}
-                  onPress={() => handleCancelSentRequest(connect._id)}
-                  disabled={Boolean(actionLoading)}
-                  accessibilityLabel="Cancel sent connect request"
-                >
-                  {actionLoading?.id === connect._id && actionLoading.action === 'cancel'
-                    ? <ActivityIndicator size="small" color={removeBtnText} />
-                    : <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Cancel request</Text>}
-                </TouchableOpacity>
+                <View style={styles.buttonRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.addConnectBtn,
+                      { backgroundColor: buttonBg },
+                    ]}
+                    onPress={() => {
+                      setRelationshipTarget({ id: connect._id, action: 'accept' });
+                    }}
+                    accessibilityLabel="Accept connect request"
+                    disabled={Boolean(actionLoading)}
+                  >
+                    {actionLoading?.id === connect._id && actionLoading.action === 'accept' ? (
+                      <ActivityIndicator size="small" color={buttonText} />
+                    ) : (
+                      <>
+                        <Icon name="person-add" size={18} color={buttonText} />
+                        <Text style={[styles.buttonLabel, { color: buttonText }]}>Confirm</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.connectionActionBtn,
+                      { backgroundColor: removeBtnBg },
+                    ]}
+                    onPress={() => {
+                      handleDeleteConnectRequest(connect._id);
+                    }}
+                    accessibilityLabel="Delete connect request"
+                    disabled={Boolean(actionLoading)}
+                  >
+                    {actionLoading?.id === connect._id && actionLoading.action === 'delete' ? (
+                      <ActivityIndicator size="small" color={removeBtnText} />
+                    ) : (
+                      <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Delete</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
           ))}
-          {!loading && sentRequests.length === 0 && (
-            <Text style={[styles.dataNotFound, { color: subTextColor }]}>
-              You haven't sent any requests
-            </Text>
-          )}
-        </View>
-      </View>
-
-      <View
-        style={[
-          styles.sectionContainer,
-          sectionGlass,
-          { marginBottom: 100 },
-        ]}
-      >
-        <View style={styles.headingRow}>
-          <Text style={[styles.headingTitle, { color: textColor }]}>
-            People You May Know
+        {!loading && connectRequests.length === 0 && (
+          <Text style={[styles.dataNotFound, { color: subTextColor }]}>
+            No new connect requests
           </Text>
-        </View>
-        <View style={styles.connectGridContainer}>
-          {loading && <ConnectCardSkeleton count={6} />}
-          {!loading &&
-            connectSuggestions.length > 0 &&
-            connectSuggestions.map((connect: any) => (
-              <View
-                key={connect._id}
-                style={[styles.connectGridItem, { backgroundColor: cardBg }]}
+        )}
+      </View>
+    </View>
+  );
+
+  const suggestionsSection = (
+    <View key="suggestions" style={[styles.sectionContainer, sectionGlass]}>
+      <View style={styles.headingRow}>
+        <Text style={[styles.headingTitle, { color: textColor }]}>
+          People You May Know
+        </Text>
+      </View>
+      <View style={styles.connectGridContainer}>
+        {loading && <ConnectCardSkeleton count={6} />}
+        {!loading &&
+          connectSuggestions.length > 0 &&
+          connectSuggestions.map((connect: any) => (
+            <View
+              key={connect._id}
+              style={[styles.connectGridItem, { backgroundColor: cardBg }]}
+            >
+              <TouchableOpacity
+                style={styles.profileLink}
+                onPress={() => navigateToConnectProfile(connect)}
+                disabled={Boolean(profileLoadingId)}
+                accessibilityRole="link"
+                accessibilityLabel={`View ${profileDisplayName(connect)} profile`}
               >
+                <View style={styles.profilePictureWrapper}>
+                  <ProfileImage
+                    uri={connect.profilePic}
+                    pixelSize={200}
+                    style={styles.profilePicture}
+                  />
+                </View>
+              </TouchableOpacity>
+              <View style={styles.gridBody}>
                 <TouchableOpacity
-                  style={styles.profileLink}
+                  style={styles.profileNameContainer}
                   onPress={() => navigateToConnectProfile(connect)}
                   disabled={Boolean(profileLoadingId)}
                   accessibilityRole="link"
-                  accessibilityLabel={`View ${profileDisplayName(connect)} profile`}
                 >
-                  <View style={styles.profilePictureWrapper}>
-                    <ProfileImage
-                      uri={connect.profilePic}
-                      pixelSize={200}
-                      style={styles.profilePicture}
-                    />
-                  </View>
+                  <VerifiedName
+                    name={profileDisplayName(connect)}
+                    verified={connect.isVerified}
+                    textStyle={[styles.profileName, { color: textColor }]}
+                    numberOfLines={2}
+                    style={styles.profileNameRow}
+                  />
                 </TouchableOpacity>
-                <View style={styles.gridBody}>
+                <View style={styles.buttonRow}>
                   <TouchableOpacity
-                    style={styles.profileNameContainer}
-                    onPress={() => navigateToConnectProfile(connect)}
-                    disabled={Boolean(profileLoadingId)}
-                    accessibilityRole="link"
+                    style={[
+                      styles.addConnectBtn,
+                      { backgroundColor: buttonBg },
+                    ]}
+                    onPress={() => {
+                      setRelationshipTarget({ id: connect._id, action: 'send' });
+                    }}
+                    accessibilityLabel="Add connect"
+                    disabled={Boolean(actionLoading)}
                   >
-                    <VerifiedName
-                      name={profileDisplayName(connect)}
-                      verified={connect.isVerified}
-                      textStyle={[styles.profileName, { color: textColor }]}
-                      numberOfLines={2}
-                      style={styles.profileNameRow}
-                    />
+                    {actionLoading?.id === connect._id && actionLoading.action === 'send' ? (
+                      <ActivityIndicator size="small" color={buttonText} />
+                    ) : (
+                      <>
+                        <Icon name="person-add" size={18} color={buttonText} />
+                        <Text style={[styles.buttonLabel, { color: buttonText }]}>Add</Text>
+                      </>
+                    )}
                   </TouchableOpacity>
-                  <View style={styles.buttonRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.addConnectBtn,
-                        { backgroundColor: buttonBg },
-                      ]}
-                      onPress={() => {
-                        setRelationshipTarget({ id: connect._id, action: 'send' });
-                      }}
-                      accessibilityLabel="Add connect"
-                      disabled={Boolean(actionLoading)}
-                    >
-                      {actionLoading?.id === connect._id && actionLoading.action === 'send' ? (
-                        <ActivityIndicator size="small" color={buttonText} />
-                      ) : (
-                        <>
-                          <Icon name="person-add" size={18} color={buttonText} />
-                          <Text style={[styles.buttonLabel, { color: buttonText }]}>Add</Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.connectionActionBtn,
-                        { backgroundColor: removeBtnBg },
-                      ]}
-                      onPress={() => {
-                        handleDisconnect(connect._id);
-                      }}
-                      accessibilityLabel="Remove suggestion"
-                      disabled={Boolean(actionLoading)}
-                    >
-                      {actionLoading?.id === connect._id && actionLoading.action === 'disconnect' ? (
-                        <ActivityIndicator size="small" color={removeBtnText} />
-                      ) : (
-                        <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Remove</Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.connectionActionBtn,
+                      { backgroundColor: removeBtnBg },
+                    ]}
+                    onPress={() => {
+                      handleDisconnect(connect._id);
+                    }}
+                    accessibilityLabel="Remove suggestion"
+                    disabled={Boolean(actionLoading)}
+                  >
+                    {actionLoading?.id === connect._id && actionLoading.action === 'disconnect' ? (
+                      <ActivityIndicator size="small" color={removeBtnText} />
+                    ) : (
+                      <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Remove</Text>
+                    )}
+                  </TouchableOpacity>
                 </View>
               </View>
-            ))}
-          {!loading && connectSuggestions.length === 0 && (
-            <Text style={[styles.dataNotFound, { color: subTextColor }]}>
-              No suggestions right now. Check back later.
-            </Text>
-          )}
-        </View>
+            </View>
+          ))}
+        {!loading && connectSuggestions.length === 0 && (
+          <Text style={[styles.dataNotFound, { color: subTextColor }]}>
+            No suggestions right now. Check back later.
+          </Text>
+        )}
       </View>
+    </View>
+  );
+
+  const sentSection = (
+    <View key="sent" style={[styles.sectionContainer, sectionGlass]}>
+      <View style={styles.headingRow}>
+        <Text style={[styles.headingTitle, { color: textColor }]}>Sent Requests</Text>
+      </View>
+      <View style={styles.connectGridContainer}>
+        {loading && <ConnectCardSkeleton count={4} />}
+        {!loading && sentRequests.map((connect: any) => (
+          <View key={connect._id} style={[styles.connectGridItem, { backgroundColor: cardBg }]}>
+            <TouchableOpacity
+              style={styles.profileLink}
+              onPress={() => navigateToConnectProfile(connect)}
+              disabled={Boolean(profileLoadingId)}
+              accessibilityRole="link"
+            >
+              <View style={styles.profilePictureWrapper}>
+                <ProfileImage uri={connect.profilePic} pixelSize={200} style={styles.profilePicture} />
+              </View>
+            </TouchableOpacity>
+            <View style={styles.gridBody}>
+              <TouchableOpacity
+                style={styles.profileNameContainer}
+                onPress={() => navigateToConnectProfile(connect)}
+                disabled={Boolean(profileLoadingId)}
+                accessibilityRole="link"
+              >
+                <VerifiedName
+                  name={profileDisplayName(connect)}
+                  verified={connect.isVerified}
+                  textStyle={[styles.profileName, { color: textColor }]}
+                  numberOfLines={2}
+                  style={styles.profileNameRow}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.connectionActionBtn, { backgroundColor: removeBtnBg }]}
+                onPress={() => handleCancelSentRequest(connect._id)}
+                disabled={Boolean(actionLoading)}
+                accessibilityLabel="Cancel sent connect request"
+              >
+                {actionLoading?.id === connect._id && actionLoading.action === 'cancel'
+                  ? <ActivityIndicator size="small" color={removeBtnText} />
+                  : <Text style={[styles.buttonLabel, { color: removeBtnText }]}>Cancel request</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
+        {!loading && sentRequests.length === 0 && (
+          <Text style={[styles.dataNotFound, { color: subTextColor }]}>
+            You haven't sent any requests
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+
+  return (
+    <GlassBackground>
+    <ScrollView
+      style={[styles.connectsContent, { backgroundColor: 'transparent' }]}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      contentContainerStyle={{ paddingTop: headerInset, paddingBottom: 82 }}
+      scrollIndicatorInsets={{ top: headerInset }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          colors={[themeColors.primary]}
+          tintColor={themeColors.primary}
+          progressViewOffset={headerInset}
+        />
+      }
+    >
+      {/* Incoming requests lead only while there are some; otherwise they go last. */}
+      {connectRequests.length > 0
+        ? [requestsSection, suggestionsSection, sentSection]
+        : [suggestionsSection, sentSection, requestsSection]}
       <RelationshipPickerModal visible={Boolean(relationshipTarget)} colors={themeColors}
         loading={Boolean(actionLoading)} onCancel={() => setRelationshipTarget(null)}
         onSubmit={(types: string[]) => {
