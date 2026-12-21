@@ -248,7 +248,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       var currentIsAudio = true;
       var micMuted = false;
       var videoMuted = false;
-      // False for listen-only joins (live voice) until enableAudio.
+      // False for listen-only joins until enableAudio.
       var wantAudio = false;
       var videoEnsuring = false;
       var healthTimer = null;
@@ -1061,7 +1061,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
       }
 
       async function enableAudio() {
-        if (!client || !joinedChannel) throw new Error('Live voice is not connected');
+        if (!client || !joinedChannel) throw new Error('The call is not connected');
         wantAudio = true;
         await publishAudioWithRetry();
       }

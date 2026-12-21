@@ -247,7 +247,7 @@ class SpokenMessageService : Service() {
     focusRequest = null
   }
 
-  /** Never talk over a phone call, an app call or live voice. */
+  /** Never talk over a phone call or an app call. */
   private fun isBusyWithCall(): Boolean {
     if (OngoingCallService.isRunning) return true
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager

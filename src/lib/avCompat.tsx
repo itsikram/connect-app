@@ -167,7 +167,7 @@ export const Audio = {
   setIsEnabledAsync: async (_enabled: boolean) => undefined,
   setAudioModeAsync: async (mode: any) => {
     const allowsRecording = mode.allowsRecording ?? mode.allowsRecordingIOS;
-    // During a call / live voice, Agora (running in a WebView) is capturing
+    // During a call, Agora (running in a WebView) is capturing
     // the microphone. Playback-only modes set by ringtones, voice-message
     // playback, the AI agent or composer transcription used to switch the
     // audio session away from recording mid-call, so the other side heard

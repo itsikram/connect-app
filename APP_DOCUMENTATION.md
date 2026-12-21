@@ -251,7 +251,7 @@ The app includes full calling infrastructure based on real-time communication an
 - VideoCall.tsx
 - IncomingCall.tsx
 - OutgoingCall.tsx
-- LiveVoice.tsx
+- WalkieTalkie.tsx
 - MinimizedCallBar.tsx
 - CallMinimizeContext
 

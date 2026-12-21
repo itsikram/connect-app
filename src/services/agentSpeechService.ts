@@ -186,7 +186,7 @@ export function createAgentSpeechController(
     draining = true;
     try {
       while (pending && drainGeneration === generation && !stopped) {
-        // Never talk over a call or live voice (both sides would hear it).
+        // Never talk over a call (both sides would hear it).
         if (isCallBusy()) {
           pending = '';
           break;

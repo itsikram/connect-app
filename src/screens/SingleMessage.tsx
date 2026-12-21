@@ -48,6 +48,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { openWalkieTalkie } from '../lib/walkie';
+import { isWalkieActive, onWalkieActiveChange } from '../lib/walkieSession';
 import Slider from '@react-native-community/slider';
 // react-native-permissions replaced with expo-permissions for Expo compatibility
 import { Audio } from '../lib/avCompat';
@@ -106,13 +107,6 @@ import {
   CALL_EVENTS,
 } from '../lib/callEvents';
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
-import {
-  emitStartLiveVoice,
-  emitStopLiveVoice,
-  liveVoiceChannelName,
-  LIVE_VOICE_EVENTS,
-  type LiveVoiceStatusDetail,
-} from '../lib/liveVoiceEvents';
 import useConnectChatSettings from '../hooks/useConnectChatSettings';
 import { isRomanticMessage, QUICK_REACTION_PRESETS } from '../utils/chatThemes';
 import ChatSettingsModal from '../components/ChatSettingsModal';
@@ -761,11 +755,6 @@ const SingleMessage = () => {
     string | undefined
   >(undefined);
 
-  // Live voice transfer state (engine lives in the global LiveVoice overlay)
-  const [isLiveVoiceActive, setIsLiveVoiceActive] = useState(false);
-  const [isLiveVoiceConnecting, setIsLiveVoiceConnecting] = useState(false);
-  const isLiveVoiceActiveRef = useRef(false);
-
   // Check if screen is focused and app is in foreground before using camera
   const isFocused = useIsFocused();
   const [appState, setAppState] = useState(AppState.currentState);
@@ -836,12 +825,21 @@ const SingleMessage = () => {
 
   const startRecording = async () => {
     if (isRecordingRef.current || isUploadingAudio) return;
-    // Agora owns the microphone during a call or live voice; a second
+    // Agora owns the microphone during a call; a second
     // recorder (and its audio mode change) cuts the call's audio.
     if (isCallBusy()) {
       Alert.alert(
         'Voice message unavailable',
         'You can record voice messages after your call ends.',
+      );
+      return;
+    }
+    // The walkie-talkie has the microphone and plays the friend's voice,
+    // which would be recorded into the message.
+    if (isWalkieActive()) {
+      Alert.alert(
+        'Voice message unavailable',
+        'Close the walkie-talkie to record a voice message.',
       );
       return;
     }
@@ -977,7 +975,7 @@ const SingleMessage = () => {
     await stopRecording(false);
   };
 
-  // A call (or live voice) started mid-recording: hand the microphone to it.
+  // A call started mid-recording: hand the microphone to it.
   // The unfinished clip is not sent.
   const stopRecordingRef = useRef(stopRecording);
   stopRecordingRef.current = stopRecording;
@@ -989,7 +987,14 @@ const SingleMessage = () => {
         void stopRecordingRef.current(false);
       },
     );
-    return () => subscription.remove();
+    // The same when the walkie-talkie opens in the middle of a recording.
+    const stopWatchingWalkie = onWalkieActiveChange(active => {
+      if (active && isRecordingRef.current) void stopRecordingRef.current(false);
+    });
+    return () => {
+      subscription.remove();
+      stopWatchingWalkie();
+    };
   }, []);
 
   const uploadAndSendAudio = async (filePath: string, duration: number) => {
@@ -2250,8 +2255,6 @@ const SingleMessage = () => {
     };
     on('speak_message', handleSpeakMessage);
     on('speak-message', handleSpeakMessage);
-
-    // Note: Live voice receiver logic is now handled globally in LiveVoice component
 
     return () => {
       off('newMessage', handleNewMessage);
@@ -4850,58 +4853,6 @@ const SingleMessage = () => {
     });
     // The AudioCall overlay places the call (emits "audio-call").
   };
-
-  // Handle live voice transfer — same event protocol as web ChatFooter
-  const handleLiveVoiceButtonClick = useCallback(() => {
-    if (isLiveVoiceActiveRef.current) {
-      emitStopLiveVoice();
-      return;
-    }
-    if (!connect?._id || !myProfile?._id) return;
-    if (isRecording || isUploadingAudio || isLiveVoiceConnecting) return;
-
-    const channelName = liveVoiceChannelName(myProfile._id, connect._id, room);
-    if (!channelName) return;
-
-    setIsLiveVoiceConnecting(true);
-    emitStartLiveVoice({
-      to: String(connect._id),
-      channelName,
-      connectName: connect?.fullName || connect?.user?.firstName || 'Connect',
-    });
-  }, [
-    connect?._id,
-    connect?.fullName,
-    connect?.user?.firstName,
-    isLiveVoiceConnecting,
-    isRecording,
-    isUploadingAudio,
-    myProfile?._id,
-    room,
-  ]);
-
-  useEffect(() => {
-    const sub = DeviceEventEmitter.addListener(
-      LIVE_VOICE_EVENTS.STATUS,
-      (detail: LiveVoiceStatusDetail) => {
-        const peerId = detail?.peerId;
-        const isThisChat =
-          !peerId || !connect?._id || String(peerId) === String(connect._id);
-        if (!isThisChat) {
-          if (isLiveVoiceActiveRef.current) {
-            isLiveVoiceActiveRef.current = false;
-            setIsLiveVoiceActive(false);
-            setIsLiveVoiceConnecting(false);
-          }
-          return;
-        }
-        isLiveVoiceActiveRef.current = !!detail?.active;
-        setIsLiveVoiceActive(!!detail?.active);
-        setIsLiveVoiceConnecting(!!detail?.connecting);
-      },
-    );
-    return () => sub.remove();
-  }, [connect?._id]);
 
   // Block/Unblock functionality
   const handleBlockUser = useCallback(async () => {
@@ -9971,26 +9922,6 @@ const SingleMessage = () => {
                         label: 'File',
                         icon: 'attach-file',
                         onPress: pickAndUploadFile,
-                      },
-                      {
-                        key: 'live',
-                        label: isLiveVoiceActive
-                          ? 'Stop'
-                          : isLiveVoiceConnecting
-                          ? 'Wait'
-                          : 'Live',
-                        icon: isLiveVoiceActive ? 'phone-disabled' : 'headset',
-                        onPress: () => {
-                          if (
-                            isLiveVoiceConnecting ||
-                            isRecording ||
-                            isUploadingAudio
-                          )
-                            return;
-                          setShowAttachTray(false);
-                          stopTranscriptionRef.current?.();
-                          handleLiveVoiceButtonClick();
-                        },
                       },
                       {
                         key: 'react',

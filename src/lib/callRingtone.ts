@@ -84,23 +84,6 @@ export async function configureInCallAudio(speakerOn: boolean): Promise<void> {
   }
 }
 
-/** Two-way live voice needs mic capture and loudspeaker playback at the same time. */
-export async function configureLiveVoiceAudio(): Promise<void> {
-  try {
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: true,
-      interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
-      interruptionModeAndroid: InterruptionModeAndroid.MixWithOthers,
-      shouldDuckAndroid: true,
-      playThroughEarpieceAndroid: false,
-    });
-  } catch (error) {
-    console.warn('callRingtone: failed to set live voice audio mode', error);
-  }
-}
-
 export function isIncomingRingtonePlaying(): boolean {
   return ringtoneSound != null;
 }

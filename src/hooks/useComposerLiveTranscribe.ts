@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import config from '../lib/config';
 import { useSettings } from '../contexts/SettingsContext';
 import { isCallBusy } from '../lib/callSession';
+import { isWalkieActive } from '../lib/walkieSession';
 
 const TARGET_SAMPLE_RATE = 16000;
 const STREAM_POLL_MS = 80;
@@ -763,9 +764,11 @@ export default function useComposerLiveTranscribe({
   const start = useCallback(
     async (langCode?: string, options?: { skipStop?: boolean }) => {
       if (!captureEnabled) return false;
-      // Agora owns the microphone during calls/live voice. Only call captions
+      // Agora owns the microphone during calls. Only call captions
       // explicitly opt into the shared audio session.
       if (isCallBusy() && !preserveAudioSession) return false;
+      // Never beside the walkie-talkie: the friend's voice would be typed.
+      if (isWalkieActive()) return false;
       if (!options?.skipStop) await stop();
       const ownerToken = {};
       const previous = activeTranscription;

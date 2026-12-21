@@ -33,7 +33,7 @@ const RUNTIME: RuntimeItem[] = [
     id: 'microphone',
     icon: 'mic',
     title: 'Microphone',
-    purpose: 'Audio and video calls, voice messages, voice typing and live voice.',
+    purpose: 'Audio and video calls, voice messages, voice typing and the walkie-talkie.',
     get: () => Audio.getPermissionsAsync(),
     request: () => Audio.requestPermissionsAsync(),
   },

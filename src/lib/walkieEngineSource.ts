@@ -483,15 +483,29 @@ function createWalkieEngine(opts) {
       state.talking = 'me';
       state.talkerProfileId = holderProfileId || null;
     } else if (holder) {
+      if (prev === selfId) dropTalk();
       if (prev !== holder) sounds.incoming();
       state.talking = 'them';
       state.talkerProfileId = holderProfileId || null;
     } else {
-      if (prev && prev !== selfId) sounds.over();
+      if (prev === selfId) dropTalk();
+      else if (prev) sounds.over();
       state.talking = null;
       state.talkerProfileId = null;
     }
     emit();
+  }
+
+  // The server took my turn away while the button is still held (the time
+  // limit for one turn): let go, so the button does not look held while
+  // nothing is sent. Not while a new turn is being asked for: then this is
+  // only the end of the turn before it.
+  function dropTalk() {
+    if (!pressed || state.requesting) return;
+    pressed = false;
+    relayBuf = [];
+    relayLen = 0;
+    sounds.talkEnd();
   }
 
   // ---- public API ---------------------------------------------------------------
@@ -588,6 +602,14 @@ function createWalkieEngine(opts) {
           (p.members || []).forEach(function (m) { addPeer(m.socketId, m.profileId); });
           holder = null;
           setHolder(p.holder || null, p.holderProfileId);
+          // The button is still held after a reconnect: ask for the turn again.
+          if (pressed && !holder && micTrack) {
+            state.requesting = true;
+            send('walkie:talk', { talking: true });
+          } else if (pressed) {
+            pressed = false;
+            state.requesting = false;
+          }
           if (!statsTimer) {
             statsTimer = setInterval(function () {
               for (var id in peers) if (peers.hasOwnProperty(id)) readLink(peers[id]);

@@ -1,10 +1,10 @@
-// Spoken messages and live voice when the app leaves the screen (Android):
+// Spoken messages and calls when the app leaves the screen (Android):
 // - a speak_message socket event plays only while the app is on screen (the
 //   push copy is played natively otherwise, so it is never heard twice);
-// - a live voice session runs under the foreground service that keeps the
-//   microphone and the app alive in the background, and stops it at the end.
+// - a call runs under the foreground service that keeps the microphone and
+//   the app alive in the background, and stops it at the end.
 import React from 'react';
-import renderer, { act } from 'react-test-renderer';
+import { act } from 'react-test-renderer';
 import { AppState, DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
 const mockSocketHandlers: Record<string, (payload: any) => void> = {};
@@ -36,34 +36,11 @@ jest.mock('../src/services/socketService', () => ({
   __esModule: true,
   default: { on: (event: string, handler: any) => { mockSocketHandlers[event] = handler; } },
 }));
-jest.mock('../src/lib/callRingtone', () => ({ configureLiveVoiceAudio: jest.fn(async () => {}) }));
-jest.mock('../src/lib/api', () => ({
-  __esModule: true,
-  default: { post: jest.fn(async () => ({ data: { appId: 'app', token: 'token' } })) },
-}));
-jest.mock('../src/contexts/SocketContext', () => ({
-  useSocket: () => ({ on: jest.fn(), off: jest.fn(), emit: jest.fn() }),
-}));
-jest.mock('react-redux', () => ({ useSelector: (select: any) => select({ chat: { chats: [] } }) }));
-jest.mock('../src/components/AgoraWebEngine', () => {
-  const ReactActual = require('react');
-  return ReactActual.forwardRef((_props: any, ref: any) => {
-    ReactActual.useImperativeHandle(ref, () => ({ join: jest.fn(), leave: jest.fn(), enableAudio: jest.fn() }));
-    return null;
-  });
-});
-jest.mock('../src/components/LiveVoiceModal', () => () => null);
-jest.mock('../src/lib/liveVoiceAutoMic', () => ({
-  isLiveVoiceAutoMicEnabled: jest.fn(async () => false),
-  setLiveVoiceAutoMicEnabled: jest.fn(async () => {}),
-}));
 
 import * as Speech from 'expo-speech';
 import { ensureSpeakMessageListener, playSocketSpeakPayload } from '../src/lib/speakMessagePlayback';
 import { startOngoingCallService } from '../src/lib/ongoingCall';
-import { getActiveCallKind, setActiveCallKind } from '../src/lib/callSession';
-import { emitStartLiveVoice, emitStopLiveVoice } from '../src/lib/liveVoiceEvents';
-import LiveVoice from '../src/components/LiveVoice';
+import { setActiveCallKind } from '../src/lib/callSession';
 
 const native = {
   startOngoingCall: jest.fn(async () => true),
@@ -111,37 +88,15 @@ describe('speak_message from the socket', () => {
   });
 });
 
-describe('live voice foreground service', () => {
-  test('the helper starts it, labelled live voice, only during live voice', () => {
-    startOngoingCallService({ isVideo: false, liveVoice: true, peerName: 'Rafi' });
+describe('call foreground service', () => {
+  test('the helper starts it only during a call, and the end of the call stops it', () => {
+    startOngoingCallService({ isVideo: false, peerName: 'Rafi' });
     expect(native.startOngoingCall).not.toHaveBeenCalled();
-    setActiveCallKind('liveVoice');
-    startOngoingCallService({ isVideo: false, liveVoice: true, peerName: 'Rafi' });
-    expect(native.startOngoingCall).toHaveBeenCalledWith({ isVideo: false, peerName: 'Rafi', liveVoice: true });
+    setActiveCallKind('audio');
+    startOngoingCallService({ isVideo: false, peerName: 'Rafi' });
+    expect(native.startOngoingCall).toHaveBeenCalledWith({ isVideo: false, peerName: 'Rafi' });
     setActiveCallKind(null);
     expect(native.stopOngoingCall).toHaveBeenCalled();
-  });
-
-  test('a live voice session starts it and stopping the session stops it', async () => {
-    let tree!: renderer.ReactTestRenderer;
-    await act(async () => {
-      tree = renderer.create(<LiveVoice myId="aaaaaaaaaaaaaaaaaaaaaaaa" />);
-    });
-    await act(async () => {
-      emitStartLiveVoice({ to: 'bbbbbbbbbbbbbbbbbbbbbbbb', channelName: 'a_b', connectName: 'Rafi' });
-    });
-    expect(getActiveCallKind()).toBe('liveVoice');
-    expect(native.startOngoingCall).toHaveBeenCalledWith(
-      expect.objectContaining({ liveVoice: true, isVideo: false, peerName: 'Rafi' }),
-    );
-    await act(async () => {
-      emitStopLiveVoice();
-    });
-    expect(getActiveCallKind()).toBe(null);
-    expect(native.stopOngoingCall).toHaveBeenCalled();
-    await act(async () => {
-      tree.unmount();
-    });
   });
 });
 
