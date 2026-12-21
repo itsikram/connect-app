@@ -56,7 +56,7 @@ ${PULSE_ESTIMATOR_JS}
   var LANDMARK_EVERY_MS = 66;
   var LANDMARKS_STALE_MS = 700;
   var MIN_FACE_SIZE = 0.09;
-  var ACCENT = '#f43f5e';
+  var ACCENT = '#12c8ea';
 
   var video = document.getElementById('cam');
   var wave = document.getElementById('wave');

@@ -109,6 +109,7 @@ import {
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
 import useConnectChatSettings from '../hooks/useConnectChatSettings';
 import { isRomanticMessage, QUICK_REACTION_PRESETS } from '../utils/chatThemes';
+import { ChatReactIcon } from '../components/post/ReactIcons';
 import ChatSettingsModal from '../components/ChatSettingsModal';
 import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
@@ -6041,27 +6042,27 @@ const SingleMessage = () => {
                     )
                       .slice(0, 4)
                       .map(([emoji, count]) => (
-                        <Text
+                        <View
                           key={emoji}
                           style={{
-                            fontSize: 14,
-                            lineHeight: 18,
+                            flexDirection: 'row',
+                            alignItems: 'center',
                             marginHorizontal: 2,
                           }}
                         >
-                          {emoji}
+                          <ChatReactIcon emoji={emoji} size={18} />
                           {count > 1 ? (
                             <Text
                               style={{
                                 fontSize: 10,
+                                marginLeft: 3,
                                 color: themeColors.text.secondary,
                               }}
                             >
-                              {' '}
                               {count}
                             </Text>
                           ) : null}
-                        </Text>
+                        </View>
                       ))}
                   </View>
                 ) : null}
@@ -6629,13 +6630,13 @@ const SingleMessage = () => {
                         width: 40,
                         height: 40,
                         borderRadius: 20,
-                        backgroundColor: '#F59E0B25',
+                        backgroundColor: `${themeColors.primary}20`,
                         alignItems: 'center',
                         justifyContent: 'center',
                         marginRight: 14,
                       }}
                     >
-                      <Icon name="settings-voice" size={22} color="#F59E0B" />
+                      <Icon name="settings-voice" size={22} color={themeColors.primary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text
@@ -7108,7 +7109,7 @@ const SingleMessage = () => {
                         borderColor: chatTheme.colors.accent,
                       }}
                     >
-                      <Text style={{ fontSize: 20 }}>{emoji}</Text>
+                      <ChatReactIcon emoji={emoji} size={26} />
                     </TouchableOpacity>
                   );
                 })}
@@ -8281,13 +8282,13 @@ const SingleMessage = () => {
                       width: 40,
                       height: 40,
                       borderRadius: 20,
-                      backgroundColor: '#FFA50015',
+                      backgroundColor: `${themeColors.primary}20`,
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 15,
                     }}
                   >
-                    <Icon name="volume-off" size={20} color="#FFA500" />
+                    <Icon name="volume-off" size={20} color={themeColors.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
@@ -8891,13 +8892,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#4CAF5020',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="access-time" size={24} color="#4CAF50" />
+                          <Icon name="access-time" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text
@@ -8972,13 +8973,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#FFC10720',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="mood" size={24} color="#FFC107" />
+                          <Icon name="mood" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text
@@ -9031,13 +9032,13 @@ const SingleMessage = () => {
                             width: 48,
                             height: 48,
                             borderRadius: 12,
-                            backgroundColor: '#9C27B020',
+                            backgroundColor: `${themeColors.primary}20`,
                             alignItems: 'center',
                             justifyContent: 'center',
                             marginRight: 16,
                           }}
                         >
-                          <Icon name="flash-on" size={24} color="#9C27B0" />
+                          <Icon name="flash-on" size={24} color={themeColors.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text

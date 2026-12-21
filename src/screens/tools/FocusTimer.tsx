@@ -18,7 +18,7 @@ const PRESETS: Record<SessionType, { minutes: number; label: string }> = {
   long: { minutes: 15, label: 'Long Break' },
 };
 
-const ACCENT = '#F59E0B';
+const ACCENT = '#057A97';
 const RING = 260;
 const STROKE = 14;
 const RADIUS = (RING - STROKE) / 2;
@@ -179,7 +179,7 @@ const FocusTimer = () => {
         <ToolHeader title="Focus Timer" onBack={() => navigation.goBack()} />
 
         <View style={styles.center}>
-          <Text style={[styles.statValue, { color: ACCENT }]}>{completedSessions}</Text>
+          <Text style={[styles.statValue, { color: colors.primary }]}>{completedSessions}</Text>
           <Text style={[styles.statLabel, { color: colors.text.secondary }]}>Sessions Completed</Text>
 
           <View style={styles.ringWrap}>
@@ -189,7 +189,7 @@ const FocusTimer = () => {
                 cx={RING / 2}
                 cy={RING / 2}
                 r={RADIUS}
-                stroke={ACCENT}
+                stroke={colors.primary}
                 strokeWidth={STROKE}
                 fill="none"
                 strokeLinecap="round"
@@ -234,7 +234,7 @@ const FocusTimer = () => {
                   disabled={running}
                   style={[
                     styles.preset,
-                    { borderColor: active ? ACCENT : glassHairline(colors), backgroundColor: active ? ACCENT : glassFill(colors.surface.secondary), opacity: running ? 0.5 : 1 },
+                    { borderColor: active ? colors.primary : glassHairline(colors), backgroundColor: active ? ACCENT : glassFill(colors.surface.secondary), opacity: running ? 0.5 : 1 },
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active, disabled: running }}

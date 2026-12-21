@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, To
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../contexts/ThemeContext';
+import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
 import { glassFill, glassHairline } from '../../theme/glass';
@@ -11,7 +12,7 @@ import GlassBackground from '../../components/glass/GlassBackground';
 type Card = { id: number; front: string; back: string; createdAt: string };
 type Deck = { id: number; name: string; cards: Card[]; createdAt: string };
 
-const ACCENT = '#06B6D4';
+const ACCENT = '#057A97';
 
 const Flashcards = () => {
   const navigation = useNavigation();
@@ -134,7 +135,7 @@ const Flashcards = () => {
                     key={item.id}
                     onPress={() => selectDeck(item.id)}
                     onLongPress={() => deleteDeck(item.id)}
-                    style={[styles.deck, { borderColor: active ? ACCENT : glassHairline(colors), backgroundColor: active ? ACCENT + '22' : glassFill(colors.surface.secondary) }]}
+                    style={[styles.deck, { borderColor: active ? colors.primary : glassHairline(colors), backgroundColor: active ? ACCENT + '22' : glassFill(colors.surface.secondary) }]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     accessibilityHint="Long press to delete"
@@ -152,12 +153,12 @@ const Flashcards = () => {
 
           <View style={styles.main}>
             {!deck ? (
-              <Empty icon="🧠" title="No deck selected" text="Select a deck above or create a new one" />
+              <Empty icon="psychology" title="No deck selected" text="Select a deck above or create a new one" />
             ) : showCardForm ? (
               cardForm
             ) : !card ? (
               <>
-                <Empty icon="📝" title="No cards yet" text="Add your first card to get started!" />
+                <Empty icon="style" title="No cards yet" text="Add your first card to get started!" />
                 <Pill label="+ Add Card" onPress={() => setShowCardForm(true)} color={ACCENT} filled />
               </>
             ) : (
@@ -165,7 +166,7 @@ const Flashcards = () => {
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => setFlipped((value) => !value)}
-                  style={[styles.card, { backgroundColor: flipped ? ACCENT : glassFill(colors.surface.secondary), borderColor: flipped ? ACCENT : glassHairline(colors) }]}
+                  style={[styles.card, { backgroundColor: flipped ? ACCENT : glassFill(colors.surface.secondary), borderColor: flipped ? colors.primary : glassHairline(colors) }]}
                   accessibilityRole="button"
                   accessibilityHint="Tap to flip the card"
                 >
@@ -211,7 +212,7 @@ const Empty = ({ icon, title, text }: { icon: string; title: string; text: strin
   const { colors } = useTheme();
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyIcon}>{icon}</Text>
+      <Icon name={icon} size={52} color={colors.primary} style={styles.emptyIcon} />
       <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>{title}</Text>
       <Text style={[styles.muted, { color: colors.text.secondary }]}>{text}</Text>
     </View>
@@ -239,7 +240,7 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 14, fontWeight: '600' },
   muted: { fontSize: 14, textAlign: 'center' },
   empty: { alignItems: 'center', paddingVertical: 32 },
-  emptyIcon: { fontSize: 52, marginBottom: 12 },
+  emptyIcon: { marginBottom: 12 },
   emptyTitle: { fontSize: 22, fontWeight: '700', marginBottom: 8 },
 });
 

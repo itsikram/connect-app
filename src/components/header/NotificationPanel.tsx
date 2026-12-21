@@ -20,6 +20,7 @@ import GlassSurface from '../glass/GlassSurface';
 import { useSheetSpring } from '../glass/motion';
 import ProfileImage from '../ProfileImage';
 import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
+import { ReactIcon } from '../post/ReactIcons';
 import { getNotificationInfo } from './notificationInfo';
 
 type Props = {
@@ -118,8 +119,12 @@ export default function NotificationPanel({
           {info.avatar ? (
             <ProfileImage uri={info.avatar} pixelSize={96} style={styles.avatar} />
           ) : (
-            <View style={[styles.avatar, styles.center, { backgroundColor: withAlpha(info.color, 0.16) }]}>
-              <Icon name={info.icon} size={22} color={info.color} />
+            <View style={[styles.avatar, styles.center, { backgroundColor: withAlpha(colors.primary, 0.16) }]}>
+              {info.react ? (
+                <ReactIcon type={info.react} size={26} />
+              ) : (
+                <Icon name={info.icon} size={22} color={colors.primary} />
+              )}
             </View>
           )}
           {info.avatar ? (
@@ -127,10 +132,17 @@ export default function NotificationPanel({
               style={[
                 styles.typeBadge,
                 styles.center,
-                { backgroundColor: info.color, borderColor: colors.surface.elevated },
+                {
+                  backgroundColor: info.react ? colors.surface.elevated : info.color,
+                  borderColor: colors.surface.elevated,
+                },
               ]}
             >
-              <Icon name={info.icon} size={11} color="#FFFFFF" />
+              {info.react ? (
+                <ReactIcon type={info.react} size={18} />
+              ) : (
+                <Icon name={info.icon} size={11} color="#FFFFFF" />
+              )}
             </View>
           ) : null}
         </View>

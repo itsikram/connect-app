@@ -2727,7 +2727,7 @@ const styles = StyleSheet.create({
   },
   selectedReact: {
     fontWeight: 'bold',
-    color: '#ff0000', // Example color for selected reaction
+    color: '#0790b0',
   },
   actionsRow: {
     flexDirection: 'row',

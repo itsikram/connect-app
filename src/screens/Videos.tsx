@@ -25,6 +25,7 @@ import { useNavigation, NavigationProp } from '@react-navigation/native';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Ionicons';
+import { ReactIcon } from '../components/post/ReactIcons';
 import VoiceTextInput from '../components/VoiceTextInput';
 import { Video as ExpoVideo, ResizeMode } from '../lib/avCompat';
 import { useNowPlaying } from '../lib/mediaCover';
@@ -458,11 +459,11 @@ const VideoItem = ({
               { backgroundColor: t.btnBg, borderColor: t.chipBorder },
             ]}
           >
-            <Icon
-              name={liked ? 'heart' : 'heart-outline'}
-              size={22}
-              color={liked ? t.error : t.chromeText}
-            />
+            {liked ? (
+              <ReactIcon type="like" size={26} />
+            ) : (
+              <Icon name="thumbs-up-outline" size={22} color={t.chromeText} />
+            )}
           </View>
           {reactsCount > 0 ? (
             <Text style={[styles.sideCount, { color: t.chromeMuted }]}>

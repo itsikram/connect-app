@@ -595,7 +595,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           onPress={() => { openModal(); pickMedia('image'); }}
           activeOpacity={0.75}
         >
-          <Icon name="photo-library" size={22} color={isDarkMode ? "#45bd62" : "#16A34A"} />
+          <Icon name="photo-library" size={22} color={themeColors.primary} />
           <Text style={[styles.composerActionText, { color: feed.postText }]}>Photo/video</Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -603,7 +603,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce }: CreatePostProps) 
           onPress={() => { openModal(); pickMedia('video'); }}
           activeOpacity={0.75}
         >
-          <Icon name="videocam" size={22} color={isDarkMode ? "#f3425f" : "#E11D48"} />
+          <Icon name="videocam" size={22} color={themeColors.primary} />
           <Text style={[styles.composerActionText, { color: feed.postText }]}>Live Video</Text>
         </TouchableOpacity>
       </View>

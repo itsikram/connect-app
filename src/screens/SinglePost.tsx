@@ -2625,10 +2625,10 @@ const SinglePost = () => {
                   <View
                     style={[
                       styles.optionMenuIcon,
-                      { backgroundColor: '#FFA50015' },
+                      { backgroundColor: `${themeColors.primary}20` },
                     ]}
                   >
-                    <Icon name="visibility-off" size={20} color="#FFA500" />
+                    <Icon name="visibility-off" size={20} color={themeColors.primary} />
                   </View>
                   <View style={styles.optionMenuContent}>
                     <Text

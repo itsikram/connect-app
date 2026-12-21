@@ -2667,25 +2667,25 @@ const AIAgentModal: React.FC<Props> = ({
       icon: 'chat',
       title: 'Messages',
       prompt: 'Open my messages',
-      tint: '#0790B0',
+      tint: colors.primary,
     },
     {
       icon: 'videocam',
       title: 'Calls',
       prompt: 'Start a video call',
-      tint: '#10B981',
+      tint: colors.primary,
     },
     {
       icon: 'edit',
       title: 'Post',
       prompt: 'Create a post with a funny caption',
-      tint: '#F59E0B',
+      tint: colors.primary,
     },
     {
       icon: 'task-alt',
       title: 'Tasks',
       prompt: 'What are my open tasks?',
-      tint: '#8B5CF6',
+      tint: colors.primary,
     },
     {
       icon: 'ondemand-video',
@@ -2697,19 +2697,19 @@ const AIAgentModal: React.FC<Props> = ({
       icon: 'sports-esports',
       title: 'Games',
       prompt: 'Start a Ludo game',
-      tint: '#14B8A6',
+      tint: colors.primary,
     },
     {
       icon: 'event-note',
       title: 'Plan',
       prompt: 'Add an event tomorrow at 10:00: team meeting',
-      tint: '#EC4899',
+      tint: colors.primary,
     },
     {
       icon: 'notifications',
       title: 'Updates',
       prompt: 'Any new notifications?',
-      tint: '#06ACCE',
+      tint: colors.primary,
     },
   ];
 
@@ -2821,7 +2821,7 @@ const AIAgentModal: React.FC<Props> = ({
       <View style={[styles.messageRow, isUser && styles.userMessageRow]}>
         {!isUser && (
           <LinearGradient
-            colors={[colors.primary, '#8B5CF6']}
+            colors={['#0790B0', '#075F78']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.avatar}
@@ -2973,7 +2973,7 @@ const AIAgentModal: React.FC<Props> = ({
   const renderEmptyState = () => (
     <View style={styles.emptyState}>
       <LinearGradient
-        colors={[colors.primary, '#8B5CF6']}
+        colors={['#0790B0', '#075F78']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.heroOrb}
@@ -3006,7 +3006,7 @@ const AIAgentModal: React.FC<Props> = ({
         accessibilityLabel={bn ? 'কথা বলতে চাপুন' : 'Tap to talk'}
       >
         <LinearGradient
-          colors={[colors.primary, '#8B5CF6']}
+          colors={['#0790B0', '#075F78']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.heroTalkCircle}
@@ -3351,7 +3351,7 @@ const AIAgentModal: React.FC<Props> = ({
                 ]}
               >
                 <LinearGradient
-                  colors={[colors.primary, '#8B5CF6']}
+                  colors={['#0790B0', '#075F78']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.headerIcon}
@@ -3988,7 +3988,7 @@ const AIAgentModal: React.FC<Props> = ({
             hitSlop={4}
           >
             <LinearGradient
-              colors={[colors.primary, '#8B5CF6']}
+              colors={['#0790B0', '#075F78']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.agentMiniOrb}
