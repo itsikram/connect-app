@@ -2,7 +2,8 @@ import { screenImage, sizedImage } from '../lib/imageUrl';
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
-import type { SharedContent, SharedFile } from '../lib/shareIntent';
+import { uploadChatFile } from '../lib/chatUpload';
+import { openLink, trimLink } from '../lib/linkText';
 import React, {
   useState,
   useRef,
@@ -277,7 +278,8 @@ const messageCopyText = (msg: any): string => {
 // the device object used by the old camera implementation.
 const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
 
-const messageTokenPattern = /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})/giu;
+const messageTokenPattern =
+  /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})|\b((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
 
 const MessageText = ({
   children,
@@ -297,6 +299,22 @@ const MessageText = ({
   while ((match = messageTokenPattern.exec(value))) {
     const hashtag = match[2];
     if (match.index > lastIndex) parts.push(value.slice(lastIndex, match.index));
+    if (match[3]) {
+      const link = trimLink(match[3]);
+      parts.push(
+        <Text
+          key={`link-${match.index}`}
+          accessibilityRole="link"
+          onPress={() => openLink(link)}
+          style={[style, { textDecorationLine: 'underline' }]}
+        >
+          {link}
+        </Text>,
+      );
+      lastIndex = match.index + link.length;
+      messageTokenPattern.lastIndex = lastIndex;
+      continue;
+    }
     if (match[1]) parts.push(match[1]);
     parts.push(
       <Text
@@ -4997,23 +5015,19 @@ const SingleMessage = () => {
     setPendingAttachmentLocal(normalizedAsset.uri);
 
     try {
-      const formData: any = new FormData();
-      formData.append('file', {
-        uri: normalizedAsset.uri,
-        name: normalizedAsset.fileName,
-        type: normalizedAsset.mimeType,
-      } as any);
-
-      if (connect?._id) formData.append('recipient', String(connect._id));
-      const uploadRes = await api.post('/upload/chat/image', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (progressEvent: any) => {
-          updateUploadProgressState(progressEvent, setUploadProgress);
+      const secureUrl = await uploadChatFile(
+        'image',
+        {
+          uri: normalizedAsset.uri,
+          name: normalizedAsset.fileName,
+          mimeType: normalizedAsset.mimeType,
         },
-      } as any);
-
-      const secureUrl = uploadRes?.data?.secure_url || uploadRes?.data?.url;
-      if (!secureUrl) throw new Error('Upload failed');
+        String(connect?._id || ''),
+        {
+          onProgress: fraction =>
+            updateUploadProgressState({ loaded: fraction, total: 1 }, setUploadProgress),
+        },
+      );
 
       setUploadProgress(100);
       setPendingAttachment(secureUrl);
@@ -5117,33 +5131,9 @@ const SingleMessage = () => {
       const image = asset.mimeType?.startsWith('image/');
       setPendingAttachmentLocal(image ? asset.uri : null);
 
-      const formData: any = new FormData();
-      if (Platform.OS === 'web' && asset.file) {
-        formData.append('file', asset.file);
-      } else {
-        formData.append('file', {
-          uri: asset.uri,
-          name: asset.name || 'attachment',
-          type: asset.mimeType || 'application/octet-stream',
-        } as any);
-      }
-
-      if (connect?._id) formData.append('recipient', String(connect._id));
-      const uploadRes = await api.post('/upload/chat/file', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (progressEvent: any) => {
-          try {
-            const total = progressEvent.total;
-            const loaded = progressEvent.loaded || 0;
-            if (total) {
-              setUploadProgress(Math.floor((loaded / total) * 100));
-            }
-          } catch (e) {}
-        },
-      } as any);
-
-      const secureUrl = uploadRes?.data?.secure_url || uploadRes?.data?.url;
-      if (!secureUrl) throw new Error('Upload failed');
+      const secureUrl = await uploadChatFile('file', asset, String(connect?._id || ''), {
+        onProgress: fraction => setUploadProgress(Math.floor(fraction * 100)),
+      });
       setUploadProgress(100);
       setPendingAttachment(secureUrl);
       setPendingAttachmentLocal(image ? asset.uri : null);
@@ -5187,50 +5177,6 @@ const SingleMessage = () => {
       Alert.alert('Video picker unavailable', 'Could not select a video.');
     }
   };
-
-  // Content shared to Connect from another app (components/ShareTargetSheet).
-  // Text goes into the composer; files are attached one at a time, since a
-  // chat message carries one attachment. The next file is attached after the
-  // previous one is sent or removed.
-  const sharedContent: SharedContent | undefined = route?.params?.sharedContent;
-  const appliedShareIdRef = useRef<string | null>(null);
-  const sharedFileQueueRef = useRef<SharedFile[]>([]);
-  const [sharedQueueTick, setSharedQueueTick] = useState(0);
-
-  const attachSharedFile = (file: SharedFile) => {
-    if (file.mimeType?.startsWith('image/')) {
-      return uploadImageAsset({
-        uri: file.uri,
-        fileName: file.name,
-        mimeType: file.mimeType,
-      });
-    }
-    return uploadFileAsset({
-      uri: file.uri,
-      name: file.name,
-      mimeType: file.mimeType,
-    });
-  };
-
-  useEffect(() => {
-    if (!sharedContent?.id || appliedShareIdRef.current === sharedContent.id) {
-      return;
-    }
-    appliedShareIdRef.current = sharedContent.id;
-    if (sharedContent.text) setInputText(sharedContent.text);
-    sharedFileQueueRef.current = [...(sharedContent.files || [])];
-    setSharedQueueTick(tick => tick + 1);
-    navigation.setParams?.({ sharedContent: undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedContent?.id]);
-
-  useEffect(() => {
-    if (isUploading || pendingAttachment) return;
-    const next = sharedFileQueueRef.current.shift();
-    if (!next) return;
-    attachSharedFile(next).finally(() => setSharedQueueTick(tick => tick + 1));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedQueueTick, isUploading, pendingAttachment]);
 
   const toggleAttachTray = () => {
     if (isUploading || !isConnected) return;

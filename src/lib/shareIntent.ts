@@ -1,28 +1,49 @@
-import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
+import { AppState, Linking, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 
-// Content other apps send to Connect from the Android share sheet
-// (android/.../share/ShareIntentModule.kt). Files are already copied into the
-// app cache, so `uri` is a file:// path that the upload code can use.
+// Content other apps send to Connect from the share sheet.
+//   Android: android/.../share/ShareIntentModule.kt copies the files into the
+//            app cache.
+//   iPhone:  the share extension that expo-sharing adds (app.json) puts them
+//            in the app group's cache.
+// Either way `uri` is a file:// path that the upload code can use, and the
+// share stays with the native side until finishShare(): it is offered again
+// when the app's code restarts (switching accounts) before it was dealt with.
 export type SharedFile = {
   uri: string;
   name: string;
   mimeType: string;
+  /** In bytes; 0 when unknown. */
   size: number;
+  /** Picture of a video, when the phone could make one. */
+  preview?: string;
 };
 
 export type SharedContent = {
-  /** Unique per share, so a chat screen applies it only once. */
+  /** Unique per share. */
   id: string;
   text: string;
   files: SharedFile[];
+  /** Files the other app offered but that could not be read. */
+  skipped?: number;
+  /** Picked straight from Android's share sheet: this person's chat. */
+  person?: { id: string; accountId: string };
 };
 
-const ShareIntent =
-  Platform.OS === 'android' ? NativeModules.ShareIntent : null;
+/** 0 to 100 while files are being copied, -1 when the size is not known. */
+export type ShareProgress = { percent: number };
+
+type NativeShares = {
+  getPendingShare: (known: string[]) => Promise<any>;
+  finishShare: (id: string) => void;
+  setPeople?: (people: Array<{ id: string; name: string; image: string }>, accountId: string) => void;
+};
+
+const ShareIntent: NativeShares | null =
+  Platform.OS === 'android' ? NativeModules.ShareIntent || null : null;
 
 let emitter: NativeEventEmitter | null = null;
 try {
-  emitter = ShareIntent ? new NativeEventEmitter(ShareIntent) : null;
+  emitter = ShareIntent ? new NativeEventEmitter(ShareIntent as any) : null;
 } catch (error) {
   console.warn('Share intent events unavailable:', error);
 }
@@ -34,41 +55,189 @@ const buildText = (text?: string | null, subject?: string | null) => {
   return body || title;
 };
 
-/** Takes the waiting share, if any. Each share is returned only once. */
-export async function takePendingShare(): Promise<SharedContent | null> {
-  if (!ShareIntent?.getPendingShare) return null;
+// Shares already handed to this run of the app's code.
+const known = new Set<string>();
+
+async function nextAndroidShare(): Promise<SharedContent | null> {
+  const raw = await ShareIntent!.getPendingShare([...known]);
+  if (!raw) return null;
+  return {
+    id: String(raw.id),
+    text: buildText(raw.text, raw.subject),
+    files: Array.isArray(raw.files) ? raw.files : [],
+    skipped: Number(raw.skipped) || 0,
+    ...(raw.personId
+      ? { person: { id: String(raw.personId), accountId: String(raw.accountId || '') } }
+      : {}),
+  };
+}
+
+// ── iPhone ───────────────────────────────────────────────────────────────
+
+type IosPayload = { value: string; shareType: string; mimeType?: string };
+
+const iosPayloads = (): IosPayload[] => {
   try {
-    const raw = await ShareIntent.getPendingShare();
-    if (!raw) return null;
-    const files: SharedFile[] = Array.isArray(raw.files) ? raw.files : [];
-    const text = buildText(raw.text, raw.subject);
-    if (!text && files.length === 0) return null;
-    return {
-      id: `share-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      text,
-      files,
-    };
+    const list = require('expo-sharing').getSharedPayloads();
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // Expo Go, or a build without the share extension
+  }
+};
+const iosId = (payloads: IosPayload[]) =>
+  `ios:${payloads.map(p => `${p.shareType}|${p.value}`).join('\n')}`;
+
+/** Exported for tests. */
+export const fromIosPayloads = (
+  payloads: IosPayload[],
+  sizeOf: (uri: string) => number,
+): SharedContent => {
+  const texts: string[] = [];
+  const files: SharedFile[] = [];
+  for (const { value, shareType, mimeType } of payloads) {
+    if (!value) continue;
+    if (shareType === 'text' || shareType === 'url') {
+      // Safari gives the page's address twice: alone and in the text.
+      if (!texts.some(text => text.includes(value))) texts.push(value);
+      continue;
+    }
+    let name = value.split('/').pop() || 'shared';
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // Keep it as it is.
+    }
+    files.push({ uri: value, name, mimeType: mimeType || 'application/octet-stream', size: sizeOf(value) });
+  }
+  return { id: iosId(payloads), text: texts.join('\n').trim(), files };
+};
+
+const iosFileSize = (uri: string): number => {
+  try {
+    const { File } = require('expo-file-system');
+    return new File(uri).size || 0;
+  } catch {
+    return 0;
+  }
+};
+
+const nextIosShare = (): SharedContent | null => {
+  const payloads = iosPayloads();
+  if (!payloads.length || known.has(iosId(payloads))) return null;
+  return fromIosPayloads(payloads, iosFileSize);
+};
+
+const finishIosShare = (share: SharedContent) => {
+  try {
+    const waiting = iosPayloads();
+    if (waiting.length && iosId(waiting) === share.id) {
+      require('expo-sharing').clearSharedPayloads();
+      return;
+    }
+    // A newer share is waiting there: only this one's files may go.
+    const { File } = require('expo-file-system');
+    share.files.forEach(file => {
+      const copy = new File(file.uri);
+      if (copy.exists) copy.delete();
+    });
+  } catch (error) {
+    console.warn('Could not clear the shared content:', error);
+  }
+};
+
+// ── Both ─────────────────────────────────────────────────────────────────
+
+/** The next waiting share, if any. Each is given once per run of the app. */
+export async function takePendingShare(): Promise<SharedContent | null> {
+  try {
+    const share =
+      Platform.OS === 'ios' ? nextIosShare() : ShareIntent?.getPendingShare ? await nextAndroidShare() : null;
+    if (!share || known.has(share.id)) return null;
+    known.add(share.id);
+    return share;
   } catch (error) {
     console.warn('Could not read shared content:', error);
     return null;
   }
 }
 
-/** Calls `onShare` for the share that opened the app and every later one. */
+/** The share was used or cancelled: forget it and delete its copied files. */
+export function finishShare(share: SharedContent) {
+  if (Platform.OS === 'ios') {
+    finishIosShare(share);
+    // The same text can be shared again later.
+    known.delete(share.id);
+    return;
+  }
+  ShareIntent?.finishShare?.(share.id);
+}
+
+/**
+ * Calls `onShare` for the share that opened the app and every later one.
+ * `onProgress` is called while files are being copied, and with null when
+ * there is nothing more to wait for.
+ */
 export function subscribeToShares(
   onShare: (share: SharedContent) => void,
+  onProgress?: (progress: ShareProgress | null) => void,
 ): () => void {
-  if (!ShareIntent) return () => {};
+  if (Platform.OS !== 'ios' && !ShareIntent) return () => {};
   let active = true;
-  const check = () => {
-    takePendingShare().then(share => {
-      if (active && share) onShare(share);
-    });
+  let checking = false;
+  let again = false;
+  const check = async () => {
+    if (checking) {
+      again = true;
+      return;
+    }
+    checking = true;
+    do {
+      again = false;
+      const share = await takePendingShare();
+      if (!active) {
+        if (share) known.delete(share.id); // for whoever listens next
+        break;
+      }
+      if (share) {
+        onShare(share);
+        again = true;
+      }
+    } while (again && active);
+    checking = false;
+    if (active) onProgress?.(null);
   };
-  const sub = emitter?.addListener('ShareIntentReceived', check);
+  const subs = [
+    emitter?.addListener('ShareIntentReceived', check),
+    emitter?.addListener('ShareIntentProgress', (event: any) => {
+      if (active) onProgress?.({ percent: Number(event?.percent ?? -1) });
+    }),
+  ];
+  if (Platform.OS === 'ios') {
+    // The extension opens connect://expo-sharing, which brings the app forward.
+    subs.push(
+      AppState.addEventListener('change', state => {
+        if (state === 'active') check();
+      }) as any,
+      Linking.addEventListener('url', ({ url }) => {
+        if (/^connect:\/\/expo-sharing/i.test(url || '')) check();
+      }) as any,
+    );
+  }
   check();
   return () => {
     active = false;
-    sub?.remove();
+    subs.forEach(sub => sub?.remove());
   };
+}
+
+/** Recent chats offered in Android's own share sheet. Empty when signed out. */
+export function setSharePeople(
+  people: Array<{ id: string; name: string; image: string }>,
+  accountId: string,
+) {
+  try {
+    ShareIntent?.setPeople?.(people, accountId);
+  } catch (error) {
+    console.warn('Could not update the share sheet people:', error);
+  }
 }
