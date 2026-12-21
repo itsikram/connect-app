@@ -20,6 +20,7 @@ const TILES = new Set([
   'wallet',
   'heart-rate',
   'blood-pressure',
+  'recovery',
 ]);
 
 const AGENT_ACTIONS = new Set([
@@ -40,6 +41,19 @@ const AGENT_ACTIONS = new Set([
   'navigate_heart_rate',
   'navigate_blood_pressure',
   'navigate_video_library',
+  // RECOVERY_HELP, the page with helplines, stays for people in danger.
+  'RECOVERY_SUMMARY',
+  'RECOVERY_CHECKIN',
+  'LOG_CRAVING',
+  'LOG_LAPSE',
+  'ASK_RECOVERY_COACH',
+  'RECOVERY_SOS',
+  'navigate_recovery',
+  'navigate_recovery_checkin',
+  'navigate_recovery_coach',
+  'navigate_recovery_plan',
+  'navigate_recovery_progress',
+  'navigate_recovery_settings',
 ]);
 
 export const isTileLeftOut = (id: string): boolean => PLAY_STORE && TILES.has(id);

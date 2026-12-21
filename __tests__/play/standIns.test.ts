@@ -16,7 +16,7 @@ const sources = (dir: string): string[] =>
   });
 const files = [...sources(SRC), path.join(ROOT, 'App.tsx')];
 const standIns = files.filter((file) => /\.play\.tsx?$/.test(file));
-const text = (file: string) => fs.readFileSync(file, 'utf8');
+const text = (file: string) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
 /** The source file a relative import leads to. */
 const target = (from: string, request: string) => {
@@ -74,7 +74,7 @@ test('stand-ins have everything the rest of the Play version takes from them', (
         name === 'default'
           ? /export default /.test(source)
           : new RegExp(`export (?:const|function|async function|type|interface) ${name}\\b`).test(source) ||
-            new RegExp(`export type \\{[^}]*\\b${name}\\b`).test(source);
+            new RegExp(`export (?:type )?\\{[^}]*\\b${name}\\b`).test(source);
       if (!found) missing.push(`${relative(used)} has no ${name} for ${relative(file)}`);
     }
   }
@@ -93,6 +93,7 @@ test('stand-ins have everything the rest of the Play version takes from them', (
     'src/lib/appUpdate.ts',
     'src/screens/YouTubeScreen.tsx',
     'src/screens/WalletScreen.tsx',
+    'src/screens/recovery/Coach.tsx',
   ]) {
     expect(fs.existsSync(path.join(ROOT, banned))).toBe(true);
     expect(reachable).not.toContain(banned);

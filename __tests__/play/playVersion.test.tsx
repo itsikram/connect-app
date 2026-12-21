@@ -88,10 +88,10 @@ test('the menu has no banned app, and nothing that is only "coming soon"', async
     );
   });
   const texts = tree.root.findAll((n: any) => n.type === Text).map((n: any) => [n.props.children].flat().join(''));
-  expect(texts).toEqual(expect.arrayContaining(['Messages', 'Videos', 'Notes', 'Ludo', 'Recovery', 'Settings']));
+  expect(texts).toEqual(expect.arrayContaining(['Messages', 'Videos', 'Notes', 'Ludo', 'Settings']));
   const all = texts.join('\n');
   expect(all).not.toMatch(
-    /youtube|facebook|instagram|whatsapp|tiktok|cricbuzz|vpn|ad blocker|google|gmail|maps|wallet|heart rate|blood pressure|coming soon/i,
+    /youtube|facebook|instagram|whatsapp|tiktok|cricbuzz|vpn|ad blocker|google|gmail|maps|wallet|heart rate|blood pressure|recovery|coming soon/i,
   );
 });
 
@@ -123,11 +123,15 @@ test('the AI agent does not know what is left out', () => {
   const names = catalog.AGENT_ACTION_CATALOG.map((action: any) => action.name);
   expect(names).toEqual(expect.arrayContaining(['navigate_message', 'navigate_my_calendar', 'SEND_MESSAGE']));
   expect(names.join(' ')).not.toMatch(/youtube|facebook|vpn|cricbuzz|wallet|subscription|heart_rate|blood_pressure|gmail/i);
+  // Only the helplines are left of Recovery, for people in danger.
+  expect(names.filter((name: string) => /recovery|craving|lapse/i.test(name))).toEqual(['RECOVERY_HELP']);
+  expect(AGENT_SYSTEM_PROMPT).toMatch(/SAFETY FIRST: suicide.*RECOVERY_HELP/);
+  expect(AGENT_SYSTEM_PROMPT).not.toMatch(/quitting smoking|RECOVERY_SOS|LOG_LAPSE/);
   expect(catalog.parseAgentIntent('{"actions":[{"action":"navigate_youtube"}]}').ok).toBe(false);
   expect(catalog.describeAgentActionsForPrompt()).not.toMatch(/youtube|vpn|wallet/i);
   expect(AGENT_SYSTEM_PROMPT).not.toMatch(/youtube|blood pressure/i);
   expect(AGENT_SYSTEM_PROMPT).toContain('Connect AI');
-  for (const text of ['open youtube', 'search youtube for songs', 'open wallet', 'open facebook', 'open blood pressure']) {
+  for (const text of ['open youtube', 'search youtube for songs', 'open wallet', 'open facebook', 'open blood pressure', 'open recovery']) {
     expect([text, parseFastCommand(text)]).toEqual([text, null]);
   }
   expect(parseFastCommand('open settings')).toBeTruthy();
