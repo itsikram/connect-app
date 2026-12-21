@@ -83,6 +83,7 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
   private var wakeLock: PowerManager.WakeLock? = null
   private var modeListener: Any? = null
   private var micTyped = false
+  private var talkInApp = false // Android refused the microphone here: talking continues in the app
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -311,6 +312,7 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
     active = false
     standby = false
     joined = false
+    talkInApp = false
     wantTalk = false
     holder = null
     members.clear()
@@ -374,9 +376,15 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
     // microphone type, which it may become on the person's tap. If Android
     // says no (or the permission was never given), talking continues in the app.
     if (!allowed || !enterForeground(true)) {
+      if (allowed) enterForeground(false)
+      // Android may also refuse to open the app from here; the notification
+      // then says to tap it, which always works.
+      talkInApp = true
+      updateNotification()
       openApp()
       return
     }
+    talkInApp = false
     wantTalk = true
     socket?.emit("walkie:talk", JSONObject().put("talking", true))
     updateNotification()
@@ -402,6 +410,8 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
     if (record == null) {
       wantTalk = false
       socket?.emit("walkie:talk", JSONObject().put("talking", false))
+      talkInApp = true
+      updateNotification()
       openApp()
       return
     }
@@ -630,6 +640,7 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
     val first = peerName.substringBefore(' ')
     return when {
       standby -> "Open in Connect"
+      talkInApp -> "Tap here to open Connect and talk"
       !joined -> "Connecting…"
       recording -> "You are talking. Tap Stop when you are done."
       wantTalk -> "Starting…"
