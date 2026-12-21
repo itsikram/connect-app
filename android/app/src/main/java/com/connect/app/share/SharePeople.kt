@@ -57,8 +57,8 @@ object SharePeople {
           .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
           .build()
       }
-      // (Kept out of the launcher with setExcludedFromSurfaces, Android would
-      // leave them out of the share sheet as well.)
+      // (Not kept out of the launcher: with setExcludedFromSurfaces androidx does
+      // not publish them at all on Android 12 and older.)
       // Replaces the previous ones, also those of an account no longer in use.
       ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
     } catch (e: Exception) {

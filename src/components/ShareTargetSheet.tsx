@@ -37,7 +37,14 @@ const DIRECT_PEOPLE = 4;
  * the user is signed in and App lock is open, and it is kept through a restart
  * of the app's code (switching accounts) until it is used or cancelled.
  */
-export default function ShareTargetSheet({ user }: { user: any }) {
+export default function ShareTargetSheet({
+  user,
+  loading = false,
+}: {
+  user: any;
+  /** Not known yet whether someone is signed in: the app is starting. */
+  loading?: boolean;
+}) {
   const [queue, setQueue] = React.useState<SharedContent[]>([]);
   const [progress, setProgress] = React.useState<ShareProgress | null>(null);
   const [step, setStep] = React.useState<Step>('menu');
@@ -51,8 +58,6 @@ export default function ShareTargetSheet({ user }: { user: any }) {
   queueRef.current = queue;
   const stepRef = React.useRef(step);
   stepRef.current = step;
-  const signedInRef = React.useRef(Boolean(user));
-  signedInRef.current = Boolean(user);
   const progressHiddenRef = React.useRef(false);
 
   React.useEffect(
@@ -73,7 +78,6 @@ export default function ShareTargetSheet({ user }: { user: any }) {
             setRemoved([]);
             setQueue([next, ...waiting]);
             setStep(next.person ? 'send' : 'menu');
-            if (!signedInRef.current) showInfo('Sign in to share this. Connect keeps it for you.', 5000);
             return;
           }
           setQueue([...queueRef.current, next]);
@@ -90,9 +94,17 @@ export default function ShareTargetSheet({ user }: { user: any }) {
     [],
   );
 
+  // Said once per share, and not while the app is still starting.
+  const waitingId = !user && !loading ? queue[0]?.id : undefined;
+  React.useEffect(() => {
+    if (waitingId) showInfo('Sign in to share this. Connect keeps it for you.', 5000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingId]);
+
   // The people Android offers next to the apps in its share sheet.
   const signedIn = Boolean(user);
   React.useEffect(() => {
+    if (loading) return undefined;
     if (!signedIn) {
       setSharePeople([], '');
       return undefined;
@@ -120,7 +132,7 @@ export default function ShareTargetSheet({ user }: { user: any }) {
       active = false;
       sub.remove();
     };
-  }, [signedIn, myId]);
+  }, [loading, signedIn, myId]);
 
   const original = queue[0];
   const share = React.useMemo<SharedContent | undefined>(

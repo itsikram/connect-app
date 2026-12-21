@@ -143,6 +143,16 @@ it('waits for sign-in and for App lock', async () => {
   expect(mockFinish).not.toHaveBeenCalled();
 });
 
+it('does not take a starting app for a signed-out one', async () => {
+  await act(async () => { tree = renderer.create(<ShareTargetSheet user={null} loading />); });
+  await share('1', 'hello');
+  expect(mockToast).not.toHaveBeenCalled();
+  expect(mockSetPeople).not.toHaveBeenCalled();
+  await act(async () => tree.update(<ShareTargetSheet user={{ _id: 'u' }} />));
+  expect(shown()).toContain('hello');
+  expect(mockToast).not.toHaveBeenCalled();
+});
+
 it('posts text and photos only after Post Now', async () => {
   const made = jest.fn();
   const sub = DeviceEventEmitter.addListener('post:created', made);
