@@ -115,6 +115,7 @@ import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
 import MoodRainbow from '../components/MoodRainbow';
+import { EmojiReact } from '../components/post/ReactIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -6041,27 +6042,28 @@ const SingleMessage = () => {
                     )
                       .slice(0, 4)
                       .map(([emoji, count]) => (
-                        <Text
+                        <View
                           key={emoji}
                           style={{
-                            fontSize: 14,
-                            lineHeight: 18,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            minHeight: 18,
                             marginHorizontal: 2,
                           }}
                         >
-                          {emoji}
+                          <EmojiReact emoji={emoji} size={15} />
                           {count > 1 ? (
                             <Text
                               style={{
+                                marginLeft: 3,
                                 fontSize: 10,
                                 color: themeColors.text.secondary,
                               }}
                             >
-                              {' '}
                               {count}
                             </Text>
                           ) : null}
-                        </Text>
+                        </View>
                       ))}
                   </View>
                 ) : null}
@@ -7108,7 +7110,7 @@ const SingleMessage = () => {
                         borderColor: chatTheme.colors.accent,
                       }}
                     >
-                      <Text style={{ fontSize: 20 }}>{emoji}</Text>
+                      <EmojiReact emoji={emoji} size={22} />
                     </TouchableOpacity>
                   );
                 })}

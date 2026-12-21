@@ -17,11 +17,11 @@ import api, { storyAPI } from '../../lib/api';
 import ProfileImage from '../ProfileImage';
 import UserPP from '../UserPP';
 import {
-  getReactEmoji,
   getReactLabel,
   profileDisplayName,
   sameProfileId,
 } from '../../utils/reactTypes';
+import { ReactIcon } from '../post/ReactIcons';
 
 const ACCENT = '#12C8EA';
 const SHEET_BG = '#192225';
@@ -83,7 +83,7 @@ const StoryReactorRow = ({
       <Text style={styles.reactorName} numberOfLines={1}>
         {profileDisplayName(profile)}
       </Text>
-      <Text style={styles.reactorEmoji}>{getReactEmoji(reactor?.type)}</Text>
+      <ReactIcon type={reactor?.type} size={22} />
       <Text style={styles.reactorType}>{getReactLabel(reactor?.type)}</Text>
     </TouchableOpacity>
   );
@@ -635,9 +635,6 @@ const styles = StyleSheet.create({
     color: TEXT,
     fontSize: 15,
     fontWeight: '600',
-  },
-  reactorEmoji: {
-    fontSize: 20,
   },
   reactorType: {
     color: MUTED,

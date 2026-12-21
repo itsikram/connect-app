@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Svg, { Circle, Path, Ellipse } from 'react-native-svg';
 
 export const REACT_TYPES = ['like', 'love', 'haha', 'wow', 'sad', 'angry'] as const;
@@ -113,6 +113,24 @@ const ICON_MAP: Record<string, React.FC<IconProps>> = {
 export const ReactIcon = ({ type, size = 28 }: { type?: string | false | null; size?: number }) => {
   const Comp = ICON_MAP[type || 'like'] || LikeReactIcon;
   return <Comp size={size} />;
+};
+
+// Chat reactions are saved as emoji. Those that are one of our six reactions
+// show its icon, any other emoji stays as it is.
+const EMOJI_REACTS: Record<string, ReactType> = {
+  '👍': 'like',
+  '❤': 'love',
+  '😂': 'haha',
+  '😆': 'haha',
+  '😮': 'wow',
+  '😢': 'sad',
+  '😡': 'angry',
+  '😠': 'angry',
+};
+
+export const EmojiReact = ({ emoji, size = 16 }: { emoji: string; size?: number }) => {
+  const type = EMOJI_REACTS[String(emoji).replace(/\uFE0F/g, '')];
+  return type ? <ReactIcon type={type} size={size} /> : <Text style={{ fontSize: size }}>{emoji}</Text>;
 };
 
 export const CurrentReactIcon = ({ reactType, size = 18 }: { reactType?: string | false | null; size?: number }) => (
