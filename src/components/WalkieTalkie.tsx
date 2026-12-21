@@ -20,6 +20,7 @@ import {
 } from '../lib/callMicrophonePermission';
 import { WALKIE_EVENTS, WALKIE_OPEN_EVENT, WalkieOpenDetail, linkLabel } from '../lib/walkie';
 import { setWalkieActive } from '../lib/walkieSession';
+import { isCallBusy } from '../lib/callSession';
 
 type Session = { peerId: string; peerName: string; peerPic: string };
 type WalkieState = {
@@ -66,19 +67,32 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     [run],
   );
 
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finishStop = useCallback(() => {
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    emit('walkie:leave', {});
+    readyRef.current = false;
+    queueRef.current = [];
+    setSession(null);
+    setState(null);
+    setMinimized(false);
+  }, [emit]);
+
   const stop = useCallback(() => {
+    if (stopTimer.current) return;
+    // The page frees the microphone and leaves at once. Give it a moment to
+    // send walkie:leave before it is unmounted; the server also cleans up
+    // when the socket disconnects.
     if (sessionRef.current) call('leave');
-    // Give the page a moment to send walkie:leave before it is unmounted;
-    // the server also cleans up when the socket disconnects.
-    setTimeout(() => {
-      emit('walkie:leave', {});
-      readyRef.current = false;
-      queueRef.current = [];
-      setSession(null);
-      setState(null);
-      setMinimized(false);
-    }, 150);
-  }, [call, emit]);
+    stopTimer.current = setTimeout(finishStop, 150);
+  }, [call, finishStop]);
+  useEffect(
+    () => () => {
+      if (stopTimer.current) clearTimeout(stopTimer.current);
+    },
+    [],
+  );
 
   const start = useCallback(
     async (detail: WalkieOpenDetail) => {
@@ -88,6 +102,14 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
         Alert.alert('Walkie-talkie', 'Open Connect in your browser to use walkie-talkie on the web.');
         return;
       }
+      // A call owns the microphone and speaker: no walkie-talkie during one.
+      if (isCallBusy()) {
+        Alert.alert('Walkie-talkie', 'Finish your call before using the walkie-talkie.');
+        return;
+      }
+      // A close that is still finishing must end first: it would otherwise
+      // close the session that is about to open.
+      if (stopTimer.current) finishStop();
       if (sessionRef.current?.peerId === peerId) {
         setMinimized(false);
         return;
@@ -97,6 +119,8 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
         showCallMicrophonePermissionAlert();
         return;
       }
+      if (isCallBusy()) return; // a call started while Android asked
+      if (stopTimer.current) finishStop();
       if (sessionRef.current) {
         call('leave');
         readyRef.current = false;
@@ -107,8 +131,17 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
       setMinimized(false);
       setState(null);
     },
-    [call, myId],
+    [call, finishStop, myId],
   );
+
+  // A call started (placed, ringing or answered): close at once, so the
+  // call has the microphone and speaker to itself.
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('communication-session-active', (active: boolean) => {
+      if (active && sessionRef.current) stop();
+    });
+    return () => sub.remove();
+  }, [stop]);
 
   // A new session mounts a fresh WebView (keyed by peer); start it when ready.
   useEffect(() => {
@@ -135,6 +168,11 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     });
     const onInvite = (invite: Invite) => {
       if (!invite?.from || sessionRef.current?.peerId === String(invite.from)) return;
+      if (isCallBusy()) {
+        // In a call: the friend sees "can't talk right now" instead of waiting.
+        emit('walkie:decline', { to: invite.from });
+        return;
+      }
       if (invitesShown.current.has(invite.from)) return;
       invitesShown.current.add(invite.from);
       Alert.alert(

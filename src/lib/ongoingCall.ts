@@ -7,7 +7,6 @@ import { NativeModules, Platform } from 'react-native';
  * left the app mid-call. Start it while the app is on screen: when placing or
  * answering a call (Android refuses a microphone service started later from
  * the background). It stops when the call ends (callSession.setActiveCallKind).
- * Live voice runs on the same Agora engine and needs it just the same.
  */
 
 let running = false;
@@ -15,7 +14,6 @@ let running = false;
 export function startOngoingCallService(options: {
   isVideo: boolean;
   peerName?: string;
-  liveVoice?: boolean;
 }): void {
   if (Platform.OS !== 'android') return;
   const native = NativeModules.CallNotificationModule;
@@ -24,13 +22,12 @@ export function startOngoingCallService(options: {
   // ended meanwhile. Required lazily: callSession imports this module.
   const { getActiveCallKind } = require('./callSession');
   const kind = getActiveCallKind();
-  if (options.liveVoice ? kind !== 'liveVoice' : kind !== 'audio' && kind !== 'video') return;
+  if (kind !== 'audio' && kind !== 'video') return;
   running = true;
   native
     .startOngoingCall({
       isVideo: options.isVideo,
       peerName: options.peerName || null,
-      liveVoice: Boolean(options.liveVoice),
     })
     .catch(() => {});
 }

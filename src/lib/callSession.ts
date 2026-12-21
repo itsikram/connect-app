@@ -3,7 +3,7 @@ import { DeviceEventEmitter } from 'react-native';
 import { setLockScreenCallActive } from './lockScreenCall';
 import { stopOngoingCallService } from './ongoingCall';
 
-export type ActiveCallKind = 'audio' | 'video' | 'liveVoice';
+export type ActiveCallKind = 'audio' | 'video';
 
 let activeCallKind: ActiveCallKind | null = null;
 
