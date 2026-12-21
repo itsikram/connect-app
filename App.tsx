@@ -107,6 +107,8 @@ import store, { RootState, AppDispatch } from './src/store';
 import { useProfileData } from './src/hooks/useProfileData';
 import usePresenceSync from './src/hooks/usePresenceSync';
 import SingleMessage from './src/screens/SingleMessage';
+import SharedMediaScreen from './src/screens/SharedMediaScreen';
+import SharedPhotoScreen from './src/screens/SharedPhotoScreen';
 import ConnectProfile from './src/screens/ConnectProfile';
 import Videos from './src/screens/Videos';
 import SinglePost from './src/screens/SinglePost';
@@ -229,6 +231,12 @@ function MessageStack() {
           },
           beforeRemove: () => restoreTabBarAfterChat(navigation),
         })}
+      />
+      <Stack.Screen name="SharedMedia" component={SharedMediaScreen} />
+      <Stack.Screen
+        name="SharedPhoto"
+        component={SharedPhotoScreen}
+        options={{ animation: 'fade' }}
       />
       <Stack.Screen name="ConnectProfile" component={ConnectProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
@@ -528,6 +536,8 @@ function getActiveRouteIdentity(state: any): string {
 
 // Full-screen forms without header or tab bar.
 const AUTH_SCREENS = new Set(['Login', 'Register', ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN]);
+// A chat and what opens over it: full screen, without the tab bar
+const CHAT_SCREENS = new Set(['SingleMessage', 'SharedMedia', 'SharedPhoto']);
 
 function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
@@ -631,7 +641,7 @@ function TabBarWithLudoCheck(props: any) {
     chatScreenActive ||
     AUTH_SCREENS.has(routeName) ||
     routeName === 'LudoGame' ||
-    routeName === 'SingleMessage' ||
+    CHAT_SCREENS.has(routeName) ||
     routeName === 'SinglePost' ||
     routeName === 'SingleVideo' ||
     routeName === 'SingleWatch' ||
@@ -1483,7 +1493,7 @@ function AppContentInner({
   const isAuthScreen = AUTH_SCREENS.has(deepestRoute);
   const isEditPostScreen = deepestRoute === 'EditPost';
   const chatScreenActive = useChatScreenChrome();
-  const isChatThread = deepestRoute === 'SingleMessage' || chatScreenActive;
+  const isChatThread = CHAT_SCREENS.has(deepestRoute) || chatScreenActive;
   const isMessageInbox = deepestRoute === 'MessageList';
   const isChatPage = isChatThread || isMessageInbox;
   // Never pad the app shell at the bottom — the tab bar and chat composer
@@ -1613,7 +1623,7 @@ function AppContentInner({
                             getFocusedRouteNameFromRoute(route) ??
                             'MessageList';
                           const hideTab =
-                            nested === 'SingleMessage' ||
+                            CHAT_SCREENS.has(nested) ||
                             (route.params as any)?.screen === 'SingleMessage';
                           return {
                             tabBarLabel: 'Message',

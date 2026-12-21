@@ -115,6 +115,7 @@ import ConnectSoundSettings from '../components/ConnectSoundSettings';
 import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
+import MoodRainbow from '../components/MoodRainbow';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -141,6 +142,7 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
+import { messageLinks } from '../lib/messageLinks';
 import { setActiveChat, getActiveChat, dismissChatNotifications } from '../lib/activeChat';
 import {
   SecureMessageBubble,
@@ -245,20 +247,6 @@ const isValidImageUrl = (url: string): boolean => {
 };
 
 const isAudioUrl = (url: string): boolean => isAudioAttachmentUrl(url);
-
-// Links in a message's text, plus its attachment when that is a public URL
-// (private Drive attachments are not links anyone else can open).
-const LINK_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
-const messageLinks = (msg: any): string[] => {
-  const text = typeof msg?.message === 'string' ? msg.message : '';
-  const found = (text.match(LINK_PATTERN) || []).map((link: string) => {
-    const trimmed = link.replace(/[.,;:!?)\]}]+$/, '');
-    return /^www\./i.test(trimmed) ? `https://${trimmed}` : trimmed;
-  });
-  const attachment = typeof msg?.attachment === 'string' ? msg.attachment : '';
-  if (/^https?:\/\//i.test(attachment)) found.push(attachment);
-  return Array.from(new Set<string>(found));
-};
 
 /** The message's text; for an attachment-only message, its link. */
 const messageCopyText = (msg: any): string => {
@@ -1185,6 +1173,15 @@ const SingleMessage = () => {
     timestamp: number;
   } | null>(null);
   const [optionMenuVisible, setOptionMenuVisible] = useState(false);
+  const openSharedMedia = () => {
+    if (!connect?._id) return;
+    // It plays voice messages too: never two at once
+    stopVoicePlaybackRef.current?.();
+    navigation.navigate('SharedMedia', {
+      connectId: String(connect._id),
+      connectName: connect.fullName,
+    });
+  };
   const [editConnectionOpen, setEditConnectionOpen] = useState(false);
   const [editConnectionLoading, setEditConnectionLoading] = useState(false);
   const [relationshipTypes, setRelationshipTypes] = useState<string[]>(
@@ -6670,7 +6667,27 @@ const SingleMessage = () => {
           )}
         </View>
         <TouchableOpacity
+          onPress={openSharedMedia}
+          accessibilityRole="button"
+          accessibilityLabel="Shared media"
+          style={{
+            width: 35,
+            height: 35,
+            borderRadius: 20,
+            backgroundColor: `${chatTheme.colors.accent}22`,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginLeft: 5,
+            borderWidth: 1,
+            borderColor: chatTheme.colors.sentBorder,
+          }}
+        >
+          <Icon name="photo-library" size={19} color="#FFFFFF" />
+        </TouchableOpacity>
+        <TouchableOpacity
           onPress={() => setOptionMenuVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel="More options"
           style={{
             width: 35,
             height: 35,
@@ -6695,6 +6712,7 @@ const SingleMessage = () => {
           backgroundColor: chatTheme.colors.headerBg,
         }}
       >
+        <MoodRainbow friendId={friendId} active={isFocused && isAppActive} />
         {isInitialLoading ? (
           <View
             style={{
@@ -7921,6 +7939,59 @@ const SingleMessage = () => {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  key="view-media"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 15,
+                    borderBottomWidth: 1,
+                    borderBottomColor: glassHairline(themeColors),
+                  }}
+                  onPress={() => {
+                    setOptionMenuVisible(false);
+                    openSharedMedia();
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: themeColors.primary + '15',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 15,
+                    }}
+                  >
+                    <Icon
+                      name="photo-library"
+                      size={20}
+                      color={themeColors.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontSize: 16,
+                        fontWeight: '500',
+                        color: themeColors.text.primary,
+                      }}
+                    >
+                      Shared media
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: themeColors.text.secondary,
+                        marginTop: 2,
+                      }}
+                    >
+                      Photos, files and links you both sent
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                   key="edit-connection"
                   style={{
                     flexDirection: 'row',
@@ -8176,62 +8247,6 @@ const SingleMessage = () => {
                       }}
                     >
                       Find messages in this chat
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  key="view-media"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 15,
-                    borderBottomWidth: 1,
-                    borderBottomColor: glassHairline(themeColors),
-                  }}
-                  onPress={() => {
-                    setOptionMenuVisible(false);
-                    Alert.alert(
-                      'Media',
-                      'View shared media feature coming soon!',
-                    );
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: themeColors.primary + '15',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 15,
-                    }}
-                  >
-                    <Icon
-                      name="photo-library"
-                      size={20}
-                      color={themeColors.primary}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: '500',
-                        color: themeColors.text.primary,
-                      }}
-                    >
-                      Media & Files
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: themeColors.text.secondary,
-                        marginTop: 2,
-                      }}
-                    >
-                      View shared photos and files
                     </Text>
                   </View>
                 </TouchableOpacity>
