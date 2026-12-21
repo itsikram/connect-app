@@ -64,7 +64,7 @@ jest.mock('../src/lib/ongoingCall', () => ({ stopOngoingCallService: jest.fn() }
 jest.mock('../src/lib/walkieNative', () => ({
   hasWalkieService: () => true,
   walkieStandby: (...args: any[]) => mockNative.standby(...args),
-  walkieTakeOver: (...args: any[]) => mockNative.takeOver(...args),
+  walkieTakeOver: (...args: any[]) => (mockNative.takeOver as any)(...args),
   walkieHandBack: () => mockNative.handBack(),
   getNativeWalkieState: async () => mockNative.state,
   onNativeWalkieState: () => () => {},

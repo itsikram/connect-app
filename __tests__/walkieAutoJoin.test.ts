@@ -48,7 +48,7 @@ test('the engine copy knows Auto join and the app forwards its events', () => {
 test('the engine in the app never opens the microphone when it joins by itself', () => {
   const getUserMedia = jest.fn();
   const sent: [string, any][] = [];
-  const g: any = global;
+  const g: any = globalThis;
   const before = { window: g.window, navigator: g.navigator };
   g.window = g.window || {};
   Object.defineProperty(g, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia } } });
