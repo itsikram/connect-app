@@ -22,6 +22,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../VoiceTextInput';
 import { GLASS_RADIUS, glassFill, glassHairline, glassPalette } from '../../theme/glass';
+import { useSettingsFocusTarget } from './settingsFocus';
 
 export const SettingsScrollContext =
   createContext<React.RefObject<ScrollViewInstance | null> | null>(null);
@@ -53,13 +54,17 @@ export const SettingsCard = ({
   const { colors } = useTheme();
   const line = glassHairline(colors);
   const rows = React.Children.toArray(children);
+  const { ref, glow } = useSettingsFocusTarget(title, true);
   return (
     <View
+      ref={ref}
+      collapsable={false}
       style={[
         styles.card,
         { backgroundColor: glassFill(colors.surface.primary), borderColor: line },
       ]}
     >
+      {glow}
       {title ? (
         <Text
           style={[styles.cardTitle, { color: colors.text.secondary }]}
@@ -91,6 +96,8 @@ type RowProps = {
   icon?: string;
   /** Puts the control under the label instead of beside it. */
   stacked?: boolean;
+  /** What the header search calls this row, when its label can change. */
+  focusName?: string;
   children?: React.ReactNode;
 };
 
@@ -102,13 +109,16 @@ export const SettingsRow = ({
   noteColor,
   icon,
   stacked,
+  focusName,
   children,
 }: RowProps) => {
   const { colors } = useTheme();
   const [tipOpen, setTipOpen] = useState(false);
+  const { ref, glow } = useSettingsFocusTarget(focusName || label);
   const saveNote = status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved' : '';
   return (
-    <View style={styles.row}>
+    <View ref={ref} collapsable={false} style={styles.row}>
+      {glow}
       <View style={[styles.rowLine, stacked && styles.rowLineStacked]}>
         {icon ? (
           <Icon name={icon} size={20} color={colors.primary} style={styles.rowIcon} />
@@ -181,17 +191,18 @@ export const SettingsSwitchRow = ({
   tip,
   status,
   icon,
+  focusName,
   value,
   onValueChange,
   disabled,
-}: Pick<RowProps, 'label' | 'tip' | 'status' | 'icon'> & {
+}: Pick<RowProps, 'label' | 'tip' | 'status' | 'icon' | 'focusName'> & {
   value: boolean;
   onValueChange: (value: boolean) => void;
   disabled?: boolean;
 }) => {
   const { colors } = useTheme();
   return (
-    <SettingsRow label={label} tip={tip} status={status} icon={icon}>
+    <SettingsRow label={label} tip={tip} status={status} icon={icon} focusName={focusName}>
       <Switch
         value={value}
         onValueChange={onValueChange}

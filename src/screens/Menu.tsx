@@ -36,6 +36,7 @@ import {
 } from '../data/menuAppStyle';
 import { quickAppTile, useQuickApps } from '../hooks/useQuickApps';
 import useRecentMenuTiles from '../hooks/useRecentMenuTiles';
+import useAskLogout from '../hooks/useAskLogout';
 import { searchMenu } from '../utils/menuSearch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { userAPI } from '../lib/api';
@@ -153,8 +154,9 @@ const columnsFor = (width: number) => {
 const TILE_GAP = 10;
 
 const Menu = () => {
-  const { user, logout } = useContext(AuthContext);
+  const { user } = useContext(AuthContext);
   const { others, unreadElsewhere } = useAccounts();
+  const handleLogout = useAskLogout();
   const navigation = useNavigation();
   const myProfile = useSelector((state: RootState) => state.profile);
   const unreadMessages = useSelector((state: RootState) => state.chat.unreadMessageCount);
@@ -386,20 +388,6 @@ const Menu = () => {
     // A short tick says the tile is lifted (iOS only has a long buzz here).
     if (active && Platform.OS === 'android') Vibration.vibrate(15);
   }, []);
-
-  const handleLogout = () => {
-    const next = others.filter((a) => !a.expired).sort((a, b) => b.usedAt - a.usedAt)[0];
-    Alert.alert(
-      'Log out',
-      next
-        ? `You will need to sign in again to use this account. Connect opens ${next.name || 'your other account'} next.`
-        : 'You will need to sign in again to use your account.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Log out', style: 'destructive', onPress: () => logout() },
-      ],
-    );
-  };
 
   const openAiAgentWithVoice = (voiceLanguage: AgentSpeechLanguage | null = null) => {
     setPendingAiVoiceLanguage(voiceLanguage);
