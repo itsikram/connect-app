@@ -841,7 +841,7 @@ const AIAgentModal: React.FC<Props> = ({
         userName?: string,
         profilePic?: string,
       ) => {
-        // Never place a second call over one in progress (or live voice).
+        // Never place a second call over one in progress.
         if (isCallBusy())
           throw new Error(
             'You are already in a call. End it before starting another one.',
@@ -1506,7 +1506,7 @@ const AIAgentModal: React.FC<Props> = ({
     [],
   );
 
-  // A call, live voice or the walkie-talkie started: stop talking and
+  // A call or the walkie-talkie started: stop talking and
   // listening and end the spoken conversation, so it has the microphone and
   // speaker to itself and its voices are not taken as commands.
   React.useEffect(() => {
@@ -2445,7 +2445,7 @@ const AIAgentModal: React.FC<Props> = ({
       // Automatic turn-taking: open the mic only once the agent has finished
       // talking and the speaker has gone quiet, so its own voice is not
       // recorded. Either way the chime tells the user it is their turn.
-      // Never the microphone (or the chime) during a call or live voice,
+      // Never the microphone (or the chime) during a call,
       // after the agent closed, or with the app in the background; checked
       // again after every wait since any of these can change meanwhile.
       const canListen = () =>
@@ -2570,7 +2570,7 @@ const AIAgentModal: React.FC<Props> = ({
         'Voice input unavailable',
         isWalkieActive()
           ? 'The walkie-talkie is open. Close it to talk to the agent, or just type.'
-          : 'Voice input is unavailable during an audio, video, or live voice session.',
+          : 'Voice input is unavailable during an audio or video call.',
       );
       return;
     }

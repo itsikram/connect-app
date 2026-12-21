@@ -118,7 +118,6 @@ import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
-import LiveVoice from './src/components/LiveVoice';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
 import GalleryScreen from './src/screens/GalleryScreen';
@@ -1334,7 +1333,6 @@ function AppContent() {
                 <AudioCall myId={myProfile._id} />
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
-                <LiveVoice myId={myProfile._id} />
               </>
             ) : null}
             {/* Global update modal */}
@@ -1381,7 +1379,7 @@ function AppContentInner({
   const previousUserRef = React.useRef(user);
 
   // Shake-to-talk only listens while it can act: app in the foreground and
-  // not locked, no call / live voice holding the microphone, agent not
+  // not locked, no call holding the microphone, agent not
   // already open. The
   // accelerometer otherwise ran at 50 Hz for the whole session, and a shake
   // mid-call opened hands-free voice and took the call's microphone.

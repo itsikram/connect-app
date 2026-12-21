@@ -232,7 +232,7 @@ const speakText = async (text: string, interrupt = true) => {
 };
 
 export const playSpeakPayload = async (payload: SpeakPayload | string = {}) => {
-  // Never read a message aloud over a call or live voice.
+  // Never read a message aloud over a call.
   if (isCallBusy()) return;
   const data: SpeakPayload =
     typeof payload === 'string'
@@ -294,7 +294,7 @@ export const ensureSpeakMessageListener = () => {
   socketBound = true;
   socketService.on('speak_message', onSpeakMessage);
   socketService.on('speak-message', onSpeakMessage);
-  // A call or live voice started: stop anything being read aloud.
+  // A call started: stop anything being read aloud.
   DeviceEventEmitter.addListener('communication-session-active', (active: boolean) => {
     if (active) stopSpokenPlayback().catch(() => {});
   });

@@ -90,7 +90,7 @@ const isForeground = (state: string | null | undefined) =>
  * src/lib/expressionDetectorHtml.ts). Renders a tiny, nearly transparent
  * WebView that owns the front camera while it runs.
  *
- * It runs only while `active` is true AND no call or live voice holds the
+ * It runs only while `active` is true AND no call holds the
  * camera/microphone (callSession), the app is in the foreground, nothing
  * paused it, and no newer detector is running. iOS lets one WebView page
  * capture at a time, so a detector starting during a call would mute the
