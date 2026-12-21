@@ -265,22 +265,23 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     if (!current || !hasWalkieService() || handingOver.current) return;
     handingOver.current = true;
     const target = { accountId: String(myId), peerId: current.peerId, peerName: current.peerName, peerPic: current.peerPic };
+    // Android pauses the app's JavaScript timers as soon as it is in the
+    // background, so nothing here may wait on setTimeout: a page waiting for
+    // a timer would stay in the channel next to the service (two devices, and
+    // the friend's voice played twice) until the app came back.
     try {
       if (current.auto) {
         // Joined by itself: the page leaves first, then the service joins the
         // same way (and is turned away if the session is over).
         call('leave', true);
-        await wait(300);
         finishStop(true, true);
         await walkieTakeOver(target, true);
       } else {
-        // The person's own session: the service joins first, so the channel
-        // (and the friend waiting in it) is never dropped in between.
+        // The person's own session: the service starts, then the page leaves
+        // at once; the service joins as their own choice a moment later.
         const ok = await walkieTakeOver(target, false);
-        if (ok) await wait(700);
         if (sessionRef.current?.peerId === current.peerId) {
           call('leave', true);
-          await wait(150);
           finishStop(true, ok);
         }
       }

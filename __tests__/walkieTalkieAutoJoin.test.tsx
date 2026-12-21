@@ -226,15 +226,30 @@ test('leaving the screen hands the session to the service; one of the two only',
   await invite({ autoJoin: true });
   expect(mockNative.standby).toHaveBeenCalledWith({ accountId: 'me', peerId: 'friend', peerName: 'Rafi Khan', peerPic: '' });
   await setAppState('background');
-  // Joined by itself: the page leaves first, then the service joins.
-  expect(mockInjected.some((js) => js.includes('.leave(true)'))).toBe(true);
-  expect(mockNative.takeOver).not.toHaveBeenCalled();
-  await flush(350);
+  // Joined by itself: the page leaves first, then the service joins. No timer
+  // may be needed: Android pauses them in the background.
   await flush();
+  expect(mockInjected.some((js) => js.includes('.leave(true)'))).toBe(true);
+  expect(mockEmit).toHaveBeenCalledWith('walkie:leave', { idle: true });
   expect(mockNative.takeOver).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'me', peerId: 'friend' }), true);
   expect(isWalkieActive()).toBe(false);
   expect(mockNative.handBack).not.toHaveBeenCalled(); // the service keeps running
   expect(mockEmit).not.toHaveBeenCalledWith('walkie:leave', {});
+});
+
+test('the person own session: the service starts and the page leaves, without any timer', async () => {
+  await invite({ autoJoin: true });
+  await act(async () => {
+    pill()[0].props.onPress(); // opened by the person: their own session
+  });
+  mockEmit.mockClear();
+  await setAppState('background');
+  await flush();
+  expect(mockNative.takeOver).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'me', peerId: 'friend' }), false);
+  expect(mockEmit).toHaveBeenCalledWith('walkie:leave', { idle: true });
+  expect(mockEmit).not.toHaveBeenCalledWith('walkie:leave', {});
+  expect(mockNative.handBack).not.toHaveBeenCalled(); // the service keeps the session
+  expect(pill().length).toBe(0);
 });
 
 test('coming back takes the session from the service, minimized', async () => {
