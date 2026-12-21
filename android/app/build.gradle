@@ -65,8 +65,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // GitHub release builds use this number; EAS replaces it with its own. Raise it for
         // every release: phones refuse a build whose number is below the installed one.
-        versionCode 287
-        versionName "2.4.16"
+        versionCode 288
+        versionName "2.4.17"
         multiDexEnabled true
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         ndk {
@@ -140,6 +140,17 @@ android {
 // Bundle the JavaScript again when the other version is built.
 tasks.matching { it.name ==~ /createBundle.*JsAndAssets/ }.configureEach {
     inputs.property("connectStore", connectStore)
+}
+
+// Expo's build plugin drops android:maxSdkVersion from a permission as soon as one
+// library asks for it without a limit. The Play version wants the gallery on Android 12
+// and older only (src/play/AndroidManifest.xml), so there the merged manifest stays as it is.
+if (connectStore == "play") {
+    tasks.matching { it.name ==~ /expo.*OverrideMaxSdkConflicts/ }.configureEach {
+        doLast { task ->
+            task.modifiedManifestOut.get().asFile.bytes = task.mergedManifestIn.get().asFile.bytes
+        }
+    }
 }
 
 ["pickFirsts", "excludes", "merges", "doNotStrip"].each { prop ->

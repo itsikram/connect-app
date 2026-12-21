@@ -97,7 +97,9 @@ jobs:
         run: python3 -I scripts/check_play_bundle.py android/app/build/outputs/bundle/release/app-release.aab
 
       # Signed with the public debug key at this point; `sign` replaces that.
-      - uses: actions/upload-artifact@v4
+      # Kept when the check fails too, to be able to look inside.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
         with:
           name: unsigned-bundle
           path: android/app/build/outputs/bundle/release/app-release.aab

@@ -74,6 +74,18 @@ FOREGROUND_TYPES = {
     0x80: "microphone",
     0x800: "shortService",
 }
+# Android's other types, only to be able to name them.
+FOREGROUND_NAMES = {name: bit for bit, name in FOREGROUND_TYPES.items()} | {
+    "phoneCall": 0x4,
+    "location": 0x8,
+    "connectedDevice": 0x10,
+    "camera": 0x40,
+    "health": 0x100,
+    "remoteMessaging": 0x200,
+    "systemExempted": 0x400,
+    "mediaProcessing": 0x2000,
+    "specialUse": 0x40000000,
+}
 
 # Parts of the website version (android/app/src/website/java and the screens in
 # scripts/play/storeBuild.js) that must not be inside the bundle.
@@ -151,8 +163,12 @@ def read_element(node):
     return tag, attributes, children
 
 
-def number_in(text):
-    return int(text, 16) if text.lower().startswith("0x") else int(text)
+def foreground_bits(text):
+    """2, 0x82 or microphone|mediaPlayback as one number."""
+    bits = 0
+    for part in (text or "0").split("|"):
+        bits |= FOREGROUND_NAMES[part] if part in FOREGROUND_NAMES else int(part, 0)
+    return bits
 
 
 def check_manifest(bundle):
@@ -200,10 +216,11 @@ def check_manifest(bundle):
             fail("%s is a VPN or accessibility service" % name)
         if name == "com.google.android.gms.ads.APPLICATION_ID":
             fail("AdMob is set up, but the store listing says that the app has no ads")
-        types |= number_in(attributes.get("foregroundServiceType") or "0")
+        types |= foreground_bits(attributes.get("foregroundServiceType"))
     unknown = types & ~sum(FOREGROUND_TYPES)
     if unknown:
-        fail("foreground service types without an answer in Play Console: 0x%x" % unknown)
+        named = [n for n, bit in FOREGROUND_NAMES.items() if unknown & bit]
+        fail("foreground service types without an answer in Play Console: %s" % (", ".join(named) or hex(unknown)))
     ok("foreground services: " + ", ".join(n for bit, n in FOREGROUND_TYPES.items() if types & bit))
     return components
 
