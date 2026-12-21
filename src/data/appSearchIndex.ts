@@ -176,8 +176,8 @@ const recovery = (id: string, label: string, hint: string, faIcon: string, name:
 const SCREENS: AppSearchItem[] = [
   screen('home', 'Home', 'News feed', 'home', MID, ['Home', { screen: 'HomeMain' }], 'feed news timeline posts হোম'),
   screen('menu', 'Menu', 'All apps', 'th', DARK, ['Menu', { screen: 'MenuHome' }], 'apps everything মেনু'),
-  screen('stories', 'Stories', 'At the top of Home', 'book-open', DEEP, ['Home', { screen: 'HomeMain' }], 'story status স্টোরি'),
-  screen('requests', 'Connect requests', 'People who asked to connect', 'user-clock', MID, connects, 'friend request accept pending রিকোয়েস্ট অনুরোধ'),
+  screen('stories', 'Stories', 'At the top of Home', 'photo-video', DEEP, ['Home', { screen: 'HomeMain' }], 'story status স্টোরি'),
+  screen('requests', 'Connect requests', 'People who asked to connect', 'user-check', MID, connects, 'friend request accept pending রিকোয়েস্ট অনুরোধ'),
   screen('sent-requests', 'Sent requests', 'Requests you are waiting on', 'paper-plane', MID, connects, 'friend request pending connect'),
   screen('find-friends', 'Find friends', 'Suggestions for new connects', 'user-plus', MID, connects, 'add people suggestions know বন্ধু খুঁজুন'),
   screen('my-profile', 'My profile', 'Your page, as others see it', 'user', MID, menu('MyProfile'), 'me account page photo picture cover bio প্রোফাইল'),
@@ -187,7 +187,7 @@ const SCREENS: AppSearchItem[] = [
   screen('my-videos', 'My videos', 'On your profile', 'video', MID, menu('MyProfile', { tab: 'Videos' }), 'clips profile'),
   screen('my-connects', 'My connects', 'Everyone you are connected with', 'user-friends', MID, menu('MyProfile', { tab: 'Connects' }), 'friends list profile'),
   screen('device-videos', 'Videos on this phone', 'Play your own videos', 'video', DEEP, menu('VideoLibrary'), 'device library files local gallery'),
-  screen('subscription', 'Connect Plus', 'Your subscription', 'crown', DEEP, menu('Subscriptions'), 'subscription subscribe premium plan upgrade', {
+  screen('subscription', 'Connect Plus', 'Your subscription', 'star', DEEP, menu('Subscriptions'), 'subscription subscribe premium plan upgrade', {
     tile: 'wallet',
     flag: 'subscriptionEnabled',
   }),
@@ -197,9 +197,9 @@ const SCREENS: AppSearchItem[] = [
   health('weight', 'Log weight', 'Health › weight trend', 'weight', 'FitnessWeight', 'kg scale bmi'),
   health('progress', 'Fitness progress', 'Health › trends and insights', 'chart-line', 'FitnessProgress', 'stats chart report'),
   health('reminders', 'Fitness reminders', 'Health › water, meals, workouts', 'bell', 'FitnessReminders', 'water drink alarm'),
-  health('coach', 'Fitness coach', 'Health › ask the AI coach', 'comment-medical', 'FitnessCoach', 'ai trainer advice'),
+  health('coach', 'Fitness coach', 'Health › ask the AI coach', 'comment-dots', 'FitnessCoach', 'ai trainer advice'),
   health('ideas', 'Meal ideas', 'Health › food that fits your day', 'lightbulb', 'FitnessRecommendations', 'recipes food suggestions diet'),
-  health('setup', 'Fitness plan', 'Health › your goal and targets', 'bullseye', 'FitnessOnboarding', 'goal target calories height age'),
+  health('setup', 'Fitness plan', 'Health › your goal and targets', 'flag', 'FitnessOnboarding', 'goal target calories height age'),
 
   recovery('sos', 'Craving SOS', 'Recovery › help right now', 'life-ring', 'RecoverySos', 'urge emergency'),
   recovery('checkin', 'Daily check-in', 'Recovery › how today went', 'clipboard-check', 'RecoveryCheckIn', 'checkin sober'),
