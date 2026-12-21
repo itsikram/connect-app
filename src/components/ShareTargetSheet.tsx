@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, DeviceEventEmitter, Platform } from 'react-native';
+import { Alert, AppState, DeviceEventEmitter, Platform } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../lib/shareIntent';
 import { shareChoices, videoLinkIn, type ShareChoice } from '../lib/shareRules';
 import type { SharePerson } from '../lib/shareSender';
+import { savedChatPeople } from '../lib/recentChats';
 import { useAppLockShown } from '../lib/appLockState';
 import { navigate } from '../lib/navigationService';
 import { useToast } from '../contexts/ToastContext';
@@ -28,7 +29,6 @@ type Step = 'menu' | ShareChoice | 'between';
 /** iOS drops a modal that opens while the one before it is still closing. */
 const MODAL_SWAP_MS = Platform.OS === 'ios' ? 500 : 0;
 const DIRECT_PEOPLE = 4;
-const NO_CHATS: any[] = [];
 
 /**
  * Shown when another app shares something to Connect: a menu with Story, Post,
@@ -45,7 +45,6 @@ export default function ShareTargetSheet({ user }: { user: any }) {
   const appLocked = useAppLockShown();
   const { showInfo } = useToast();
   const profile = useSelector((state: RootState) => state.profile as any);
-  const chats: any[] = useSelector((state: RootState) => (state as any).chat?.chats) || NO_CHATS;
   const myId = String(profile?._id || '');
 
   const queueRef = React.useRef(queue);
@@ -93,28 +92,35 @@ export default function ShareTargetSheet({ user }: { user: any }) {
 
   // The people Android offers next to the apps in its share sheet.
   const signedIn = Boolean(user);
-  const direct = signedIn
-    ? chats
-        .map(chat => chat?.person)
-        .filter(person => person?._id)
-        .slice(0, DIRECT_PEOPLE)
-    : [];
-  const directKey = JSON.stringify([
-    signedIn && myId,
-    direct.map(person => [person._id, person.fullName, person.profilePic]),
-  ]);
   React.useEffect(() => {
-    if (signedIn && (!myId || !direct.length)) return; // not loaded yet
-    setSharePeople(
-      direct.map(person => ({
+    if (!signedIn) {
+      setSharePeople([], '');
+      return undefined;
+    }
+    if (!myId) return undefined; // not loaded yet
+    let active = true;
+    let last = '';
+    const update = async () => {
+      const people = (await savedChatPeople(myId)).slice(0, DIRECT_PEOPLE).map(person => ({
         id: String(person._id),
         name: person.fullName || 'User',
         image: person.profilePic || '',
-      })),
-      myId,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directKey]);
+      }));
+      const key = JSON.stringify(people);
+      if (!active || key === last) return;
+      last = key;
+      setSharePeople(people, myId);
+    };
+    update();
+    // Leaving Connect is when another app may share: use the newest chats.
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'background') update();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [signedIn, myId]);
 
   const original = queue[0];
   const share = React.useMemo<SharedContent | undefined>(
@@ -211,7 +217,7 @@ export default function ShareTargetSheet({ user }: { user: any }) {
                 onClose={close}
                 videoId={videoLink.videoId}
                 title={share.text.replace(videoLink.url, '').trim().split('\n')[0] || undefined}
-                defaultPostAsWatch
+                forWatch
               />
             )}
           </DownloadStep>

@@ -55,10 +55,10 @@ object SharePeople {
           .setPerson(ChatPerson.Builder().setKey(person.id).setName(person.name).setIcon(icon).build())
           .setIcon(icon)
           .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
-          // They are for sharing, not for the menu of the app's icon.
-          .setExcludedFromSurfaces(ShortcutInfoCompat.SURFACE_LAUNCHER)
           .build()
       }
+      // (Kept out of the launcher with setExcludedFromSurfaces, Android would
+      // leave them out of the share sheet as well.)
       // Replaces the previous ones, also those of an account no longer in use.
       ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
     } catch (e: Exception) {

@@ -55,7 +55,8 @@ const buildText = (text?: string | null, subject?: string | null) => {
   return body || title;
 };
 
-// Shares already handed to this run of the app's code.
+// Shares handed to the listener there is now. One it did not finish is given
+// to the next listener: signing in builds the app's screens anew.
 const known = new Set<string>();
 
 async function nextAndroidShare(): Promise<SharedContent | null> {
@@ -147,7 +148,7 @@ const finishIosShare = (share: SharedContent) => {
 
 // ── Both ─────────────────────────────────────────────────────────────────
 
-/** The next waiting share, if any. Each is given once per run of the app. */
+/** The next waiting share, if any, that was not given yet. */
 export async function takePendingShare(): Promise<SharedContent | null> {
   try {
     const share =
@@ -185,6 +186,7 @@ export function subscribeToShares(
   let active = true;
   let checking = false;
   let again = false;
+  const given = new Set<string>();
   const check = async () => {
     if (checking) {
       again = true;
@@ -199,6 +201,7 @@ export function subscribeToShares(
         break;
       }
       if (share) {
+        given.add(share.id);
         onShare(share);
         again = true;
       }
@@ -227,6 +230,7 @@ export function subscribeToShares(
   return () => {
     active = false;
     subs.forEach(sub => sub?.remove());
+    given.forEach(id => known.delete(id));
   };
 }
 

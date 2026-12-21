@@ -10,6 +10,7 @@ import { glassHairline, withAlpha } from '../../theme/glass';
 import { MAX_PEOPLE } from '../../lib/shareRules';
 import { createSendItems, sendItems, type SendItem, type SharePerson } from '../../lib/shareSender';
 import type { SharedContent } from '../../lib/shareIntent';
+import { latestChatPeople, savedChatPeople } from '../../lib/recentChats';
 import UserPP from '../UserPP';
 import ShareSheetFrame from './ShareSheetFrame';
 import { SharePreview } from './ShareMenu';
@@ -39,7 +40,7 @@ export default function ShareSendSheet({
 }) {
   const { colors } = useTheme();
   const { showSuccess } = useToast();
-  const chats = useSelector((state: RootState) => (state as any).chat?.chats);
+  const [recent, setRecent] = React.useState<any[]>([]);
   const profile = useSelector((state: RootState) => state.profile as any);
   const [connects, setConnects] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -56,6 +57,8 @@ export default function ShareSendSheet({
 
   React.useEffect(() => {
     let active = true;
+    savedChatPeople(myId).then(saved => active && setRecent(now => (now.length ? now : saved)));
+    latestChatPeople(myId).then(latest => active && latest.length && setRecent(latest));
     api
       .get('/connects/getConnects', { params: { profile: myId } })
       .then(res => active && Array.isArray(res.data) && setConnects(res.data))
@@ -74,12 +77,12 @@ export default function ShareSendSheet({
       const id = person?._id ? String(person._id) : '';
       if (id && id !== myId && !list.has(id)) list.set(id, { ...person, _id: id, fullName: personName(person) });
     };
-    (Array.isArray(chats) ? chats : []).forEach((chat: any) => add(chat?.person));
+    recent.forEach(add);
     const saved = profile?.connects ?? profile?.friends;
     (Array.isArray(saved) ? saved : []).forEach(add);
     connects.forEach(add);
     return list;
-  }, [chats, profile?.connects, profile?.friends, connects, myId]);
+  }, [recent, profile?.connects, profile?.friends, connects, myId]);
 
   const shown = React.useMemo(() => {
     const wanted = query.trim().toLowerCase();

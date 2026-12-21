@@ -68,6 +68,20 @@ describe('Android', () => {
     expect(await second.lib.takePendingShare()).not.toBeNull();
   });
 
+  it('gives an unfinished share to the next listener, as after signing in', async () => {
+    const { lib, waiting } = load('android');
+    waiting.push(raw('1'), raw('2'));
+    const first: any[] = [];
+    const stop = lib.subscribeToShares(share => first.push(share));
+    await flush();
+    lib.finishShare(first[0]);
+    stop();
+    const second: any[] = [];
+    lib.subscribeToShares(share => second.push(share));
+    await flush();
+    expect(second.map(share => share.id)).toEqual(['2']);
+  });
+
   it('passes on the person picked in the share sheet, and progress', async () => {
     const { lib, waiting, fire } = load('android');
     const progress: any[] = [];

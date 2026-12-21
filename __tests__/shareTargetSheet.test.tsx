@@ -32,9 +32,12 @@ jest.mock('../src/lib/config', () => ({ __esModule: true, default: { SOCKET_BASE
 
 const mockState = {
   profile: { _id: 'me', fullName: 'Me' },
-  chat: { chats: [{ person: { _id: 'ben', fullName: 'Ben', profilePic: '' }, messages: [] }] },
 };
 jest.mock('react-redux', () => ({ useSelector: (pick: any) => pick(mockState) }));
+jest.mock('../src/lib/recentChats', () => ({
+  savedChatPeople: jest.fn(async () => [{ _id: 'ben', fullName: 'Ben', profilePic: '' }]),
+  latestChatPeople: jest.fn(async () => []),
+}));
 const mockNavigate = jest.fn();
 jest.mock('../src/lib/navigationService', () => ({ navigate: (...args: any[]) => mockNavigate(...args) }));
 let mockLocked = false;
@@ -272,7 +275,7 @@ it('fetches a YouTube link for Watch', async () => {
   await share('1', 'Song\nhttps://youtu.be/dQw4w9WgXcQ');
   await press('Watch.');
   const sheet = () => tree.root.findByType('YoutubeDownloadSheet' as any);
-  expect(sheet().props).toMatchObject({ videoId: 'dQw4w9WgXcQ', title: 'Song', defaultPostAsWatch: true });
+  expect(sheet().props).toMatchObject({ videoId: 'dQw4w9WgXcQ', title: 'Song', forWatch: true });
   await act(async () => sheet().props.onClose());
   await swap();
   expect(shown()).toContain('Share to Connect');
@@ -287,5 +290,5 @@ it('offers recent chats to the phone, and none after signing out', async () => {
   await open();
   expect(mockSetPeople).toHaveBeenLastCalledWith([{ id: 'ben', name: 'Ben', image: '' }], 'me');
   await act(async () => tree.update(<ShareTargetSheet user={null} />));
-  expect(mockSetPeople).toHaveBeenLastCalledWith([], 'me');
+  expect(mockSetPeople).toHaveBeenLastCalledWith([], '');
 });
