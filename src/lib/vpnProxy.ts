@@ -5,9 +5,13 @@
  * hundred work) and handed to the native VpnProxy module, which sends the
  * browser's connections through them and moves on when one dies. While it is
  * active pages never fall back to the normal connection.
+ *
+ * The native part exists twice with the same functions and events: Android's
+ * is android/.../vpn/VpnProxyModule.kt, the iPhone's (iOS 17 and newer) is the
+ * Expo module in modules/connect-vpn-proxy.
  */
 import { useSyncExternalStore } from 'react';
-import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COUNTRY_NAMES } from '../data/countryNames';
 
@@ -84,7 +88,21 @@ const RECONNECT_GAP_MS = 5000;
 /** Time for the closed page to be gone before WebViews go direct again. */
 const RELEASE_DELAY_MS = 250;
 
-const native: VpnNative | undefined = NativeModules.VpnProxy;
+/** Missing in Expo Go and in iPhone builds made before the module. */
+function loadIosNative(): VpnNative | undefined {
+  if (Platform.OS !== 'ios') return undefined;
+  try {
+    const { requireOptionalNativeModule } = require('expo-modules-core');
+    const module = requireOptionalNativeModule('ConnectVpnProxy');
+    if (!module) return undefined;
+    module.addListener('onVpnProxyEvent', onVpnEvent);
+    return module;
+  } catch {
+    return undefined;
+  }
+}
+
+const native: VpnNative | undefined = NativeModules.VpnProxy ?? loadIosNative();
 
 let state: VpnState = {
   status: native ? 'off' : 'unsupported',
@@ -290,7 +308,9 @@ const known = new Map<string, VpnServer>();
 const skipped = new Set<string>();
 let onFound: ((server: VpnServer) => void) | null = null;
 
-DeviceEventEmitter.addListener('vpnProxyEvent', (event: VpnEvent) => {
+DeviceEventEmitter.addListener('vpnProxyEvent', onVpnEvent);
+
+function onVpnEvent(event: VpnEvent): void {
   switch (event.type) {
     case 'found':
       if (event.runId !== run) return;
@@ -315,7 +335,7 @@ DeviceEventEmitter.addListener('vpnProxyEvent', (event: VpnEvent) => {
       }
       break;
   }
-});
+}
 
 async function search(id: number, want: number, found: (server: VpnServer) => void): Promise<void> {
   const { location } = state;

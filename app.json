@@ -225,6 +225,7 @@
         }
       ],
       "./plugins/withIosLibraryFixes",
+      "./plugins/withVpnWebViewStore",
       "./plugins/withShareExtensionDetails",
       [
         "expo-sharing",

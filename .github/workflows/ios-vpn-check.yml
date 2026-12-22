@@ -1,0 +1,63 @@
+name: iOS VPN check
+
+# Runs the VPN Browser's iPhone code (modules/connect-vpn-proxy) on GitHub's
+# Mac: the same Swift files the app uses, against stand-in public proxies and
+# a real web view (modules/connect-vpn-proxy/tests/run.sh). It proves that
+# pages leave through the proxy, that nothing loads directly when every server
+# is dead, and that the server finder works. It also tries real free servers,
+# for information only.
+#
+# It does not build the app: "iOS build check" does that. Free on this public
+# repository. Runs when the VPN code changes, and by hand (Actions -> Run
+# workflow).
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - modules/connect-vpn-proxy/**
+      - .github/workflows/ios-vpn-check.yml
+  pull_request:
+    paths:
+      - modules/connect-vpn-proxy/**
+      - .github/workflows/ios-vpn-check.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-vpn-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Use the newest released Xcode on the runner
+        run: |
+          # Xcode_*.app names include symlinks to betas and release candidates: follow them.
+          newest="$(for app in /Applications/Xcode_*.app; do (cd "$app" && pwd -P); done |
+            grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)"
+          echo "Using $newest"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+          sw_vers
+
+      - name: Build and run the VPN check
+        env:
+          VPN_REAL_SERVERS: '1'
+        run: bash modules/connect-vpn-proxy/tests/run.sh
+
+      - name: Keep the proxy log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-vpn-check
+          path: modules/connect-vpn-proxy/tests/build/proxy-log.txt
+          if-no-files-found: ignore
+          retention-days: 7

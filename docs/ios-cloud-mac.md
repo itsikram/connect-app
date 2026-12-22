@@ -197,7 +197,6 @@ app checks for them and does not crash:
 
 - in-app updates (TestFlight and the App Store update the app instead)
 - the phone-wide ad blocker (its tile is hidden on iPhone)
-- the VPN in the VPN Browser: on iPhone it opens as a plain browser
 - Android's own full-screen incoming call screen. iPhone has its own instead:
   with the push key on the server (step 3.4) a call arrives as an Apple call
   push and rings on the iPhone's call screen, also on the lock screen and
@@ -226,8 +225,11 @@ is stricter than Google Play, and these parts are likely to be rejected:
 - **Sign in with Apple** (guideline 4.8): an app with Google sign-in must also
   offer a login that keeps the email private; Sign in with Apple counts.
 - **VPN Browser** (5.4): VPN apps must come from an organisation account. On
-  iPhone it is a plain browser without the VPN, but its name still says VPN:
-  rename or hide the tile there (`isAvailable` in `src/screens/Menu.tsx`).
+  iPhone (iOS 17 and newer) it sends its pages through free public proxies,
+  as on Android (`modules/connect-vpn-proxy`); it does not use Apple's VPN
+  system, but its name says VPN: for the App Store, rename or hide the tile
+  (`isAvailable` in `src/screens/Menu.tsx`). Sideloaded builds are not
+  reviewed.
 - **bKash / Nagad payments**: fine for real-world services, but paid digital
   features inside the app must use Apple's in-app purchase (3.1.1).
 - A **demo account** for the reviewer, and the reporting and blocking tools
