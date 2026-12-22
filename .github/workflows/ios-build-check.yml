@@ -66,7 +66,10 @@ jobs:
         run: bash scripts/ios/cloud-mac.sh setup
 
       - name: Build for the iOS Simulator
-        run: bash scripts/ios/cloud-mac.sh simulator
+        run: |
+          # Keep compiling after the first error, so one run lists every failing file.
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+          bash scripts/ios/cloud-mac.sh simulator
 
       - name: Keep the logs
         if: always()
