@@ -5,7 +5,7 @@ import ProfileImage from '../../components/ProfileImage';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import { SEAT_THEME, THEME } from './constants';
 import { LudoIcon } from './LudoIcons';
-import { getLanSession, lanNetwork, type LanIdentity, type LanNetwork, type LanRoom } from './lan';
+import { getLanSession, lanNetwork, useGuestTap, type LanIdentity, type LanNetwork, type LanRoom } from './lan';
 
 interface NearbySheetProps {
   visible: boolean;
@@ -101,12 +101,34 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
     };
   }, [visible, tab, lan.supported, scan]);
 
-  if (!visible) return null;
-
   const working = (on: boolean) => {
     busyRef.current = on;
     setBusy(on);
   };
+
+  // Tap phones together (NFC): the host's phone hands over its room.
+  const tap = useGuestTap({
+    active: visible && tab === 'join' && lan.supported,
+    me,
+    lan,
+    onBusy: (on) => {
+      working(on);
+      if (on) {
+        setMessage('');
+        playSound?.('buttonClick');
+      }
+    },
+    onJoined: (gameId, take) => {
+      onClose();
+      onOpenGame(gameId, take);
+    },
+    onMessage: (text) => {
+      playSound?.('error');
+      setMessage(text);
+    },
+  });
+
+  if (!visible) return null;
 
   const join = async (room: Pick<LanRoom, 'ip' | 'port' | 'gameId' | 'member'>) => {
     if (busy) return;
@@ -264,6 +286,41 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                       </TouchableOpacity>
                     ))
                   )}
+
+                  {tap.mode ? (
+                    <View style={styles.tapRow} testID="ludo-nearby-tap">
+                      <View style={styles.tapIcon}>
+                        <LudoIcon name="tap" size={22} color={THEME.accent} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.tapTitle}>Tap phones to join</Text>
+                        <Text style={styles.tapCopy}>
+                          {tap.mode === 'off'
+                            ? 'NFC is switched off on this phone.'
+                            : tap.mode === 'scan'
+                              ? "Tap the button, then hold your iPhone against the host's Android phone."
+                              : "Hold the back of this phone against the back of the host's phone."}
+                        </Text>
+                      </View>
+                      {tap.mode === 'ready' ? (
+                        <View style={styles.tapReady}>
+                          <View style={styles.tapDot} />
+                          <Text style={styles.tapReadyText}>Ready</Text>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          style={[styles.tapBtn, (busy || tap.scanning) && { opacity: 0.5 }]}
+                          onPress={tap.mode === 'off' ? tap.openSettings : tap.scan}
+                          disabled={busy || tap.scanning}
+                          testID="ludo-nearby-tap-button"
+                        >
+                          <Text style={styles.tapBtnText}>{tap.mode === 'off' ? 'Turn on' : 'Tap now'}</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : tap.sideload ? (
+                    <Text style={styles.hint}>Tap to join (NFC) isn't part of this iPhone build. Pick the game from the list or use the room number.</Text>
+                  ) : null}
 
                   <Text style={styles.label}>Or enter the room number</Text>
                   <View style={styles.codeRow}>
@@ -437,6 +494,32 @@ const styles = StyleSheet.create({
   },
   codeBtn: { minWidth: 84, borderRadius: 14, backgroundColor: THEME.accent, alignItems: 'center', justifyContent: 'center' },
   hint: { color: THEME.muted, fontSize: 12, marginTop: 8 },
+  tapRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(18, 200, 234, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 200, 234, 0.35)',
+  },
+  tapIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(18, 200, 234, 0.14)',
+  },
+  tapTitle: { color: THEME.text, fontWeight: '800', fontSize: 14 },
+  tapCopy: { color: THEME.muted, fontSize: 12.5, lineHeight: 17, marginTop: 2 },
+  tapReady: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tapDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: THEME.success },
+  tapReadyText: { color: THEME.success, fontWeight: '800', fontSize: 12 },
+  tapBtn: { minHeight: 36, paddingHorizontal: 14, borderRadius: 12, backgroundColor: THEME.accent, alignItems: 'center', justifyContent: 'center' },
+  tapBtnText: { color: THEME.onAccent, fontWeight: '800', fontSize: 13 },
   counts: { flexDirection: 'row', gap: 8 },
   count: {
     flex: 1,

@@ -24,6 +24,8 @@ const CONNECT_TIMEOUT_MS = 2500;
 const RECONNECT_EVERY_MS = 1500;
 const REQUEST_STALE_MS = 9000; // an unanswered request this old means the link is dead
 const IDLE_CONNECTION_MS = 60000; // a guest that said nothing for this long is dropped
+const PORT_RETRIES = 4; // tries to get LAN_PORT back before hosting on another port
+const PORT_RETRY_MS = 200;
 
 export type LanAddress = { ip: string; prefix: number; hotspot?: boolean };
 
@@ -476,11 +478,21 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     leave();
     if (closeTimer) closeListenerNow();
     listen();
-    let bound = 0;
-    try {
-      bound = await native.listen(LAN_PORT);
-    } catch {
-      bound = 0;
+    const open = async () => {
+      try {
+        return await native.listen(LAN_PORT);
+      } catch {
+        return 0;
+      }
+    };
+    let bound = await open();
+    // The port of a room this phone hosted a moment ago can still be closing,
+    // and the native side then takes the next one. Phones only look for rooms
+    // on LAN_PORT, so wait for it before settling for another port.
+    for (let attempt = 0; attempt < PORT_RETRIES && bound && bound !== LAN_PORT; attempt += 1) {
+      native.stopListening();
+      await new Promise((resolve) => setTimeout(resolve, PORT_RETRY_MS));
+      bound = await open();
     }
     if (!bound) return { ok: false, message: "Couldn't open this phone for nearby players. Check Wi-Fi or hotspot." };
     identity = me;
@@ -544,7 +556,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     return { ok: true, gameId: room.gameId };
   };
 
-  const probe = async (ips: string[], probePort: number, me: LanIdentity | null): Promise<LanRoom[]> => {
+  const probe = async (ips: string[], probePort: number, me: LanIdentity | null, every = false): Promise<LanRoom[]> => {
     if (!native.supported || !ips.length) return [];
     const hello = JSON.stringify({ t: 'hello', app: LAN_APP, v: LAN_VERSION, pid: me?.profileId || '' });
     const answers = await native.scan(ips, probePort, hello, SCAN_TIMEOUT_MS).catch(() => []);
@@ -567,6 +579,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
         players: Array.isArray(room.players) ? room.players.slice(0, 4) : [],
       });
     });
+    if (every) return rooms;
     // Games you can enter first: your own seat, then open lobbies.
     return rooms
       .filter((room) => room.member || (room.status === 'lobby' && room.open > 0))
@@ -590,6 +603,15 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
       me,
     );
     return rooms[0] || null;
+  };
+
+  /**
+   * The matches hosted at these addresses, also full and running ones (a tap
+   * names one phone, so the caller says why it cannot be joined).
+   */
+  const findAt = async (me: LanIdentity | null, ips: string[], atPort: number) => {
+    const wanted = ips.filter((ip) => octets(ip)).slice(0, 4);
+    return probe(wanted, Number.isInteger(atPort) && atPort > 1023 && atPort < 65536 ? atPort : LAN_PORT, me, true);
   };
 
   // The board's link: same shape as the online socket.
@@ -653,6 +675,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     joinRoom,
     findRooms,
     findByCode,
+    findAt,
     leave,
     /** For tests: how many guests are connected to this host. */
     _guests: () => conns.size,

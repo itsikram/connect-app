@@ -1,11 +1,16 @@
 package com.connect.app.ludo
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import com.connect.app.nearby.LanHttp
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -50,10 +55,29 @@ class LudoLanModule(private val reactContext: ReactApplicationContext) :
     emit = { event -> emit(event) },
   )
 
+  // Android drops NFC reader mode whenever the screen leaves the front.
+  private val lifecycle = object : LifecycleEventListener {
+    override fun onHostResume() {
+      reactContext.currentActivity?.let { LudoNfc.resume(it) }
+    }
+    override fun onHostPause() = LudoNfc.pause()
+    override fun onHostDestroy() = LudoNfc.stopReading()
+  }
+
+  init {
+    LudoNfc.sink = { type, text -> emit(JSONObject().put("type", type).put("text", text)) }
+    reactContext.addLifecycleEventListener(lifecycle)
+  }
+
   override fun getName() = NAME
 
   override fun invalidate() {
     hub.shutdown()
+    reactContext.removeLifecycleEventListener(lifecycle)
+    LudoNfc.card = null
+    LudoNfc.hello = null
+    LudoNfc.sink = null
+    UiThreadUtil.runOnUiThread { LudoNfc.stopReading() }
     super.invalidate()
   }
 
@@ -102,6 +126,57 @@ class LudoLanModule(private val reactContext: ReactApplicationContext) :
       // Never a rejection: no answer at all is an empty list.
       val found = try { hub.scan(list, port, hello, timeoutMs).toString() } catch (_: Throwable) { "[]" }
       promise.resolve(found)
+    }
+  }
+
+  // ------------------------------------------------- tap to join (NFC)
+  // Events: {type: "nfcCard" | "nfcTapped" | "nfcError", text}. See LudoNfc.
+
+  @ReactMethod
+  fun nfcState(promise: Promise) = promise.resolve(LudoNfc.state(reactContext).toString())
+
+  /** What this phone answers when another phone reads it; null for nothing. */
+  @ReactMethod
+  fun nfcSetCard(card: String?) {
+    LudoNfc.card = LudoNfc.bytes(card)
+  }
+
+  /**
+   * Reads phones held against this one and writes `hello` back to them.
+   * With `breaks`, reading pauses now and then so that a phone that can
+   * only read (an iPhone) can read this one. Resolves whether reading is on.
+   */
+  @ReactMethod
+  fun nfcSetReader(enabled: Boolean, hello: String?, breaks: Boolean, promise: Promise) {
+    LudoNfc.hello = LudoNfc.bytes(hello)
+    UiThreadUtil.runOnUiThread {
+      if (!enabled) {
+        LudoNfc.stopReading()
+        promise.resolve(false)
+      } else {
+        val activity = reactContext.currentActivity
+        promise.resolve(activity != null && LudoNfc.startReading(activity, breaks))
+      }
+    }
+  }
+
+  /** Opens the phone's NFC switch. */
+  @ReactMethod
+  fun nfcOpenSettings() {
+    val intents = listOfNotNull(
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Intent(Settings.Panel.ACTION_NFC) else null,
+      Intent(Settings.ACTION_NFC_SETTINGS),
+      Intent(Settings.ACTION_WIRELESS_SETTINGS),
+    )
+    val from = reactContext.currentActivity
+    for (intent in intents) {
+      try {
+        if (from != null) from.startActivity(intent)
+        else reactContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+      } catch (_: Exception) {
+        // This phone has no such settings page: try the next one.
+      }
     }
   }
 

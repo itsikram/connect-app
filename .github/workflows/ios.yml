@@ -90,7 +90,7 @@ jobs:
           ent=ios/Connect/Connect.entitlements
           if [ -f "$ent" ]; then
             plutil -p "$ent"
-            if grep -qE 'aps-environment|associated-domains|applesignin' "$ent"; then
+            if grep -qE 'aps-environment|associated-domains|applesignin|nfc\.readersession' "$ent"; then
               echo "::error::$ent still asks for something a free Apple ID cannot sign"
               exit 1
             fi
