@@ -31,7 +31,18 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-15
+    name: simulator (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Expo SDK 58 is built against Xcode 27 (Swift 6.4).
+          - label: Xcode 27
+            runner: xcode-27
+          # Newest Xcode 26: what a macOS 15 Sequoia cloud Mac can run.
+          - label: Xcode 26
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -42,9 +53,15 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Use the newest Xcode on the runner
+      - name: Use the newest released Xcode on the runner
         run: |
-          newest="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)"
+          # Xcode_*.app names include symlinks to betas and release candidates: follow them.
+          newest="$(for app in /Applications/Xcode_*.app; do
+              real="$(cd "$app" && pwd -P)"
+              case "$real" in *[Bb]eta*|*Release_Candidate*|*_RC*) continue ;; esac
+              echo "$real"
+            done | sort -uV | tail -1)"
+          echo "Using $newest"
           sudo xcode-select -s "$newest"
           xcodebuild -version
 
@@ -58,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-logs
+          name: ios-build-logs-${{ matrix.runner }}
           path: build/ios/logs
           if-no-files-found: ignore
           retention-days: 7

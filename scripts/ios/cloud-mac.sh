@@ -230,8 +230,11 @@ run_logged() {
   fi
   if (( status != 0 )); then
     printf '\n--- errors from %s ---\n' "$log" >&2
-    if grep -qE "error:|\[!\]|ERROR|fatal" "$log"; then
-      grep -nE "error:|\[!\]|ERROR|fatal" "$log" | tail -n 40 >&2
+    # "error: " as compilers, xcodebuild and npm print it; not build settings like ..._ERROR.
+    local pattern='(^|[^A-Za-z_])(error|fatal error): |\[!\]|^npm (ERR!|error)|^ERROR:|^fatal:'
+    if grep -qE "$pattern" "$log"; then
+      grep -nE "$pattern" "$log" | grep -vE '^[0-9]+:[[:space:]]*export ' | tail -n 40 >&2
+      grep -A10 "The following build commands failed:" "$log" >&2 || true
     else
       tail -n 60 "$log" >&2
     fi
