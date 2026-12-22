@@ -239,6 +239,7 @@ const FEATURES: AppSearchItem[] = [
   feature('logout', 'Log out', 'Leave this account on this phone', 'sign-out-alt', RED, 'logout sign out signout exit লগ আউট', 'logout'),
   // Things done inside a chat: they open Messages, and the hint says the rest.
   feature('calls', 'Voice and video calls', 'Open a chat, then tap the phone or the camera', 'phone', DEEP, 'call calling ring audio phone কল', chats),
+  feature('call-captions', 'Live captions in calls', 'In a call, tap Captions to read what they say', 'closed-captioning', DEEP, 'caption captions subtitle subtitles transcript text deaf hearing call ক্যাপশন', chats),
   feature('secure-message', 'Secure message', "In a chat: vanishes after it's read", 'lock', DEEP, 'secret disappearing vanish private hidden', chats),
   feature('shared-media', 'Shared media', 'Open a chat, then User info', 'photo-video', DEEP, 'photos files links sent chat', chats),
   feature('person-sounds', 'Sounds for one person', 'Open a chat, then User info', 'music', DEEP, 'ringtone tone custom contact message sound', chats),
