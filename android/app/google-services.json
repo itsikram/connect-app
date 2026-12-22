@@ -36,6 +36,30 @@
           "other_platform_oauth_client": []
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1081252279410:android:b520e7522c469e35d5feeb",
+        "android_client_info": {
+          "package_name": "online.connectbd.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "560231541864-qi7hanivjprtiqh4h5vsrhdjj72qbopr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDVQnlVNHHlgfh9vtNX_rV9aFSaC3Vd8sw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
     }
   ],
   "configuration_version": "1"
