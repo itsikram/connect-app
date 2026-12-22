@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
       : { elevation: 2 }),
   },
   thumbSheen: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: THUMB / 2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(0, 0, 0, 0.04)',
