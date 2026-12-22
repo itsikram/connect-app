@@ -42,7 +42,7 @@
         ],
         "NSSpeechRecognitionUsageDescription": "Connect turns your speech into text when you talk to the AI assistant or dictate a message.",
         "NSLocationWhenInUseUsageDescription": "Connect uses your location to show nearby places and weather, and when you choose to share where you are.",
-        "NSLocalNetworkUsageDescription": "Connect Share sends files straight to phones on the same Wi-Fi or hotspot as you.",
+        "NSLocalNetworkUsageDescription": "Connect finds phones on the same Wi-Fi or hotspot as you, to send files with Connect Share and to play Ludo together without internet.",
         "UIFileSharingEnabled": true,
         "LSSupportsOpeningDocumentsInPlace": true
       },

@@ -107,3 +107,6 @@ jest.mock('../../src/lib/ludo/PlayerSelectionModal', () => {
     },
   };
 });
+
+// The nearby (local network) link has no native side in tests.
+jest.mock('../../src/lib/ludo/NearbySheet', () => ({ NearbySheet: () => null }));

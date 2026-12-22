@@ -1,0 +1,99 @@
+package com.connect.app.ludo
+
+import com.connect.app.nearby.LanHttp
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/**
+ * Ludo on the local network for JavaScript (src/lib/ludo/lan/native.ts);
+ * the sockets are in LudoLanHub. Events go out as one "ConnectLudoLan"
+ * event whose payload is a JSON string with a "type": open, line, close.
+ *
+ * listen, stopListening, send and close do their work right here, on the
+ * one thread React Native calls native methods on, so they take effect in
+ * the order JavaScript called them. None of them waits for the network.
+ */
+class LudoLanModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  private val work = Executors.newCachedThreadPool { r -> Thread(r, "ludo-lan-work").apply { isDaemon = true } }
+  private val hub = LudoLanHub(
+    // Tied to the network that holds the address: Wi-Fi with no internet is skipped otherwise.
+    socketTo = { ip, port, connectTimeoutMs, readTimeoutMs ->
+      LanHttp.socketTo(reactContext.applicationContext, ip, port, connectTimeoutMs, readTimeoutMs)
+    },
+    emit = { event -> emit(event) },
+  )
+
+  override fun getName() = NAME
+
+  override fun invalidate() {
+    hub.shutdown()
+    super.invalidate()
+  }
+
+  private fun emit(event: JSONObject) {
+    if (!reactContext.hasActiveReactInstance()) return
+    reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(NAME, event.toString())
+  }
+
+  @ReactMethod
+  fun listen(port: Int, promise: Promise) {
+    try {
+      promise.resolve(hub.listen(port))
+    } catch (error: Exception) {
+      promise.reject("listen_failed", error.message ?: "No free port", error)
+    }
+  }
+
+  @ReactMethod
+  fun stopListening() = hub.stopListening()
+
+  @ReactMethod
+  fun connect(ip: String, port: Int, timeoutMs: Int, promise: Promise) {
+    work.execute {
+      var told = false
+      try {
+        hub.connect(ip, port, timeoutMs) { id ->
+          told = true
+          promise.resolve(id)
+        }
+      } catch (error: Exception) {
+        if (!told) promise.reject("connect_failed", error.message ?: "Could not connect", error)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun send(conn: String, text: String, promise: Promise) = hub.send(conn, text) { ok -> promise.resolve(ok) }
+
+  @ReactMethod
+  fun close(conn: String) = hub.close(conn)
+
+  @ReactMethod
+  fun scan(ips: ReadableArray, port: Int, hello: String, timeoutMs: Int, promise: Promise) {
+    val list = (0 until ips.size()).mapNotNull { ips.getString(it) }
+    work.execute {
+      // Never a rejection: no answer at all is an empty list.
+      val found = try { hub.scan(list, port, hello, timeoutMs).toString() } catch (_: Throwable) { "[]" }
+      promise.resolve(found)
+    }
+  }
+
+  @ReactMethod
+  fun addListener(eventName: String) = Unit
+
+  @ReactMethod
+  fun removeListeners(count: Int) = Unit
+
+  companion object {
+    /** The module's name, and the name of its one event. */
+    const val NAME = "ConnectLudoLan"
+  }
+}

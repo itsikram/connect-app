@@ -1,37 +1,82 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from '../avCompat';
 
-type SoundType =
+export type SoundType =
   | 'diceRoll'
+  | 'diceLand'
   | 'pieceMove'
+  | 'pieceOut'
+  | 'pieceHome'
+  | 'safeSpot'
   | 'capture'
-  | 'win'
+  | 'rolledSix'
+  | 'threeSixes'
+  | 'yourTurn'
   | 'turnChange'
   | 'buttonClick'
-  | 'pieceOut'
-  | 'rolledSix'
-  | 'threeSixes';
+  | 'join'
+  | 'win'
+  | 'lose'
+  | 'error';
 
+// Made by scripts/generate-ludo-sounds.js (wooden board-game set, all in C major).
 const SOUND_SOURCES: Record<SoundType, number> = {
   diceRoll: require('../../assets/sounds/ludo/diceRoll.wav'),
+  diceLand: require('../../assets/sounds/ludo/diceLand.wav'),
   pieceMove: require('../../assets/sounds/ludo/pieceMove.wav'),
-  capture: require('../../assets/sounds/ludo/capture.wav'),
-  win: require('../../assets/sounds/ludo/win.wav'),
-  turnChange: require('../../assets/sounds/ludo/turnChange.wav'),
-  buttonClick: require('../../assets/sounds/ludo/buttonClick.wav'),
   pieceOut: require('../../assets/sounds/ludo/pieceOut.wav'),
+  pieceHome: require('../../assets/sounds/ludo/pieceHome.wav'),
+  safeSpot: require('../../assets/sounds/ludo/safeSpot.wav'),
+  capture: require('../../assets/sounds/ludo/capture.wav'),
   rolledSix: require('../../assets/sounds/ludo/rolledSix.wav'),
   threeSixes: require('../../assets/sounds/ludo/threeSixes.wav'),
+  yourTurn: require('../../assets/sounds/ludo/yourTurn.wav'),
+  turnChange: require('../../assets/sounds/ludo/turnChange.wav'),
+  buttonClick: require('../../assets/sounds/ludo/buttonClick.wav'),
+  join: require('../../assets/sounds/ludo/join.wav'),
+  win: require('../../assets/sounds/ludo/win.wav'),
+  lose: require('../../assets/sounds/ludo/lose.wav'),
+  error: require('../../assets/sounds/ludo/error.wav'),
 };
 
-// Cartoon effects generated from the web recipes (scripts/generate-ludo-sounds.js).
-// A slight random pitch keeps repeated sounds from feeling robotic; the
-// musical stings keep their tuning.
-const playbackRate = (soundType: SoundType) =>
-  soundType === 'win' || soundType === 'threeSixes' || soundType === 'rolledSix'
-    ? 1
-    : 1 + (Math.random() * 2 - 1) * 0.05;
+// Only the noisy, untuned sounds get a slight random pitch so repeats don't
+// feel robotic; everything musical keeps its tuning.
+const LOOSE: Partial<Record<SoundType, true>> = { diceRoll: true, diceLand: true, capture: true, buttonClick: true };
+
+const VOLUME: Partial<Record<SoundType, number>> = { pieceMove: 0.8, turnChange: 0.7, buttonClick: 0.7, diceLand: 0.9 };
+
+// A short buzz for the moments you feel on a real board. Android takes the
+// length in milliseconds; iPhone only has one long buzz, kept for big moments.
+const HAPTICS: Partial<Record<SoundType, number | number[]>> = {
+  diceLand: 12,
+  pieceOut: 14,
+  pieceHome: [0, 18, 70, 28],
+  capture: [0, 35, 60, 45],
+  rolledSix: 18,
+  threeSixes: 45,
+  yourTurn: 20,
+  win: [0, 40, 90, 40, 90, 80],
+  error: 30,
+};
+const IOS_HAPTICS: Partial<Record<SoundType, true>> = { capture: true, win: true };
+
+const STORE_KEY = 'ludo.soundsEnabled';
+
+const buzz = (soundType: SoundType) => {
+  const pattern = HAPTICS[soundType];
+  if (pattern == null) return;
+  try {
+    if (Platform.OS === 'ios') {
+      if (IOS_HAPTICS[soundType]) Vibration.vibrate();
+      return;
+    }
+    Vibration.vibrate(pattern as any);
+  } catch {
+    // No vibrator (tablets, simulators).
+  }
+};
 
 const configurePlayback = async () => {
   await Audio.setIsEnabledAsync(true);
@@ -46,6 +91,13 @@ const configurePlayback = async () => {
   });
 };
 
+export interface PlayOptions {
+  /** Playback speed and pitch (1 = as recorded). */
+  rate?: number;
+  /** No vibration for this play. */
+  silentTouch?: boolean;
+}
+
 export const useLudoAudio = () => {
   const [soundsEnabled, setSoundsEnabled] = useState(true);
   const poolRef = useRef<Partial<Record<SoundType, Audio.Sound>>>({});
@@ -56,6 +108,21 @@ export const useLudoAudio = () => {
   useEffect(() => {
     enabledRef.current = soundsEnabled;
   }, [soundsEnabled]);
+
+  // The player's choice is remembered between games.
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(STORE_KEY)
+      .then((stored) => {
+        if (!alive || stored !== '0') return;
+        enabledRef.current = false;
+        setSoundsEnabled(false);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const unloadAll = useCallback(async () => {
     const loaded = Object.values(poolRef.current);
@@ -97,7 +164,7 @@ export const useLudoAudio = () => {
           }
           const { sound } = await Audio.Sound.createAsync(source, {
             shouldPlay: false,
-            volume: 1,
+            volume: VOLUME[name] ?? 1,
             isLooping: false,
           });
           poolRef.current[name] = sound;
@@ -129,8 +196,9 @@ export const useLudoAudio = () => {
     };
   }, [ensureReady, unloadAll]);
 
-  const playTone = useCallback((soundType: SoundType) => {
+  const playTone = useCallback((soundType: SoundType, rate?: number) => {
     void (async () => {
+      const start = { shouldPlay: true, volume: VOLUME[soundType] ?? 1, isLooping: false };
       try {
         if (!modeReadyRef.current) {
           await configurePlayback();
@@ -141,29 +209,22 @@ export const useLudoAudio = () => {
           const status = await existing.getStatusAsync();
           if (status.isLoaded) {
             try {
-              await existing.setRateAsync(playbackRate(soundType));
+              const pitch = rate ?? (LOOSE[soundType] ? 1 + (Math.random() * 2 - 1) * 0.05 : 1);
+              await existing.setRateAsync(Math.max(0.5, Math.min(2, pitch)));
             } catch {
-              // Pitch variation is optional polish.
+              // Pitch is optional polish.
             }
             await existing.replayAsync();
             return;
           }
         }
-        const { sound } = await Audio.Sound.createAsync(SOUND_SOURCES[soundType], {
-          shouldPlay: true,
-          volume: 1,
-          isLooping: false,
-        });
+        const { sound } = await Audio.Sound.createAsync(SOUND_SOURCES[soundType], start);
         poolRef.current[soundType] = sound;
       } catch {
         try {
           await configurePlayback();
           modeReadyRef.current = true;
-          const { sound } = await Audio.Sound.createAsync(SOUND_SOURCES[soundType], {
-            shouldPlay: true,
-            volume: 1,
-            isLooping: false,
-          });
+          const { sound } = await Audio.Sound.createAsync(SOUND_SOURCES[soundType], start);
           poolRef.current[soundType] = sound;
         } catch {
           // Keep gameplay unblocked if a tone fails.
@@ -173,10 +234,11 @@ export const useLudoAudio = () => {
   }, []);
 
   const playSound = useCallback(
-    (soundType: string) => {
+    (soundType: string, options: PlayOptions = {}) => {
       if (!enabledRef.current) return;
       const type = (SOUND_SOURCES[soundType as SoundType] ? soundType : 'buttonClick') as SoundType;
-      playTone(type);
+      if (!options.silentTouch) buzz(type);
+      playTone(type, options.rate);
     },
     [playTone],
   );
@@ -185,6 +247,7 @@ export const useLudoAudio = () => {
     const next = !enabledRef.current;
     enabledRef.current = next;
     setSoundsEnabled(next);
+    AsyncStorage.setItem(STORE_KEY, next ? '1' : '0').catch(() => {});
     if (next) playTone('buttonClick');
   }, [playTone]);
 
