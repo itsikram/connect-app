@@ -176,10 +176,13 @@ import { addNotifications } from './src/reducers/notificationReducer';
 import {
   addNewMessage,
   applyRelationship,
+  clearConversation,
   editChatMessage,
   fetchChatList,
+  removeConversation,
   updateUnreadMessageCount,
 } from './src/reducers/chatReducer';
+import { forgetStoredMessages } from './src/lib/chatRowActions';
 import {
   setConnectOnline,
   setConnectOffline,
@@ -1185,6 +1188,22 @@ function AppContent() {
       loadChats();
     };
     on('connectRelationshipUpdate', handleRelationshipUpdate);
+
+    // A conversation was cleared or deleted: by the other person, or by me
+    // on another device. The list and the stored messages follow at once.
+    const handleConversationDeleted = (data: any) => {
+      const myId = String(myProfile?._id || '');
+      const connectId = String(data?.connectId || '');
+      if (!myId || !connectId || String(data?.profileId || '') !== myId) return;
+      dispatch(
+        (data?.hidden ? removeConversation : clearConversation)({
+          connectId,
+          currentUserId: myId,
+        }),
+      );
+      forgetStoredMessages(myId, connectId);
+    };
+    on('conversationDeleted', handleConversationDeleted);
     // This runs when the connection is (back) up: something may have been missed.
     if (chatsLoadedForRef.current === myProfile?._id) loadChats();
     chatsLoadedForRef.current = myProfile?._id;
@@ -1352,6 +1371,7 @@ function AppContent() {
       off('friend_location_update', handleConnectLocationUpdate);
       off('connectCacheUpdate', handleConnectCacheUpdate);
       off('connectRelationshipUpdate', handleRelationshipUpdate);
+      off('conversationDeleted', handleConversationDeleted);
     };
   }, [isConnected, on, off, myProfile?._id]);
 

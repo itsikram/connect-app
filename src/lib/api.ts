@@ -420,11 +420,17 @@ export const chatAPI = {
   getChatList: (profileId: string): Promise<AxiosResponse> =>
     // `requests`: with the people of pending connect requests.
     api.get(`/message/chatList?profileId=${profileId}&requests=1`),
+  // `hide`: the person also leaves my message list, until one of us writes
+  // again or asks to connect.
   deleteConversation: (
     profileId: string,
     connectId: string,
+    hide = false,
   ): Promise<AxiosResponse> =>
-    api.post('/message/deleteConversation', { profileId, connectId }),
+    api.post(
+      '/message/deleteConversation',
+      hide ? { profileId, connectId, hide: true } : { profileId, connectId },
+    ),
 };
 
 // Push notification API methods
