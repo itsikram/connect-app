@@ -51,6 +51,17 @@ const PrivacySettings = () => {
         status={statusOf('isShareLocation')}
         onValueChange={isShareLocation => void save({ isShareLocation })}
       />
+      <SettingsSelectRow
+        label="Call recording requests"
+        tip="When someone in a call taps Record, you're asked first, and you both see a badge while it records. Always decline says no for you every time, without asking. Recordings stay on the device of the person who recorded."
+        value={settings.callRecordingRequests === 'decline' ? 'decline' : 'ask'}
+        status={statusOf('callRecordingRequests')}
+        options={[
+          { value: 'ask', label: 'Ask me' },
+          { value: 'decline', label: 'Always decline' },
+        ]}
+        onChange={callRecordingRequests => void save({ callRecordingRequests })}
+      />
     </SettingsCard>
   );
 };

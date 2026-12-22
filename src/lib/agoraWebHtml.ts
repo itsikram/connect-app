@@ -1,8 +1,10 @@
+import { CALL_RECORDER_SOURCE } from './callRecorderSource';
+
 /**
  * Agora Web SDK page loaded inside a WebView so Expo Go (no native Agora)
  * can join the same channels as the web app.
  */
-export const AGORA_WEB_HTML = `<!DOCTYPE html>
+const AGORA_WEB_PAGE = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -109,6 +111,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   <div id="audio-host"></div>
   <div id="local"></div>
   <div id="diag-marker"></div>
+  <script>
+    /* The call recorder engine (lib/callRecorderSource.ts), put in below. */
+    /*@@CALL_RECORDER_ENGINE@@*/
+  </script>
   <script>
     (function () {
       var RN = window.ReactNativeWebView;
@@ -427,6 +433,9 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         earlyJoin = false;
         stopHealthCheck();
         setCaptions(false);
+        // A recording ends with the call: what it has is kept (not awaited,
+        // so leaving stays quick; its last chunk still reaches the app).
+        if (rec) recordStop('call-ended');
         wantAudio = false;
         micMuted = false;
         videoMuted = false;
@@ -1414,6 +1423,208 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         }
       }
 
+      /*
+       * Call recording (the call screen's Record button, once the other
+       * person allowed it: the app keeps consent, see lib/callRecording).
+       * The recorder engine mixes my microphone with their audio and, in a
+       * video call, draws both cameras (or a shared screen) on a canvas.
+       * Every second a chunk goes to the app in base64 ('rec-chunk'); the app
+       * appends it to the file and answers 'recordAck', so only one chunk at
+       * a time waits here and memory stays flat.
+       * In 'native' remote video mode (Android video calls) this page does
+       * not receive their video, so while recording it subscribes to it
+       * off-screen, for the recording only (and to my own shared screen,
+       * which the app sends as a second user). Mute, camera off and switch,
+       * screen share and rejoining all show up in recSources(), which the
+       * recorder reads twice a second.
+       */
+      var rec = null;
+      var recById = {};
+      var REC_ACK_MS = 15000;
+
+      function recMediaTrack(t) {
+        try { return (t && t.getMediaStreamTrack && t.getMediaStreamTrack()) || null; } catch (e) { return null; }
+      }
+
+      function recSources() {
+        var r = rec;
+        var audio = [];
+        var video = { remoteScreen: null, remoteCamera: null, localScreen: null, localCamera: null };
+        var micTrack = recMediaTrack(findTrack('audio'));
+        if (micTrack) audio.push({ id: micTrack.id, track: micTrack, remote: false });
+        var remotes = (client && client.remoteUsers) || [];
+        for (var i = 0; i < remotes.length; i++) {
+          var user = remotes[i];
+          var mine = user.uid === myScreenUid;
+          // My own shared screen's sound would be my own device: left out.
+          var sound = mine ? null : recMediaTrack(user.audioTrack);
+          if (sound) audio.push({ id: sound.id, track: sound, remote: true });
+          if (!r || r.kind !== 'video') continue;
+          var picture = recMediaTrack(user.videoTrack);
+          if (!picture) continue;
+          var src = { id: picture.id, track: picture };
+          if (mine) video.localScreen = video.localScreen || src;
+          else if (isScreenUid(user.uid)) video.remoteScreen = video.remoteScreen || src;
+          else video.remoteCamera = video.remoteCamera || src;
+        }
+        var cam = findTrack('video');
+        if (r && r.kind === 'video' && cam && !videoMuted && cam.enabled !== false) {
+          var camTrack = recMediaTrack(cam);
+          if (camTrack) video.localCamera = { id: camTrack.id, track: camTrack };
+        }
+        return { audio: audio, video: video, peerName: r ? r.peerName : '', myName: r ? r.myName : '' };
+      }
+
+      // Video the recording needs that this page does not receive.
+      function recSubscribe() {
+        var r = rec;
+        if (!r || r.kind !== 'video' || !client || !joinedChannel) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          var user = remotes[i];
+          if (!user.hasVideo || user.videoTrack || r.subscribing[user.uid]) continue;
+          if (user.uid !== myScreenUid && !nativeVideo()) continue;
+          r.subscribing[user.uid] = true;
+          (function (u) {
+            client.subscribe(u, 'video').then(function () {
+              r.subscribed[u.uid] = true;
+            }).catch(function (e) {
+              post({ type: 'log', message: 'recording: subscribe failed: ' + (e && e.message) });
+            }).then(function () {
+              delete r.subscribing[u.uid];
+            });
+          })(user);
+        }
+      }
+
+      function recUnsubscribe(r) {
+        if (!client) return;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          var user = remotes[i];
+          if (!r.subscribed[user.uid] || !user.videoTrack) continue;
+          // Back in 'page' mode the page shows their video itself: keep it.
+          if (user.uid !== myScreenUid && !nativeVideo()) continue;
+          try { client.unsubscribe(user, 'video').catch(function () {}); } catch (e) {}
+        }
+        r.subscribed = {};
+      }
+
+      function recBase64(bytes) {
+        var binary = '';
+        for (var j = 0; j < bytes.length; j += 8192) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(j, j + 8192));
+        }
+        return btoa(binary);
+      }
+
+      function recBytes(blob) {
+        if (blob.arrayBuffer) return blob.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(new Uint8Array(reader.result)); };
+          reader.onerror = function () { reject(reader.error); };
+          reader.readAsArrayBuffer(blob);
+        });
+      }
+
+      function recChunk(r, blob, info) {
+        return recBytes(blob).then(function (bytes) {
+          var msg = { type: 'rec-chunk', id: r.id, seq: info.seq, mimeType: info.mimeType };
+          // WebM: room for the length, filled in by the app at the end.
+          if (info.seq === 1 && /webm/i.test(info.mimeType || '')) {
+            var added = CALL_RECORDER.webmAddDuration(bytes, 0);
+            if (added) {
+              bytes = added.bytes;
+              msg.durationOffset = added.durationOffset;
+              msg.timecodeScale = added.timecodeScale;
+            }
+          }
+          msg.bytes = bytes.length;
+          msg.data = recBase64(bytes);
+          return new Promise(function (resolve, reject) {
+            // The app answers once the chunk is in the file. No answer (its
+            // JavaScript was stuck) is not an error: it still has the chunk.
+            var timer = setTimeout(function () {
+              delete r.acks[info.seq];
+              post({ type: 'log', message: 'recording: no answer for chunk ' + info.seq });
+              resolve();
+            }, REC_ACK_MS);
+            r.acks[info.seq] = function (error) {
+              clearTimeout(timer);
+              delete r.acks[info.seq];
+              if (error) reject(new Error(String(error)));
+              else resolve();
+            };
+            post(msg);
+          });
+        });
+      }
+
+      function recDone(r) {
+        if (r.timer) clearInterval(r.timer);
+        r.timer = null;
+        recUnsubscribe(r);
+        if (rec === r) rec = null;
+        setTimeout(function () { delete recById[r.id]; }, 60000);
+      }
+
+      async function recordStart(cmd) {
+        var id = String(cmd.id || '');
+        if (rec) {
+          // Asked again (the app reloaded this page's state): report as it is.
+          post({ type: 'rec-state', id: rec.id, state: rec.recorder.state(), again: true });
+          return;
+        }
+        if (typeof CALL_RECORDER === 'undefined') {
+          post({ type: 'rec-state', id: id, state: 'failed', detail: { error: 'Recording is not available' } });
+          return;
+        }
+        var kind = cmd.kind === 'video' && !currentIsAudio ? 'video' : 'audio';
+        var r = {
+          id: id, kind: kind, peerName: String(cmd.peerName || ''), myName: String(cmd.myName || ''),
+          acks: {}, subscribing: {}, subscribed: {}, timer: null, recorder: null
+        };
+        rec = r;
+        recById[id] = r;
+        r.recorder = CALL_RECORDER.createCallRecorder({
+          kind: kind,
+          size: CALL_RECORDER.recordingSize(window.innerWidth, window.innerHeight),
+          getSources: recSources,
+          onChunk: function (blob, info) { return recChunk(r, blob, info); },
+          onState: function (state, detail) {
+            post({ type: 'rec-state', id: r.id, state: state, detail: detail || null });
+            if (state === 'stopped' || state === 'failed') recDone(r);
+          },
+          log: function (text) { post({ type: 'log', message: text }); }
+        });
+        recSubscribe();
+        r.timer = setInterval(recSubscribe, 1000);
+        try {
+          await r.recorder.start();
+        } catch (e) {
+          recDone(r);
+          post({ type: 'rec-state', id: id, state: 'failed', detail: { error: String(e && e.message || e) } });
+        }
+      }
+
+      async function recordStop(reason) {
+        var r = rec;
+        if (!r || !r.recorder) return null;
+        return r.recorder.stop(reason || 'stopped');
+      }
+
+      function recordAck(cmd) {
+        var r = recById[String(cmd.id || '')];
+        var fn = r && r.acks[cmd.seq];
+        if (fn) fn(cmd.error || null);
+      }
+
+      function recordTone(kind) {
+        if (typeof CALL_RECORDER === 'undefined') return;
+        CALL_RECORDER.playRecordingTone(kind === 'stop' ? 'stop' : 'start');
+      }
+
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;
         try {
@@ -1429,6 +1640,10 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           else if (cmd.type === 'dragLocal') dragLocal(cmd);
           else if (cmd.type === 'diag') setDiag(!!cmd.on);
           else if (cmd.type === 'captions') setCaptions(!!cmd.on);
+          else if (cmd.type === 'recordStart') await recordStart(cmd);
+          else if (cmd.type === 'recordStop') await recordStop(cmd.reason);
+          else if (cmd.type === 'recordAck') recordAck(cmd);
+          else if (cmd.type === 'recordTone') recordTone(cmd.kind);
           else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
           else if (cmd.type === 'remoteVideo') setRemoteVideoMode(cmd.mode);
           else if (cmd.type === 'renewToken') {
@@ -1599,3 +1814,9 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
   </script>
 </body>
 </html>`;
+
+/*
+ * The page with the recorder engine in it. A function replacement, so "$"
+ * in the engine is never read as a replacement pattern.
+ */
+export const AGORA_WEB_HTML = AGORA_WEB_PAGE.replace('/*@@CALL_RECORDER_ENGINE@@*/', () => CALL_RECORDER_SOURCE);
