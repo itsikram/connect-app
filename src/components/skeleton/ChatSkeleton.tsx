@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     SKELETON_HIDDEN,
@@ -78,33 +78,53 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
     const hasAttachment = ATTACH_PATTERN[index % ATTACH_PATTERN.length];
     const hasReply = REPLY_PATTERN[index % REPLY_PATTERN.length];
 
+    // Only received messages have a picture beside them (28 px).
     const avatar = (
-        <View style={{ marginBottom: 2, [isSent ? 'marginLeft' : 'marginRight']: 8 }}>
-            <SkeletonCircle size={36} />
+        <View style={{ width: 28, marginRight: 6, marginBottom: 1 }}>
+            <SkeletonCircle size={28} />
         </View>
     );
+
+    // A photo on its own is shown without a bubble around it.
+    if (hasAttachment) {
+        return (
+            <View
+                style={{
+                    marginTop: 8,
+                    marginHorizontal: 10,
+                    flexDirection: 'row',
+                    alignItems: 'flex-end',
+                    justifyContent: isSent ? 'flex-end' : 'flex-start',
+                }}
+            >
+                {!isSent && avatar}
+                <View style={{ maxWidth: '80%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
+                    {/* MessageImage: 220 x 220, radius 18 */}
+                    <SkeletonBlock width={220} height={220} borderRadius={18} />
+                </View>
+            </View>
+        );
+    }
 
     return (
         <View
             style={{
-                marginBottom: 8,
-                marginHorizontal: 12,
+                marginTop: 8,
+                marginHorizontal: 10,
                 flexDirection: 'row',
                 alignItems: 'flex-end',
                 justifyContent: isSent ? 'flex-end' : 'flex-start',
             }}
         >
             {!isSent && avatar}
-            <View style={{ maxWidth: '78%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
+            <View style={{ maxWidth: '80%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
                 <View
                     style={{
                         backgroundColor: isSent ? colors.sentBg : colors.recvBg,
-                        paddingHorizontal: 12,
+                        paddingHorizontal: 13,
                         paddingVertical: 8,
-                        borderRadius: 18,
-                        borderBottomLeftRadius: isSent ? 18 : 4,
-                        borderBottomRightRadius: isSent ? 4 : 18,
-                        borderWidth: 1,
+                        borderRadius: 20,
+                        borderWidth: StyleSheet.hairlineWidth,
                         borderColor: isSent ? colors.sentBorder : colors.recvBorder,
                     }}
                 >
@@ -124,28 +144,23 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
                             <SkeletonText width={Math.max(88, Math.round(primaryWidth * 0.7))} fontSize={12} />
                         </View>
                     ) : null}
-                    {hasAttachment ? (
-                        // MessageImage: 220 x 220, radius 12
-                        <SkeletonBlock width={220} height={220} borderRadius={12} />
-                    ) : (
-                        <SkeletonText
-                            width={primaryWidth}
-                            lastWidth={Math.round(primaryWidth * 0.55)}
-                            lines={hasSecondLine ? 2 : 1}
-                            fontSize={15}
-                            lineHeight={20}
-                            style={{ alignSelf: 'flex-start', width: primaryWidth }}
-                        />
-                    )}
+                    <SkeletonText
+                        width={primaryWidth}
+                        lastWidth={Math.round(primaryWidth * 0.55)}
+                        lines={hasSecondLine ? 2 : 1}
+                        fontSize={15}
+                        lineHeight={20}
+                        style={{ alignSelf: 'flex-start', width: primaryWidth }}
+                    />
                     <View
                         style={{
                             flexDirection: 'row',
                             alignItems: 'center',
                             justifyContent: 'flex-end',
-                            marginTop: 4,
-                            gap: 6,
-                            // 10 px time text; a sent message adds the 14 px tick
-                            height: isSent ? 14 : textLineHeight(10),
+                            marginTop: 3,
+                            gap: 4,
+                            // 10.5 px time text; a sent message adds the 14 px tick
+                            height: isSent ? 14 : textLineHeight(10.5),
                         }}
                     >
                         <SkeletonBlock width={38} height={7} borderRadius={4} />
@@ -153,7 +168,6 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
                     </View>
                 </View>
             </View>
-            {isSent && avatar}
         </View>
     );
 };
