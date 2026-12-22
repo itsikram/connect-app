@@ -46,6 +46,49 @@ const DEFAULT_MODE: HeartRateMode = Platform.OS === 'ios' ? 'face' : 'finger';
 type Phase = 'idle' | 'starting' | 'measuring' | 'done' | 'error';
 type Reading = { bpm: number; quality: number; at: number; mode?: HeartRateMode };
 type Tracking = 'loading' | 'landmarks' | 'guide' | null;
+type Hint = 'dark' | 'bright' | 'still' | null;
+
+/** Why a scan ended without a reading (the camera page's `reason`), and what to do. */
+export const noReadingText = (mode: HeartRateMode, torch: boolean, reason?: string) => {
+  if (reason === 'no-picture')
+    return "The camera didn't give a picture. Close other apps that use the camera, then press Start again.";
+  if (mode === 'face') {
+    if (reason === 'no-contact')
+      return 'No face was found. Press Start again and keep your face in the frame, in good light.';
+    if (reason === 'dark')
+      return "There wasn't enough light on your face. Face a window or a bright lamp, then try again. Or use Fingertip mode.";
+    return "Couldn't get a steady reading. Face a window or a bright lamp so your face is evenly lit, keep your head still, don't talk, and avoid flickering light.";
+  }
+  if (reason === 'no-contact')
+    return 'No fingertip was found on the camera. Press Start again, then cover the back camera lens completely with your fingertip.';
+  if (reason === 'dark')
+    return torch
+      ? 'Not enough light came through your finger. Cover the flash as well as the camera with the same fingertip, press lightly, and try again.'
+      : "It was too dark to measure. The flash couldn't be turned on, so hold your fingertip up to a bright lamp or window, or try Face mode.";
+  if (reason === 'bright')
+    return 'The light washed out the picture. Lay your fingertip flat over the camera lens so it covers it completely, and try again.';
+  return torch
+    ? "Couldn't get a steady reading. Cover the camera and flash fully with your fingertip, rest your hand on something, press lightly, and keep still."
+    : "Couldn't get a steady reading. The flash couldn't be turned on, so measure in bright light (light shining through your fingertip), or try Face mode.";
+};
+
+/** What to fix while a scan is running (the camera page's `hint`). */
+export const hintText = (hint: Hint, torch: boolean, face = false) =>
+  face
+    ? hint === 'dark'
+      ? 'Your face is quite dark. Face a window or a bright lamp.'
+      : hint === 'still'
+      ? "The signal is unsteady. Keep your head still, don't talk, and keep the light steady."
+      : ''
+    : hint === 'dark'
+    ? torch
+      ? 'Very little light is getting through. Cover the flash too, with the same fingertip.'
+      : "It's too dark. Hold your fingertip up to a bright lamp or window."
+    : hint === 'bright'
+    ? 'The light is washing out the picture. Lay your fingertip flat over the camera lens.'
+    : hint === 'still'
+    ? 'The signal is unsteady. Rest your hand on something, press lightly and keep still.'
+    : '';
 
 export const heartRateZone = (bpm: number) =>
   bpm < 60
@@ -75,6 +118,8 @@ const HeartRateScreen = () => {
   const [problem, setProblem] = useState<string | null>(null);
   const [contact, setContact] = useState(false);
   const [extended, setExtended] = useState(false);
+  const [away, setAway] = useState(false); // the fingertip slipped off a moment ago
+  const [hint, setHint] = useState<Hint>(null);
   const [progress, setProgress] = useState(0);
   const [liveBpm, setLiveBpm] = useState<number | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null);
@@ -128,6 +173,8 @@ const HeartRateScreen = () => {
   const resetLive = useCallback(() => {
     setContact(false);
     setExtended(false);
+    setAway(false);
+    setHint(null);
     setProgress(0);
     setLiveBpm(null);
     setTip(null);
@@ -224,6 +271,8 @@ const HeartRateScreen = () => {
         case 'frame':
           setContact(Boolean(data.contact));
           setExtended(Boolean(data.extended));
+          setAway(Boolean(data.away));
+          setHint(data.hint === 'dark' || data.hint === 'bright' || data.hint === 'still' ? data.hint : null);
           setProgress(Number(data.progress) || 0);
           setLiveBpm(typeof data.live === 'number' ? data.live : null);
           setTip(typeof data.tip === 'string' ? data.tip : null);
@@ -245,11 +294,7 @@ const HeartRateScreen = () => {
         case 'no-result':
           setWantRunning(false);
           setProblem(
-            data.mode === 'face'
-              ? "Couldn't get a steady reading. Face a window or a bright lamp so your face is evenly lit, keep your head still, don't talk, and avoid flickering light."
-              : data.torch
-              ? "Couldn't get a steady reading. Cover the camera and flash fully with your fingertip, rest your hand on something, press lightly, and keep still."
-              : "Couldn't get a steady reading. The flash couldn't be turned on, so measure in bright light (light shining through your fingertip), or try Face mode.",
+            noReadingText(data.mode === 'face' ? 'face' : 'finger', Boolean(data.torch), data.reason),
           );
           setPhase('error');
           break;
@@ -296,15 +341,23 @@ const HeartRateScreen = () => {
           : !contact
           ? tip === 'closer'
             ? 'Move a little closer to the camera'
+            : tip === 'bright'
+            ? 'Too much light on your face. Turn away from the lamp or the sun a little.'
+            : tip === 'dark'
+            ? 'Your face is too dark. Face a window or a bright lamp.'
             : tracking === 'guide'
             ? 'Fit your face inside the oval'
             : 'Look at the camera, face in view'
+          : away
+          ? 'Keep your face in view'
           : extended
           ? 'Almost there… keep still'
           : `Hold still and breathe normally… ${countdown}`;
     } else {
       status = !contact
         ? `Place your fingertip over the back camera${torch ? ' and flash' : ''}`
+        : away
+        ? 'Keep your fingertip on the camera'
         : extended
         ? 'Almost there… keep still'
         : `Hold still… ${countdown}`;
@@ -405,6 +458,14 @@ const HeartRateScreen = () => {
             <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
           </View>
           <Text style={[styles.status, { color: colors.text.primary }]}>{status}</Text>
+          {measuring && contact && !away && hint && hintText(hint, Boolean(torch), face) ? (
+            <Text
+              style={[styles.meta, styles.center, styles.hint, { color: colors.text.primary }]}
+              accessibilityLiveRegion="polite"
+            >
+              {hintText(hint, Boolean(torch), face)}
+            </Text>
+          ) : null}
           {measuring && !face && torch === false ? (
             <Text style={[styles.meta, styles.center, { color: colors.text.secondary }]}>
               The flash could not be turned on. Measure in bright light, or try Face mode.
@@ -545,6 +606,7 @@ const styles = StyleSheet.create({
   status: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
   meta: { fontSize: 13, lineHeight: 19 },
   center: { textAlign: 'center' },
+  hint: { fontWeight: '600' },
   note: { marginTop: 4 },
   actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 },
   button: {
