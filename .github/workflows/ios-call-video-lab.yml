@@ -1,0 +1,78 @@
+name: iOS call video lab
+# Throwaway: shows the app's real call page in an iPhone Simulator, one screen
+# arrangement per launch, and keeps a photo of each. Not part of the app.
+on:
+  push:
+    branches: ['test/ios-call-video']
+permissions:
+  contents: read
+concurrency:
+  group: ios-call-video-lab
+  cancel-in-progress: true
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+jobs:
+  lab:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Newest released Xcode
+        run: |
+          newest="$(for app in /Applications/Xcode_*.app; do (cd "$app" && pwd -P); done | grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)"
+          sudo xcode-select -s "$newest"; xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios
+      - name: Start a Simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          r=sorted((k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('iOS-')[1].split('-')])[-1]
+          print(next(x['udid'] for x in d[r] if 'iPhone' in x['name'])); print(r, file=sys.stderr)")
+          echo "SIM=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
+      - name: Make the project
+        run: |
+          npm install --legacy-peer-deps --no-audit --no-fund
+          npx expo prebuild --platform ios --no-install
+          printf 'export NODE_BINARY="%s"\n' "$(command -v node)" > ios/.xcode.env.local
+          cd ios && pod install
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/CallLab.xcworkspace -scheme CallLab -configuration Release -sdk iphonesimulator \
+            -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES > xcode.log 2>&1 ||
+            { grep -E "error:|FAILED" xcode.log | head -30; tail -30 xcode.log; exit 1; }
+      - name: Photograph every arrangement
+        run: |
+          mkdir -p shots; app=com.connect.calllab
+          xcrun simctl bootstatus "$SIM" -b >/dev/null
+          xcrun simctl install "$SIM" build/Build/Products/Release-iphonesimulator/CallLab.app
+          # First launch only warms WebKit up.
+          xcrun simctl launch "$SIM" $app -labcase fresh; sleep 25; xcrun simctl terminate "$SIM" $app
+          shoot() { # name case [away]
+            xcrun simctl launch "$SIM" $app -labcase "$2"
+            if [ -n "$3" ]; then
+              sleep 5; xcrun simctl launch "$SIM" com.apple.Preferences; sleep 4; xcrun simctl launch "$SIM" $app; sleep 6
+            else sleep 13; fi
+            xcrun simctl io "$SIM" screenshot "shots/$1-1-ringing.png"
+            sleep 9; xcrun simctl io "$SIM" screenshot "shots/$1-2-connected.png"
+            xcrun simctl terminate "$SIM" $app
+          }
+          for c in asnow nomodal fresh fullpark inside; do shoot "$c" "$c"; done
+          shoot asnow-away asnow away
+          shoot asnow-again asnow
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            shots
+            xcode.log
+          if-no-files-found: ignore
+          retention-days: 5
