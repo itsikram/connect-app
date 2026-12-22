@@ -352,6 +352,12 @@ export async function startIncomingCallAlert(payload: RingingPayload): Promise<v
   if (token !== alertToken) return;
 
   if (sameCall(ringingPayload, next)) {
+    // Ringing in the app already, and the same call now also shows on the
+    // iPhone's call screen (it came as an Apple call push too): in the app,
+    // only the app's own ringing screen rings.
+    if (inForeground && isIosCallScreenRinging(next.channelName)) {
+      await closeIosCallScreenRinging(next.channelName);
+    }
     if (!isIncomingRingtonePlaying() && !isIosCallScreenRinging(next.channelName) && (inForeground || Platform.OS === 'ios')) {
       playInAppRingtone(next);
     }
