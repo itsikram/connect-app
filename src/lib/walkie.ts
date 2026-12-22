@@ -25,6 +25,8 @@ export const WALKIE_EVENTS = [
   'walkie:audio',
   'walkie:declined',
   'walkie:error',
+  'walkie:auto-join',
+  'walkie:auto-denied',
 ] as const;
 
 export function linkLabel(link?: string) {

@@ -758,7 +758,7 @@ const MyProfile = () => {
       count: (connectsLoading ? connectsCount : connects.length) || undefined,
       render: () => (
         <View style={{ gap: 10 }}>
-          {connectsLoading && <ProfileConnectsSkeleton count={4} />}
+          {connectsLoading && <ProfileConnectsSkeleton count={4} showAction />}
           {!connectsLoading && connects.length === 0 && (
             <View
               style={[
@@ -1023,7 +1023,7 @@ const MyProfile = () => {
       count: videos.length || undefined,
       render: () => (
         <View>
-          {videosLoading && <ProfileMediaSkeleton count={2} />}
+          {videosLoading && <ProfileMediaSkeleton count={2} variant="video" />}
           {!videosLoading && videos.length === 0 && (
             <View
               style={[
@@ -1101,7 +1101,7 @@ const MyProfile = () => {
   }, [myProfile?._id, posts]);
 
   if (!myProfile?._id) {
-    return <ProfileSkeleton />;
+    return <ProfileSkeleton own />;
   }
 
   return (

@@ -144,6 +144,12 @@ const chatSlice = createSlice({
         if (!person?._id || String(person._id) !== String(chatId)) return;
         state.chats.unshift({ person, messages: [] });
         chatIndex = 0;
+        // A list load that began before this message knows nothing of this
+        // person; its answer would take the new row away again.
+        if (state.latestLoad) {
+          state.latestLoad = null;
+          state.loading = false;
+        }
       }
       const chat = state.chats[chatIndex];
       if (!Array.isArray(chat.messages)) chat.messages = [];

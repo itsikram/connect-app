@@ -23,6 +23,12 @@ function createWalkieEngine(opts) {
   var RELAY_CHUNK = 1600; // 100 ms per chunk
   var RELAY_LEAD = 0.15; // jitter buffer, seconds
   var STATS_MS = 2000;
+  // The microphone is opened by the first press of the talk button and let
+  // go again after this long without a press, so a session that stays open
+  // (minimized, or joined by itself) does not keep it.
+  var MIC_IDLE_MS = opts.micIdleMs || 45000;
+  // A session that joined by itself closes when the other person has gone.
+  var ALONE_MS = opts.aloneMs || 20000;
 
   var state = {
     status: 'idle', // idle | joining | waiting | ready | error
@@ -34,7 +40,10 @@ function createWalkieEngine(opts) {
     micReady: false,
     peers: [], // [{ socketId, profileId, link }]
     peerOnline: null,
-    declined: false
+    declined: false,
+    auto: false, // this session joined by itself (Auto join)
+    autoJoin: null, // my Auto join setting for this person (null: not known yet)
+    ended: null // why it closed by itself: 'alone' | 'off' | 'left' | 'elsewhere' | 'ended'
   };
 
   var selfId = null;
@@ -52,6 +61,8 @@ function createWalkieEngine(opts) {
   var relaySeq = 0;
   var playHeads = {}; // sender socketId -> next start time
   var statsTimer = null;
+  var micIdleTimer = null;
+  var aloneTimer = null;
   var destroyed = false;
 
   function emit() {
@@ -64,7 +75,24 @@ function createWalkieEngine(opts) {
     if (state.status === 'ready' || state.status === 'waiting') {
       state.status = list.length ? 'ready' : 'waiting';
     }
+    watchAlone();
     onState(shallowCopy(state));
+  }
+
+  // Joined by itself and the other person has gone: close, the session is over.
+  function watchAlone() {
+    var alone = state.auto && state.status === 'waiting';
+    if (!alone) {
+      if (aloneTimer) clearTimeout(aloneTimer);
+      aloneTimer = null;
+    } else if (!aloneTimer) {
+      aloneTimer = setTimeout(function () {
+        aloneTimer = null;
+        if (destroyed || !state.auto || state.status !== 'waiting') return;
+        state.ended = 'alone';
+        api.leave({ idle: true });
+      }, ALONE_MS);
+    }
   }
 
   function shallowCopy(o) {
@@ -152,6 +180,33 @@ function createWalkieEngine(opts) {
     return micPromise;
   }
 
+  // Lets the microphone go (the browser's or phone's "in use" sign goes out).
+  function releaseMic() {
+    if (micIdleTimer) clearTimeout(micIdleTimer);
+    micIdleTimer = null;
+    if (pressed) return;
+    if (capture) {
+      try { capture.node.onaudioprocess = null; capture.source.disconnect(); capture.node.disconnect(); capture.sink.disconnect(); } catch (e) {}
+      capture = null;
+    }
+    for (var id in peers) {
+      if (peers.hasOwnProperty(id) && peers[id].sender && peers[id].sender.track) {
+        try { peers[id].sender.replaceTrack(null).catch(function () {}); } catch (e) {}
+      }
+    }
+    stopStream(micStream);
+    micStream = null;
+    micTrack = null;
+    relayBuf = [];
+    relayLen = 0;
+    if (state.micReady) { state.micReady = false; emit(); }
+  }
+
+  function armMicIdle() {
+    if (micIdleTimer) clearTimeout(micIdleTimer);
+    micIdleTimer = setTimeout(releaseMic, MIC_IDLE_MS);
+  }
+
   function stopStream(stream) {
     if (!stream) return;
     stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
@@ -176,12 +231,15 @@ function createWalkieEngine(opts) {
       node.onaudioprocess = function (ev) {
         if (holder !== selfId || !selfId || !pressed) return;
         var targets = relayTargets();
-        if (!targets.length) { relayBuf = []; relayLen = 0; return; }
+        // Nobody has joined yet: the server keeps the words for the person
+        // who is joining ("early"). With direct links only, nothing to relay.
+        var early = !targets.length && !hasPeers();
+        if (!targets.length && !early) { relayBuf = []; relayLen = 0; return; }
         var input = ev.inputBuffer.getChannelData(0);
         var down = downsample(input, c.sampleRate, RELAY_RATE);
         relayBuf.push(down);
         relayLen += down.length;
-        if (relayLen >= RELAY_CHUNK) flushRelay(targets);
+        if (relayLen >= RELAY_CHUNK) flushRelay(targets, early);
       };
       source.connect(node);
       node.connect(sink);
@@ -192,7 +250,12 @@ function createWalkieEngine(opts) {
     }
   }
 
-  function flushRelay(targets) {
+  function hasPeers() {
+    for (var id in peers) if (peers.hasOwnProperty(id)) return true;
+    return false;
+  }
+
+  function flushRelay(targets, early) {
     var all = new Float32Array(relayLen);
     var off = 0;
     for (var i = 0; i < relayBuf.length; i++) { all.set(relayBuf[i], off); off += relayBuf[i].length; }
@@ -201,7 +264,9 @@ function createWalkieEngine(opts) {
     var bytes = new Uint8Array(all.length);
     for (var j = 0; j < all.length; j++) bytes[j] = muLawEncode(all[j]);
     relaySeq += 1;
-    send('walkie:audio', { to: targets || relayTargets(), seq: relaySeq, data: toBase64(bytes) });
+    var msg = { to: targets || relayTargets(), seq: relaySeq, data: toBase64(bytes) };
+    if (early || (!msg.to.length && !hasPeers())) msg.early = true;
+    send('walkie:audio', msg);
   }
 
   function relayTargets() {
@@ -212,7 +277,7 @@ function createWalkieEngine(opts) {
     return out;
   }
 
-  function playRelay(from, b64) {
+  function playRelay(from, b64, backlog) {
     var c = audioCtx();
     if (!c) return;
     if (c.state === 'suspended' && c.resume) c.resume().catch(function () {});
@@ -225,7 +290,9 @@ function createWalkieEngine(opts) {
     src.connect(c.destination);
     var now = c.currentTime;
     var at = playHeads[from] || 0;
-    if (at < now + 0.02 || at > now + 1) at = now + RELAY_LEAD; // first chunk or after a gap
+    // First chunk or after a gap. Words kept from before this device joined
+    // come in one burst and play one after the other.
+    if (at < now + 0.02 || (at > now + 1 && !backlog)) at = now + RELAY_LEAD;
     src.start(at);
     playHeads[from] = at + buf.duration;
   }
@@ -292,7 +359,7 @@ function createWalkieEngine(opts) {
     return ice === 'connected' || ice === 'completed';
   }
 
-  function addPeer(socketId, profileId) {
+  function addPeer(socketId, profileId, relayOnly) {
     if (peers[socketId]) closePeer(socketId);
     var peer = {
       socketId: socketId,
@@ -306,6 +373,13 @@ function createWalkieEngine(opts) {
       offerer: String(selfId) < String(socketId)
     };
     peers[socketId] = peer;
+    // A device without WebRTC (the Android app's background service): its
+    // voice comes and goes through the server relay only.
+    if (relayOnly) {
+      peer.link = 'relay';
+      emit();
+      return peer;
+    }
     var pc;
     try {
       pc = new RTCPeerConnection({ iceServers: iceServers });
@@ -511,18 +585,43 @@ function createWalkieEngine(opts) {
   // ---- public API ---------------------------------------------------------------
 
   var api = {
-    join: function (peerId) {
+    // auto: this device joins by itself on an invite (Auto join). The
+    // server only lets that in while the person's switch is on.
+    join: function (peerId, joinOpts) {
       state.peerId = String(peerId);
       state.status = 'joining';
       state.error = null;
       state.declined = false;
+      state.auto = !!(joinOpts && joinOpts.auto);
+      state.ended = null;
       emit();
-      send('walkie:join', { peerId: String(peerId) });
+      var msg = { peerId: String(peerId), backlog: true };
+      if (state.auto) msg.auto = true;
+      send('walkie:join', msg);
     },
 
     // Socket reconnected: the server forgot us, so join again.
     rejoin: function () {
-      if (state.peerId && state.status !== 'idle') send('walkie:join', { peerId: state.peerId });
+      if (!state.peerId || state.status === 'idle') return;
+      var msg = { peerId: state.peerId, backlog: true };
+      if (state.auto) msg.auto = true;
+      send('walkie:join', msg);
+    },
+
+    // The Auto join switch for this person.
+    setAutoJoin: function (on) {
+      if (!state.peerId) return;
+      state.autoJoin = !!on;
+      emit();
+      send('walkie:auto-join', { peerId: state.peerId, on: !!on });
+    },
+
+    // The person opened the panel of a session that joined by itself: from
+    // here on it is theirs, and stays open when the other person leaves.
+    adopt: function () {
+      if (!state.auto) return;
+      state.auto = false;
+      emit();
     },
 
     unlockAudio: unlockAudio,
@@ -533,6 +632,8 @@ function createWalkieEngine(opts) {
       if (holder && holder !== selfId) { sounds.busy(); return; }
       pressed = true;
       state.requesting = true;
+      if (micIdleTimer) clearTimeout(micIdleTimer);
+      micIdleTimer = null;
       emit();
       ensureMic().then(function () {
         if (!pressed) { state.requesting = false; emit(); return; }
@@ -556,12 +657,15 @@ function createWalkieEngine(opts) {
         state.talking = null;
       }
       send('walkie:talk', { talking: false });
+      armMicIdle();
       emit();
     },
 
-    leave: function () {
+    // idle: it closes by itself (nobody there any more), not by the person's
+    // choice, so a later session may join by itself again.
+    leave: function (leaveOpts) {
       if (pressed) api.releaseTalk();
-      send('walkie:leave', {});
+      send('walkie:leave', leaveOpts && leaveOpts.idle ? { idle: true } : {});
       api.destroy();
     },
 
@@ -570,6 +674,10 @@ function createWalkieEngine(opts) {
       closeAllPeers();
       if (statsTimer) clearInterval(statsTimer);
       statsTimer = null;
+      if (micIdleTimer) clearTimeout(micIdleTimer);
+      micIdleTimer = null;
+      if (aloneTimer) clearTimeout(aloneTimer);
+      aloneTimer = null;
       if (capture) {
         try { capture.node.onaudioprocess = null; capture.source.disconnect(); capture.node.disconnect(); capture.sink.disconnect(); } catch (e) {}
         capture = null;
@@ -581,6 +689,7 @@ function createWalkieEngine(opts) {
       ctx = null;
       state.status = 'idle';
       state.talking = null;
+      state.micReady = false;
       onState(shallowCopy(state));
       destroyed = true;
     },
@@ -599,7 +708,8 @@ function createWalkieEngine(opts) {
           state.status = 'waiting';
           state.peerOnline = p.peerOnline;
           state.error = null;
-          (p.members || []).forEach(function (m) { addPeer(m.socketId, m.profileId); });
+          if (typeof p.autoJoin === 'boolean') state.autoJoin = p.autoJoin;
+          (p.members || []).forEach(function (m) { addPeer(m.socketId, m.profileId, m.relayOnly === true); });
           holder = null;
           setHolder(p.holder || null, p.holderProfileId);
           // The button is still held after a reconnect: ask for the turn again.
@@ -620,7 +730,7 @@ function createWalkieEngine(opts) {
         case 'walkie:peer-joined':
           state.declined = false;
           // The newcomer's side decides offers by id; both sides create the peer.
-          addPeer(p.socketId, p.profileId);
+          addPeer(p.socketId, p.profileId, p.relayOnly === true);
           break;
         case 'walkie:peer-left':
           closePeer(p.socketId);
@@ -641,7 +751,21 @@ function createWalkieEngine(opts) {
           emit();
           break;
         case 'walkie:audio':
-          if (p.from && p.data) playRelay(p.from, p.data);
+          if (p.from && p.data) playRelay(p.from, p.data, p.backlog === true);
+          break;
+        case 'walkie:auto-join':
+          if (state.peerId && String(p.peerId) === state.peerId) {
+            state.autoJoin = p.on === true;
+            emit();
+          }
+          break;
+        case 'walkie:auto-denied':
+          // The server did not let this device join by itself (switched off,
+          // left before, another device of mine is in, or it is over).
+          if (state.auto && state.peerId && String(p.peerId) === state.peerId) {
+            state.ended = p.reason || 'ended';
+            api.destroy();
+          }
           break;
         case 'walkie:declined':
           state.declined = true;
@@ -665,6 +789,7 @@ function createWalkieEngine(opts) {
 // Socket events the host must forward to engine.handle().
 var WALKIE_EVENTS = [
   'walkie:joined', 'walkie:peer-joined', 'walkie:peer-left', 'walkie:signal',
-  'walkie:floor', 'walkie:floor-denied', 'walkie:audio', 'walkie:declined', 'walkie:error'
+  'walkie:floor', 'walkie:floor-denied', 'walkie:audio', 'walkie:declined', 'walkie:error',
+  'walkie:auto-join', 'walkie:auto-denied'
 ];
 `;

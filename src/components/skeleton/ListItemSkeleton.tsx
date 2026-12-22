@@ -1,57 +1,92 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SkeletonBlock, SkeletonRow, SkeletonColumn } from './Skeleton';
+import { SKELETON_HIDDEN, SKELETON_SCREEN, SkeletonCircle, SkeletonText } from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
-import { glassFill, glassHairline } from '../../theme/glass';
+import { glassHairline } from '../../theme/glass';
 
 interface ListItemSkeletonProps {
     count?: number;
 }
 
-const ListItemSkeleton: React.FC<ListItemSkeletonProps> = ({ count = 6 }) => {
+const NAME_WIDTHS = ['46%', '58%', '38%', '52%', '64%', '42%'] as const;
+const PREVIEW_WIDTHS = ['82%', '64%', '90%', '56%', '74%', '68%'] as const;
+
+/**
+ * Stands in for the conversation rows of the Messages screen
+ * (ConversationRow in screens/Message.tsx): 54 px picture, 76 px row,
+ * hairline between rows.
+ */
+const ListItemSkeleton: React.FC<ListItemSkeletonProps> = ({ count = 9 }) => {
     const { colors: themeColors } = useTheme();
 
     return (
-        <View style={styles.list}>
-            {Array.from({ length: count }).map((_, idx) => (
-                <View key={idx} style={[styles.item, { backgroundColor: glassFill(themeColors.surface.primary), borderColor: glassHairline(themeColors) }]}
-                >
-                    <View>
-                        <SkeletonBlock width={48} height={48} borderRadius={24} />
-                        {idx % 3 === 0 ? <SkeletonBlock width={12} height={12} borderRadius={6} style={[styles.online, { backgroundColor: themeColors.status.success, borderColor: themeColors.surface.primary }]} /> : null}
+        <View {...SKELETON_SCREEN}>
+            <View {...SKELETON_HIDDEN}>
+                {Array.from({ length: count }).map((_, idx) => (
+                    <View key={idx} style={styles.row}>
+                        <SkeletonCircle size={54} />
+                        <View
+                            style={[
+                                styles.body,
+                                idx < count - 1 && {
+                                    borderBottomWidth: StyleSheet.hairlineWidth,
+                                    borderBottomColor: glassHairline(themeColors),
+                                },
+                            ]}
+                        >
+                            <View style={styles.top}>
+                                <View style={styles.name}>
+                                    <SkeletonText width={NAME_WIDTHS[idx % NAME_WIDTHS.length]} fontSize={16} />
+                                </View>
+                                <SkeletonText width={26} fontSize={12} />
+                            </View>
+                            <View style={styles.bottom}>
+                                <SkeletonText
+                                    width={PREVIEW_WIDTHS[idx % PREVIEW_WIDTHS.length]}
+                                    fontSize={14}
+                                    lineHeight={18}
+                                />
+                            </View>
+                        </View>
                     </View>
-                    <SkeletonColumn style={styles.content} spacing={7}>
-                        <SkeletonRow style={styles.titleRow} spacing={8}>
-                            <SkeletonBlock width={idx % 2 === 0 ? '52%' : '42%'} height={14} borderRadius={999} />
-                            <SkeletonBlock width={44} height={10} borderRadius={999} />
-                        </SkeletonRow>
-                        <SkeletonRow spacing={8}>
-                            <SkeletonBlock width={idx % 3 === 1 ? '68%' : '78%'} height={11} borderRadius={999} />
-                            <SkeletonBlock width={28} height={11} borderRadius={999} />
-                        </SkeletonRow>
-                    </SkeletonColumn>
-                </View>
-            ))}
+                ))}
+            </View>
         </View>
     );
 };
 
 const styles = StyleSheet.create({
-    list: { paddingHorizontal: 12, paddingBottom: 16 },
-    item: {
-        minHeight: 72,
+    // styles.conversationRow
+    row: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 11,
-        marginBottom: 8,
-        borderRadius: 16,
-        borderWidth: 1,
+        paddingLeft: 16,
+        paddingRight: 8,
+        minHeight: 76,
     },
-    content: { flex: 1, marginLeft: 12 },
-    titleRow: { justifyContent: 'space-between' },
-    online: { position: 'absolute', right: -1, bottom: 0, borderWidth: 2 },
+    // styles.conversationBody
+    body: {
+        flex: 1,
+        marginLeft: 12,
+        paddingVertical: 12,
+        paddingRight: 8,
+        minHeight: 76,
+        justifyContent: 'center',
+    },
+    // styles.conversationTop
+    top: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    name: {
+        flex: 1,
+    },
+    // styles.conversationBottom
+    bottom: {
+        marginTop: 3,
+    },
 });
 
 export default ListItemSkeleton;
-
