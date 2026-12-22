@@ -16,15 +16,20 @@ GitHub builds the app for the iOS Simulator on its own Mac, without charge for
 this public repository: **Actions -> iOS build check -> Run workflow**. It also
 runs by itself on pushes to `feature/ios-*` branches and on pull requests that
 change `app.json`, packages or `plugins/`. If it fails, the logs are attached to
-the run (`ios-build-logs`). Fix it there before paying for cloud Mac hours.
+the run (`ios-build-logs-...`). Fix it there before paying for cloud Mac hours.
+
+It passed on 2026-12-22 with **Xcode 27.2** (macOS 27) and **Xcode 26.6**
+(macOS 26.7), after two library fixes in
+[`plugins/withIosLibraryFixes.js`](../plugins/withIosLibraryFixes.js). With
+Xcode 26.3 it fails: Expo SDK 58 is made for Xcode 27.
 
 ## 2. What you need
 
 | What | Why |
 |---|---|
 | **Apple Developer Program** membership (99 USD a year, as a person is fine) | Needed for TestFlight, the App Store and any install on a real iPhone. Not needed for the Simulator build. |
-| **A cloud Mac**: Apple silicon (M1 or newer), macOS 15.6 or newer, 16 GB RAM (8 GB works, slowly), 40 GB free disk, admin rights, SSH, and Screen Sharing/VNC | Xcode 26 needs macOS 15.6+. A first build fills about 25 GB. |
-| **Xcode 26** or newer on that Mac | React Native 0.88 needs at least Xcode 16.1, but App Store Connect only takes builds made with the newest SDK. |
+| **A cloud Mac**: Apple silicon (M1 or newer), **macOS Tahoe 26.2 or newer** (26.6+ for Xcode 27), 16 GB RAM (8 GB works, slowly), 40 GB free disk, admin rights, SSH, and Screen Sharing/VNC | Xcode 26.6 needs macOS 26.2+. On macOS Sequoia 15 the newest Xcode is 26.3, which cannot build this app. A first build fills about 25 GB. |
+| **Xcode 26.6 or newer** on that Mac; **Xcode 27** is best | Expo SDK 58 is made for Xcode 27. Xcode 26.3 stops in `expo-modules-jsi` ("sending 'slot' risks causing data races"). The script refuses anything older than 26.6. |
 | An **App Store Connect API key** (.p8 file) | Lets Xcode make the certificates and profiles by itself and upload, so nobody has to sign in to Xcode on the cloud Mac. |
 | The Expo account **ikramulislam** | iPhones get pushes through Expo's push service for project 6bebfb17, which needs the Apple push key (step 3.4). |
 
@@ -35,16 +40,26 @@ full admin, SSH and VNC, Xcode preinstalled. EUR 0.22 an hour, and Apple's
 licence makes 24 hours the shortest rental: about EUR 5.28 a day before VAT.
 Cheaper but slower: M2-M (16 GB) at EUR 0.17 an hour, M1-M (8 GB) at EUR 0.11.
 
+- **Check the macOS list before you pay.** Scaleway's default is macOS
+  Sequoia 15, which cannot run the Xcode this app needs. In the create form,
+  pick **macOS Tahoe 26.2 or newer** (a version other than the default can take
+  about an hour longer to be ready). Scaleway's documentation (checked
+  2026-12-22) lists only macOS 13, 14 and 15; if the console offers no Tahoe
+  either, Scaleway cannot build this app: don't create it.
 - When you create it, turn on **automatic deletion after 24 hours**. Otherwise
   it keeps billing every hour until you delete it in the console.
-- It comes with macOS Sequoia 15 and MacPorts, not Homebrew: install Homebrew
-  first (the `setup` command prints the command), then run `setup`.
+- It comes with MacPorts, not Homebrew: install Homebrew first (the `setup`
+  command prints the command), then run `setup`.
+- Check the preinstalled Xcode with `xcodebuild -version`; `setup` says if it
+  is older than 26.6.
 - Everything on it is erased when it is deleted: upload to TestFlight (or copy
   the .ipa off it) before the 24 hours end.
 
 Over 10 USD a day elsewhere: AWS EC2 Mac (24-hour minimum, about 21 USD for an
-M2), Macly (14.99 USD a day), MacRental (EUR 10 a day), MacinCloud pay-as-you-go
-(packs from about 31 USD, and no admin rights).
+M2; it has macOS Tahoe images since November 2025, so it is the sure choice if
+Scaleway offers no Tahoe), Macly (14.99 USD a day), MacRental (EUR 10 a day),
+MacinCloud pay-as-you-go (packs from about 31 USD, and no admin rights). With
+any of them, ask for macOS Tahoe 26.2 or newer.
 
 ## 3. One-time setup on Apple's websites
 
@@ -98,8 +113,8 @@ nano scripts/ios/cloud-mac.env        # fill in APPLE_TEAM_ID and the ASC_* line
 mkdir -p ~/.appstoreconnect/private_keys
 ```
 
-`setup` checks Xcode, downloads the iOS platform for it if missing (about
-8 GB, once; Xcode 26 does not include it), and installs Node 24, CocoaPods and
+`setup` checks macOS and Xcode, downloads the iOS platform for it if missing
+(about 8 GB, once; Xcode does not include it), and installs Node 24, CocoaPods and
 xcbeautify with Homebrew where they are missing. If Homebrew itself is missing, it prints the
 one command that installs it (that one asks for the Mac password).
 
@@ -211,7 +226,10 @@ could leave these parts out the same way.
 | `Provisioning profile ... doesn't include the App Groups capability` | developer.apple.com -> Identifiers -> the app (and `.share`) -> turn on App Groups, add `group.com.connect.app`, then build again. |
 | `node: command not found` in "Bundle React Native code and images" | The script writes `ios/.xcode.env.local` with Node's path; run without `--quick` once. |
 | `pod install` fails | The script retries with `--repo-update` once. Otherwise read `build/ios/logs/pod-install-retry.log`. |
-| Xcode is too old / `xcodebuild` asks for first launch | Install the newest Xcode, then `sudo xcode-select -s /Applications/Xcode.app` and `sudo xcodebuild -runFirstLaunch`. |
+| `macOS 15.x cannot run Xcode 26.6` | The Mac runs macOS Sequoia. Reinstall it with macOS Tahoe 26.2 or newer (on Scaleway: the console's reinstall, choosing the newest macOS image), or rent one that has it. |
+| Xcode is too old / `xcodebuild` asks for first launch | Install Xcode 27 (or 26.6+) from developer.apple.com/download/all, then `sudo xcode-select -s /Applications/Xcode.app` (use the installed name) and `sudo xcodebuild -runFirstLaunch`. |
+| `sending 'slot' risks causing data races` in ExpoModulesJSI | Xcode older than 26.6: as above. |
+| `'RCTBridge.h' file not found` or `'React/RCTImageShadowView.h' file not found` | `plugins/withIosLibraryFixes.js` fixes these while making `ios/`: build again without `--quick`. If it appears after a library upgrade, add the fix there (the file says how). |
 | Disk full | `rm -rf build/ios ~/Library/Developer/Xcode/DerivedData` and `xcrun simctl delete unavailable`. |
 
 To get a log to Windows: `scp USER@MAC-ADDRESS:connect-app/build/ios/logs/xcodebuild-archive.log .`

@@ -39,7 +39,8 @@ jobs:
           # Expo SDK 58 is built against Xcode 27 (Swift 6.4).
           - label: Xcode 27
             runner: xcode-27
-          # Newest Xcode 26: what a macOS 15 Sequoia cloud Mac can run.
+          # Newest Xcode 26 (26.6 on 2026-12-22): the oldest the script accepts
+          # (MIN_XCODE), for a cloud Mac on macOS Tahoe 26.2-26.5. 26.3 fails.
           - label: Xcode 26
             runner: macos-26
     runs-on: ${{ matrix.runner }}
