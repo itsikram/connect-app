@@ -7,11 +7,11 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import GlassSwitch from '../components/glass/GlassSwitch';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
@@ -162,7 +162,7 @@ const AdBlockerScreen = () => {
         <Text style={[styles.rowTitle, strong]}>{title}</Text>
         <Text style={[styles.small, muted]}>{detail}</Text>
       </View>
-      <Switch
+      <GlassSwitch
         value={value}
         onValueChange={change}
         trackColor={track}
@@ -223,7 +223,7 @@ const AdBlockerScreen = () => {
                     : `Off. Ads from ${label} and other apps can show.`}
               </Text>
             </View>
-            <Switch
+            <GlassSwitch
               value={on || starting}
               disabled={busy || starting}
               onValueChange={toggle}

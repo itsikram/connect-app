@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking, StyleSheet, Text } from 'react-native';
+import { AppState, Linking, StyleSheet, Text } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -63,7 +64,7 @@ const StorageSettings = () => {
     });
 
   const disconnect = () =>
-    Alert.alert(
+    glassAlert(
       'Disconnect Google Drive?',
       'Chat files kept there can no longer be opened in Connect. They stay in your Drive.',
       [

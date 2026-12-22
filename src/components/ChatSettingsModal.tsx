@@ -6,11 +6,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import GlassSwitch from './glass/GlassSwitch';
 import Modal from './SystemBarsModal';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -268,7 +268,7 @@ const ChatSettingsModal = ({
                 <Text style={styles.toggleTitle}>Background overlay</Text>
                 <Text style={styles.muted}>Dim the wallpaper so messages stay readable</Text>
               </View>
-              <Switch
+              <GlassSwitch
                 value={settings.showBackgroundOverlay !== false}
                 onValueChange={(value) => {
                   void updateSettings({ showBackgroundOverlay: value });

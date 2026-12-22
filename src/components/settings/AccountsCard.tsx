@@ -1,5 +1,6 @@
 import React, { useContext, useEffect } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
 import { useNavigation } from '@react-navigation/native';
 import { AuthContext } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -10,7 +11,7 @@ import { ADD_ACCOUNT_SCREEN, useOpenAccount } from '../accounts/useOpenAccount';
 import { SettingsButton, SettingsCard, SettingsRow } from './settingsUi';
 
 const confirmLogout = (message: string, onConfirm: () => void) =>
-  Alert.alert('Log out', message, [
+  glassAlert('Log out', message, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Log out', style: 'destructive', onPress: onConfirm },
   ]);

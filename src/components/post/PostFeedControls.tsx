@@ -8,7 +8,7 @@ import CacheManager from '../../utils/cacheManager';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useModernToast } from '../../contexts/ModernToastContext';
 import { useFeedTokens } from '../../theme/feedTokens';
-import { GLASS_RADIUS } from '../../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE } from '../../theme/glass';
 import GlassSheetFill, { useGlassFillColor } from '../glass/GlassSheetFill';
 
 // What a person can tell the feed about one post, and what the feed tells
@@ -587,6 +587,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   hidden: {
+    marginHorizontal: GLASS_SIZE.tabBarSide,
     marginBottom: 12,
     padding: 14,
     borderRadius: GLASS_RADIUS.card,

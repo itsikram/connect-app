@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { glassFill } from '../../theme/glass';
+import GlassToast, { GlassToastIcon } from '../glass/GlassToast';
 // LinearGradient replaced with View for Expo compatibility
 // import LinearGradient from 'react-native-linear-gradient';
 
@@ -35,7 +35,7 @@ const ModernNotification: React.FC<ModernNotificationProps> = ({
   onPress,
   style,
 }) => {
-  const { colors, typography, borderRadius, spacing, shadows } = useTheme();
+  const { colors, spacing } = useTheme();
   const translateY = useRef(new Animated.Value(-100)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -111,60 +111,12 @@ const ModernNotification: React.FC<ModernNotificationProps> = ({
 
   const typeStyles = getTypeStyles();
 
-  const getNotificationStyle = (): ViewStyle => {
-    return {
-      backgroundColor: glassFill(colors.surface.primary),
-      borderRadius: borderRadius.md,
-      borderLeftWidth: 4,
-      borderLeftColor: typeStyles.iconColor,
-      ...shadows.large,
-      marginHorizontal: spacing.md,
-      marginTop: spacing.sm,
-      overflow: 'hidden',
-    };
-  };
-
-  const NotificationContent = () => (
-    <View style={styles.content}>
-      <View style={styles.iconContainer}>
-        <Icon
-          name={typeStyles.icon}
-          size={24}
-          color={typeStyles.iconColor}
-        />
-      </View>
-      
-      <View style={styles.textContainer}>
-        <Text style={[styles.title, { color: colors.text.primary }]}>
-          {title}
-        </Text>
-        {message && (
-          <Text style={[styles.message, { color: colors.text.secondary }]}>
-            {message}
-          </Text>
-        )}
-      </View>
-      
-      <TouchableOpacity
-        onPress={handleClose}
-        style={styles.closeButton}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-      >
-        <Icon
-          name="close"
-          size={20}
-          color={colors.text.secondary}
-        />
-      </TouchableOpacity>
-    </View>
-  );
-
-  const Component = onPress ? TouchableOpacity : View;
-
+  // iOS 26 toast: a glass capsule at the top; the kind shows in its icon.
   return (
     <Animated.View
       style={[
-        getNotificationStyle(),
+        styles.wrap,
+        { marginHorizontal: spacing.md, marginTop: spacing.sm },
         {
           transform: [{ translateY }],
           opacity,
@@ -172,49 +124,39 @@ const ModernNotification: React.FC<ModernNotificationProps> = ({
         style,
       ]}
     >
-      {type === 'info' ? (
-        <Component onPress={onPress} activeOpacity={0.8}>
-          <NotificationContent />
-        </Component>
-      ) : (
-        <View style={{ borderRadius: borderRadius.md, backgroundColor: typeStyles.gradientColors[0] + '20' }}>
-          <Component onPress={onPress} activeOpacity={0.8}>
-            <NotificationContent />
-          </Component>
-        </View>
-      )}
+      <GlassToast
+        title={title}
+        message={message}
+        onPress={onPress}
+        icon={
+          <GlassToastIcon color={typeStyles.iconColor}>
+            <Icon name={typeStyles.icon} size={19} color="#FFFFFF" />
+          </GlassToastIcon>
+        }
+        trailing={
+          <TouchableOpacity
+            onPress={handleClose}
+            style={styles.closeButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <Icon name="close" size={18} color={colors.text.secondary} />
+          </TouchableOpacity>
+        }
+      />
     </Animated.View>
   );
 };
 
 const styles = StyleSheet.create({
-  content: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: 16,
-  },
-  iconContainer: {
-    marginRight: 12,
-    marginTop: 2,
-  },
-  textContainer: {
-    flex: 1,
-    marginRight: 8,
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 4,
-    fontFamily: 'Inter-SemiBold',
-  },
-  message: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: 'Inter-Regular',
+  wrap: {
+    alignItems: 'center',
   },
   closeButton: {
     padding: 4,
-    marginTop: -4,
+    marginLeft: 2,
+    marginRight: -6,
   },
 });
 

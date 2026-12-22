@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useFeedTokens } from '../../theme/feedTokens';
-import { GLASS_RADIUS } from '../../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE } from '../../theme/glass';
 
 const DISMISSED_KEY = 'feed:topicsPromptDismissed';
 
@@ -69,6 +69,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    marginHorizontal: GLASS_SIZE.tabBarSide,
     marginBottom: 12,
     paddingVertical: 12,
     paddingLeft: 14,

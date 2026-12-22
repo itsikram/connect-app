@@ -11,7 +11,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -21,7 +20,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../VoiceTextInput';
-import { GLASS_RADIUS, glassFill, glassHairline, glassPalette } from '../../theme/glass';
+import {
+  CAN_INSET_SHADOW,
+  GLASS_PROMINENT_SHEEN,
+  GLASS_RADIUS,
+  glassGradient,
+  glassLiteRaised,
+  glassPalette,
+  glassRimShadow,
+  glassShadow,
+} from '../../theme/glass';
+import GlassSwitch from '../glass/GlassSwitch';
+import { GlassIconTile, glassGlyph } from '../glass/GlassList';
 import { useSettingsFocusTarget } from './settingsFocus';
 
 export const SettingsScrollContext =
@@ -39,7 +49,36 @@ export const SettingsSaveBarContext = createContext<(bar: SettingsSaveBar | null
  * (web/src/components/setting/settingUi.js): cards of one-line rows, each
  * with a "?" that explains it. Switches and choices save at once through
  * useSettingSaver; only text to type has a Save button.
+ *
+ * Looks like iOS 26 settings (DESIGN.md): inset grouped lite-glass cards,
+ * radius 26, the group title above the card, hairlines inset from the
+ * left, icon tiles, capsule controls and the Liquid Glass switch.
  */
+
+/** Raised capsule look for a glass button / chip on the solid fallback. */
+const glassControl = (isDarkMode: boolean) => {
+  const glass = glassPalette(isDarkMode);
+  const rim = glassRimShadow(isDarkMode);
+  const drop = (glassShadow(isDarkMode, 'low') as { boxShadow?: string }).boxShadow;
+  return {
+    backgroundColor: glass.fallback.button,
+    borderColor: glass.hairline,
+    backgroundImage: glassGradient(glass.sheen),
+    ...(drop || rim ? { boxShadow: [drop, rim].filter(Boolean).join(', ') } : null),
+  } as any;
+};
+
+/** Text-field fill with only a bright top edge (no visible border). */
+const glassField = (isDarkMode: boolean) => {
+  const glass = glassPalette(isDarkMode);
+  return {
+    backgroundColor: glass.field,
+    borderColor: 'transparent',
+    ...(CAN_INSET_SHADOW && !isDarkMode
+      ? { boxShadow: `inset 0px 1px 0px 0px ${glass.highlight}` }
+      : null),
+  } as any;
+};
 
 export type SaveStatus = '' | 'saving' | 'saved';
 
@@ -51,36 +90,34 @@ export const SettingsCard = ({
   title?: string;
   children: React.ReactNode;
 }) => {
-  const { colors } = useTheme();
-  const line = glassHairline(colors);
+  const { isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  const line = glass.hairline;
   const rows = React.Children.toArray(children);
   const { ref, glow } = useSettingsFocusTarget(title, true);
+  // The search target (scroll + glow) is the group, so its title shows too;
+  // the glow itself lights the card.
   return (
-    <View
-      ref={ref}
-      collapsable={false}
-      style={[
-        styles.card,
-        { backgroundColor: glassFill(colors.surface.primary), borderColor: line },
-      ]}
-    >
-      {glow}
+    <View ref={ref} collapsable={false} style={styles.cardGroup}>
       {title ? (
         <Text
-          style={[styles.cardTitle, { color: colors.text.secondary }]}
+          style={[styles.cardTitle, { color: glass.muted }]}
           accessibilityRole="header"
         >
           {title}
         </Text>
       ) : null}
-      {rows.map((row, index) => (
-        <View
-          key={(row as React.ReactElement).key ?? index}
-          style={index ? [styles.divided, { borderTopColor: line }] : undefined}
-        >
-          {row}
-        </View>
-      ))}
+      <View style={[styles.card, glassLiteRaised(isDarkMode, GLASS_RADIUS.card)]}>
+        {glow}
+        {rows.map((row, index) => (
+          <View
+            key={(row as React.ReactElement).key ?? index}
+            style={index ? [styles.divided, { borderTopColor: line }] : undefined}
+          >
+            {row}
+          </View>
+        ))}
+      </View>
     </View>
   );
 };
@@ -121,7 +158,9 @@ export const SettingsRow = ({
       {glow}
       <View style={[styles.rowLine, stacked && styles.rowLineStacked]}>
         {icon ? (
-          <Icon name={icon} size={20} color={colors.primary} style={styles.rowIcon} />
+          <GlassIconTile style={styles.rowIcon} glyph={glassGlyph(icon)}>
+            {glassGlyph(icon) ? undefined : <Icon name={icon} size={18} color="#FFFFFF" />}
+          </GlassIconTile>
         ) : null}
         <View style={styles.rowHead}>
           <View style={styles.labelLine}>
@@ -200,15 +239,12 @@ export const SettingsSwitchRow = ({
   onValueChange: (value: boolean) => void;
   disabled?: boolean;
 }) => {
-  const { colors } = useTheme();
   return (
     <SettingsRow label={label} tip={tip} status={status} icon={icon} focusName={focusName}>
-      <Switch
+      <GlassSwitch
         value={value}
         onValueChange={onValueChange}
         disabled={disabled}
-        trackColor={{ false: colors.gray[300], true: colors.primary + '80' }}
-        thumbColor={value ? colors.primary : colors.gray[400]}
         accessibilityLabel={label}
         accessibilityHint={tip}
       />
@@ -234,12 +270,14 @@ export const SettingsChoiceRow = ({
   const { colors, isDarkMode } = useTheme();
   const glass = glassPalette(isDarkMode);
   const perLine = Math.min(options.length, 3);
+  // One line is a capsule (a segmented control); wrapped lines get corners.
+  const oneLine = options.length <= perLine;
   return (
     <SettingsRow label={label} tip={tip} status={status} stacked>
       <View
         style={[
           styles.choices,
-          { backgroundColor: glass.fallback.input, borderColor: glass.hairline },
+          { backgroundColor: glass.field, borderRadius: oneLine ? 999 : 20 },
         ]}
         accessibilityRole="radiogroup"
         accessibilityLabel={label}
@@ -251,8 +289,9 @@ export const SettingsChoiceRow = ({
               key={option.value}
               style={[
                 styles.choice,
-                { width: `${100 / perLine}%` },
-                active && { backgroundColor: colors.primary + '26' },
+                { width: `${100 / perLine}%`, borderRadius: oneLine ? 999 : 17 },
+                active && glassControl(isDarkMode),
+                active && !isDarkMode && { backgroundColor: '#FFFFFF' },
               ]}
               onPress={() => {
                 if (!active) onChange(option.value);
@@ -264,7 +303,7 @@ export const SettingsChoiceRow = ({
               <Text
                 style={[
                   styles.choiceText,
-                  { color: active ? colors.primary : colors.text.primary },
+                  { color: active ? colors.text.primary : glass.muted },
                   active && styles.choiceTextActive,
                 ]}
                 numberOfLines={1}
@@ -302,10 +341,7 @@ export const SettingsSelectRow = ({
     <SettingsRow label={label} tip={tip} status={status} stacked>
       <View style={styles.selectLine}>
         <View
-          style={[
-            styles.select,
-            { backgroundColor: glass.fallback.input, borderColor: glass.hairline },
-          ]}
+          style={[styles.select, glassField(isDarkMode)]}
         >
           <TouchableOpacity
             style={styles.selectHead}
@@ -389,24 +425,20 @@ export const SettingsButton = ({
   const { colors, isDarkMode } = useTheme();
   const glass = glassPalette(isDarkMode);
   const look = {
-    plain: { backgroundColor: glass.fallback.button, borderColor: glass.hairline, color: colors.text.primary },
-    primary: { backgroundColor: colors.primary, borderColor: colors.primary, color: colors.onPrimary },
+    plain: { ...glassControl(isDarkMode), color: colors.text.primary },
+    primary: {
+      ...prominentFill(colors.primary),
+      color: colors.onPrimary,
+    },
     danger: {
-      backgroundColor: colors.status.error + '1F',
-      borderColor: colors.status.error + '33',
-      color: colors.status.error,
+      ...glassControl(isDarkMode),
+      color: glass.destructive,
     },
   }[tone];
+  const { color: textColor, ...fill } = look;
   return (
     <TouchableOpacity
-      style={[
-        styles.smallButton,
-        {
-          backgroundColor: look.backgroundColor,
-          borderColor: look.borderColor,
-          opacity: disabled ? 0.5 : 1,
-        },
-      ]}
+      style={[styles.smallButton, fill, { opacity: disabled ? 0.5 : 1 }]}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -414,7 +446,7 @@ export const SettingsButton = ({
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: Boolean(disabled) }}
     >
-      <Text style={[styles.smallButtonText, { color: look.color }]}>{title}</Text>
+      <Text style={[styles.smallButtonText, { color: textColor }]}>{title}</Text>
     </TouchableOpacity>
   );
 };
@@ -502,11 +534,8 @@ export const SettingsInput = ({
     <View
       style={[
         styles.inputRow,
-        {
-          backgroundColor: glass.fallback.input,
-          borderColor: glass.hairline,
-          opacity: editable ? 1 : 0.7,
-        },
+        glassField(isDarkMode),
+        { opacity: editable ? 1 : 0.7 },
       ]}
     >
       {prefix ? (
@@ -528,7 +557,7 @@ export const SettingsInput = ({
         onChangeText={onChangeText}
         onFocus={handleFocus}
         placeholder={placeholder}
-        placeholderTextColor={colors.gray[400]}
+        placeholderTextColor={glass.muted}
         secureTextEntry={secureTextEntry}
         editable={editable}
         keyboardType={keyboardType}
@@ -560,7 +589,8 @@ export const SettingsPrimaryButton = ({
     <TouchableOpacity
       style={[
         styles.primaryButton,
-        { backgroundColor: colors.primary, opacity: isDisabled ? 0.6 : 1 },
+        prominentFill(colors.primary),
+        { opacity: isDisabled ? 0.6 : 1 },
       ]}
       onPress={onPress}
       disabled={isDisabled}
@@ -594,11 +624,8 @@ export const SettingsSecondaryButton = ({
     <TouchableOpacity
       style={[
         styles.secondaryButton,
-        {
-          backgroundColor: glass.fallback.input,
-          borderColor: glass.hairline,
-          opacity: disabled ? 0.6 : 1,
-        },
+        glassControl(isDarkMode),
+        { opacity: disabled ? 0.6 : 1 },
       ]}
       onPress={onPress}
       disabled={disabled}
@@ -612,29 +639,45 @@ export const SettingsSecondaryButton = ({
   );
 };
 
+/** Brand-tinted capsule with the white top sheen (prominent glass). */
+function prominentFill(color: string) {
+  return {
+    backgroundColor: color,
+    borderColor: color,
+    backgroundImage: glassGradient(GLASS_PROMINENT_SHEEN),
+    ...(CAN_INSET_SHADOW
+      ? { boxShadow: 'inset 0px 1px 0px 0px rgba(255, 255, 255, 0.35)' }
+      : null),
+  } as any;
+}
+
 const styles = StyleSheet.create({
+  cardGroup: {
+    marginBottom: 18,
+  },
   card: {
-    borderRadius: GLASS_RADIUS.card,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    marginBottom: 14,
+    // Hairlines between rows run from the text to the right edge (iOS).
+    paddingLeft: 16,
+    paddingVertical: 2,
   },
   cardTitle: {
     fontSize: 13,
     fontWeight: '600',
-    paddingTop: 10,
+    marginLeft: 18,
+    marginBottom: 7,
+    letterSpacing: 0.1,
   },
   divided: {
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   row: {
-    paddingVertical: 10,
+    paddingVertical: 7,
+    paddingRight: 16,
   },
   rowLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 40,
+    minHeight: 38,
   },
   rowLineStacked: {
     minHeight: 26,
@@ -652,8 +695,9 @@ const styles = StyleSheet.create({
   },
   rowLabel: {
     flexShrink: 1,
-    fontSize: 16,
-    fontWeight: '500',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   rowNote: {
     fontSize: 13,
@@ -696,13 +740,12 @@ const styles = StyleSheet.create({
   choices: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
     padding: 3,
   },
   choice: {
-    minHeight: 44,
-    borderRadius: GLASS_RADIUS.input - 4,
+    minHeight: 38,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
@@ -721,12 +764,11 @@ const styles = StyleSheet.create({
   },
   select: {
     flex: 1,
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
+    borderRadius: 22,
     overflow: 'hidden',
   },
   selectHead: {
-    minHeight: 46,
+    minHeight: 44,
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -745,9 +787,9 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   smallButton: {
-    minHeight: 44,
-    borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
+    minHeight: 40,
+    borderRadius: GLASS_RADIUS.button,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -778,9 +820,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: GLASS_RADIUS.input,
-    borderWidth: 1,
-    minHeight: 46,
-    paddingHorizontal: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: 44,
+    paddingHorizontal: 16,
   },
   prefix: {
     fontSize: 16,
@@ -796,9 +838,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   primaryButton: {
-    minHeight: 44,
-    borderRadius: GLASS_RADIUS.input,
-    paddingHorizontal: 18,
+    minHeight: 48,
+    borderRadius: GLASS_RADIUS.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 20,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
@@ -806,13 +849,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   secondaryButton: {
-    minHeight: 42,
-    borderRadius: GLASS_RADIUS.input,
-    paddingHorizontal: 16,
+    minHeight: 44,
+    borderRadius: GLASS_RADIUS.button,
+    paddingHorizontal: 18,
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignSelf: 'flex-start',
   },
   buttonText: {

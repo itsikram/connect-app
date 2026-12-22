@@ -2,7 +2,13 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
-import { glassFill, glassHairline, withAlpha } from '../theme/glass';
+import {
+  GLASS_RADIUS,
+  GLASS_TILE_GRADIENT,
+  glassGradient,
+  glassLiteRaised,
+  glassPalette,
+} from '../theme/glass';
 import CountBadge from './accounts/CountBadge';
 
 /**
@@ -21,8 +27,11 @@ export interface MenuRowItem {
 }
 
 const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divider }) => {
-  const { colors: themeColors } = useTheme();
-  const tint = item.danger ? themeColors.status.error : themeColors.primary;
+  const { colors: themeColors, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
+  const tint = item.danger ? glass.destructive : themeColors.primary;
+  // iOS settings icon tile: brand gradient (red for danger) with a white glyph.
+  const tile = item.danger ? ['#ff6b60', glass.destructive] : GLASS_TILE_GRADIENT;
   return (
     <Pressable
       onPress={item.onPress}
@@ -31,18 +40,24 @@ const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divi
       accessibilityHint={item.hint}
       style={({ pressed }) => [
         styles.row,
-        pressed && { backgroundColor: withAlpha(themeColors.text.primary, 0.06) },
+        pressed && { backgroundColor: glass.pressedWash },
       ]}
     >
-      <View style={[styles.icon, { backgroundColor: withAlpha(tint, 0.14) }]}>
-        <FontAwesome5 name={item.faIcon} size={17} color={tint} solid />
+      <View
+        style={[
+          styles.icon,
+          { backgroundColor: tile[1] },
+          { backgroundImage: glassGradient(tile, '160deg') } as any,
+        ]}
+      >
+        <FontAwesome5 name={item.faIcon} size={15} color="#FFFFFF" solid />
       </View>
       <View
         style={[
           styles.body,
           divider && {
             borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: glassHairline(themeColors),
+            borderBottomColor: glass.hairline,
           },
         ]}
       >
@@ -51,7 +66,7 @@ const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divi
             {item.label}
           </Text>
           {item.hint ? (
-            <Text style={[styles.hint, { color: themeColors.text.secondary }]} numberOfLines={1}>
+            <Text style={[styles.hint, { color: glass.muted }]} numberOfLines={1}>
               {item.hint}
             </Text>
           ) : null}
@@ -66,17 +81,9 @@ const MenuRow: React.FC<{ item: MenuRowItem; divider: boolean }> = ({ item, divi
 };
 
 export const MenuRowGroup: React.FC<{ items: MenuRowItem[] }> = ({ items }) => {
-  const { colors: themeColors } = useTheme();
+  const { isDarkMode } = useTheme();
   return (
-    <View
-      style={[
-        styles.group,
-        {
-          backgroundColor: glassFill(themeColors.surface.primary),
-          borderColor: glassHairline(themeColors),
-        },
-      ]}
-    >
+    <View style={[glassLiteRaised(isDarkMode, GLASS_RADIUS.card), styles.group]}>
       {items.map((item, index) => (
         <MenuRow key={item.id} item={item} divider={index < items.length - 1} />
       ))}
@@ -86,20 +93,18 @@ export const MenuRowGroup: React.FC<{ items: MenuRowItem[] }> = ({ items }) => {
 
 const styles = StyleSheet.create({
   group: {
-    borderWidth: 1,
-    borderRadius: 20,
     overflow: 'hidden',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingLeft: 12,
+    paddingLeft: 16,
   },
   icon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -108,7 +113,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 62,
+    minHeight: 54,
     paddingVertical: 8,
     paddingRight: 16,
   },
@@ -117,8 +122,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   label: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   hint: {
     marginTop: 1,

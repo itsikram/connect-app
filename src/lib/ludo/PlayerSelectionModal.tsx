@@ -7,8 +7,8 @@ import {
   TextInput,
   ScrollView,
   ActivityIndicator,
-  Switch,
 } from 'react-native';
+import GlassSwitch from '../../components/glass/GlassSwitch';
 import Modal from '../../components/SystemBarsModal';
 import { COLORS, PLAYER_LETTERS, THEME } from './constants';
 import type { ConnectUser, Player } from './types';
@@ -125,7 +125,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                   <Text style={styles.modeDesc}>Empty seats are filled by CPU opponents</Text>
                 </View>
               </View>
-              <Switch
+              <GlassSwitch
                 value={playWithComputer}
                 onValueChange={onPlayWithComputerToggle}
                 trackColor={{ false: '#2a3a4c', true: THEME.accent }}
@@ -140,7 +140,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                   <Text style={styles.modeDesc}>Invite connects to join remotely</Text>
                 </View>
               </View>
-              <Switch
+              <GlassSwitch
                 value={onlineMode}
                 onValueChange={onOnlineModeToggle}
                 disabled={playWithComputer}

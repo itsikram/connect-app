@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useSettings } from '../../contexts/SettingsContext';
@@ -102,7 +103,7 @@ const NotificationSettings = () => {
   };
 
   const stopOtherDevices = () => {
-    Alert.alert(
+    glassAlert(
       'Stop alerts on other devices?',
       'All your other phones and browsers stop getting notifications. This phone keeps getting them.',
       [

@@ -8,37 +8,79 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { GLASS_RADIUS } from '../../theme/glass';
-import GlassSurface from './GlassSurface';
+import {
+  CAN_BOX_SHADOW,
+  CAN_INSET_SHADOW,
+  GLASS_RADIUS,
+  glassPalette,
+} from '../../theme/glass';
+import { ConnectGlyphView } from '../icons/ConnectIcon';
+import { CONNECT_ICONS } from '../icons/connectIcons';
 
 type Props = TextInputProps & {
   containerStyle?: StyleProp<ViewStyle>;
   left?: React.ReactNode;
   right?: React.ReactNode;
+  /** 'search' adds a leading magnifier. */
+  variant?: 'default' | 'search';
 };
 
-/** A text field on a glass "input" surface; focus draws the accent ring. */
+/**
+ * iOS 26 text field (DESIGN.md §4): a capsule 44 tall on a soft fill, no
+ * visible border, a bright top rim; focus draws a 2 px accent glow ring.
+ * Multi-line fields use radius 20.
+ */
 const GlassInput = React.forwardRef<React.ComponentRef<typeof TextInput>, Props>(
-  ({ containerStyle, left, right, style, onFocus, onBlur, ...rest }, ref) => {
-    const { colors } = useTheme();
+  (
+    { containerStyle, left, right, variant = 'default', style, onFocus, onBlur, multiline, ...rest },
+    ref,
+  ) => {
+    const { colors, isDarkMode } = useTheme();
+    const palette = glassPalette(isDarkMode);
     const [focused, setFocused] = React.useState(false);
 
+    const rim = CAN_INSET_SHADOW ? `inset 0px 1px 0px 0px ${palette.highlight}` : '';
+    const ring = focused ? `0px 0px 0px 2px ${colors.primary}` : '';
+    const shadow = [ring, isDarkMode ? '' : rim].filter(Boolean).join(', ');
+    const focusStyle: ViewStyle | null = focused
+      ? CAN_BOX_SHADOW
+        ? null
+        : { borderColor: colors.primary, borderWidth: 2 }
+      : null;
+
+    const leading =
+      variant === 'search' ? (
+        <ConnectGlyphView icon={CONNECT_ICONS.search} size={19} color={palette.muted} />
+      ) : (
+        left
+      );
+
     return (
-      <GlassSurface
-        variant="input"
-        bordered
+      <View
         style={[
           styles.container,
-          focused && { borderColor: colors.primary, borderWidth: 1.5 },
+          {
+            backgroundColor: palette.field,
+            borderRadius: multiline ? GLASS_RADIUS.textArea : GLASS_RADIUS.input,
+            alignItems: multiline ? 'flex-start' : 'center',
+          },
+          shadow ? ({ boxShadow: shadow } as ViewStyle) : null,
+          focusStyle,
           containerStyle,
         ]}
       >
-        {left ? <View style={styles.side}>{left}</View> : null}
+        {leading ? <View style={styles.side}>{leading}</View> : null}
         <TextInput
           ref={ref}
-          placeholderTextColor={colors.text.tertiary}
+          multiline={multiline}
+          placeholderTextColor={palette.muted}
           selectionColor={colors.primary}
-          style={[styles.input, { color: colors.text.primary }, style]}
+          style={[
+            styles.input,
+            { color: colors.text.primary },
+            multiline && styles.multiline,
+            style,
+          ]}
           onFocus={e => {
             setFocused(true);
             onFocus?.(e);
@@ -49,8 +91,8 @@ const GlassInput = React.forwardRef<React.ComponentRef<typeof TextInput>, Props>
           }}
           {...rest}
         />
-        {right ? <View style={styles.side}>{right}</View> : null}
-      </GlassSurface>
+        {right ? <View style={styles.trailing}>{right}</View> : null}
+      </View>
     );
   },
 );
@@ -60,13 +102,13 @@ GlassInput.displayName = 'GlassInput';
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    borderRadius: GLASS_RADIUS.input,
+    minHeight: 44,
     paddingHorizontal: 14,
   },
-  input: { flex: 1, fontSize: 16, paddingVertical: 10 },
-  side: { marginHorizontal: 4 },
+  input: { flex: 1, fontSize: 16, paddingVertical: 10, minHeight: 44 },
+  multiline: { minHeight: 88, paddingTop: 12, textAlignVertical: 'top' },
+  side: { marginRight: 8, alignSelf: 'center' },
+  trailing: { marginLeft: 8, alignSelf: 'center' },
 });
 
 export default GlassInput;

@@ -132,6 +132,11 @@ export function useAndroidKeyboardSpace(restingBottom: number) {
   return { bottomSpace, keyboardOpen: keyboardHeight > 0, onLayout };
 }
 
+// How many of these modals are showing; lets an in-app alert fall back to
+// the system one on iOS, which cannot present a second modal over another.
+let visibleModals = 0;
+export const isAppModalVisible = () => visibleModals > 0;
+
 /**
  * Drop-in replacement for React Native's Modal that keeps content clear of
  * the Android status and navigation bars (statusBarTranslucent /
@@ -148,6 +153,14 @@ export default function Modal({ children, ...props }: ModalProps) {
     edges.includes(edge) ? insets[edge] : 0;
   // Keep modal inputs (comment boxes, edit sheets, search) above the keyboard.
   const keyboard = useAndroidKeyboardSpace(padded('bottom'));
+  const shown = props.visible !== false;
+  useEffect(() => {
+    if (!shown) return undefined;
+    visibleModals += 1;
+    return () => {
+      visibleModals -= 1;
+    };
+  }, [shown]);
 
   if (Platform.OS !== 'android') {
     return <RNModal {...props}>{children}</RNModal>;
