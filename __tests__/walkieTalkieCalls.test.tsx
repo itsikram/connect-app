@@ -36,6 +36,10 @@ jest.mock('../src/contexts/SocketContext', () => ({
     isConnected: true,
   }),
 }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('../src/contexts/ThemeContext', () => ({ useTheme: () => ({ isDarkMode: true }) }));
 jest.mock('../src/lib/walkieHtml', () => ({ WALKIE_HTML: '<html></html>' }));
 jest.mock('../src/lib/callMicrophonePermission', () => ({
   ensureCallMicrophonePermission: jest.fn(async () => true),
@@ -57,6 +61,8 @@ const open = async (peerId: string) => {
 const leaves = () => mockEmit.mock.calls.filter(([event]) => event === 'walkie:leave').length;
 const closeButton = (tree: renderer.ReactTestRenderer) =>
   tree.root.findAll((n) => n.props.accessibilityLabel === 'Leave walkie-talkie' && typeof n.props.onPress === 'function')[0];
+
+jest.setTimeout(60000); // the first test also loads the modules
 
 let tree: renderer.ReactTestRenderer;
 let alert: jest.SpyInstance;

@@ -12,14 +12,19 @@ import { TASKS_VISION_VERSION } from './faceModelPage';
  *   MediaPipe Face Landmarker (loaded from the CDN like the expression
  *   detector), or inside an oval guide if the model can't load.
  * Draws the camera preview and pulse wave itself; the screen shows the
- * numbers. Every camera frame is sampled (requestVideoFrameCallback where
- * available).
+ * numbers. Every camera frame is sampled (the estimator's frame loop:
+ * requestVideoFrameCallback, with a timer taking over if those calls stop),
+ * and for a fingertip the estimator's camera helper keeps the flash on and
+ * the picture measurable.
  *
  * Commands arrive through window.__hrHandle({ type, mode? }): start | stop
  * Events go to React Native as JSON through window.ReactNativeWebView:
  *   loaded | ready { mode, torch } | tracking { tracking: landmarks|guide }
- *   frame { contact, progress, extended, live, quality, tip }
- *   result { bpm, quality, mode } | no-result { mode, torch }
+ *   frame { contact, away, progress, extended, live, quality, hint, tip }
+ *     tip (face, while it is not being measured): find | closer | bright | dark
+ *   result { bpm, quality, mode } | no-result { mode, torch, reason }
+ *     hint: dark | bright | still | null (what to fix while measuring)
+ *     reason: no-contact | dark | bright | unsteady | no-picture (why there is no reading)
  *   camera-error { name, message } | camera-ended
  * Frames never leave the phone.
  */
@@ -48,13 +53,14 @@ export const HEART_RATE_HTML = `<!DOCTYPE html>
 <script>
 ${PULSE_ESTIMATOR_JS}
 (function () {
-  var FINGER_W = 40, FINGER_H = 30, FACE_W = 320;
+  var FINGER_W = 80, FINGER_H = 60, FACE_W = 320;
+  // Camera calls that some phones never answer get this long, then the scan goes on without them.
+  var DEVICES_WAIT_MS = 1500, PLAY_WAIT_MS = 3000, TORCH_WAIT_MS = 3000;
+  var NO_PICTURE_MS = 10000; // a camera that shows nothing for this long ends the scan
   var VERSION = '${TASKS_VISION_VERSION}';
   var BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + VERSION;
   var MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
   var MODEL_WAIT_MS = 20000; // then measure inside the oval guide instead
-  var LANDMARK_EVERY_MS = 66;
-  var LANDMARKS_STALE_MS = 700;
   var MIN_FACE_SIZE = 0.09;
   var ACCENT = '#12c8ea';
 
@@ -65,9 +71,11 @@ ${PULSE_ESTIMATOR_JS}
   var sctx = sample.getContext('2d', { willReadFrequently: true });
   var stream = null;
   var runId = 0;
-  var loopTimer = 0, vfcId = 0, rafId = 0, faceTimer = 0;
+  var frameLoop = null, faceTimer = 0;
   var landmarker = null, loading = null, useCpu = false;
-  var face = { landmarks: null, at: 0 };
+  // Keeps the measured face areas steady and paces the detector, so most of
+  // the time goes to sampling the camera.
+  var tracker = createPulseFaceTracker();
 
   function post(message) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (e) {}
@@ -171,8 +179,9 @@ ${PULSE_ESTIMATOR_JS}
     return loading;
   }
 
-  // Landmarks about 15 times a second; after repeated failures, onFail
-  // switches the measurement to the oval guide.
+  // Landmarks as often as the tracker allows (at most 10 a second, less on a
+  // slow phone); after repeated failures, onFail switches the measurement to
+  // the oval guide.
   function trackFace(id, onFail) {
     var errors = 0;
     function tick() {
@@ -183,29 +192,24 @@ ${PULSE_ESTIMATOR_JS}
         try {
           var result = landmarker.detectForVideo(video, started);
           var points = result && result.faceLandmarks && result.faceLandmarks[0];
-          face.landmarks = points || null;
-          face.at = points ? started : 0;
+          tracker.update(points || null, started, performance.now() - started, video.videoHeight / video.videoWidth);
           errors = 0;
         } catch (e) {
           errors++;
-          if (errors > 5) { face.landmarks = null; onFail(); return; }
+          if (errors > 5) { tracker.reset(); onFail(); return; }
         }
       }
-      var spent = performance.now() - started;
-      faceTimer = setTimeout(tick, Math.max(LANDMARK_EVERY_MS - spent, spent * 0.5, 15));
+      faceTimer = setTimeout(tick, tracker.nextDelay());
     }
     tick();
   }
 
   function stop() {
     runId++;
-    clearTimeout(loopTimer); loopTimer = 0;
+    if (frameLoop) frameLoop.stop();
+    frameLoop = null;
     clearTimeout(faceTimer); faceTimer = 0;
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = 0;
-    if (vfcId && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vfcId);
-    vfcId = 0;
-    face.landmarks = null; face.at = 0;
+    tracker.reset();
     if (stream) stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
     stream = null;
     video.srcObject = null;
@@ -229,7 +233,7 @@ ${PULSE_ESTIMATOR_JS}
     var supported = navigator.mediaDevices.getSupportedConstraints ? navigator.mediaDevices.getSupportedConstraints() : {};
     if (!supported.torch || torchCapable(track) || !navigator.mediaDevices.enumerateDevices) return Promise.resolve(s);
     var current = track.getSettings ? track.getSettings().deviceId : '';
-    return navigator.mediaDevices.enumerateDevices().then(function (devices) {
+    return pulseWithin(navigator.mediaDevices.enumerateDevices(), DEVICES_WAIT_MS, []).then(function (devices) {
       var backs = devices.filter(function (d) {
         return d.kind === 'videoinput' && d.deviceId && d.deviceId !== current && /back|rear|environment/i.test(d.label || '');
       }).slice(0, 3);
@@ -283,12 +287,12 @@ ${PULSE_ESTIMATOR_JS}
       video.srcObject = s;
       video.className = 'on';
       var playing = video.play ? video.play() : null;
-      return Promise.resolve(playing).catch(function () {}).then(function () {
-        return mode === 'finger' ? turnOnTorch(track) : false;
+      return pulseWithin(Promise.resolve(playing).catch(function () {}), PLAY_WAIT_MS).then(function () {
+        return mode === 'finger' ? pulseWithin(turnOnTorch(track), TORCH_WAIT_MS, false) : false;
       }).then(function (torch) {
         if (id !== runId) return;
         post({ type: 'ready', mode: mode, torch: torch });
-        var how = { mode: mode, torch: torch, tracking: mode === 'face' ? 'loading' : null };
+        var how = { mode: mode, torch: torch, tracking: mode === 'face' ? 'loading' : null, track: track };
         if (mode === 'face') {
           var decided = false;
           var giveUp = setTimeout(function () {
@@ -326,29 +330,45 @@ ${PULSE_ESTIMATOR_JS}
 
   function measure(id, how) {
     var session = createPulseSession({ mode: how.mode });
+    // Fingertip: keeps the flash on and the picture measurable.
+    var camera = how.mode === 'finger' ? createPulseCamera(how.track, { torch: how.torch }) : null;
     var lastPost = 0, lastOverlay = 0, wasContact = false, tip = null;
+    var noPictureSince = null;
 
     function sampleFrame(now) {
-      if (id !== runId || video.readyState < 2 || !video.videoWidth) return;
+      if (id !== runId) return;
+      if (video.readyState < 2 || !video.videoWidth) {
+        if (noPictureSince === null) noPictureSince = now;
+        else if (now - noPictureSince > NO_PICTURE_MS) {
+          stop();
+          post({ type: 'no-result', mode: how.mode, torch: how.torch, reason: 'no-picture' });
+        }
+        return;
+      }
+      noPictureSince = null;
       var w, h, state;
       if (how.mode === 'finger') {
         w = FINGER_W; h = FINGER_H;
         if (sample.width !== w) sample.width = w;
         if (sample.height !== h) sample.height = h;
+        sctx.imageSmoothingQuality = 'high'; // average the whole frame into the small sample (less noise)
         sctx.drawImage(video, 0, 0, w, h);
         var c = readFingerColour(sctx, w, h);
+        camera.update(now, c.r, c.g, c.b);
         state = session.push(now, c.r, c.g, c.b, c.covered);
       } else {
         w = FACE_W; h = Math.max(2, Math.round(FACE_W * video.videoHeight / video.videoWidth));
         if (sample.width !== w) sample.width = w;
         if (sample.height !== h) sample.height = h;
         sctx.drawImage(video, 0, 0, w, h);
-        var fresh = how.tracking === 'landmarks' && face.landmarks && performance.now() - face.at < LANDMARKS_STALE_MS;
-        var f = how.tracking === 'loading' || (how.tracking === 'landmarks' && !fresh)
+        var marks = how.tracking === 'landmarks' ? tracker.current(performance.now()) : null;
+        var f = how.tracking === 'loading' || (how.tracking === 'landmarks' && !marks)
           ? null
-          : readFaceColour(sctx, w, h, fresh ? face.landmarks : null);
+          : readFaceColour(sctx, w, h, marks);
         var close = !f || how.tracking !== 'landmarks' || f.size >= MIN_FACE_SIZE;
-        tip = how.tracking === 'loading' ? null : !f || !f.covered ? 'find' : !close ? 'closer' : null;
+        tip = how.tracking === 'loading' ? null
+          : f && !f.covered && (f.look === 'bright' || f.look === 'dark') ? f.look
+          : !f || !f.covered ? 'find' : !close ? 'closer' : null;
         state = f ? session.push(now, f.r, f.g, f.b, f.covered && close) : session.push(now, 0, 0, 0, false);
         if (now - lastOverlay > 90) {
           lastOverlay = now;
@@ -360,44 +380,22 @@ ${PULSE_ESTIMATOR_JS}
       wasContact = state.contact;
       if (now - lastPost > 150 || state.done) {
         lastPost = now;
-        post({ type: 'frame', contact: state.contact, progress: state.progress, extended: state.extended,
-               live: state.live, quality: state.quality, tip: tip, tracking: how.tracking });
+        post({ type: 'frame', contact: state.contact, away: state.away, progress: state.progress, extended: state.extended,
+               live: state.live, quality: state.quality, hint: state.hint, tip: tip, tracking: how.tracking });
       }
       if (state.done) {
         stop();
         post(state.result
           ? { type: 'result', bpm: state.result.bpm, quality: state.result.quality, mode: how.mode }
-          : { type: 'no-result', mode: how.mode, torch: how.torch });
+          : { type: 'no-result', mode: how.mode, torch: how.torch, reason: state.reason });
       }
     }
 
-    // One sample per real camera frame where the browser says when frames
-    // arrive; otherwise every display frame (repeats are skipped).
-    function rafLoop() {
-      if (id !== runId) return;
-      rafId = requestAnimationFrame(rafLoop);
-      sampleFrame(performance.now());
-    }
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      var gotFrame = false, useCaptureTime = null;
-      var onFrame = function (now, meta) {
-        if (id !== runId) return;
-        vfcId = video.requestVideoFrameCallback(onFrame);
-        if (useCaptureTime === null) useCaptureTime = !!(meta && typeof meta.captureTime === 'number' && meta.captureTime > 0);
-        gotFrame = true;
-        sampleFrame(useCaptureTime ? meta.captureTime : now);
-      };
-      vfcId = video.requestVideoFrameCallback(onFrame);
-      loopTimer = setTimeout(function () {
-        if (!gotFrame && id === runId) {
-          if (video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vfcId);
-          vfcId = 0;
-          rafLoop();
-        }
-      }, 1500);
-    } else {
-      rafLoop();
-    }
+    // One sample per camera frame; a timer takes over if the WebView stops
+    // reporting frames, so a scan can't hang.
+    frameLoop = createPulseFrameLoop(video, function (now) {
+      if (id === runId) sampleFrame(now);
+    });
   }
 
   window.__hrHandle = function (command) {

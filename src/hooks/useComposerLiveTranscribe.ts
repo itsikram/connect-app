@@ -11,6 +11,7 @@ import config from '../lib/config';
 import { useSettings } from '../contexts/SettingsContext';
 import { isCallBusy } from '../lib/callSession';
 import { isWalkieActive } from '../lib/walkieSession';
+import { useMicBusy } from '../lib/micSession';
 
 const TARGET_SAMPLE_RATE = 16000;
 const STREAM_POLL_MS = 80;
@@ -320,6 +321,8 @@ export default function useComposerLiveTranscribe({
 }: TranscribeHandlers = {}) {
   const { settings } = useSettings();
   const [listening, setListening] = useState(false);
+  // The walkie-talkie does not join by itself into voice typing.
+  useMicBusy('voice-typing', listening);
   const onFinalRef = useRef(onFinal);
   const onInterimRef = useRef(onInterim);
   const wantListenRef = useRef(false);
