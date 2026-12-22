@@ -21,6 +21,7 @@ import {
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { GLASS_RADIUS, glassHairline } from '../theme/glass';
+import { FEELINGS } from '../constants/feelings';
 import { UPLOAD_TIMEOUT_MS } from '../lib/chatUpload';
 
 // Making a Watch thumbnail reads the video on the server first.
@@ -135,28 +136,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
   const uploadedRef = useRef(new Map<string, string>());
   const uploadAbortRef = useRef<AbortController | null>(null);
 
-  const defaultFeelings: { label: string; value: string; emoji?: string }[] = [
-    { label: 'None', value: '' },
-    { label: 'Happy', value: 'happy', emoji: '😊' },
-    { label: 'Sad', value: 'sad', emoji: '😢' },
-    { label: 'Excited', value: 'excited', emoji: '🤩' },
-    { label: 'Angry', value: 'angry', emoji: '😡' },
-    { label: 'Blessed', value: 'blessed', emoji: '🙏' },
-    { label: 'Loved', value: 'loved', emoji: '❤️' },
-    { label: 'Grateful', value: 'grateful', emoji: '🥰' },
-    { label: 'Bored', value: 'bored', emoji: '🥱' },
-    { label: 'Tired', value: 'tired', emoji: '😴' },
-    { label: 'Calm', value: 'calm', emoji: '😌' },
-    { label: 'Confident', value: 'confident', emoji: '😎' },
-    { label: 'Curious', value: 'curious', emoji: '🤔' },
-    { label: 'Hopeful', value: 'hopeful', emoji: '🌟' },
-    { label: 'Proud', value: 'proud', emoji: '🦁' },
-    { label: 'Relaxed', value: 'relaxed', emoji: '😊' },
-    { label: 'Silly', value: 'silly', emoji: '🤪' },
-    { label: 'Surprised', value: 'surprised', emoji: '😮' },
-    { label: 'Worried', value: 'worried', emoji: '😟' },
-    { label: 'Motivated', value: 'motivated', emoji: '💪' },
-  ];
+  const defaultFeelings = FEELINGS;
 
   const audienceOptions: { label: string; value: number; icon: string }[] = [
     { label: 'Public', value: 1, icon: 'public' },
