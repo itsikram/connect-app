@@ -35,6 +35,8 @@ interface SettingsData {
   postVisibility?: string;
   connectRequestVisibility?: string;
   timelinePostVisibility?: string;
+  /** 'ask' (the default) or 'decline': call recording requests (server-side). */
+  callRecordingRequests?: string;
   
   // Notification Settings
   connectRequestReceived?: boolean;
