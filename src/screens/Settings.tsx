@@ -29,6 +29,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSectionId,
 } from '../components/settings/sections';
+import { GlassIconTile, glassGlyph } from '../components/glass/GlassList';
 import { glassFill, glassHairline } from '../theme/glass';
 
 // Loaded when first opened, and then at once: no loading state in between.
@@ -120,7 +121,12 @@ const Settings = () => {
                       accessibilityRole="button"
                       accessibilityLabel={`${item.title}. ${item.hint}`}
                     >
-                      <Icon name={item.icon} size={22} color={colors.primary} />
+                      {/* iOS settings tile: brand gradient, white glyph. */}
+                      <GlassIconTile glyph={glassGlyph(item.icon)}>
+                        {glassGlyph(item.icon) ? undefined : (
+                          <Icon name={item.icon} size={18} color="#FFFFFF" />
+                        )}
+                      </GlassIconTile>
                       <View style={styles.itemText}>
                         <Text style={[styles.itemTitle, { color: colors.text.primary }]}>
                           {item.title}
@@ -129,7 +135,7 @@ const Settings = () => {
                           {item.hint}
                         </Text>
                       </View>
-                      <Icon name="chevron-right" size={22} color={colors.text.secondary} />
+                      <Icon name="chevron-right" size={20} color={colors.text.tertiary} />
                     </TouchableOpacity>
                   ))}
                 </SettingsCard>
@@ -189,18 +195,20 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   item: {
-    minHeight: 62,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 8,
+    paddingRight: 12,
   },
   itemText: {
     flex: 1,
-    marginHorizontal: 14,
+    marginHorizontal: 12,
   },
   itemTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '600',
+    letterSpacing: -0.3,
   },
   itemHint: {
     fontSize: 13,

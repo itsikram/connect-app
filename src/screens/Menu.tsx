@@ -4,13 +4,13 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Alert,
   Platform,
   StatusBar,
   Pressable,
   Vibration,
   useWindowDimensions,
 } from 'react-native';
+import { glassAlert } from '../components/glass/GlassAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -282,7 +282,7 @@ const Menu = () => {
                   action();
                 }
               : () =>
-                  Alert.alert('Coming soon', `${style.title} is not available in Connect yet.`),
+                  glassAlert('Coming soon', `${style.title} is not available in Connect yet.`),
           },
         ];
       }),
@@ -396,7 +396,7 @@ const Menu = () => {
   };
 
   const chooseAiVoiceLanguage = () => {
-    Alert.alert('Voice input language', 'Choose your voice language', [
+    glassAlert('Voice input language', 'Choose your voice language', [
       { text: 'Auto', onPress: () => openAiAgentWithVoice('auto') },
       { text: 'বাংলা', onPress: () => openAiAgentWithVoice('bn-BD') },
       { text: 'English', onPress: () => openAiAgentWithVoice('en-US') },

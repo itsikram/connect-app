@@ -7,7 +7,7 @@ import {
   TouchableOpacityProps,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { glassFill, glassHairline } from '../../theme/glass';
+import { GLASS_RADIUS, glassLite, glassLiteRaised, glassPalette } from '../../theme/glass';
 // LinearGradient replaced with View for Expo compatibility
 // import LinearGradient from 'react-native-linear-gradient';
 
@@ -35,75 +35,43 @@ const ModernCard: React.FC<ModernCardProps> = ({
   style,
   ...touchableProps
 }) => {
-  const { colors, borderRadius: themeBorderRadius, spacing, shadows, isDarkMode } = useTheme();
+  const { spacing, isDarkMode } = useTheme();
 
+  // Content cards are "glass-lite" (DESIGN.md §1): a translucent tint with
+  // the glass rim and a soft shadow, radius 26.
   const getCardStyle = (): ViewStyle => {
-    const baseStyle: ViewStyle = {
-      backgroundColor: glassFill(colors.surface.primary),
-      borderWidth: 1,
-      borderColor: glassHairline(colors),
-    };
-
-    // Padding styles
     const paddingStyles = {
       none: {},
       small: { padding: spacing.sm },
       medium: { padding: spacing.md },
       large: { padding: spacing.lg },
     };
-
-    // Margin styles
     const marginStyles = {
       none: {},
       small: { margin: spacing.sm },
       medium: { margin: spacing.md },
       large: { margin: spacing.lg },
     };
-
-    // Border radius styles
-    const borderRadiusStyles = {
-      small: { borderRadius: themeBorderRadius.sm },
-      medium: { borderRadius: themeBorderRadius.md },
-      large: { borderRadius: themeBorderRadius.lg },
-      xl: { borderRadius: themeBorderRadius.xl },
+    const radius = {
+      small: GLASS_RADIUS.inner,
+      medium: GLASS_RADIUS.card,
+      large: GLASS_RADIUS.card,
+      xl: GLASS_RADIUS.card + 4,
+    }[borderRadius];
+    const look =
+      shadow === 'none' || variant === 'outlined'
+        ? glassLite(isDarkMode, radius)
+        : glassLiteRaised(isDarkMode, radius);
+    const variantStyles: Record<string, ViewStyle> = {
+      default: {},
+      elevated: {},
+      outlined: { backgroundColor: 'transparent' },
+      glass: { backgroundColor: glassPalette(isDarkMode).fill.lite },
     };
-
-    // Shadow styles
-    const shadowStyles = {
-      none: shadows.none,
-      small: shadows.small,
-      medium: shadows.medium,
-      large: shadows.large,
-    };
-
-    // Variant styles
-    const variantStyles = {
-      default: {
-        backgroundColor: glassFill(colors.surface.primary),
-        borderColor: glassHairline(colors),
-      },
-      elevated: {
-        backgroundColor: glassFill(colors.surface.elevated),
-        borderColor: glassHairline(colors),
-      },
-      outlined: {
-        backgroundColor: 'transparent',
-        borderColor: glassHairline(colors),
-        borderWidth: 2,
-      },
-      glass: {
-        backgroundColor: 'transparent',
-        borderColor: isDarkMode ? colors.border.muted : colors.border.subtle,
-        borderWidth: 1,
-      },
-    };
-
     return {
-      ...baseStyle,
+      ...look,
       ...paddingStyles[padding],
       ...marginStyles[margin],
-      ...borderRadiusStyles[borderRadius],
-      ...shadowStyles[shadow],
       ...variantStyles[variant],
     };
   };
@@ -113,7 +81,7 @@ const ModernCard: React.FC<ModernCardProps> = ({
 
   if (gradient) {
     return (
-      <View style={[getCardStyle(), { backgroundColor: glassFill(colors.surface.primary) }, style]}>
+      <View style={[getCardStyle(), style]}>
         <CardComponent {...cardProps}>
           {children}
         </CardComponent>

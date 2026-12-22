@@ -34,6 +34,7 @@ import {
   Animated,
   Easing,
   DeviceEventEmitter,
+  StyleSheet,
   type KeyboardEvent,
   type TextInputInstance,
 } from 'react-native';
@@ -159,7 +160,30 @@ import {
   CATCH_UP_MIN_UNREAD,
   selectUnreadForCatchUp,
 } from '../services/chatCatchUpService';
-import { glassFill, glassHairline } from '../theme/glass';
+import {
+  CAN_INSET_SHADOW,
+  glassFill,
+  glassGradient,
+  glassHairline,
+  glassShadow,
+} from '../theme/glass';
+
+// Liquid Glass chat (DESIGN.md §4): bubbles radius 20 with a 6 pt tail
+// corner, a bright top rim and a soft sheen over the chat theme's own
+// colours; the composer is a glass capsule with round glass buttons.
+const BUBBLE_RADIUS = 20;
+const BUBBLE_TAIL = 6;
+const BUBBLE_RIM = CAN_INSET_SHADOW
+  ? 'inset 0px 1px 0px 0px rgba(255, 255, 255, 0.22), inset 0px -1px 0px 0px rgba(255, 255, 255, 0.05)'
+  : undefined;
+const BUBBLE_SHEEN = glassGradient([
+  'rgba(255, 255, 255, 0.10)',
+  'rgba(255, 255, 255, 0)',
+  'rgba(255, 255, 255, 0)',
+]);
+const COMPOSER_RIM = CAN_INSET_SHADOW
+  ? 'inset 0px 1px 0px 0px rgba(255, 255, 255, 0.24), inset 0px -1px 0px 0px rgba(255, 255, 255, 0.06)'
+  : undefined;
 // VideoCall and AudioCall components moved to App.tsx for global rendering
 
 interface Message {
@@ -5191,16 +5215,17 @@ const SingleMessage = () => {
   };
 
   const composerIconBtn = (active?: boolean) => ({
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: active
       ? `${chatTheme.colors.accent}33`
       : chatTheme.colors.recvBg,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: active ? chatTheme.colors.accent : chatTheme.colors.recvBorder,
+    ...(COMPOSER_RIM ? { boxShadow: COMPOSER_RIM } : null),
   });
 
   const startReply = (message: Message) => {
@@ -5592,12 +5617,15 @@ const SingleMessage = () => {
                   backgroundColor: isMyMessage
                     ? chatTheme.colors.sentBg
                     : chatTheme.colors.recvBg,
-                  paddingHorizontal: 12,
+                  paddingHorizontal: 13,
                   paddingVertical: 8,
-                  borderRadius: 18,
-                  borderBottomLeftRadius: isMyMessage ? 18 : 4,
-                  borderBottomRightRadius: isMyMessage ? 4 : 18,
-                  borderWidth: highlightedMessageId === item._id ? 3 : 1,
+                  borderRadius: BUBBLE_RADIUS,
+                  borderBottomLeftRadius: isMyMessage ? BUBBLE_RADIUS : BUBBLE_TAIL,
+                  borderBottomRightRadius: isMyMessage ? BUBBLE_TAIL : BUBBLE_RADIUS,
+                  borderWidth:
+                    highlightedMessageId === item._id ? 3 : StyleSheet.hairlineWidth,
+                  ...(BUBBLE_RIM ? { boxShadow: BUBBLE_RIM } : null),
+                  ...(isMyMessage ? { backgroundImage: BUBBLE_SHEEN } : null),
                   borderColor:
                     highlightedMessageId === item._id
                       ? chatTheme.colors.accent
@@ -9134,9 +9162,7 @@ const SingleMessage = () => {
             <View
               style={{
                 backgroundColor: chatTheme.colors.footerBg,
-                borderTopWidth: 1,
-                borderTopColor: chatTheme.colors.sentBorder,
-                paddingHorizontal: 12,
+                paddingHorizontal: 10,
                 paddingTop: 8,
                 paddingBottom: 10,
               }}
@@ -9527,14 +9553,17 @@ const SingleMessage = () => {
                     flexDirection: 'row',
                     alignItems: composerMultiline ? 'flex-end' : 'center',
                     backgroundColor: chatTheme.colors.recvBg,
-                    borderRadius: 20,
-                    paddingHorizontal: 10,
+                    // A capsule while it is one line; rounder corners once it grows.
+                    borderRadius: composerMultiline ? 22 : 999,
+                    minHeight: 44,
+                    paddingHorizontal: 8,
                     marginRight: 8,
-                    borderWidth: 1,
+                    borderWidth: StyleSheet.hairlineWidth,
                     borderColor:
                       emojiPanelOpen || secureMode
                         ? chatTheme.colors.accent
                         : chatTheme.colors.recvBorder,
+                    ...(COMPOSER_RIM ? { boxShadow: COMPOSER_RIM } : null),
                   }}
                 >
                   <TouchableOpacity
@@ -9644,9 +9673,9 @@ const SingleMessage = () => {
                       secureMode ? 'Send secure message' : 'Send message'
                     }
                     style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 19,
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
                       marginBottom: composerMultiline ? 2 : 0,
                       backgroundColor:
                         isUploading || !(inputText.trim() || pendingAttachment)
@@ -9654,6 +9683,19 @@ const SingleMessage = () => {
                           : chatTheme.colors.accent,
                       alignItems: 'center',
                       justifyContent: 'center',
+                      // Prominent glass: white top sheen on the accent.
+                      ...(isUploading || !(inputText.trim() || pendingAttachment)
+                        ? COMPOSER_RIM
+                          ? { boxShadow: COMPOSER_RIM }
+                          : null
+                        : {
+                            backgroundImage: glassGradient([
+                              'rgba(255, 255, 255, 0.28)',
+                              'rgba(255, 255, 255, 0)',
+                              'rgba(255, 255, 255, 0)',
+                            ]),
+                            ...glassShadow(true, 'low'),
+                          }),
                     }}
                   >
                     <Icon
@@ -9706,13 +9748,14 @@ const SingleMessage = () => {
                             bottom: 46,
                             right: -8,
                             width: 240,
-                            backgroundColor: '#182023',
-                            borderRadius: 14,
-                            borderWidth: 1,
+                            // Liquid Glass menu: strong glass, radius 22.
+                            backgroundColor: '#1a2427',
+                            borderRadius: 22,
+                            borderWidth: StyleSheet.hairlineWidth,
                             borderColor: 'rgba(255,255,255,0.12)',
-                            paddingVertical: 6,
+                            padding: 6,
                             zIndex: 20,
-                            elevation: 12,
+                            ...glassShadow(true, 'high'),
                           }}
                         >
                           {micMenuView === 'transcribe' ? (
