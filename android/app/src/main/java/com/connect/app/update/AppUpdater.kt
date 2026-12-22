@@ -510,6 +510,7 @@ object AppUpdater {
     "com.connect.app.OngoingCallService",
     "com.connect.app.IncomingCallRingService",
     "com.connect.app.SpokenMessageService",
+    "com.connect.app.walkie.WalkieService",
     "com.connect.app.download.DownloadService",
     "app.notifee.core.ForegroundService",
     "expo.modules.video.playbackService.ExpoVideoPlaybackService"

@@ -251,6 +251,14 @@
         android:exported="false"
         android:foregroundServiceType="mediaPlayback" />
 
+      <!-- The walkie-talkie while the app is in the background or closed: plays
+           the friend's voice (mediaPlayback) and, only after a tap on Talk in
+           its notification, records (microphone). See walkie/WalkieService.kt. -->
+      <service
+        android:name="com.connect.app.walkie.WalkieService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback|microphone" />
+
       <receiver
         android:name="com.connect.app.CallActionReceiver"
         android:exported="false">

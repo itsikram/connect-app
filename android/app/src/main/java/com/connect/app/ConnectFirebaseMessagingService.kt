@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.connect.app.walkie.WalkieService
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import org.json.JSONObject
@@ -41,6 +42,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       when (expoData["type"]) {
         "incoming_call" -> if (ringIncomingCall(expoData)) return
         "speak_message", "speak-message" -> if (speakMessage(expoData, remoteMessage.sentTime)) return
+        "walkie_invite" -> if (walkieInvite(expoData, remoteMessage)) return
         "missed_call" -> IncomingCallNotifier.cancelIfRingingFor(
           applicationContext, expoData["callerId"] ?: expoData["senderId"]
         )
@@ -61,6 +63,10 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       if (!speakMessage(data, remoteMessage.sentTime)) showDataNotification(data)
       return
     }
+
+    // Walkie-talkie: join by itself for someone joined with before, or ask
+    // with a notification whose Join really joins (WalkieService).
+    if (data["type"] == "walkie_invite" && walkieInvite(data, remoteMessage)) return
 
     // The caller hung up or the call timed out (the server sends missed_call
     // in both cases, data-only so it always reaches this service): stop a
@@ -127,7 +133,25 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     // The app only hears of messages to the account in use.
     val appReadsIt = !AccountStore.isOther(applicationContext, data["accountId"])
     if (appReadsIt && IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    // Never two voices at once: during a walkie-talkie in the background the
+    // message arrives as a notification instead of being read out.
+    if (WalkieService.active) return false
     return SpokenMessageService.start(applicationContext, data, sentAtMs)
+  }
+
+  /**
+   * On screen, the app deals with the invite from its socket (auto join or
+   * the question); otherwise the service does, the app's page being frozen
+   * or gone.
+   * @return true when handled here or left to the app
+   */
+  private fun walkieInvite(data: Map<String, String>, remoteMessage: RemoteMessage): Boolean {
+    val forAppInUse = !AccountStore.isOther(applicationContext, data["accountId"])
+    if (forAppInUse && IncomingCallStore.reactRunning && IncomingCallStore.appInForeground) return true
+    return WalkieService.onInvitePush(
+      applicationContext, data, remoteMessage.sentTime,
+      highPriority = remoteMessage.priority == RemoteMessage.PRIORITY_HIGH
+    )
   }
 
   /** Our data from an Expo push, which carries it as JSON in `body`; null for other pushes. */
