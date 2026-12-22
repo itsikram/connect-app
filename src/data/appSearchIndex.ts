@@ -52,6 +52,8 @@ export interface AppSearchItem {
   section?: string;
   /** The Menu tile it belongs to: where the tile is left out, so is this. */
   tile?: string;
+  /** Listed after the other good matches of its first word (see utils/appSearch). */
+  after?: boolean;
   /** Only while this feature is switched on in the admin panel. */
   flag?: AppSearchFlag;
   androidOnly?: boolean;
@@ -62,7 +64,7 @@ export interface AppSearchItem {
 }
 
 type Extra = Partial<
-  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'private' | 'section' | 'action' | 'brand'>
+  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'private' | 'section' | 'action' | 'brand' | 'after'>
 >;
 
 // The Menu tile shades. Only Log out is red, as a warning.
@@ -109,6 +111,8 @@ const TILES: AppSearchItem[] = [
   tile('connects', WEB.connects, 'Your friends and people you know', 'contacts কানেক্ট বন্ধু', connects),
   tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'push ptt radio auto join background voice ওয়াকি টকি', menu('WalkieTalkie')),
   tile('connect-share', APP['connect-share'], 'Send files to phones nearby or to connects online', 'file transfer send receive ফাইল শেয়ার পাঠানো', menu('ConnectShare')),
+  // "call" is mostly about calling: Voice and video calls comes first.
+  tile('call-recordings', WEB['call-recordings'], 'Calls you recorded, kept on this phone', 'কল রেকর্ড recordings recorded', menu('CallRecordings'), { after: true }),
   tile('videos', WEB.videos, 'Watch videos', 'video ভিডিও', ['Videos', { screen: 'VideosMain' }]),
   tile('mediaPlayer', WEB['media-player'], 'Play songs and videos', 'songs playlist video গান', menu('MediaPlayer')),
   tile('downloads', WEB['saved-videos'], 'Watch them without internet', 'download downloaded ডাউনলোড সেভ', menu('Downloads')),
@@ -308,6 +312,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can see your posts', 'Who can see your posts', 'post visibility audience public private hide everyone only me stories videos'],
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
+  ['privacy', 'Call recording requests', 'Call recording requests', 'record recording call consent allow decline ask রেকর্ড কল', { after: true }],
 
   ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent'],
   ['feed', 'Topics you like', 'Topics you like', 'interests interest personalise personalize'],

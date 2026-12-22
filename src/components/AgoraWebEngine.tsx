@@ -3,6 +3,8 @@ import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
 import { emitCaptionAudio } from '../lib/callCaptions';
+import { writeChunk, type ChunkMessage } from '../lib/callRecordingFiles';
+import { handlePageGone, handlePageRecordingState } from '../lib/callRecordingSession';
 
 export type AgoraJoinPayload = {
   appId: string;
@@ -48,6 +50,12 @@ export type AgoraEngineEvent =
   | { type: 'video-published' }
   /** The other side's shared screen started / stopped showing (a screen-share uid, see lib/screenShare). */
   | { type: 'screen-share'; on: boolean; uid?: number }
+  /**
+   * A call recording's state (see lib/agoraWebHtml's recordStart):
+   * 'recording', 'stopping' (detail.reason), 'stopped' (detail: durationMs,
+   * bytes, chunks, mimeType, ext, error) or 'failed' (detail.error).
+   */
+  | { type: 'rec-state'; id: string; state: 'recording' | 'stopping' | 'stopped' | 'failed'; detail?: any; again?: boolean }
   /** Diagnostics snapshot (only while the call screen has them turned on). */
   | { type: 'diag'; text: string }
   | { type: 'error'; message: string }
@@ -129,6 +137,8 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   const onPageGone = useCallback(() => {
     readyRef.current = false;
     pendingRef.current = [];
+    // A recording keeps what it had.
+    handlePageGone();
     setInstance((n) => n + 1);
     onEventRef.current?.({ type: 'engine-reset' });
   }, []);
@@ -168,22 +178,38 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     try {
-      const data = JSON.parse(event.nativeEvent.data) as AgoraEngineEvent | { type: 'caption-audio'; data?: string };
+      const data = JSON.parse(event.nativeEvent.data) as
+        | AgoraEngineEvent
+        | { type: 'caption-audio'; data?: string }
+        | ({ type: 'rec-chunk' } & ChunkMessage);
       // The other person's audio for live captions (several a second): straight
       // to lib/callCaptions, never through the call screen's event handler.
       if (data?.type === 'caption-audio') {
         emitCaptionAudio(data.data);
         return;
       }
+      // A second of a call recording: into its file, then the page hears back
+      // (it sends the next one only then, so memory stays flat).
+      if ((data as any)?.type === 'rec-chunk') {
+        const chunk = data as unknown as ChunkMessage;
+        writeChunk(chunk).then(
+          () => inject({ type: 'recordAck', id: chunk.id, seq: chunk.seq }),
+          error => inject({ type: 'recordAck', id: chunk.id, seq: chunk.seq, error: String(error?.message || error) }),
+        );
+        return;
+      }
+      // A recording started or stopped: its file opens or closes here, so the
+      // recording is saved whichever screen is showing.
+      if (data?.type === 'rec-state') handlePageRecordingState(data);
       if (data?.type === 'ready') {
         readyRef.current = true;
         flushPending();
       }
-      onEventRef.current?.(data);
+      onEventRef.current?.(data as AgoraEngineEvent);
     } catch (error) {
       console.warn('AgoraWebEngine: failed to parse message', error);
     }
-  }, [flushPending]);
+  }, [flushPending, inject]);
 
   const mounted = visible || keptAlive;
   if (!mounted) {
