@@ -30,11 +30,7 @@ jobs:
           xcrun simctl list runtimes | grep -i ios
       - name: Start a Simulator
         run: |
-          id=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          r=sorted((k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('iOS-')[1].split('-')])[-1]
-          print(next(x['udid'] for x in d[r] if 'iPhone' in x['name'])); print(r, file=sys.stderr)")
+          id=$(python3 pick-sim.py)
           echo "SIM=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
       - name: Make the project
         run: |
@@ -54,19 +50,13 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b >/dev/null
           xcrun simctl install "$SIM" build/Build/Products/Release-iphonesimulator/CallLab.app
           # First launch only warms WebKit up.
-          xcrun simctl launch "$SIM" $app -labcase fresh; sleep 25; xcrun simctl terminate "$SIM" $app
-          shoot() { # name case [away]
-            xcrun simctl launch "$SIM" $app -labcase "$2"
-            if [ -n "$3" ]; then
-              sleep 5; xcrun simctl launch "$SIM" com.apple.Preferences; sleep 4; xcrun simctl launch "$SIM" $app; sleep 6
-            else sleep 13; fi
-            xcrun simctl io "$SIM" screenshot "shots/$1-1-ringing.png"
-            sleep 9; xcrun simctl io "$SIM" screenshot "shots/$1-2-connected.png"
+          xcrun simctl launch "$SIM" $app -labcase fixed; sleep 25; xcrun simctl terminate "$SIM" $app
+          for c in before before-reopened fixed fixed-second fixed-reopened fixed-early fixed-audio-screen; do
+            xcrun simctl launch "$SIM" $app -labcase $c
+            sleep 13; xcrun simctl io "$SIM" screenshot "shots/$c-1-early.png"
+            sleep 13; xcrun simctl io "$SIM" screenshot "shots/$c-2-late.png"
             xcrun simctl terminate "$SIM" $app
-          }
-          for c in asnow nomodal fresh fullpark inside; do shoot "$c" "$c"; done
-          shoot asnow-away asnow away
-          shoot asnow-again asnow
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

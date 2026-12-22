@@ -224,7 +224,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
 
   return (
     <View
-      style={[styles.wrap, style, hide && styles.hiddenAudio, idle && styles.hiddenAudio]}
+      style={[styles.wrap, style, hide && styles.hiddenAudio, idle && styles.idle]}
       // An audio WebView never takes touches, even when fully visible.
       pointerEvents={idle || hide || isAudio ? 'none' : 'auto'}
       collapsable={false}
@@ -281,12 +281,14 @@ const styles = StyleSheet.create({
     opacity: 0.01,
     overflow: 'hidden',
   },
+  // No "right: undefined" or "bottom: undefined" here: React Native then never
+  // puts wrap's edges back when a call starts, the page ends up 0 x 0 and shows
+  // neither video (__tests__/callPageSize.test.tsx). With a width and a height,
+  // those edges do nothing anyway.
   idle: {
     position: 'absolute',
     top: 0,
     left: 0,
-    right: undefined,
-    bottom: undefined,
     width: 1,
     height: 1,
     opacity: 0,
