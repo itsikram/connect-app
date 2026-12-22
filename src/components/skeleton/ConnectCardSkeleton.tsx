@@ -2,43 +2,43 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SKELETON_HIDDEN, SkeletonBlock, SkeletonCircle, SkeletonText } from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
-import { GLASS } from '../../theme/glass';
+import { PERSON_AVATAR, PERSON_BUTTON_HEIGHT } from '../connects/PersonRow';
 
 interface ConnectCardSkeletonProps {
     count?: number;
-    /** Buttons under the name: 2 for requests and suggestions, 1 for sent requests. */
+    /** Buttons on the right: 2 for requests and suggestions, 1 for sent requests. */
     buttons?: 1 | 2;
 }
 
-const NAME_WIDTHS = ['72%', '58%', '80%', '64%'] as const;
+const NAME_WIDTHS = ['62%', '48%', '70%', '56%'] as const;
 
-/**
- * Stands in for the person cards of the Connects screen
- * (styles.connectGridItem in screens/Connects.tsx).
- */
+/** Stands in for the person rows of the Connects screen (components/connects/PersonRow). */
 const ConnectCardSkeleton: React.FC<ConnectCardSkeletonProps> = ({ count = 6, buttons = 2 }) => {
-    const { isDarkMode } = useTheme();
-    const cardBg = (isDarkMode ? GLASS.dark : GLASS.light).fallback.chip;
-
+    const { colors } = useTheme();
     return (
         <View style={styles.container} {...SKELETON_HIDDEN}>
             {Array.from({ length: count }).map((_, idx) => (
-                <View key={idx} style={[styles.card, { backgroundColor: cardBg }]}>
-                    <SkeletonCircle size={60} style={styles.avatar} />
-                    <View style={styles.body}>
-                        <View style={styles.name}>
-                            <SkeletonText
-                                width={NAME_WIDTHS[idx % NAME_WIDTHS.length]}
-                                fontSize={16}
-                                lineHeight={20}
-                                align="center"
+                <View
+                    key={idx}
+                    style={[
+                        styles.row,
+                        idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border.primary },
+                    ]}
+                >
+                    <SkeletonCircle size={PERSON_AVATAR} />
+                    <View style={styles.info}>
+                        <SkeletonText width={NAME_WIDTHS[idx % NAME_WIDTHS.length]} fontSize={15} lineHeight={20} />
+                        <SkeletonText width="38%" fontSize={13} lineHeight={17} />
+                    </View>
+                    <View style={styles.actions}>
+                        <SkeletonBlock width={64} height={PERSON_BUTTON_HEIGHT} borderRadius={PERSON_BUTTON_HEIGHT / 2} />
+                        {buttons === 2 ? (
+                            <SkeletonBlock
+                                width={PERSON_BUTTON_HEIGHT}
+                                height={PERSON_BUTTON_HEIGHT}
+                                borderRadius={PERSON_BUTTON_HEIGHT / 2}
                             />
-                        </View>
-                        <View style={styles.buttonRow}>
-                            {Array.from({ length: buttons }).map((__, button) => (
-                                <SkeletonBlock key={button} width="100%" height={40} borderRadius={10} />
-                            ))}
-                        </View>
+                        ) : null}
                     </View>
                 </View>
             ))}
@@ -47,48 +47,24 @@ const ConnectCardSkeleton: React.FC<ConnectCardSkeletonProps> = ({ count = 6, bu
 };
 
 const styles = StyleSheet.create({
-    // styles.connectGridContainer
     container: {
         width: '100%',
+    },
+    // PersonRow's row
+    row: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-    },
-    // styles.connectGridItem
-    card: {
-        width: '48%',
-        borderRadius: 14,
-        marginBottom: 12,
-        padding: 12,
         alignItems: 'center',
-        shadowColor: '#000',
-        shadowOpacity: 0.05,
-        shadowRadius: 4,
-        shadowOffset: { width: 0, height: 2 },
-        elevation: 2,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(112, 134, 142, 0.18)',
+        paddingVertical: 10,
+        gap: 12,
     },
-    // styles.profilePictureWrapper
-    avatar: {
-        marginBottom: 10,
+    info: {
+        flex: 1,
+        gap: 2,
     },
-    // styles.gridBody
-    body: {
-        alignItems: 'stretch',
-        justifyContent: 'center',
-        width: '100%',
-    },
-    // styles.profileNameContainer
-    name: {
-        minHeight: 40,
-        justifyContent: 'center',
-        marginBottom: 6,
-    },
-    // styles.buttonRow
-    buttonRow: {
-        width: '100%',
-        gap: 8,
+    actions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
     },
 });
 
