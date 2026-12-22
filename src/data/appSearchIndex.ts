@@ -308,10 +308,10 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
 
-  ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent'],
+  ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent videos watch'],
   ['feed', 'Topics you like', 'Topics you like', 'interests interest personalise personalize'],
   ['feed', 'Snoozed people', 'Snoozed people', 'snooze mute hide unfollow'],
-  ['feed', 'Hidden posts', 'Hidden posts', 'hide unhide restore fewer'],
+  ['feed', 'Hidden posts', 'Hidden posts', 'hide unhide restore fewer videos not interested'],
 
   ['notification', 'New messages', 'New message alerts', 'notification push message mute'],
   ['notification', 'Connect requests', 'Connect request alerts', 'notification push friend'],

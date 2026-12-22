@@ -47,6 +47,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 import {
   FeedHiddenCard,
   FeedMenuItems,
+  FeedMenuSheet,
   FeedReasonLine,
   FeedSheets,
   REPORT_REASONS,
@@ -239,5 +240,89 @@ describe('the topics prompt', () => {
     await act(async () => tree.unmount());
     await show(true);
     expect(tree.toJSON()).toBeNull();
+  });
+});
+
+// The same controls on a video of the Videos screen.
+describe('on a video', () => {
+  const VIDEO = {
+    _id: 'watch1',
+    author: { _id: 'a1', fullName: 'Rafi Khan' },
+    feedContext: {
+      reason: { kind: 'topic', label: 'Because you like videos about sports' },
+      why: [{ kind: 'topic', text: 'You like videos about sports.' }],
+    },
+  };
+  const mockForget = jest.fn();
+  const VideoCard = ({ video }: { video: any }) => {
+    const feed = usePostFeed(video, { video: true, viewerId: 'me', onMenuClose: mockMenuClosed, onForget: mockForget });
+    return (
+      <>
+        <FeedMenuSheet feed={feed} post={video} visible onClose={mockMenuClosed} />
+        <FeedSheets feed={feed} post={video} />
+      </>
+    );
+  };
+  const openVideo = async (video: any = VIDEO) => {
+    await act(async () => {
+      tree = renderer.create(<VideoCard video={video} />);
+    });
+  };
+
+  it('offers the feed choices in words about videos, and no report', async () => {
+    await openVideo();
+    const shown = text();
+    expect(shown).toContain('This video');
+    expect(shown).toContain('More videos like this one in your feed');
+    expect(shown).toContain('Hide this video and see fewer like it');
+    expect(shown).toContain('Snooze Rafi for 30 days');
+    expect(shown).toContain('Why am I seeing this?');
+    expect(shown).not.toContain('Report');
+  });
+
+  it('hides a video by its own id and tells the screen once the server has it', async () => {
+    await openVideo();
+    await press('Show fewer like this');
+    expect(mockPost).toHaveBeenCalledWith('/feed/feedback', { watchId: 'watch1', action: 'hide' });
+    expect(mockForget).toHaveBeenCalledWith('watch1');
+    // The remembered home feed is not touched for a video.
+    expect(mockRemoveCached).not.toHaveBeenCalled();
+  });
+
+  it('keeps the video when the server cannot be reached', async () => {
+    mockServer.fail = true;
+    await openVideo();
+    await press('Show fewer like this');
+    expect(mockForget).not.toHaveBeenCalled();
+    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('asks for more videos like this one, and snoozes the author', async () => {
+    await openVideo();
+    await press('Show more like this');
+    expect(mockPost).toHaveBeenCalledWith('/feed/feedback', { watchId: 'watch1', action: 'more' });
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success', message: "You'll see more videos like this." }),
+    );
+    await press('Snooze Rafi for 30 days');
+    expect(mockPost).toHaveBeenLastCalledWith('/feed/feedback', { watchId: 'watch1', action: 'snooze' });
+    expect(mockForget).toHaveBeenCalledWith('watch1');
+  });
+
+  it('explains why a video is shown', async () => {
+    await openVideo();
+    await press('Why am I seeing this?');
+    const shown = text();
+    expect(shown).toContain("Why you're seeing this video");
+    expect(shown).toContain('You like videos about sports.');
+  });
+
+  it('a hidden post and a hidden video with the same id are remembered apart', async () => {
+    await openVideo({ ...VIDEO, _id: 'post1' });
+    await press('Show fewer like this');
+    await act(async () => tree.unmount());
+    await open();
+    // The post card is still the post, not the "hidden" note.
+    expect(text()).toContain('Because you like posts about sports');
   });
 });
