@@ -2,7 +2,7 @@
 // for as long as the message takes to read (lib/secureReadTime.ts).
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { AppState, Image } from 'react-native';
+import { AppState, Dimensions, Image, StyleSheet } from 'react-native';
 
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
@@ -35,6 +35,7 @@ jest.spyOn(AppState, 'addEventListener').mockImplementation((_t: any, h: any) =>
 
 import { useKeepAwake } from 'expo-keep-awake';
 import api from '../src/lib/api';
+import { bubbleCardMaxWidth } from '../src/lib/chatBubbleWidth';
 import { SecureMessageBubble, SecureMessageViewer } from '../src/components/SecureMessage';
 
 const words = (count: number) => Array(count).fill('word').join(' ');
@@ -131,4 +132,28 @@ it('opens from the chat bubble once and reports it as opened on Done', async () 
   await press(tree, 'Done');
   expect(textOf(tree)).not.toContain('meet at 7');
   expect(onStateChange).toHaveBeenCalledWith('m1', 'opened', expect.any(String));
+});
+
+it('keeps the card inside its bubble on every screen', () => {
+  for (const screen of [280, 320, 360, 412, 800]) {
+    // Left edge of a received bubble (10 + the 34 of the picture), then padding.
+    expect(44 + 30 + bubbleCardMaxWidth(screen)).toBeLessThanOrEqual(screen - 10);
+  }
+  act(() => {
+    tree = renderer.create(
+      <SecureMessageBubble
+        msg={{ _id: 'm2', messageType: 'secure', secure: { state: 'sealed' } }}
+        isMine={false}
+        textColor="#fff"
+        metaColor="#aaa"
+        accentColor="#12C8EA"
+      />,
+    );
+  });
+  const card = tree.root.findAll(
+    n => n.props.accessibilityLabel === 'Unlock and open secure message' && n.props.style,
+  )[0];
+  expect(StyleSheet.flatten(card.props.style).maxWidth).toBe(
+    bubbleCardMaxWidth(Dimensions.get('window').width),
+  );
 });

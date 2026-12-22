@@ -17,6 +17,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -29,6 +30,7 @@ import {
   authenticateWithDevice,
   explainDeviceAuthFailure,
 } from '../lib/deviceSecurity';
+import { bubbleCardMaxWidth } from '../lib/chatBubbleWidth';
 import { formatReadTime, secureReadMs } from '../lib/secureReadTime';
 
 // Reading two secure messages back to back needs one unlock.
@@ -343,6 +345,7 @@ export function SecureMessageBubble({
     openedAt?: string | null,
   ) => void;
 }) {
+  const { width: screenWidth } = useWindowDimensions();
   const [opening, setOpening] = useState(false);
   const [content, setContent] = useState<SecureContent | null>(null);
   const [, setTick] = useState(0);
@@ -420,7 +423,7 @@ export function SecureMessageBubble({
     }`;
   } else {
     const left = timeLeftLabel(msg.secure?.expiresAt);
-    detail = `Unlock to view · vanishes after reading${left ? ` · ${left}` : ''}`;
+    detail = `Vanishes after reading${left ? ` · ${left}` : ''}`;
   }
 
   const dim = state !== 'sealed';
@@ -436,7 +439,7 @@ export function SecureMessageBubble({
             ? 'Unlock and open secure message'
             : `Secure message, ${detail}`
         }
-        style={styles.bubble}
+        style={[styles.bubble, { maxWidth: bubbleCardMaxWidth(screenWidth) }]}
       >
         <View
           style={[
@@ -500,6 +503,7 @@ const styles = StyleSheet.create({
   bubbleTitle: { fontSize: 14, fontWeight: '700' },
   bubbleDetail: { fontSize: 12, marginTop: 1 },
   cta: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
