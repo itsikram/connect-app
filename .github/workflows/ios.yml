@@ -4,18 +4,18 @@ name: iOS sideload IPA
 # Sideloadly and a free Apple ID (no Mac, no paid Apple Developer account).
 #
 # SIDELOAD=1 makes app.config.js leave out what a free Apple ID cannot sign:
-# push notifications. Normal and Android builds never set it. The "Share to
-# Connect" extension is in: do not tick "Remove extensions" in Sideloadly.
+# push notifications and the "Share to Connect" extension with its App Group.
+# Normal and Android builds never set it.
 #
 # Starts by hand (Actions -> iOS sideload IPA -> Run workflow) and on pushes to
-# the ios/sideload branch: GitHub only offers "Run workflow" for workflows that
-# are on the default branch, and this one lives on ios/sideload.
+# the ios/sideload-plain branch (no share extension, same form as the first signed IPA): GitHub only offers "Run workflow" for workflows that
+# are on the default branch, and this one lives on ios/sideload-plain.
 # Result: the "ios-ipa" artifact (app.ipa) on the run's page.
 
 on:
   workflow_dispatch:
   push:
-    branches: ['ios/sideload']
+    branches: ['ios/sideload-plain']
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -81,19 +81,16 @@ jobs:
           ent=ios/Connect/Connect.entitlements
           if [ -f "$ent" ]; then
             plutil -p "$ent"
-            if grep -qE 'aps-environment|associated-domains|applesignin' "$ent"; then
+            if grep -qE 'aps-environment|application-groups|associated-domains|applesignin' "$ent"; then
               echo "::error::$ent still asks for something a free Apple ID cannot sign"
               exit 1
             fi
           fi
-          # Connect is only in the iPhone's share sheet with this extension.
-          ext=ios/expo-sharing-extension
-          for file in "$ent" "$ext/expo-sharing-extension.entitlements"; do
-            grep -q 'application-groups' "$file" || { echo "::error::$file has no App Group"; exit 1; }
-          done
-          grep -q 'ConnectShareHandoff.groups' "$ext/ShareIntoViewController.swift" ||
-            { echo "::error::the share extension lacks our hand-off (plugins/withShareExtensionDetails.js)"; exit 1; }
-          echo "No push: a free Apple ID can sign this app and its share extension."
+          if [ -d ios/expo-sharing-extension ]; then
+            echo "::error::the share extension is still there (SIDELOAD did not reach app.config.js)"
+            exit 1
+          fi
+          echo "No push, App Group or extension: a free Apple ID can sign this app."
 
       - name: Install iOS libraries (pod install)
         working-directory: ios
@@ -137,7 +134,7 @@ jobs:
           modes=$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist")
           grep -qx '[[:space:]]*audio' <<< "$modes" ||
             { echo "::error::UIBackgroundModes has no audio: the app cannot stay connected in the background"; exit 1; }
-          for module in ConnectKeepAliveModule ConnectCallKitModule ConnectShareInboxModule; do
+          for module in ConnectKeepAliveModule ConnectCallKitModule; do
             grep -aq "$module" "$app/Connect" || grep -raq "$module" "$app/Frameworks" || { echo "::error::$module is not in the app"; exit 1; }
           done
           # The app switches all of it on from extra.sideload (app.config.js).
@@ -158,24 +155,10 @@ jobs:
             codesign --force --sign - --timestamp=none "$fw"
           done
           find "$signed/Frameworks" -maxdepth 1 -name '*.dylib' -exec codesign --force --sign - --timestamp=none {} \;
-          # The App Group must be in the placeholder signatures: that is where
-          # Sideloadly can see that the app and the extension want one.
-          appex="$signed/PlugIns/expo-sharing-extension.appex"
-          test -d "$appex" || { echo "::error::no share extension in the app"; exit 1; }
-          point=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$appex/Info.plist")
-          [ "$point" = com.apple.share-services ] || { echo "::error::$appex is not a share extension ($point)"; exit 1; }
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' \
-            -c 'Print :CFBundleShortVersionString' -c 'Print :NSExtension' "$appex/Info.plist"
-          codesign --force --sign - --timestamp=none \
-            --entitlements ios/expo-sharing-extension/expo-sharing-extension.entitlements "$appex"
-          codesign --force --sign - --timestamp=none --entitlements ios/Connect/Connect.entitlements "$signed"
+          codesign --force --sign - --timestamp=none "$signed"
           codesign --verify --deep --strict "$signed"
-          for bundle in "$appex" "$signed"; do
-            ents=$(codesign -d --entitlements - --xml "$bundle" 2>/dev/null)
-            grep -q 'application-groups' <<< "$ents" || { echo "::error::$bundle is signed without its App Group"; exit 1; }
-          done
           unsigned=0
-          for bin in "$signed/Connect" "$appex/expo-sharing-extension" "$signed"/Frameworks/*.framework/*; do
+          for bin in "$signed/Connect" "$signed"/Frameworks/*.framework/*; do
             [ -f "$bin" ] && file -b "$bin" | grep -q 'Mach-O' || continue
             codesign -dv "$bin" 2>&1 | grep -q 'Signature=adhoc' || { echo "::error::not signed: $bin"; unsigned=1; }
           done
