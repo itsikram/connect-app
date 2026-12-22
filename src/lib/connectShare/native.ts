@@ -1,9 +1,16 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 
 /**
- * Connect Share's Android module (android/.../nearby/NearbyShareModule.kt).
- * Elsewhere (iPhone, web build) it is missing: nearby sharing is then off and
- * only live sharing through the server is offered.
+ * Connect Share's native side: the Android module
+ * (android/.../nearby/NearbyShareModule.kt) or the iPhone one
+ * (modules/connect-nearby-share/ios). Both speak the same local-network
+ * protocol, so the phones send to each other. Where neither is built in
+ * (Expo Go, the web build) sharing is off.
+ *
+ * iPhone differences: no NFC and no Wi-Fi broadcast (Apple allows neither
+ * for this), so nearby phones are found through the server; files are
+ * picked with the system pickers here in JavaScript; received photos and
+ * videos also go to the Photos app.
  */
 export type LocalAddress = { ip: string; prefix: number; iface: string; hotspot: boolean };
 export type NativeNetwork = {
@@ -49,10 +56,29 @@ type Module = {
   setNfcReader(enabled: boolean, hello: string | null): Promise<boolean>;
 };
 
+type Subscription = { remove(): void };
+type IosModule = Module & {
+  addListener(event: string, listener: (event: { payload?: string }) => void): Subscription;
+};
+
+function loadIosModule(): IosModule | null {
+  if (Platform.OS !== 'ios') return null;
+  try {
+    // Loaded only on iPhone; builds without the module (Expo Go) get null.
+    const core = require('expo-modules-core') as typeof import('expo-modules-core');
+    return core.requireOptionalNativeModule<IosModule>('ConnectNearbyShare');
+  } catch {
+    return null;
+  }
+}
+
+const iosMod = loadIosModule();
 const mod: Module | null =
-  Platform.OS === 'android' ? ((NativeModules.ConnectNearbyShare as Module) || null) : null;
+  Platform.OS === 'android' ? ((NativeModules.ConnectNearbyShare as Module) || null) : iosMod;
 
 export const nearbySupported = Boolean(mod);
+/** iPhones cannot tap with NFC or use the Wi-Fi broadcast; the screen says so. */
+export const isIphone = Platform.OS === 'ios';
 
 const parse = <T,>(text: string | null | undefined, fallback: T): T => {
   if (!text) return fallback;
@@ -64,6 +90,15 @@ const parse = <T,>(text: string | null | undefined, fallback: T): T => {
 };
 
 export function onNativeEvent(listener: (event: NativeEvent) => void): () => void {
+  if (iosMod) {
+    const sub = iosMod.addListener('ConnectNearbyShare', (raw) => {
+      const event = parse<NativeEvent | null>(raw?.payload, null);
+      if (!event || typeof event.type !== 'string') return;
+      if (event.type === 'file') addToPhotos(event);
+      listener(event);
+    });
+    return () => sub.remove();
+  }
   if (!mod) return () => {};
   const sub = DeviceEventEmitter.addListener('ConnectNearbyShare', (raw: unknown) => {
     const event = typeof raw === 'string' ? parse<NativeEvent | null>(raw, null) : (raw as NativeEvent);
@@ -112,6 +147,7 @@ export const native = {
   },
   async pick(kind: 'media' | 'files'): Promise<PickedFile[]> {
     if (!mod) return [];
+    if (iosMod) return pickOnIphone(kind);
     return parse<PickedFile[]>(await mod.pickFiles(kind), []);
   },
   thumbnail: (uri: string, size = 192) => (mod ? mod.thumbnail(uri, size) : Promise.resolve(null)),
@@ -121,3 +157,78 @@ export const native = {
   setNfcReader: (enabled: boolean, hello: string | null) =>
     mod ? mod.setNfcReader(enabled, hello) : Promise.resolve(false),
 };
+
+// ------------------------------------------------------------------ iPhone
+
+const nameFromUri = (uri: string) => {
+  const last = decodeURIComponent(uri.split('?')[0].split('/').pop() || '');
+  return last || 'file';
+};
+
+/** The system pickers; sizes they leave out come from the native module. */
+async function pickOnIphone(kind: 'media' | 'files'): Promise<PickedFile[]> {
+  let picked: PickedFile[] = [];
+  if (kind === 'media') {
+    const ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsMultipleSelection: true,
+      selectionLimit: 0,
+      quality: 1,
+      exif: false,
+      // The original file, not a re-encoded copy.
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
+      videoExportPreset: ImagePicker.VideoExportPreset.Passthrough,
+    });
+    if (result.canceled || !result.assets) return [];
+    picked = result.assets.map((asset) => ({
+      uri: asset.uri,
+      name: asset.fileName || nameFromUri(asset.uri),
+      size: Number(asset.fileSize) || 0,
+      mime: asset.mimeType || '',
+    }));
+  } else {
+    const DocumentPicker = require('expo-document-picker') as typeof import('expo-document-picker');
+    const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true, type: '*/*' });
+    if (result.canceled || !result.assets) return [];
+    picked = result.assets.map((asset) => ({
+      uri: asset.uri,
+      name: asset.name || nameFromUri(asset.uri),
+      size: Number(asset.size) || 0,
+      mime: asset.mimeType || '',
+    }));
+  }
+  const described = await native.describe(picked.map((file) => file.uri)).catch(() => [] as PickedFile[]);
+  const pathOf = (uri: string) => {
+    try {
+      return decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    } catch {
+      return uri;
+    }
+  };
+  const byPath = new Map(described.map((file) => [pathOf(file.uri), file]));
+  return picked.map((file) => {
+    const known = byPath.get(pathOf(file.uri));
+    return {
+      ...file,
+      size: file.size || known?.size || 0,
+      mime: file.mime || known?.mime || 'application/octet-stream',
+    };
+  });
+}
+
+const savedToPhotos = new Set<string>();
+
+/** Received photos and videos also go to the Photos app (they stay in Files › Connect › Connect Share). */
+function addToPhotos(event: NativeEvent) {
+  const uri = String(event.uri || '');
+  const mime = String(event.mime || '');
+  if (!uri || savedToPhotos.has(uri) || !/^(image|video)\//.test(mime)) return;
+  savedToPhotos.add(uri);
+  try {
+    const { saveToDeviceGallery } = require('../downloads') as typeof import('../downloads');
+    saveToDeviceGallery(uri).catch(() => {});
+  } catch {
+    /* the file is still in Files */
+  }
+}

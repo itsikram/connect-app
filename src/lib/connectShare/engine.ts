@@ -89,7 +89,7 @@ let state: ShareState = {
   supported: nearbySupported,
   active: false,
   me: null,
-  deviceName: Platform.OS === 'android' ? 'Android phone' : 'Phone',
+  deviceName: Platform.OS === 'android' ? 'Android phone' : Platform.OS === 'ios' ? 'iPhone' : 'Phone',
   network: null,
   nfc: { supported: false, enabled: false, hce: false, reader: false },
   visibility: 'everyone',
@@ -640,7 +640,7 @@ export async function sendLive(person: Person, files: ShareFile[] = state.select
     return;
   }
   if (!nearbySupported) {
-    notify('Live sharing needs the Android app for now', 'info');
+    notify('Sharing needs the latest Connect app', 'info');
     return;
   }
   if (!socketService.isSocketConnected()) {

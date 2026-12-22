@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import ShareSheetFrame from '../share/ShareSheetFrame';
-import type { NativeNetwork } from '../../lib/connectShare/native';
+import { isIphone, type NativeNetwork } from '../../lib/connectShare/native';
 import { firstName, formatBytes, summarizeFiles, type Person } from '../../lib/connectShare/model';
 import type { NeedNetwork } from '../../lib/connectShare/engine';
 import { Avatar, Button, useShareColors } from './ui';
@@ -27,6 +27,7 @@ export default function NeedNetworkSheet({
   canSendLive,
   onWifi,
   onHotspot,
+  onSettings,
   onSendLive,
   onCancel,
 }: {
@@ -34,8 +35,11 @@ export default function NeedNetworkSheet({
   me: Person | null;
   network: NativeNetwork | null;
   canSendLive: boolean;
-  onWifi: () => void;
-  onHotspot: () => void;
+  /** Android: opens Wi-Fi or hotspot settings. iPhone: left out (see onSettings). */
+  onWifi?: () => void;
+  onHotspot?: () => void;
+  /** iPhone: Connect's page in Settings, where Local Network is switched on. */
+  onSettings?: () => void;
   onSendLive: () => void;
   onCancel: () => void;
 }) {
@@ -63,14 +67,22 @@ export default function NeedNetworkSheet({
         </Text>
         <View style={[styles.steps, { backgroundColor: c.card, borderColor: c.border }]}>
           <Step n={1} text={`Join the same Wi-Fi as ${who}`} />
-          <Step n={2} text={`Or turn on your hotspot and ask ${who} to join it`} />
+          <Step n={2} text={`Or turn on your ${isIphone ? 'Personal Hotspot' : 'hotspot'} and ask ${who} to join it`} />
           <Step n={3} text="Keep Connect Share open on both phones" />
+          {isIphone ? <Step n={4} text="On this iPhone, Local Network must be on for Connect (Settings › Connect)" /> : null}
         </View>
 
-        <View style={styles.actions}>
-          <Button label="Wi-Fi" icon="wifi" variant="secondary" onPress={onWifi} style={styles.action} />
-          <Button label="Hotspot" icon="wifi-tethering" variant="secondary" onPress={onHotspot} style={styles.action} />
-        </View>
+        {onWifi || onHotspot || onSettings ? (
+          <View style={styles.actions}>
+            {onWifi ? <Button label="Wi-Fi" icon="wifi" variant="secondary" onPress={onWifi} style={styles.action} /> : null}
+            {onHotspot ? (
+              <Button label="Hotspot" icon="wifi-tethering" variant="secondary" onPress={onHotspot} style={styles.action} />
+            ) : null}
+            {onSettings ? (
+              <Button label="Open Settings" icon="settings" variant="secondary" onPress={onSettings} style={styles.action} />
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={[styles.waiting, { backgroundColor: c.tint }]} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={c.primary} />

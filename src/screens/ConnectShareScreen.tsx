@@ -41,6 +41,7 @@ import {
   shareNative,
 } from '../lib/connectShare/engine';
 import { firstName, formatBytes, type NearbyDevice, type Person } from '../lib/connectShare/model';
+import { isIphone } from '../lib/connectShare/native';
 import { Avatar, Button, useShareColors } from '../components/connectShare/ui';
 import FileTray from '../components/connectShare/FileTray';
 import ShareRadar from '../components/connectShare/ShareRadar';
@@ -197,8 +198,9 @@ export default function ConnectShareScreen() {
           me={share.me}
           network={share.network}
           canSendLive={Boolean(need.target.profileId) && (need.target.connect || need.target.own) && share.socketOnline}
-          onWifi={() => shareNative.openSettings('wifi')}
-          onHotspot={() => shareNative.openSettings('hotspot')}
+          onWifi={isIphone ? undefined : () => shareNative.openSettings('wifi')}
+          onHotspot={isIphone ? undefined : () => shareNative.openSettings('hotspot')}
+          onSettings={isIphone ? () => shareNative.openSettings('wifi') : undefined}
           onSendLive={sendNeedNetworkLive}
           onCancel={dismissNeedNetwork}
         />
@@ -253,9 +255,9 @@ function NearbyTab({
     return (
       <View style={[styles.card, { backgroundColor: c.card, borderColor: c.border }]}>
         <Icon name="phone-android" size={28} color={c.primary} />
-        <Text style={[styles.cardTitle, { color: c.text }]}>Nearby sharing needs the Android app</Text>
+        <Text style={[styles.cardTitle, { color: c.text }]}>Update Connect to share nearby</Text>
         <Text style={[styles.cardText, { color: c.muted }]}>
-          Phone-to-phone sharing over Wi-Fi and NFC works in Connect for Android. Use Online to send to your connects.
+          This version of Connect cannot send files phone to phone. Install the latest Connect app.
         </Text>
       </View>
     );
@@ -266,8 +268,8 @@ function NearbyTab({
     <View style={styles.section}>
       <NetworkBanner
         network={share.network}
-        onWifi={() => shareNative.openSettings('wifi')}
-        onHotspot={() => shareNative.openSettings('hotspot')}
+        onWifi={isIphone ? undefined : () => shareNative.openSettings('wifi')}
+        onHotspot={isIphone ? undefined : () => shareNative.openSettings('hotspot')}
       />
       {tapped ? (
         <View style={[styles.tapped, { backgroundColor: tapped.failed ? c.warnTint : c.tint }]} accessibilityLiveRegion="polite">
@@ -319,10 +321,24 @@ function NearbyTab({
         <View style={styles.empty}>
           <Text style={[styles.emptyTitle, { color: c.text }]}>Looking for phones near you…</Text>
           <Text style={[styles.emptyText, { color: c.muted }]}>
-            {localNet
-              ? 'Ask them to open Connect Share. Phones on the same Wi-Fi or hotspot show up here with their profile.'
-              : 'Join a Wi-Fi or hotspot to find phones on it, or tap phones together with NFC.'}
+            {isIphone
+              ? localNet
+                ? 'Ask them to open Connect Share. Phones on the same Wi-Fi show up here with their profile while both have the internet.'
+                : 'Join a Wi-Fi or Personal Hotspot to find phones on it.'
+              : localNet
+                ? 'Ask them to open Connect Share. Phones on the same Wi-Fi or hotspot show up here with their profile.'
+                : 'Join a Wi-Fi or hotspot to find phones on it, or tap phones together with NFC.'}
           </Text>
+          {isIphone && localNet ? (
+            <Pressable
+              onPress={() => shareNative.openSettings('wifi')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Nobody showing up? Check that Local Network is on for Connect in Settings"
+            >
+              <Text style={[styles.emptyLink, { color: c.primary }]}>Nobody showing up? Check Local Network in Settings</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
       <NfcTapCard nfc={share.nfc} sending={canSend} onTurnOn={() => shareNative.openSettings('nfc')} />
@@ -403,7 +419,7 @@ function OnlineTab({ canSend, socketOnline, supported }: { canSend: boolean; soc
       {!supported ? (
         <View style={[styles.info, { backgroundColor: c.warnTint }]}>
           <Icon name="phone-android" size={18} color={c.warning} />
-          <Text style={[styles.infoText, { color: c.text }]}>Sending files needs Connect for Android for now.</Text>
+          <Text style={[styles.infoText, { color: c.text }]}>Sending files needs the latest Connect app.</Text>
         </View>
       ) : null}
       {people?.length ? (
@@ -501,6 +517,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 12 },
   emptyTitle: { fontSize: 15, fontWeight: '700' },
   emptyText: { fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
+  emptyLink: { fontSize: 13.5, fontWeight: '600', textAlign: 'center', marginTop: 6 },
   visibility: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
   visibilityText: { flex: 1, fontSize: 13, lineHeight: 18 },
   info: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderRadius: 14, padding: 12 },

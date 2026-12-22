@@ -11,8 +11,9 @@ export default function NetworkBanner({
   onHotspot,
 }: {
   network: NativeNetwork | null;
-  onWifi: () => void;
-  onHotspot: () => void;
+  /** Left out on iPhone: iOS does not let apps open Wi-Fi or hotspot settings. */
+  onWifi?: () => void;
+  onHotspot?: () => void;
 }) {
   const c = useShareColors();
   if (!network) return null;
@@ -48,10 +49,16 @@ export default function NetworkBanner({
         <Icon name="wifi-off" size={18} color={c.warning} />
         <Text style={[styles.warnText, { color: c.text }]}>{text}</Text>
       </View>
-      <View style={styles.actions}>
-        <Action icon="wifi" label="Wi-Fi" onPress={onWifi} />
-        <Action icon="wifi-tethering" label="Hotspot" onPress={onHotspot} />
-      </View>
+      {onWifi || onHotspot ? (
+        <View style={styles.actions}>
+          {onWifi ? <Action icon="wifi" label="Wi-Fi" onPress={onWifi} /> : null}
+          {onHotspot ? <Action icon="wifi-tethering" label="Hotspot" onPress={onHotspot} /> : null}
+        </View>
+      ) : (
+        <Text style={[styles.hint, { color: c.muted }]}>
+          Open the Settings app to join a Wi-Fi or turn on Personal Hotspot.
+        </Text>
+      )}
     </View>
   );
 }
@@ -78,6 +85,7 @@ const styles = StyleSheet.create({
   ip: { fontSize: 12, fontVariant: ['tabular-nums'] },
   warn: { borderRadius: 14, padding: 12, gap: 10 },
   warnHead: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  hint: { fontSize: 12.5, lineHeight: 17, marginLeft: 26 },
   warnText: { flex: 1, fontSize: 13.5, lineHeight: 19 },
   actions: { flexDirection: 'row', gap: 8, paddingLeft: 26 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, minHeight: 34 },
