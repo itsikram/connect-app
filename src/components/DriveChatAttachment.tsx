@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { bubbleCardMaxWidth } from '../lib/chatBubbleWidth';
 import { driveChatFile, loadDriveChatFile, shareDriveChatFile } from '../lib/privateChatFiles';
 
 type LocalFile = Awaited<ReturnType<typeof loadDriveChatFile>>;
@@ -21,6 +22,7 @@ type Props = {
 
 export default function DriveChatAttachment({ reference, color, onViewPhoto, onLongPress }: Props) {
   const photo = driveChatFile(reference)?.[2] === 'image';
+  const { width: screenWidth } = useWindowDimensions();
   const [preview, setPreview] = useState<LocalFile | null>(null);
   const [height, setHeight] = useState(180);
   const [busy, setBusy] = useState(photo);
@@ -113,7 +115,7 @@ export default function DriveChatAttachment({ reference, color, onViewPhoto, onL
       onLongPress={onLongPress}
       delayLongPress={250}
       disabled={busy}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4, minWidth: 160 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4, minWidth: 160, maxWidth: bubbleCardMaxWidth(screenWidth) }}
     >
       <View
         style={{
