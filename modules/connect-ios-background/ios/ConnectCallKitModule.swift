@@ -20,7 +20,7 @@ public final class ConnectCallKitModule: Module {
 
     Events("onAnswer", "onEnd", "onMute", "onReset", "onPushedCall", "onPushedCallTimeout", "onVoipToken")
 
-    OnCreate {
+    OnCreate { [weak self] in
       DispatchQueue.main.async { [weak self] in
         ConnectCallCenter.shared.emit = { [weak self] name, body in
           self?.sendEvent(name, body)

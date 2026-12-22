@@ -54,7 +54,7 @@ public final class ConnectKeepAliveModule: Module {
       ]
     }.runOnQueue(.main)
 
-    OnCreate {
+    OnCreate { [weak self] in
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         self.inBackground = UIApplication.shared.applicationState == .background
