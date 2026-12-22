@@ -54,7 +54,7 @@ import { emitPostUpdated } from '../utils/postEvents';
 import { getAudienceOption } from '../constants/audience';
 import { useModernToast } from '../contexts/ModernToastContext';
 import { SkeletonBlock } from './skeleton/Skeleton';
-import { GLASS_RADIUS, glassLiteRaised, glassPalette, glassShadow } from '../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE, glassLiteRaised, glassPalette, glassShadow } from '../theme/glass';
 import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
 import {
   compatibleImagePickerOptions,
@@ -63,6 +63,9 @@ import {
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SCREEN_HEIGHT = Dimensions.get('window').height;
+// Cards float in from the screen sides, lined up with the header and tab bar.
+const CARD_INSET = GLASS_SIZE.tabBarSide;
+const CARD_WIDTH = SCREEN_WIDTH - CARD_INSET * 2;
 const POST_IMAGE_MAX_HEIGHT = 620;
 const PROFILE_PIC_SIZE = Math.min(280, SCREEN_WIDTH - 24);
 // Labelled actions are easier to understand; only the narrowest phones fall back to icons.
@@ -315,7 +318,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const [imageLoading, setImageLoading] = useState<boolean>(true);
   const [imageRetryKey, setImageRetryKey] = useState<number>(0);
   const [imageHeight, setImageHeight] = useState<number>(
-    Math.min(POST_IMAGE_MAX_HEIGHT, SCREEN_WIDTH),
+    Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
   );
   const [isEditAudienceModal, setIsEditAudienceModal] = useState(false);
   const [selectedAudience, setSelectedAudience] = useState<number>(
@@ -805,7 +808,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     const width = source?.width;
     const height = source?.height;
     if (!width || !height) return;
-    const scaled = (SCREEN_WIDTH / width) * height;
+    const scaled = (CARD_WIDTH / width) * height;
     setImageHeight(Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled)));
   };
 
@@ -2459,7 +2462,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
 
 const styles = StyleSheet.create({
   postContainer: {
-    marginHorizontal: 0,
+    marginHorizontal: CARD_INSET,
     marginBottom: 12,
     borderRadius: GLASS_RADIUS.card,
     padding: 0,
