@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearTokenCache } from './api';
 import { resolveApiBaseUrl } from './serverUrl';
 import { PUSH_TOKEN_STORAGE_KEY } from './pushToken';
+import { VOIP_TOKEN_STORAGE_KEY } from './iosVoipPush';
 import {
   findAccountByProfile,
   getAccounts,
@@ -104,13 +105,27 @@ export const refreshAccountSummaries = async ({ force = false, now = Date.now() 
  */
 export const registerAccountsForPush = async (now = Date.now()) => {
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
-  if (!pushToken) return;
+  // iPhone builds with Apple push: the address for call pushes (iosVoipPush.ts).
+  const voipToken = await AsyncStorage.getItem(VOIP_TOKEN_STORAGE_KEY).catch(() => null);
+  if (!pushToken && !voipToken) return;
   await Promise.all(
     otherUsableAccounts().map(async account => {
-      if (account.pushToken === pushToken && now - (account.pushAt || 0) < DAY_MS) return;
+      const same =
+        (account.pushToken || null) === (pushToken || null) &&
+        (account.voipToken || null) === (voipToken || null);
+      if (same && now - (account.pushAt || 0) < DAY_MS) return;
       try {
-        await request(account.token, 'post', 'notification/token/register', { token: pushToken });
-        await updateAccount(account.userId, { pushToken, pushAt: now });
+        if (pushToken) {
+          await request(account.token, 'post', 'notification/token/register', { token: pushToken });
+        }
+        if (voipToken) {
+          await request(account.token, 'post', 'notification/token/register', { token: voipToken });
+        }
+        await updateAccount(account.userId, {
+          ...(pushToken ? { pushToken } : {}),
+          ...(voipToken ? { voipToken } : {}),
+          pushAt: now,
+        });
       } catch {
         // Tried again on the next start.
       }
@@ -121,10 +136,18 @@ export const registerAccountsForPush = async (now = Date.now()) => {
 /** Stops an account's notifications on this phone. Never throws. */
 export const endAccountNotifications = async (account: Pick<Account, 'token'>) => {
   const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY).catch(() => null);
-  if (!pushToken || !account.token) return;
-  await request(account.token, 'post', 'notification/token/unregister', {
-    token: pushToken,
-  }).catch(() => {});
+  const voipToken = await AsyncStorage.getItem(VOIP_TOKEN_STORAGE_KEY).catch(() => null);
+  if (!account.token) return;
+  if (pushToken) {
+    await request(account.token, 'post', 'notification/token/unregister', {
+      token: pushToken,
+    }).catch(() => {});
+  }
+  if (voipToken) {
+    await request(account.token, 'post', 'notification/token/unregister', {
+      token: voipToken,
+    }).catch(() => {});
+  }
 };
 
 /** Declines a call for an account that is not in use, as that account. */

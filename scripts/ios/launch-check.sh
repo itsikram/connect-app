@@ -50,9 +50,11 @@ echo "    simulator is up"
 
 say "Installing and starting Connect"
 xcrun simctl install "$udid" "$APP"
-started_at="$(date +%s)"
 launch="$(xcrun simctl launch "$udid" "$BUNDLE_ID")"
 echo "    $launch"
+# The clock starts once the app is running: on a busy Mac the launch command
+# alone can take minutes, and the watch would then be over after one reading.
+started_at="$(date +%s)"
 pid="${launch##*: }"
 case "$pid" in ''|*[!0-9]*) die "could not read the app's process number from: $launch" ;; esac
 

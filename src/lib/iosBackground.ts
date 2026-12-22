@@ -5,7 +5,10 @@
 //   ConnectKeepAlive  plays silence (mixed with other apps) while Connect is in
 //                     the background, which iOS allows apps with the "audio"
 //                     background mode to do, so the connection stays open.
-//   ConnectCallKit    the iPhone's own incoming call screen.
+//   ConnectCallKit    the iPhone's own incoming call screen. In a build signed
+//                     with a paid Apple Developer account it also receives
+//                     Apple call pushes, which ring after the app was closed
+//                     (see iosVoipPush.ts).
 // Both are missing in Expo Go, on Android and in builds made before them: every
 // function here then does nothing.
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -33,8 +36,26 @@ export type CallKitEndReason =
   | 'declinedElsewhere'
   | 'failed';
 
+/** A call that arrived as an Apple call push, with what the push said about it. */
+export type PushedCall = {
+  id: string;
+  state: 'ringing' | 'answered' | 'declined';
+  type?: string;
+  channelName?: string;
+  callerId?: string;
+  callerName?: string;
+  callerProfilePic?: string;
+  isAudio?: string;
+  ringtoneId?: string;
+  accountId?: string;
+};
+
 type CallKitModule = {
   isSupported(): boolean;
+  // Missing in builds made before Apple call pushes.
+  voipEnabled?: () => boolean;
+  voipToken?: () => Promise<string>;
+  pushedCalls?: () => Promise<PushedCall[]>;
   reportIncomingCall(id: string, callerName: string, hasVideo: boolean): Promise<boolean>;
   endCall(id: string, reason: CallKitEndReason): Promise<boolean>;
   reportConnected(id: string): Promise<boolean>;
@@ -43,6 +64,9 @@ type CallKitModule = {
   addListener(event: 'onEnd', listener: (e: { id: string; answered: boolean }) => void): Subscription;
   addListener(event: 'onMute', listener: (e: { id: string; muted: boolean }) => void): Subscription;
   addListener(event: 'onReset', listener: (e: { ids: string[] }) => void): Subscription;
+  addListener(event: 'onPushedCall', listener: (e: PushedCall) => void): Subscription;
+  addListener(event: 'onPushedCallTimeout', listener: (e: { id: string }) => void): Subscription;
+  addListener(event: 'onVoipToken', listener: (e: { token: string }) => void): Subscription;
 };
 
 // Loaded on first use, not at import: tests and Android never touch them.
@@ -202,4 +226,59 @@ export function onCallKitEnd(listener: (callId: string, answered: boolean) => vo
 export function onCallKitMute(listener: (callId: string, muted: boolean) => void): Subscription | null {
   load();
   return callKitNative ? callKitNative.addListener('onMute', (e) => listener(e.id, e.muted)) : null;
+}
+
+// ------------------------------------------------------- Apple call pushes
+
+/** A build that gets Apple call pushes: a call rings even after the app was closed. */
+export function voipPushEnabled(): boolean {
+  load();
+  if (!callKitNative || sideloadBuild || typeof callKitNative.voipEnabled !== 'function') return false;
+  try {
+    return callKitNative.voipEnabled() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** This iPhone's address for call pushes (hex), or null while Apple has not given one. */
+export async function readVoipPushToken(): Promise<string | null> {
+  if (!voipPushEnabled() || typeof callKitNative!.voipToken !== 'function') return null;
+  try {
+    const token = await callKitNative!.voipToken();
+    return token ? String(token) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Told when Apple gives this iPhone a new address for call pushes ('' = taken back). */
+export function onVoipPushToken(listener: (token: string) => void): Subscription | null {
+  if (!voipPushEnabled()) return null;
+  return callKitNative!.addListener('onVoipToken', (e) => listener(String(e?.token || '')));
+}
+
+/**
+ * Calls that arrived as a push and what happened to them before JavaScript
+ * was running. Declined ones are handed over once.
+ */
+export async function takePushedCalls(): Promise<PushedCall[]> {
+  if (!voipPushEnabled() || typeof callKitNative!.pushedCalls !== 'function') return [];
+  try {
+    const calls = await callKitNative!.pushedCalls();
+    return Array.isArray(calls) ? calls : [];
+  } catch {
+    return [];
+  }
+}
+
+export function onPushedCall(listener: (call: PushedCall) => void): Subscription | null {
+  if (!voipPushEnabled()) return null;
+  return callKitNative!.addListener('onPushedCall', listener);
+}
+
+/** A call from a push rang out without an answer and without word from the server. */
+export function onPushedCallTimeout(listener: (callId: string) => void): Subscription | null {
+  if (!voipPushEnabled()) return null;
+  return callKitNative!.addListener('onPushedCallTimeout', (e) => listener(e.id));
 }

@@ -2,6 +2,8 @@
 # in modules/). Android never builds it: expo-module.config.json lists only "apple".
 #   ConnectKeepAlive: keeps a sideloaded app running in the background.
 #   ConnectCallKit: the system incoming call screen (CallKit).
+#   ConnectVoipPush: Apple call pushes, so a call rings after the app was closed
+#     (only in builds signed with a paid Apple Developer account).
 Pod::Spec.new do |s|
   s.name           = 'ConnectIosBackground'
   s.version        = '1.0.0'
@@ -16,7 +18,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'AVFoundation', 'CallKit'
+  s.frameworks = 'AVFoundation', 'CallKit', 'PushKit'
 
   s.source_files = '**/*.swift'
   s.pod_target_xcconfig = {
