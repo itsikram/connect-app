@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  Switch,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
 } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
+import GlassSwitch from '../glass/GlassSwitch';
 import Slider from '@react-native-community/slider';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSettings } from '../../contexts/SettingsContext';
@@ -68,7 +68,7 @@ const TtsSettings = () => {
   };
 
   const handleResetSettings = () => {
-    Alert.alert(
+    glassAlert(
       'Reset TTS Settings',
       'Are you sure you want to reset all TTS settings to default?',
       [
@@ -187,7 +187,7 @@ const TtsSettings = () => {
                 Enable text-to-speech for push notifications and messages
               </Text>
             </View>
-            <Switch
+            <GlassSwitch
               value={ttsSettings.enabled}
               onValueChange={(value) => setTtsSettings({ ...ttsSettings, enabled: value })}
               trackColor={{ false: themeColors.background.secondary, true: themeColors.primary }}

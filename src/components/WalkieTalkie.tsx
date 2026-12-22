@@ -6,11 +6,11 @@ import {
   Image,
   Platform,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import GlassSwitch from './glass/GlassSwitch';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -564,7 +564,7 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
                   : `You are asked each time ${first} wants to talk.`}
               </Text>
             </View>
-            <Switch
+            <GlassSwitch
               value={state.autoJoin}
               onValueChange={value => call('setAutoJoin', value)}
               trackColor={{ false: palette.track, true: '#0790B0' }}

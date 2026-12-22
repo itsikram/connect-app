@@ -5,11 +5,11 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import GlassSwitch from '../glass/GlassSwitch';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -298,7 +298,7 @@ export function VpnSheet({
                     : 'Sites see your own address'}
               </Text>
             </View>
-            <Switch
+            <GlassSwitch
               value={enabled}
               onValueChange={onToggle}
               accessibilityLabel="VPN"

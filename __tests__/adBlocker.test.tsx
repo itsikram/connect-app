@@ -1,7 +1,8 @@
 // Menu → Ad blocker: the switch, the choices, the maker's own settings and the
 // list of blocked names, with the native module (adblock/AdBlockModule.kt) faked.
 import React from 'react';
-import { Alert, DeviceEventEmitter, Platform, Switch, Text } from 'react-native';
+import { Alert, DeviceEventEmitter, Platform, Text } from 'react-native';
+import GlassSwitch from '../src/components/glass/GlassSwitch';
 import renderer, { act } from 'react-test-renderer';
 import type { AdBlockLog, AdBlockStatus } from '../src/lib/adBlock';
 
@@ -70,7 +71,7 @@ const byLabel = (label: string) =>
   tree.root.findAll(n => n.props.accessibilityLabel === label && (n.props.onPress || n.props.onValueChange))[0];
 const change = (label: string, value: boolean) =>
   act(async () => {
-    tree.root.findAllByType(Switch).find(n => n.props.accessibilityLabel === label)!.props.onValueChange(value);
+    tree.root.findAllByType(GlassSwitch).find(n => n.props.accessibilityLabel === label)!.props.onValueChange(value);
   });
 const press = (label: string) => act(async () => byLabel(label).props.onPress());
 

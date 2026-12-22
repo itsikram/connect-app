@@ -1,5 +1,6 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Image, TextInput, StatusBar, Platform, Switch } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, ImageBackground, Image, TextInput, StatusBar, Platform } from 'react-native';
+import GlassSwitch from '../components/glass/GlassSwitch';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -521,7 +522,7 @@ const RegisterScreen = () => {
                         Sign in on this phone with your {deviceStatus?.label?.toLowerCase()} instead of your password
                       </Text>
                     </View>
-                    <Switch
+                    <GlassSwitch
                       value={useDeviceLock}
                       onValueChange={setUseDeviceLock}
                       disabled={isLoading}

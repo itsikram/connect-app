@@ -38,8 +38,17 @@ const renderIn = (isDarkMode: boolean, node: React.ReactElement) => {
   return tree!;
 };
 
+// The outermost element with the role/label (Pressable passes its props
+// down to the host view, so each control shows up more than once).
+const outermost = (
+  tree: ReactTestRenderer.ReactTestRenderer,
+  match: (props: any) => boolean,
+) =>
+  tree.root.findAll(
+    n => typeof n.type !== 'string' && !!n.props && match(n.props) && !(n.parent?.props && match(n.parent.props)),
+  );
 const byRole = (tree: ReactTestRenderer.ReactTestRenderer, role: string) =>
-  tree.root.findAll(n => n.props.accessibilityRole === role && typeof n.type !== 'string');
+  outermost(tree, p => p.accessibilityRole === role);
 
 describe.each([true, false])('glass primitives (dark=%s)', isDarkMode => {
   it('GlassSwitch is a switch that reports the new value', () => {
@@ -104,7 +113,7 @@ describe.each([true, false])('glass primitives (dark=%s)', isDarkMode => {
         <GlassToast title="Saved" message="All good" />
       </>,
     );
-    const row = tree.root.findAll(n => n.props.accessibilityLabel === 'About' && n.props.onPress)[0];
+    const row = outermost(tree, p => p.accessibilityLabel === 'About' && !!p.onPress)[0];
     ReactTestRenderer.act(() => row.props.onPress());
     expect(onRow).toHaveBeenCalled();
     const item = byRole(tree, 'menuitem')[0];
