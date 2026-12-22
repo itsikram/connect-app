@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,7 @@ import {
   normalizeImageAsset,
 } from '../../utils/imageUpload';
 import { glassFill, glassHairline } from '../../theme/glass';
+import { UPLOAD_TIMEOUT_MS } from '../../lib/chatUpload';
 
 const FALLBACK_BG = 'linear-gradient(135deg, #12C8EA 0%, #6366F1 100%)';
 
@@ -32,9 +33,22 @@ const AUDIENCE_OPTIONS = [
   { id: 3, icon: 'lock', title: 'Only Me', desc: 'Only you can see this story' },
 ] as const;
 
+type StoryPhoto = {
+  uri: string;
+  name: string;
+  mimeType: string;
+  /** Set once it is uploaded. */
+  url?: string;
+};
+
 interface CreateStoryModalProps {
   visible: boolean;
   onClose: () => void;
+  /**
+   * Photos another app shared to Connect (ShareTargetSheet.tsx). Each becomes
+   * a story of its own when the user taps Share.
+   */
+  sharedPhotos?: Array<{ uri: string; name: string; mimeType: string }>;
   profileData?: any;
   onStoryCreated?: (data?: any) => void;
 }
@@ -42,6 +56,7 @@ interface CreateStoryModalProps {
 const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   visible,
   onClose,
+  sharedPhotos,
   profileData,
   onStoryCreated,
 }) => {
@@ -49,9 +64,10 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   const insets = useSafeAreaInsets();
   const { showSuccess, showError } = useToast();
 
-  const [localPreview, setLocalPreview] = useState('');
-  const [uploadedUrl, setUploadedUrl] = useState('');
-  const [storyBg, setStoryBg] = useState('');
+  const [photos, setPhotos] = useState<StoryPhoto[]>([]);
+  const [selected, setSelected] = useState(0);
+  // Stops the uploads of photos that were replaced, or of a closed sheet.
+  const uploadRef = useRef<AbortController | null>(null);
   const [audience, setAudience] = useState(1);
   const [showAudienceMenu, setShowAudienceMenu] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -65,9 +81,9 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
     || 'You';
 
   const reset = useCallback(() => {
-    setLocalPreview('');
-    setUploadedUrl('');
-    setStoryBg('');
+    uploadRef.current?.abort();
+    setPhotos([]);
+    setSelected(0);
     setAudience(1);
     setShowAudienceMenu(false);
     setIsUploading(false);
@@ -76,9 +92,11 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
   }, []);
 
   const handleClose = useCallback(() => {
+    // Stories are being added right now: that cannot be stopped halfway.
+    if (isSubmitting) return;
     reset();
     onClose();
-  }, [onClose, reset]);
+  }, [isSubmitting, onClose, reset]);
 
   useEffect(() => {
     if (!visible || !profileId) return;
@@ -89,6 +107,70 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
       })
       .catch(() => {});
   }, [visible, profileId]);
+
+  /** Uploads what is not uploaded yet, one photo after another. */
+  const uploadPhotos = useCallback(async (list: StoryPhoto[]) => {
+    uploadRef.current?.abort();
+    const controller = new AbortController();
+    uploadRef.current = controller;
+    setUploadError('');
+    setIsUploading(true);
+    try {
+      for (const photo of list) {
+        if (photo.url) continue;
+        const asset = normalizeImageAsset({
+          uri: photo.uri,
+          fileName: photo.name,
+          mimeType: photo.mimeType,
+        });
+        const formData = new FormData();
+        formData.append('image', {
+          uri: asset.uri,
+          type: asset.mimeType,
+          name: asset.fileName,
+        } as any);
+        formData.append('type', String(asset.mimeType));
+
+        const uploadRes = await api.post('/upload/', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: UPLOAD_TIMEOUT_MS,
+          signal: controller.signal,
+        });
+        const url = uploadRes.data?.secure_url || uploadRes.data?.url;
+        if (uploadRes.status !== 200 || !url) throw new Error('Upload failed');
+        if (controller.signal.aborted) return;
+        setPhotos(prev => prev.map(item => (item.uri === photo.uri ? { ...item, url } : item)));
+      }
+    } catch (err: any) {
+      if (controller.signal.aborted) return;
+      console.log('Story upload failed:', err);
+      setUploadError(
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          (!err?.response && err?.message === 'Network Error'
+            ? 'No internet connection. Your photo is still here.'
+            : 'Could not upload image. Please try again.'),
+      );
+    } finally {
+      if (uploadRef.current === controller) setIsUploading(false);
+    }
+  }, []);
+
+  const startWith = useCallback(
+    (list: StoryPhoto[]) => {
+      setPhotos(list);
+      setSelected(0);
+      uploadPhotos(list);
+    },
+    [uploadPhotos],
+  );
+
+  const sharedRef = useRef(sharedPhotos);
+  sharedRef.current = sharedPhotos;
+  useEffect(() => {
+    if (visible && sharedRef.current?.length) startWith(sharedRef.current);
+  }, [visible, startWith]);
+  useEffect(() => () => uploadRef.current?.abort(), []);
 
   const pickImage = async () => {
     try {
@@ -108,78 +190,68 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
       if (result.canceled || !result.assets?.[0]?.uri) return;
 
       const asset = normalizeImageAsset(result.assets[0]);
-      const uri = asset.uri;
-      const mime = asset.mimeType;
-      const name = asset.fileName || `story_${Date.now()}.jpg`;
-
-      setUploadError('');
-      setLocalPreview(uri);
-      setUploadedUrl('');
-      setStoryBg('');
-      setIsUploading(true);
-
-      const file: any = {
-        uri,
-        type: mime,
-        name,
-      };
-      const formData = new FormData();
-      formData.append('image', file);
-      formData.append('type', mime);
-
-      const uploadRes = await api.post('/upload/', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const nextUrl = uploadRes.data?.secure_url || uploadRes.data?.url;
-      if (uploadRes.status !== 200 || !nextUrl) {
-        throw new Error('Upload failed');
-      }
-
-      setUploadedUrl(nextUrl);
-      setStoryBg(FALLBACK_BG);
+      startWith([
+        {
+          uri: asset.uri,
+          name: asset.fileName || `story_${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+        },
+      ]);
     } catch (err: any) {
-      console.log('Story upload failed:', err);
-      setUploadError(err?.response?.data?.message || 'Could not upload image. Please try again.');
-      setUploadedUrl('');
-      setStoryBg('');
-    } finally {
-      setIsUploading(false);
+      console.log('Story photo picker failed:', err);
+      setUploadError('Could not open your photos. Please try again.');
     }
   };
 
+  const current = Math.min(selected, Math.max(0, photos.length - 1));
+  const previewSrc = photos[current]?.uri || '';
+  const waiting = photos.filter(photo => !photo.url).length;
+  const canSubmit = photos.length > 0 && !waiting && !isUploading && !isSubmitting;
+
   const removeAttachment = () => {
-    setLocalPreview('');
-    setUploadedUrl('');
-    setStoryBg('');
+    const left = photos.filter((_, index) => index !== current);
+    setSelected(Math.min(current, Math.max(0, left.length - 1)));
+    setPhotos(left);
     setUploadError('');
+    // The one being uploaded may be the one removed: go on with the rest.
+    uploadRef.current?.abort();
+    setIsUploading(false);
+    if (left.some(photo => !photo.url)) uploadPhotos(left);
   };
 
   const handleSubmit = async () => {
-    if (!uploadedUrl || !storyBg || isUploading || isSubmitting) return;
+    if (!canSubmit) return;
     setIsSubmitting(true);
+    let left = photos;
     try {
-      const res = await storyAPI.createStory({
-        image: uploadedUrl,
-        storyBg,
-        audience,
-      });
-      if (res.status === 200) {
-        showSuccess('Story added successfully!');
-        DeviceEventEmitter.emit('story:created');
+      for (const photo of photos) {
+        const res = await storyAPI.createStory({
+          image: photo.url as string,
+          storyBg: FALLBACK_BG,
+          audience,
+        });
+        if (res.status !== 200) throw new Error('Story was not created');
+        // Trying again after a failure must not add this one twice.
+        left = left.filter(item => item !== photo);
         onStoryCreated?.(res.data);
-        handleClose();
       }
+      showSuccess(photos.length > 1 ? `${photos.length} stories added!` : 'Story added successfully!');
+      handleClose();
     } catch (err: any) {
       console.log('Create story failed:', err);
-      showError(err?.response?.data?.message || 'Could not add story. Please try again.');
+      const message =
+        (left.length < photos.length ? `${left.length} of ${photos.length} were not added. ` : '') +
+        (err?.response?.data?.message || 'Could not add story. Please try again.');
+      setPhotos(left);
+      setSelected(0);
+      setUploadError(message);
+      showError(message);
     } finally {
+      if (left.length < photos.length) DeviceEventEmitter.emit('story:created');
       setIsSubmitting(false);
     }
   };
 
-  const previewSrc = localPreview || uploadedUrl;
-  const canSubmit = Boolean(uploadedUrl && storyBg) && !isUploading && !isSubmitting;
   const selectedAudience = AUDIENCE_OPTIONS.find((opt) => opt.id === audience) || AUDIENCE_OPTIONS[0];
 
   return (
@@ -250,7 +322,9 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             ) : null}
 
             <Text style={[styles.hint, { color: colors.text.secondary }]}>
-              Share a photo story. It appears in the story row for 24 hours.
+              {photos.length > 1
+                ? 'Each photo becomes a story. They appear in the story row for 24 hours.'
+                : 'Share a photo story. It appears in the story row for 24 hours.'}
             </Text>
 
             {previewSrc ? (
@@ -258,11 +332,15 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
                 {isUploading ? (
                   <View style={styles.uploadOverlay}>
                     <ActivityIndicator size="large" color={colors.primary} />
-                    <Text style={[styles.uploadText, { color: colors.text.primary }]}>Uploading image…</Text>
+                    <Text style={[styles.uploadText, { color: colors.text.primary }]}>
+                      {photos.length > 1
+                        ? `Uploading ${photos.length - waiting + 1} of ${photos.length}…`
+                        : 'Uploading image…'}
+                    </Text>
                   </View>
                 ) : null}
                 <Image source={{ uri: previewSrc }} style={styles.previewImage} resizeMode="contain" />
-                {!isUploading ? (
+                {!isSubmitting ? (
                   <TouchableOpacity style={styles.removeBtn} onPress={removeAttachment} accessibilityLabel="Remove image">
                     <Icon name="close" size={16} color="#fff" />
                   </TouchableOpacity>
@@ -282,7 +360,26 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
               </TouchableOpacity>
             )}
 
-            {previewSrc ? (
+            {photos.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
+                {photos.map((photo, index) => (
+                  <TouchableOpacity
+                    key={photo.uri}
+                    onPress={() => setSelected(index)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Photo ${index + 1} of ${photos.length}`}
+                    accessibilityState={{ selected: index === current }}
+                  >
+                    <Image
+                      source={{ uri: photo.uri }}
+                      style={[styles.thumb, { borderColor: index === current ? colors.primary : 'transparent' }]}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : null}
+
+            {previewSrc && !sharedPhotos?.length ? (
               <TouchableOpacity
                 style={[styles.changePhoto, { backgroundColor: glassFill(colors.surface.secondary) }]}
                 onPress={pickImage}
@@ -294,7 +391,16 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             ) : null}
 
             {uploadError ? (
-              <Text style={styles.errorText}>{uploadError}</Text>
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">{uploadError}</Text>
+            ) : null}
+            {uploadError && waiting && !isUploading ? (
+              <TouchableOpacity
+                style={[styles.changePhoto, { backgroundColor: glassFill(colors.surface.secondary) }]}
+                onPress={() => uploadPhotos(photos)}
+              >
+                <Icon name="refresh" size={18} color={colors.primary} />
+                <Text style={[styles.changePhotoText, { color: colors.text.primary }]}>Try again</Text>
+              </TouchableOpacity>
             ) : null}
 
             <TouchableOpacity
@@ -312,7 +418,7 @@ const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
                 <Icon name="add-circle" size={20} color={colors.text.inverse || '#04222a'} />
               )}
               <Text style={[styles.submitText, { color: colors.text.inverse || '#04222a' }]}>
-                {isUploading ? 'Uploading…' : isSubmitting ? 'Sharing…' : 'Share to story'}
+                {isUploading ? 'Uploading…' : isSubmitting ? 'Sharing…' : photos.length > 1 ? `Share ${photos.length} stories` : 'Share to story'}
               </Text>
             </TouchableOpacity>
           </ScrollView>
@@ -457,6 +563,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  thumbs: { gap: 8, paddingBottom: 12 },
+  thumb: { width: 54, height: 54, borderRadius: 8, borderWidth: 2 },
   uploadOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.45)',

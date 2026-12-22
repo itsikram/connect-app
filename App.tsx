@@ -107,6 +107,8 @@ import store, { RootState, AppDispatch } from './src/store';
 import { useProfileData } from './src/hooks/useProfileData';
 import usePresenceSync from './src/hooks/usePresenceSync';
 import SingleMessage from './src/screens/SingleMessage';
+import SharedMediaScreen from './src/screens/SharedMediaScreen';
+import SharedPhotoScreen from './src/screens/SharedPhotoScreen';
 import ConnectProfile from './src/screens/ConnectProfile';
 import Videos from './src/screens/Videos';
 import SinglePost from './src/screens/SinglePost';
@@ -167,6 +169,7 @@ import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
 import {
   addNewMessage,
+  applyRelationship,
   editChatMessage,
   fetchChatList,
   updateUnreadMessageCount,
@@ -230,6 +233,12 @@ function MessageStack() {
           },
           beforeRemove: () => restoreTabBarAfterChat(navigation),
         })}
+      />
+      <Stack.Screen name="SharedMedia" component={SharedMediaScreen} />
+      <Stack.Screen
+        name="SharedPhoto"
+        component={SharedPhotoScreen}
+        options={{ animation: 'fade' }}
       />
       <Stack.Screen name="ConnectProfile" component={ConnectProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
@@ -529,6 +538,8 @@ function getActiveRouteIdentity(state: any): string {
 
 // Full-screen forms without header or tab bar.
 const AUTH_SCREENS = new Set(['Login', 'Register', ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN]);
+// A chat and what opens over it: full screen, without the tab bar
+const CHAT_SCREENS = new Set(['SingleMessage', 'SharedMedia', 'SharedPhoto']);
 
 function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
@@ -632,7 +643,7 @@ function TabBarWithLudoCheck(props: any) {
     chatScreenActive ||
     AUTH_SCREENS.has(routeName) ||
     routeName === 'LudoGame' ||
-    routeName === 'SingleMessage' ||
+    CHAT_SCREENS.has(routeName) ||
     routeName === 'SinglePost' ||
     routeName === 'SingleVideo' ||
     routeName === 'SingleWatch' ||
@@ -679,7 +690,7 @@ function TabBarWithLudoCheck(props: any) {
         },
         {
           name: 'Connects',
-          icon: 'users',
+          icon: 'user-friends',
           label: 'Connects',
           component: ConnectsStack,
           color: '#2196F3',
@@ -1014,6 +1025,7 @@ function AppContent() {
     return () => request.abort();
   }, [myProfile?._id, dispatch]);
 
+  const chatsLoadedForRef = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
     if (!isConnected) return;
 
@@ -1131,6 +1143,24 @@ function AppContent() {
       }
     };
     on('connectCacheUpdate', handleConnectCacheUpdate);
+
+    // Connect requests are in the message list too: change the row at once,
+    // then load the list again.
+    const loadChats = () => {
+      if (!myProfile?._id) return;
+      dispatch(fetchChatList(myProfile._id)).then(() => {
+        dispatch(updateUnreadMessageCount(myProfile._id));
+      });
+    };
+    const handleRelationshipUpdate = (event: any) => {
+      if (!myProfile?._id) return;
+      dispatch(applyRelationship({ event, myId: String(myProfile._id) }));
+      loadChats();
+    };
+    on('connectRelationshipUpdate', handleRelationshipUpdate);
+    // This runs when the connection is (back) up: something may have been missed.
+    if (chatsLoadedForRef.current === myProfile?._id) loadChats();
+    chatsLoadedForRef.current = myProfile?._id;
 
     let handleNewMessage = (data: any, allowToast = false) => {
       let { updatedMessage, senderName, senderPP } = data || {};
@@ -1281,6 +1311,7 @@ function AppContent() {
       off('is_active', handleIsActive);
       off('friend_location_update', handleConnectLocationUpdate);
       off('connectCacheUpdate', handleConnectCacheUpdate);
+      off('connectRelationshipUpdate', handleRelationshipUpdate);
     };
   }, [isConnected, on, off, myProfile?._id]);
 
@@ -1484,7 +1515,7 @@ function AppContentInner({
   const isAuthScreen = AUTH_SCREENS.has(deepestRoute);
   const isEditPostScreen = deepestRoute === 'EditPost';
   const chatScreenActive = useChatScreenChrome();
-  const isChatThread = deepestRoute === 'SingleMessage' || chatScreenActive;
+  const isChatThread = CHAT_SCREENS.has(deepestRoute) || chatScreenActive;
   const isMessageInbox = deepestRoute === 'MessageList';
   const isChatPage = isChatThread || isMessageInbox;
   // Never pad the app shell at the bottom — the tab bar and chat composer
@@ -1614,7 +1645,7 @@ function AppContentInner({
                             getFocusedRouteNameFromRoute(route) ??
                             'MessageList';
                           const hideTab =
-                            nested === 'SingleMessage' ||
+                            CHAT_SCREENS.has(nested) ||
                             (route.params as any)?.screen === 'SingleMessage';
                           return {
                             tabBarLabel: 'Message',
@@ -1684,7 +1715,7 @@ function AppContentInner({
               ) : null}
             </SafeAreaView>
             <MinimizedCallBar />
-            <ShareTargetSheet user={user} />
+            <ShareTargetSheet user={user} loading={isInitializing} />
             {aiAgentMounted || aiAgentVisible ? (
               <AIAgentModal
                 visible={aiAgentVisible}

@@ -19,7 +19,7 @@ type Habit = {
   createdAt: string;
 };
 
-const ACCENT = '#84CC16';
+const ACCENT = '#057A97';
 const COLORS = ['#22C55E', '#84CC16', '#10B981', '#34D399', '#3B82F6', '#6366F1', '#8B5CF6', '#A855F7', '#F59E0B', '#F97316', '#EF4444', '#F43F5E'];
 
 /** Local calendar day as YYYY-MM-DD, so a tick after midnight counts for the new day. */
@@ -135,7 +135,7 @@ const Habits = () => {
 
           {habits.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyIcon}>📈</Text>
+              <Icon name="trending-up" size={52} color={colors.primary} style={styles.emptyIcon} />
               <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>No habits yet</Text>
               <Text style={[styles.muted, { color: colors.text.secondary }]}>Create your first habit to start building consistency!</Text>
             </View>
@@ -179,11 +179,11 @@ const Habits = () => {
 
                   <View style={styles.stats}>
                     <View style={styles.stat}>
-                      <Text style={[styles.statValue, { color: '#22C55E' }]}>{streak}</Text>
+                      <Text style={[styles.statValue, { color: colors.primary }]}>{streak}</Text>
                       <Text style={[styles.muted, { color: colors.text.secondary }]}>Current Streak</Text>
                     </View>
                     <View style={styles.stat}>
-                      <Text style={[styles.statValue, { color: '#F59E0B' }]}>{Math.max(habit.longestStreak || 0, streak)}</Text>
+                      <Text style={[styles.statValue, { color: colors.primary }]}>{Math.max(habit.longestStreak || 0, streak)}</Text>
                       <Text style={[styles.muted, { color: colors.text.secondary }]}>Longest Streak</Text>
                     </View>
                     <TouchableOpacity
@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 24, fontWeight: '700' },
   muted: { fontSize: 13 },
   empty: { alignItems: 'center', paddingVertical: 48 },
-  emptyIcon: { fontSize: 52, marginBottom: 12 },
+  emptyIcon: { marginBottom: 12 },
   emptyTitle: { fontSize: 22, fontWeight: '700', marginBottom: 8 },
 });
 

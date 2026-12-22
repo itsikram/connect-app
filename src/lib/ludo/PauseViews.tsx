@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { THEME } from './constants';
 import type { GameSummary, LudoInvite } from './types';
+import { MaterialIcons } from '../../components/icons/ConnectIcon';
 
 export interface PauseInfo {
   profileId?: string;
@@ -42,7 +43,7 @@ export const PausedOverlay: React.FC<PausedOverlayProps> = ({
   return (
     <View style={styles.overlay} testID="ludo-paused">
       <View style={styles.card}>
-        <Text style={styles.icon}>⏸</Text>
+        <MaterialIcons name="pause" size={32} color={THEME.text} style={styles.icon} />
         <Text style={styles.title}>Game paused</Text>
         <Text style={styles.by}>{pause.pending ? 'Pausing…' : `${who} paused the game`}</Text>
         <Text style={styles.copy}>{subtitle}</Text>
@@ -184,7 +185,7 @@ export const GamesPanel: React.FC<GamesPanelProps> = ({
                 accessibilityLabel={game.isHost ? 'Delete game' : 'Leave game'}
                 testID={`ludo-game-remove-${game.gameId}`}
               >
-                <Text style={styles.deleteText}>✕</Text>
+                <MaterialIcons name="close" size={20} color={THEME.danger} />
               </TouchableOpacity>
             </View>
           );
@@ -218,7 +219,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.bgPanel,
     alignItems: 'center',
   },
-  icon: { fontSize: 28, marginBottom: 4, color: THEME.text },
+  icon: { marginBottom: 4 },
   title: { fontSize: 20, fontWeight: '800', color: THEME.text },
   by: { marginTop: 4, fontWeight: '600', color: THEME.accent },
   copy: { marginTop: 6, fontSize: 13, color: THEME.muted, textAlign: 'center' },
@@ -273,5 +274,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deleteText: { color: THEME.danger, fontSize: 16 },
 });

@@ -1,5 +1,10 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { chatAPI } from '../lib/api';
+import {
+  applyRelationshipToContacts,
+  type ConnectRequestMark,
+  type RelationshipEvent,
+} from '../lib/requestContacts';
 
 interface ChatPerson {
   _id: string;
@@ -49,6 +54,10 @@ interface ChatMessage {
 interface Chat {
   person: ChatPerson;
   messages: ChatMessage[];
+  /** Here because of a pending connect request, not connected yet. */
+  request?: ConnectRequestMark;
+  /** Accepted on this device since the app started. */
+  connectedAt?: string;
 }
 
 interface ChatState {
@@ -56,6 +65,8 @@ interface ChatState {
   loading: boolean;
   error: string | null;
   unreadMessageCount: number;
+  /** The load whose answer counts; an older, slower one is ignored. */
+  latestLoad?: string | null;
 }
 
 const normalizeChats = (value: unknown): Chat[] => {
@@ -165,6 +176,13 @@ const chatSlice = createSlice({
         });
       });
     },
+    // A connect request sent, received, answered or taken back: the row changes
+    // at once. A load that began before it knows nothing of it.
+    applyRelationship: (state, action: PayloadAction<{ event: RelationshipEvent; myId: string }>) => {
+      const { event, myId } = action.payload;
+      state.chats = applyRelationshipToContacts(state.chats as any[], event, myId) as Chat[];
+      state.latestLoad = null;
+    },
     removeConversation: (state, action: PayloadAction<{ connectId: string; currentUserId: string }>) => {
       const { connectId, currentUserId } = action.payload;
       state.chats = state.chats.filter(chat => String(chat.person._id) !== String(connectId));
@@ -177,18 +195,28 @@ const chatSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchChatList.pending, (state) => {
+      .addCase(fetchChatList.pending, (state, action) => {
         state.loading = true;
         state.error = null;
+        state.latestLoad = action.meta.requestId;
       })
-      .addCase(fetchChatList.fulfilled, (state, action: PayloadAction<Chat[]>) => {
+      .addCase(fetchChatList.fulfilled, (state, action) => {
+        if (state.latestLoad !== action.meta.requestId) return;
         state.loading = false;
-        state.chats = normalizeChats(action.payload);
+        // Someone just accepted keeps their place until there is a message.
+        const connectedAt = new Map(
+          state.chats.filter(chat => chat.connectedAt).map(chat => [String(chat.person._id), chat.connectedAt]),
+        );
+        state.chats = normalizeChats(action.payload).map(chat => {
+          const since = !chat.request && connectedAt.get(String(chat.person?._id));
+          return since ? { ...chat, connectedAt: since } : chat;
+        });
         state.error = null;
         // Calculate unread message count after fetching chats
         // Note: We'll need to call updateUnreadMessageCount separately with current user ID
       })
       .addCase(fetchChatList.rejected, (state, action) => {
+        if (state.latestLoad !== action.meta.requestId) return;
         state.loading = false;
         state.error = action.error.message || 'Failed to fetch chat list';
       });
@@ -201,6 +229,7 @@ export const {
   markMessagesAsRead, 
   addNewMessage,
   editChatMessage,
+  applyRelationship,
   removeConversation,
 } = chatSlice.actions;
 export default chatSlice.reducer; 

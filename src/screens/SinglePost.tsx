@@ -25,6 +25,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import VoiceTextInput from '../components/VoiceTextInput';
 import MentionTextInput from '../components/MentionTextInput';
+import { openLink, trimLink } from '../lib/linkText';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 type RootStackParamList = {
@@ -211,7 +212,7 @@ const renderMentionBody = (
 ) => {
   const value = String(body || '');
   const tokenPattern =
-    /@\[([^\]]+)\]\(([a-f\d]{24})\)|(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{1,50})/giu;
+    /@\[([^\]]+)\]\(([a-f\d]{24})\)|(^|[^\p{L}\p{N}_])(#[\p{L}\p{N}_]{1,50})|\b((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -234,6 +235,21 @@ const renderMentionBody = (
           @{match[1].trim()}
         </Text>,
       );
+    } else if (match[5]) {
+      const link = trimLink(match[5]);
+      parts.push(
+        <Text
+          key={`link-${match.index}`}
+          accessibilityRole="link"
+          style={mentionStyle}
+          onPress={() => openLink(link)}
+        >
+          {link}
+        </Text>,
+      );
+      lastIndex = match.index + link.length;
+      tokenPattern.lastIndex = lastIndex;
+      continue;
     } else {
       const hashtag = match[4];
       parts.push(
@@ -2648,10 +2664,10 @@ const SinglePost = () => {
                   <View
                     style={[
                       styles.optionMenuIcon,
-                      { backgroundColor: '#FFA50015' },
+                      { backgroundColor: `${themeColors.primary}20` },
                     ]}
                   >
-                    <Icon name="visibility-off" size={20} color="#FFA500" />
+                    <Icon name="visibility-off" size={20} color={themeColors.primary} />
                   </View>
                   <View style={styles.optionMenuContent}>
                     <Text

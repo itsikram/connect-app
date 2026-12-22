@@ -30,7 +30,7 @@ class MainActivity : ReactActivity() {
     setTheme(R.style.AppTheme)
     super.onCreate(null)
     LockScreenCallMode.attach(this)
-    ShareIntentModule.onShareIntent(intent)
+    ShareIntentModule.onShareIntent(this, intent, restored = savedInstanceState != null)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
     StoreFeatures.onActivityCreate(this)
@@ -101,7 +101,7 @@ class MainActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    ShareIntentModule.onShareIntent(intent)
+    ShareIntentModule.onShareIntent(this, intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
   }

@@ -352,7 +352,7 @@ const Notes = () => {
               </>
             ) : (
               <View style={styles.emptyEditor}>
-                <Text style={styles.emptyIcon}>📝</Text>
+                <Icon name="note" size={54} color={themeColors.primary} style={styles.emptyIcon} />
                 <Text style={[styles.emptyTitle, { color: themeColors.text.primary }]}>No note selected</Text>
                 <Text style={[styles.helper, { color: themeColors.text.secondary }]}>
                   Select a note or create a new one to start writing
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
   helper: { fontSize: 14, textAlign: 'center' },
   emptySmall: { textAlign: 'center', padding: 24, lineHeight: 20 },
   emptyEditor: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
-  emptyIcon: { fontSize: 54, marginBottom: 12 },
+  emptyIcon: { marginBottom: 12 },
   emptyTitle: { fontSize: 21, fontWeight: '800', marginBottom: 7 },
   fab: {
     position: 'absolute',

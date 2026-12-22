@@ -17,3 +17,21 @@ const STAGES: Record<string, string> = {
 };
 export const getStageLabel: Original['getStageLabel'] = stage =>
   STAGES[stage || ''] || 'Downloading…';
+
+// Facebook saving in the shared download code still checks for stalled jobs.
+const MAX_CHECKS_WITHOUT_CHANGE = 1800;
+export const createStallGuard: Original['createStallGuard'] = () => {
+  let last = '';
+  let same = 0;
+  return data => {
+    const now = `${data.status}|${data.stage}|${data.pct}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same < MAX_CHECKS_WITHOUT_CHANGE) return;
+    const error = new Error('The server stopped working on this download. Please try again.') as Error & {
+      isJobFailure?: boolean;
+    };
+    error.isJobFailure = true;
+    throw error;
+  };
+};

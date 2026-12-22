@@ -28,7 +28,6 @@ type Person = {
   user?: { firstName?: string; surname?: string } | null;
 };
 
-const ACCENT = '#F59E0B';
 
 const nameOf = (person: Person) =>
   person.fullName ||
@@ -104,7 +103,7 @@ const WalkieTalkieScreen = () => {
       </TouchableOpacity>
     </View>
   ) : people === null ? (
-    <ActivityIndicator style={styles.note} color={ACCENT} />
+    <ActivityIndicator style={styles.note} color={colors.primary} />
   ) : people.length === 0 ? (
     <View style={styles.note}>
       <Text style={[styles.noteText, muted]}>You need a connect to talk to.</Text>
@@ -174,7 +173,7 @@ const WalkieTalkieScreen = () => {
                 </Text>
                 <Text style={[styles.state, muted]}>{isOnline ? 'Online' : 'Offline'}</Text>
               </View>
-              <Icon name="mic" size={24} color={ACCENT} />
+              <Icon name="mic" size={24} color={colors.primary} />
             </TouchableOpacity>
           );
         }}

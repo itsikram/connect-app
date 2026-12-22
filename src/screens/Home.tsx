@@ -313,6 +313,12 @@ const Home = () => {
     CacheManager.prependCachedPost(post);
   }, []);
 
+  // A post made outside this page, from the share sheet of another app.
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('post:created', handlePostCreated);
+    return () => sub.remove();
+  }, [handlePostCreated]);
+
   const handleOpenComposer = useCallback((caption: string) => {
     setComposerSeed({ caption, nonce: Date.now() });
   }, []);

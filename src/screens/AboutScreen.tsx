@@ -396,7 +396,7 @@ const AboutScreen = () => {
           </Section>
         ) : null}
 
-        <Section title="Rules and privacy" icon="gavel">
+        <Section title="Rules and privacy" icon="shield">
           {LEGAL_ROWS.map(({ label, url }) => (
             <SettingsLinkRow key={label} label={label} onPress={() => void Linking.openURL(url)} />
           ))}

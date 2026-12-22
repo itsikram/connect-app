@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
 import type { MenuTileItem } from '../components/MenuTile';
 import { PLAY_STORE } from '../config/store';
+import { BRAND_TILES } from '../data/menuAppStyle';
 
 /**
  * Quick apps: links to other apps and sites that the admin adds in the admin
@@ -85,7 +86,7 @@ export const quickAppTile = (app: QuickApp, navigation: any): MenuTileItem => ({
   colors:
     Array.isArray(app.colors) && app.colors.length === 2
       ? app.colors
-      : [app.color || '#6366F1', '#334155'],
+      : app.color ? [app.color, '#334155'] : BRAND_TILES.deep,
   imageUrl: app.imageUrl,
   accessibilityHint: opensInBrowser(app) ? 'Opens in your browser' : 'Opens inside Connect',
   onPress: () => openQuickApp(app, navigation),

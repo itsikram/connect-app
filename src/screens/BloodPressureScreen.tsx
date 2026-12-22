@@ -56,7 +56,7 @@ export type BloodPressureReading = {
 };
 
 export const STORAGE_KEY = 'bloodPressureReadings';
-const ACCENT = '#8B5CF6';
+const ACCENT = '#057A97';
 const TONE_COLORS: Record<string, string> = {
   low: '#0284C7',
   ok: '#16A34A',
@@ -328,7 +328,7 @@ const BloodPressureScreen = () => {
                 ) : null}
                 {latest.pulse ? (
                   <View style={styles.pulse}>
-                    <Icon name="favorite" size={15} color="#F43F5E" />
+                    <Icon name="favorite" size={15} color={colors.primary} />
                     <Text style={[styles.meta, { color: colors.text.secondary }]}>{latest.pulse} BPM</Text>
                   </View>
                 ) : null}
@@ -368,7 +368,7 @@ const BloodPressureScreen = () => {
 
         <View style={[styles.panel, panel]}>
           <View style={styles.titleRow}>
-            <Icon name="bluetooth" size={18} color={ACCENT} />
+            <Icon name="bluetooth" size={18} color={colors.primary} />
             <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Bluetooth cuff</Text>
           </View>
           {!bluetooth ? (
@@ -388,12 +388,12 @@ const BloodPressureScreen = () => {
           {devices.map((device) => (
             <TouchableOpacity
               key={device.id}
-              style={[styles.device, { borderColor: device.cuff ? ACCENT : colors.border.primary }]}
+              style={[styles.device, { borderColor: device.cuff ? colors.primary : colors.border.primary }]}
               onPress={() => connect(device)}
               accessibilityRole="button"
               accessibilityLabel={`Connect to ${device.name}`}
             >
-              <Icon name={device.cuff ? 'favorite-border' : 'bluetooth'} size={20} color={device.cuff ? ACCENT : colors.text.secondary} />
+              <Icon name={device.cuff ? 'favorite-border' : 'bluetooth'} size={20} color={device.cuff ? colors.primary : colors.text.secondary} />
               <View style={styles.deviceText}>
                 <Text style={[styles.deviceName, { color: colors.text.primary }]}>{device.name}</Text>
                 <Text style={[styles.meta, { color: colors.text.secondary }]}>
@@ -442,7 +442,7 @@ const BloodPressureScreen = () => {
 
         <View style={[styles.panel, panel]}>
           <View style={styles.titleRow}>
-            <Icon name="keyboard" size={18} color={ACCENT} />
+            <Icon name="keyboard" size={18} color={colors.primary} />
             <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Type in a reading</Text>
           </View>
           <View style={styles.fields}>
@@ -558,10 +558,10 @@ const BloodPressureScreen = () => {
               <Text style={[styles.sectionTitle, { color: colors.text.primary }]}>Readings</Text>
               <View style={styles.historyActions}>
                 <TouchableOpacity onPress={share} accessibilityRole="button">
-                  <Text style={[styles.link, { color: ACCENT }]}>Share</Text>
+                  <Text style={[styles.link, { color: colors.primary }]}>Share</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={clearAll} accessibilityRole="button">
-                  <Text style={[styles.link, { color: ACCENT }]}>Clear</Text>
+                  <Text style={[styles.link, { color: colors.primary }]}>Clear</Text>
                 </TouchableOpacity>
               </View>
             </View>

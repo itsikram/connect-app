@@ -50,7 +50,7 @@ import { startIncomingCallAlert, stopIncomingCallAlert } from '../lib/incomingCa
 import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callStatus';
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
-import CallTranscript from './CallTranscript';
+import CallTranscript, { useCallCaptions } from './CallTranscript';
 import { ensureCallMicrophonePermission, showCallMicrophonePermissionAlert } from '../lib/callMicrophonePermission';
 import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
 
@@ -131,6 +131,14 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   });
   const screenShareEventRef = useRef(screenShare.onEngineEvent);
   screenShareEventRef.current = screenShare.onEngineEvent;
+  // Live captions of the other person (off while the call is minimized).
+  const captions = useCallCaptions({
+    active: callAccepted && isAudioCall && !isMinimized,
+    channelName: currentChannel,
+    myId,
+    peerName: callerName,
+    engineRef,
+  });
 
   useEffect(() => { receivingCallRef.current = receivingCall; }, [receivingCall]);
   useEffect(() => { callAcceptedRef.current = callAccepted; }, [callAccepted]);
@@ -918,6 +926,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
               reconnecting={isReconnecting || peerReconnecting}
             />
             <View style={styles.center} pointerEvents="none" />
+            <CallTranscript captions={captions} />
             <View style={styles.bottom} pointerEvents="box-none">
               <CallControlBar>
                 <CallControl
@@ -992,9 +1001,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
                 ringing={!showEndedScreen && (phase === 'incoming' || phase === 'outgoing')}
               />
             </View>
-            {callAccepted && !showEndedScreen ? (
-              <CallTranscript enabled channelName={currentChannel} peerId={caller} myId={myId} />
-            ) : null}
+            {callAccepted && !showEndedScreen ? <CallTranscript captions={captions} /> : null}
             <View style={styles.bottom}>
               {showEndedScreen ? null : phase === 'incoming' ? (
                 <IncomingCallActions onAccept={answerCall} onDecline={endCall} />
