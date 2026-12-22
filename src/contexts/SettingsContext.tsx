@@ -37,6 +37,11 @@ interface SettingsData {
   timelinePostVisibility?: string;
   /** 'ask' (the default) or 'decline': call recording requests (server-side). */
   callRecordingRequests?: string;
+  /**
+   * People nearby. The server answers 'on', 'off' or 'ask' (never chosen);
+   * a switch just flipped here is true / false until the next load.
+   */
+  nearbyPeople?: 'on' | 'off' | 'ask' | boolean;
   
   // Notification Settings
   connectRequestReceived?: boolean;

@@ -121,6 +121,7 @@ import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
 import ConnectShareHost from './src/components/connectShare/ConnectShareHost';
+import NearbyPeopleHost from './src/components/nearby/NearbyPeopleHost';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
 import GalleryScreen from './src/screens/GalleryScreen';
@@ -1416,6 +1417,9 @@ function AppContent() {
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
                 <ConnectShareHost />
+                {/* Not in the Google Play version, which is built without location
+                    (there the file itself is swapped for an empty one). */}
+                {PLAY_STORE || Platform.OS === 'web' ? null : <NearbyPeopleHost myId={myProfile._id} />}
               </>
             ) : null}
             {/* Global update modal */}
