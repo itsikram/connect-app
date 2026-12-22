@@ -75,6 +75,8 @@ const styles = StyleSheet.create({
     minHeight: 56,
     gap: 12,
     paddingVertical: 6,
+    // In line with the screens' content. Inside a padded list, pass 0.
+    paddingHorizontal: 16,
   },
   titles: {
     flex: 1,

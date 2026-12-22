@@ -304,6 +304,25 @@ test('opens receive mode: receiver, server hello, Wi-Fi name, NFC off', async ()
   expect(hasText(tree, 'Looking for phones near you')).toBe(true);
 });
 
+test('leaves room for the status bar once, and lines up like the other menu screens', () => {
+  // The app (App.tsx) already pads every screen below the status bar. This one
+  // did it again, which left an empty band above the title on iPhones.
+  const { SafeAreaView: PadsAgain } = require('react-native-safe-area-context');
+  expect(tree.root.findAllByType(PadsAgain)).toHaveLength(0);
+  const { ScrollView, StyleSheet } = require('react-native');
+  const content = StyleSheet.flatten(tree.root.findAllByType(ScrollView)[0].props.contentContainerStyle);
+  expect(content).toMatchObject({ padding: 16, gap: 12 });
+  // The header's buttons start where the content does, not at the screen's edge.
+  const RealHeader = jest.requireActual('../src/components/ScreenHeader').default;
+  let header!: renderer.ReactTestRenderer;
+  act(() => {
+    header = renderer.create(<RealHeader title="Connect Share" onBack={() => {}} />);
+  });
+  const row: any = header.toJSON();
+  expect(StyleSheet.flatten(row.props.style).paddingHorizontal).toBe(content.padding);
+  act(() => header.unmount());
+});
+
 test('shows nearby people with their profile and whether they can be reached', async () => {
   await phonesNearby();
   expect(hasText(tree, 'Bina Akter')).toBe(true);
