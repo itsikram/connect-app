@@ -9854,10 +9854,16 @@ const SingleMessage = () => {
               </View>
               {showAttachTray ? (
                 <View style={{ marginTop: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
+                  {/* Scrolls sideways when the buttons don't fit (phones);
+                      spreads them out when there is room (tablets). */}
+                  <ScrollView
+                    horizontal
+                    keyboardShouldPersistTaps="handled"
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{
+                      flexGrow: 1,
                       justifyContent: 'space-between',
+                      gap: 8,
                     }}
                   >
                     {[
@@ -9904,7 +9910,7 @@ const SingleMessage = () => {
                       <TouchableOpacity
                         key={item.key}
                         onPress={item.onPress}
-                        style={{ alignItems: 'center', width: '18%' }}
+                        style={{ alignItems: 'center', width: 60 }}
                       >
                         <View
                           style={{
@@ -9938,7 +9944,7 @@ const SingleMessage = () => {
                         </Text>
                       </TouchableOpacity>
                     ))}
-                  </View>
+                  </ScrollView>
                   {editReactionOpen ? (
                     <ScrollView
                       horizontal
