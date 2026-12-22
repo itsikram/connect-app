@@ -12,13 +12,17 @@ Choose **All or some functionality is restricted**. Add an account for the revie
 
 - Name: `Reviewer account`
 - User name and password: of an account made only for this. It must keep working, also for later updates.
-- Instructions:
+- Instructions (Google allows 500 characters):
 
-  > Open the app and sign in with this email and password. No code is sent. The Home, Chats, Videos
-  > and Menu tabs then work. The account is already connected with a second test account, so you
-  > can open Chats to send a message or start a call. To report something, open the menu of a post,
-  > comment, message or profile and choose Report. To delete the account: Menu > Settings > Account >
-  > Delete account.
+  > Sign in with the email and password above. No code is sent; no 2-step verification, face login
+  > or app lock is on for this account. Home, Chats, Videos and Menu then work. The account is
+  > connected with a second test account, so you can open Chats to send a message or start a call.
+  > To report: open the menu of a post, comment, message or profile and choose Report. To delete the
+  > account: Menu > Settings > Account > Delete account.
+
+- Tick "Sign in details in this declaration provide full access to all the features and content".
+
+Google asks for this form before it opens **Target audience**.
 
 Put a few posts and messages in the account. Do not turn on face login or a phone lock for it.
 
@@ -29,6 +33,7 @@ Put a few posts and messages in the account. Do not turn on face login or a phon
 **No.** (The permission is taken out of the bundle.)
 
 ## Content rating
+Completing the questionnaire accepts IARC's Terms of Service.
 Email: your contact address. Category: **Social or communication**. Then:
 
 | Question | Answer |
@@ -85,9 +90,10 @@ Notes for the answers above:
 - NFC and the Wi-Fi permissions of Connect Share need no form.
 
 ## Health apps
-Choose only these two:
+Choose only these three, all under **Health and fitness**:
 - **Activity and fitness**
 - **Nutrition and weight management**
+- **Sleep management** (the fitness dashboard logs hours of sleep against a target)
 
 Nothing under Medical. Medical features need an organisation account, so Recovery, heart rate and
 blood pressure are left out.
@@ -107,6 +113,7 @@ screen of a phone, put the video on YouTube as *unlisted*, and paste the link.
 **Yes**, main purpose **Making and receiving calls**. The app shows who is calling over the lock screen.
 
 ## Other forms
+- Trader status: **Yes, my trader status applies to this app**; Terms of Service: `https://connect-bd.online/terms-of-service`
 - Government app: **No**
 - Financial features: **My app doesn't provide any financial features**
 - News app: **No**
