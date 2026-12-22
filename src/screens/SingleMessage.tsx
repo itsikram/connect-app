@@ -103,6 +103,7 @@ import ExpressionDetector, {
   type DetectedExpression,
 } from '../components/ExpressionDetector';
 import { createExpressionSharer } from '../lib/expressionSharing';
+import { createMoodReactor } from '../lib/moodReactions';
 import {
   emitStartAudioCall,
   emitStartVideoCall,
@@ -771,6 +772,8 @@ const SingleMessage = () => {
   const isAppActive = appState === 'active';
   const shouldUseCamera =
     shareFaceModeEnabled && isFocused && isAppActive && !isCallActive;
+  const shouldUseCameraRef = useRef(shouldUseCamera);
+  shouldUseCameraRef.current = shouldUseCamera;
 
   useLayoutEffect(() => {
     if (!isFocused) {
@@ -1360,6 +1363,19 @@ const SingleMessage = () => {
   const skipNextEndReachedRef = useRef(true);
   const hasMoreMessagesRef = useRef(true);
   const messagesRef = useRef<Message[]>([]);
+  // Face mode: the mood a new message causes becomes its reaction
+  // (lib/moodReactions.ts). The map holds the reactions given that way.
+  const autoReactRef = useRef<(messageId: string, emoji: string) => void>(
+    () => {},
+  );
+  const autoReactionsRef = useRef(new Map<string, string>());
+  const moodReactor = useMemo(
+    () =>
+      createMoodReactor({
+        react: (messageId, emoji) => autoReactRef.current(messageId, emoji),
+      }),
+    [],
+  );
   // The conversation on screen right now, for async work (older pages,
   // storage writes) that must not land in another chat after a switch.
   const activeConnectIdRef = useRef<string>('');
@@ -2032,6 +2048,20 @@ const SingleMessage = () => {
         );
       }
 
+      // The friend's message is being read with the detector on: the next
+      // mood on this face is its reaction. Not for someone reading further up.
+      if (
+        String(newMessage.senderId) === String(connect?._id) &&
+        updatedMessage._id &&
+        shouldUseCameraRef.current &&
+        isNearBottomRef.current &&
+        newMessage.messageType !== 'call' &&
+        !newMessage.callEvent &&
+        !isSecureMessage(newMessage)
+      ) {
+        moodReactor.messageArrived(String(updatedMessage._id));
+      }
+
       if (String(newMessage.senderId) === String(connect?._id)) {
         const currentTheme = chatThemeRef.current;
         if (currentTheme?.loveRain && isRomanticMessage(newMessage.message)) {
@@ -2298,20 +2328,27 @@ const SingleMessage = () => {
     };
   }, [isConnected, myProfile?._id, connect?._id, on, off]);
 
-  // On-device expression detection (ExpressionDetector, ~15 frames a second
-  // on the phone). Only label changes go to the friend, straight over the
-  // signed-in socket. The face-service pipeline below is the fallback for
-  // phones whose WebView cannot run the model.
+  // On-device expression detection (ExpressionDetector: the engine of the
+  // Emotion detector screen, reporting the mood that screen would name). Each
+  // change goes to the friend at once, straight over the signed-in socket,
+  // and is the reaction to a message that just arrived. The face-service
+  // pipeline below is the fallback for phones whose WebView cannot run the
+  // model.
   const emitRef = useRef(emit);
   emitRef.current = emit;
   const expressionSharer = useMemo(
     () =>
-      createExpressionSharer({
-        get connected() {
-          return isConnectedRef.current;
+      createExpressionSharer(
+        {
+          get connected() {
+            return isConnectedRef.current;
+          },
+          emit: (event, data, ack) => emitRef.current(event, data, ack),
         },
-        emit: (event, data, ack) => emitRef.current(event, data, ack),
-      }),
+        // The detector has already held each mood long enough: a change
+        // leaves at once, and one right behind it waits only this long.
+        { intervalMs: 60 },
+      ),
     [],
   );
   const myProfileId = myProfile?._id as string | undefined;
@@ -2320,15 +2357,69 @@ const SingleMessage = () => {
   const handleDeviceExpression = useCallback(
     (item: DetectedExpression) => {
       const emoji = item.emoji || emotionEmojiMap[item.label] || '😐';
-      setMyEmotion(`${emoji} ${item.label}`);
+      setMyEmotion(`${emoji} ${item.text || item.label}`);
       if (!shareFaceModeEnabledRef.current) return;
       expressionSharer.share(
-        { ...item, emoji },
+        {
+          label: item.label,
+          expression: item.expression,
+          emoji,
+          confidence: item.confidence,
+          text: item.text,
+        },
         { profileId: myProfileId, connectId: friendId },
       );
+      moodReactor.mood(item.reaction);
     },
-    [expressionSharer, myProfileId, friendId],
+    [expressionSharer, moodReactor, myProfileId, friendId],
   );
+
+  // Puts the mood on the friend's message as my reaction. A reaction the
+  // person chose themself, or took away again, is left alone.
+  autoReactRef.current = (messageId, emoji) => {
+    const myId = myProfile?._id ? String(myProfile._id) : '';
+    if (!myId || !emoji || !shareFaceModeEnabledRef.current) return;
+    const message = messagesRef.current.find(
+      item => String(item._id) === messageId,
+    );
+    if (!message || String(message.senderId) === myId) return;
+    const previousReacts = normalizeMessageReactions(message.reacts);
+    const mine = previousReacts.find(
+      reaction => reactionProfileId(reaction) === myId,
+    );
+    const given = autoReactionsRef.current.get(messageId);
+    if (mine ? mine.type !== given : given !== undefined) return;
+    if (mine?.type === emoji) return;
+
+    const setReacts = (reacts: MessageReaction[]) => {
+      messagesRef.current = messagesRef.current.map(item =>
+        String(item._id) === messageId ? { ...item, reacts } : item,
+      );
+      setMessages(prev =>
+        prev.map(item =>
+          String(item._id) === messageId ? { ...item, reacts } : item,
+        ),
+      );
+    };
+    autoReactionsRef.current.set(messageId, emoji);
+    setReacts([
+      ...previousReacts.filter(
+        reaction => reactionProfileId(reaction) !== myId,
+      ),
+      { profile: myId, type: emoji },
+    ]);
+    emit(
+      'reactMessage',
+      { messageId, profileId: myId, reactType: emoji },
+      (result: any) => {
+        if (result?.ok) return;
+        // Not saved: taken back quietly, as nobody gave it by hand.
+        if (autoReactionsRef.current.get(messageId) !== emoji) return;
+        autoReactionsRef.current.delete(messageId);
+        setReacts(previousReacts);
+      },
+    );
+  };
 
   // This screen can be reused for another chat: the expression shown belongs
   // to the previous friend, and the new one has not seen mine yet.
@@ -2336,7 +2427,9 @@ const SingleMessage = () => {
     setConnectEmotion('');
     setConnectExpression(null);
     expressionSharer.moveTo({ profileId: myProfileId, connectId: friendId });
-  }, [expressionSharer, myProfileId, friendId]);
+    moodReactor.stop();
+    autoReactionsRef.current.clear();
+  }, [expressionSharer, moodReactor, myProfileId, friendId]);
 
   // Catch the friend up on the current expression after a reconnect.
   useEffect(() => {
@@ -2366,8 +2459,11 @@ const SingleMessage = () => {
   // restarts.
   useEffect(() => {
     if (!shouldUseCamera) return undefined;
-    return () => expressionSharer.stop();
-  }, [shouldUseCamera, expressionSharer]);
+    return () => {
+      expressionSharer.stop();
+      moodReactor.stop();
+    };
+  }, [shouldUseCamera, expressionSharer, moodReactor]);
 
   const handleDeviceDetectorUnavailable = useCallback((reason: string) => {
     console.warn(
@@ -3024,6 +3120,8 @@ const SingleMessage = () => {
               } → ${emoji} ${label} | Emitting immediately`,
             );
 
+            // The face service names no mood for a relaxed or speaking face.
+            moodReactor.mood(/neutral|speaking/i.test(label) ? '' : emoji);
             void sendRealtimeEmotion(
               {
                 profileId: currentProfileId,
