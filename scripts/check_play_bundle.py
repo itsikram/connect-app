@@ -20,7 +20,10 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_apk import PAGE_16K, load_alignments  # noqa: E402
 
-PACKAGE = "com.connect.app"
+# The app's id on Google Play (com.connect.app belongs to another developer there),
+# and the package of our own classes, which is the same in both versions.
+PACKAGE = "online.connectbd.app"
+CODE_PACKAGE = "com.connect.app"
 # New apps and updates, since 31 August 2026:
 # https://support.google.com/googleplay/android-developer/answer/11926878
 MIN_TARGET_SDK = 36
@@ -236,7 +239,7 @@ def check_contents(bundle, components):
     # Android crashes when it starts something the manifest names but the app lacks.
     for tag, attributes, _ in components:
         name = attributes.get("name", "")
-        if tag in ("activity", "service", "receiver", "provider") and name.startswith(PACKAGE + "."):
+        if tag in ("activity", "service", "receiver", "provider") and name.startswith(CODE_PACKAGE + "."):
             if not any(("L%s;" % name.replace(".", "/")).encode() in dex for dex in code):
                 fail("the manifest names %s, which is not in the app" % name)
     script = bundle.read("base/assets/index.android.bundle")

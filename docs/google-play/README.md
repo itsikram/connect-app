@@ -1,6 +1,9 @@
 # Connect on Google Play
 
-One code base gives two Android versions with the same package name and key:
+One code base gives two Android versions. They are two separate apps on a phone: Google Play
+already has another developer's app called `com.connect.app`, so the Play version is
+`online.connectbd.app`. Both can be installed side by side; someone who moves from the website
+APK to Google Play installs the Play version and signs in again.
 
 | | Website version | Google Play version |
 | --- | --- | --- |
@@ -8,6 +11,7 @@ One code base gives two Android versions with the same package name and key:
 | Built by | tag `v2.4.17` | tag `play-v2.4.17` |
 | Switch | nothing | `EXPO_PUBLIC_STORE=play` |
 | Updates | the app updates itself | Google Play |
+| App id | `com.connect.app` | `online.connectbd.app` (`applicationId` in `android/app/build.gradle`) |
 
 ## What the Play version leaves out, and why
 
@@ -45,15 +49,14 @@ from the first two files, run `npm run test:play`, and update the forms in Play 
 3. After about 25 minutes, open the run "Google Play bundle" on GitHub and download `connect-play-bundle`.
 4. Upload the `.aab` in Play Console.
 
-## First upload: the signing key
+## Signing, Firebase and Google sign-in
 
-In Play Console choose **App integrity**, **Play app signing**, and *use your own key* instead of a
-key made by Google, **before the first release**. It cannot be changed later.
-
-With our own key, people who have the APK from the website can move to the Play version without
-losing anything, and Google sign-in keeps working. With a new key, everyone would have to uninstall
-first, and the new key's SHA-1 would have to be added to the Google sign-in settings.
-
-The key's certificate (SHA-256) starts with `045E6B76` and ends with `F439FB`. Play Console gives a
-small tool (PEPK) and the exact command to encrypt the key; only the encrypted file is uploaded.
-Never commit the key: this repository is public.
+- The bundle from GitHub is signed with the app's own key (SHA-256 `045E6B76…F439FB`). On Google
+  Play that key is only the **upload key**: Google signs what people install with a key it keeps
+  (Play app signing, the default). The two versions are separate apps, so they need not share a key.
+- `google-services.json` has a second client for `online.connectbd.app` (Firebase project
+  `connect-2c209`, app "Connect (Google Play)"). Notifications need it.
+- Google sign-in needs an Android OAuth client for `online.connectbd.app` with the SHA-1 of
+  **Google's** signing key (Play Console, App integrity), in the same Google Cloud project as the
+  web client id in `src/services/googleAuth.ts`.
+Never commit a key: this repository is public.

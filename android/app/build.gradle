@@ -60,7 +60,9 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.connect.app"
+        // Another developer already has an app called com.connect.app on Google Play, so
+        // the Play version has its own id. The code's package (namespace) is the same in both.
+        applicationId connectStore == "play" ? "online.connectbd.app" : "com.connect.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // GitHub release builds use this number; EAS replaces it with its own. Raise it for
