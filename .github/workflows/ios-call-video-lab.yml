@@ -3,18 +3,18 @@ name: iOS call video lab
 # arrangement per launch, and keeps a photo of each. Not part of the app.
 on:
   push:
-    branches: ['test/ios-call-video']
+    branches: ['test/ios-call-video-26']
 permissions:
   contents: read
 concurrency:
-  group: ios-call-video-lab
+  group: ios-call-video-lab-26
   cancel-in-progress: true
 env:
   CI: '1'
   EXPO_NO_TELEMETRY: '1'
 jobs:
   lab:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
