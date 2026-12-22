@@ -70,33 +70,35 @@ from the first two files, run `npm run test:play`, and update the forms in Play 
   no extra scopes; adding either starts a Google verification.
 Never commit a key: this repository is public.
 
-## Where the Play Console stands (2026-12-22)
+## Where the Play Console stands (2026-12-22, checked about 23:15)
 
-**Sent to Google for review on 2026-12-22, about 23:00.** Dashboard shows "Update status: In review";
-Google says a review usually takes up to 7 days. App content shows "You're all caught up".
+Google approved everything sent on 2026-12-22. **Closed testing - Alpha is live**: 299 (2.4.27),
+"Available to selected testers" since Dec 22 10:31 PM, 178 countries. App content: "You're all
+caught up" (14 declarations). Policy status: no issues. Store listing: live. No crashes or ANRs.
+No pre-launch report ran for 299 (Google's lab had no room); the next upload may get one.
+**Managed publishing is on**: anything Google approves waits in Publishing overview until someone
+presses Publish.
 
-Version 2.4.27 (299) is on the **internal testing** track with no testers; the next upload needs
-`versionCode` 300 or higher. Saved and sent: store listing, content rating (Teen / 12+), privacy
-policy, ads, health, finance, government, advertising ID, trader status, child safety, full-screen
-intent, **Sign in details** ("Reviewer account"; the user typed its email and password), **Target
-audience** (13-15, 16-17, 18 and over), **Data safety**, and **Foreground service permissions** (data
-sync: "Other" under network processing; media playback; media projection; background audio input).
-Each of the four has a screen recording in the Google Drive folder "Connect - Google Play review
-videos" (anyone with the link can view; the links are in the form). Keep that folder and the
-reviewer account working: Google uses both again for every update.
+Saved and approved: store listing, content rating (Teen / 12+), privacy policy, ads, health,
+finance, government, advertising ID, trader status, child safety, full-screen intent, **Sign in
+details** ("Reviewer account"; the user typed its email and password), **Target audience** (13-15,
+16-17, 18 and over), **Data safety**, and **Foreground service permissions** (data sync: "Other"
+under network processing; media playback; media projection; background audio input). Each of the
+four has a screen recording in the Google Drive folder "Connect - Google Play review videos"
+(anyone with the link can view; the links are in the form). Keep that folder and the reviewer
+account working: Google uses both again for every update.
 
-The **closed testing (Alpha)** track has all 178 countries and release 299 (2.4.27), sent for review
-with the rest. Its testers are the email list "Internal testers" (2 people), added at 23:10; that
-restarted the review that had begun ten minutes earlier. Managed publishing is off, so the release
-goes out to the closed track by itself once Google approves it.
+Testers: the email list "Internal testers" (2 people, both opted in). Opt-in links:
+`https://play.google.com/apps/testing/online.connectbd.app` (web) and
+`https://play.google.com/store/apps/details?id=online.connectbd.app` (Play on the phone).
+Internal testing also holds 299, with no testers. The next upload needs `versionCode` 300 or higher.
 
-Still open:
+Still open, all in [production-access.md](production-access.md):
 
-1. Ten more testers: the closed track needs 12 or more Gmail addresses and has 2 (Closed testing >
-   Alpha > Testers, open the list to add addresses). Give everyone the opt-in link from that page.
-   A change sent while a review is running restarts that review.
-2. Those 12 testers stay opted in for 14 days, then apply for production on the Dashboard. A
-   personal developer account cannot skip this.
+1. Ten more testers (better 15-20): add their Gmail addresses to the "Internal testers" list on
+   the Alpha track's Testers tab and send them the links.
+2. Those 12+ stay opted in for 14 days in a row; then **Apply for production** on the Dashboard
+   (drafted answers in production-access.md). A personal developer account cannot skip this.
 3. If Google rejects something, the reason is under Publishing overview and Policy status.
 
 If the app gains or drops a foreground service type, record a new video and update that form.
