@@ -201,8 +201,8 @@ describe('the full-screen photo', () => {
 
   test('says so when the photo has to wait for another download', async () => {
     let finish = () => {};
-    enqueueDownload('video', 'Video', () => new Promise<void>(resolve => (finish = resolve)));
-    mockSave.mockImplementationOnce(url => enqueueDownload(url, 'Photo', async () => {}));
+    enqueueDownload('video', () => new Promise<void>(resolve => (finish = resolve)));
+    mockSave.mockImplementationOnce(url => enqueueDownload(url, async () => {}));
     await mount(SharedPhotoScreen, { photos, index: 0 });
     act(() => {
       button(/^Save photo$/).props.onPress();

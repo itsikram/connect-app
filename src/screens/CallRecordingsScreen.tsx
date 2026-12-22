@@ -118,7 +118,7 @@ const CallRecordingsScreen = () => {
     if (saving) return;
     setSaving(meta.id);
     const name = recordingFileName(meta);
-    enqueueDownload(`call-recording-${meta.id}`, name, async () => {
+    enqueueDownload(`call-recording-${meta.id}`, async () => {
       // A copy with a name people can read goes to the gallery.
       const copy = new File(Paths.cache, name);
       try {

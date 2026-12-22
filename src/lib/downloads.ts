@@ -1,8 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Notifications from 'expo-notifications';
-import { DOWNLOAD_CANCELLED, reportDownloadProgress } from './downloadQueue';
+import { DOWNLOAD_CANCELLED } from './downloadQueue';
 import { saveThumbnail } from './mediaThumbnails';
 import { PLAY_STORE } from '../config/store';
 
@@ -110,10 +109,7 @@ export type DownloadSaveOptions = {
   onProgress?: (percent: number, written: number, total: number) => void;
   extension?: 'mp4' | 'mp3' | 'm4a';
   isCancelled?: () => boolean;
-  silent?: boolean;
   exactName?: boolean;
-  /** What notifications call it; the file name when left out. */
-  label?: string;
   /** The video's or song's picture, saved with it. */
   thumbnail?: string;
 };
@@ -181,28 +177,12 @@ export async function downloadVideoAndSave(
     }
   }
 
-  if (!options.silent) {
-    await askToNotify();
-  }
   if (Platform.OS !== 'web') {
     await requestGalleryPermission();
   }
 
-  const notificationId = `dl-${Date.now()}`;
+  // No phone notifications for downloads: progress shows in the app.
   const partFile = `${toFile}${PART}`;
-  const label = options.label || baseName;
-  if (!options.silent && !reportDownloadProgress(label, 0, '', true)) {
-    try {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'Downloading',
-          body: `${label} — preparing...`,
-        },
-        trigger: null,
-        identifier: notificationId,
-      });
-    } catch (_) {}
-  }
 
   try {
     let stopped = false;
@@ -222,17 +202,6 @@ export async function downloadVideoAndSave(
         const written = downloadProgressInfo.totalBytesWritten || 0;
         const pct = total > 0 ? Math.min(99, Math.round((written / total) * 100)) : 0;
         options.onProgress?.(pct, written, total);
-
-        if (!options.silent && !reportDownloadProgress(label, pct)) {
-          Notifications.scheduleNotificationAsync({
-            content: {
-              title: `Downloading ${pct}%`,
-              body: `${label} — ${pct}% complete`,
-            },
-            trigger: null,
-            identifier: notificationId,
-          }).catch(() => {});
-        }
       }
     );
 
@@ -258,49 +227,14 @@ export async function downloadVideoAndSave(
         }
       }
 
-      if (!options.silent) {
-        try {
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title: 'Download complete',
-              body: Platform.OS === 'ios'
-                ? `${label} — saved to Photos`
-                : `${label} — saved to Gallery`,
-            },
-            trigger: null,
-            identifier: notificationId,
-          });
-        } catch (_) {}
-      }
-
       return savedUri;
     }
 
     throw new Error(`Download failed with status ${result?.status}`);
   } catch (error) {
     try { await FileSystem.deleteAsync(partFile, { idempotent: true }); } catch (_) {}
-    if (!options.silent) {
-      try {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: options.isCancelled?.() ? 'Download cancelled' : 'Download failed',
-            body: label,
-          },
-          trigger: null,
-          identifier: notificationId,
-        });
-      } catch (_) {}
-    }
     throw error;
   }
-}
-
-/** Asks only while the app is on screen: elsewhere the answer would never come. */
-export async function askToNotify(): Promise<void> {
-  if (AppState.currentState !== 'active') return;
-  try {
-    await Notifications.requestPermissionsAsync();
-  } catch (_) {}
 }
 
 const ADD_ONLY = PLAY_STORE && Platform.OS === 'android';

@@ -49,7 +49,7 @@ it('fails loudly when the download or the gallery says no, and leaves nothing be
 
 it('waits for its turn behind a download that is running', async () => {
   let finish = () => {};
-  const video = enqueueDownload('video', 'Video', () => new Promise<void>(resolve => (finish = resolve)));
+  const video = enqueueDownload('video', () => new Promise<void>(resolve => (finish = resolve)));
   const photo = savePhoto('https://x.com/cat.png');
   await Promise.resolve();
   expect(isDownloadWaiting('https://x.com/cat.png')).toBe(true);

@@ -82,8 +82,7 @@ export function saveChatAttachment(
     return Promise.resolve('shared');
   }
 
-  const title = chatSaveLabel(kind).replace(/^Save |^Download /, '');
-  return enqueueDownload(`chat-save-${id || attachment}`, `Saving ${title}`, async () => {
+  return enqueueDownload(`chat-save-${id || attachment}`, async () => {
     if (driveChatFile(attachment)) {
       const file = await loadDriveChatFile(attachment);
       try {

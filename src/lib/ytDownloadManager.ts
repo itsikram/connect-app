@@ -1,7 +1,5 @@
-import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
-import { DOWNLOAD_CANCELLED, cancelWaitingDownload, enqueueDownload, reportDownloadProgress } from './downloadQueue';
-import { askToNotify, downloadVideoAndSave } from './downloads';
+import { DOWNLOAD_CANCELLED, cancelWaitingDownload, enqueueDownload } from './downloadQueue';
+import { downloadVideoAndSave } from './downloads';
 import {
   isFacebookMediaUrl,
   pollFacebookDownloadProgress,
@@ -9,7 +7,6 @@ import {
 } from './fbDownload';
 import {
   extractYouTubeVideoId,
-  getStageLabel,
   pollYoutubeDownloadProgress,
   startYoutubeDownloadJob,
 } from './ytDownload';
@@ -54,10 +51,6 @@ type Listener = (jobs: BackgroundDownloadJob[]) => void;
 const jobs = new Map<string, BackgroundDownloadJob>();
 const cancelledIds = new Set<string>();
 const listeners = new Set<Listener>();
-const lastNotifyAt = new Map<string, number>();
-
-const DOWNLOADS_CHANNEL = 'downloads';
-let channelReady = false;
 
 const STATUS_ORDER: BackgroundDownloadStatus[] = ['running', 'waiting', 'failed', 'completed', 'cancelled'];
 
@@ -75,9 +68,7 @@ export const isBackgroundDownloadActive = (job?: BackgroundDownloadJob | null) =
 /** Runs the job when it is its turn. One cancelled before that just goes away. */
 function queueJob(job: BackgroundDownloadJob, run: (job: BackgroundDownloadJob) => Promise<void>) {
   jobs.set(job.id, job);
-  // Asked now: when its turn comes the app may be off the screen.
-  askToNotify();
-  enqueueDownload(job.id, job.title, () => {
+  enqueueDownload(job.id, () => {
     patchJob(job.id, { status: 'running', stage: 'starting', progress: 2 });
     return run(jobs.get(job.id) || job);
   }).catch(() => {
@@ -90,7 +81,6 @@ function queueJob(job: BackgroundDownloadJob, run: (job: BackgroundDownloadJob) 
 
 function forget(id: string) {
   jobs.delete(id);
-  lastNotifyAt.delete(id);
   cancelledIds.delete(id);
   emit();
 }
@@ -113,56 +103,6 @@ function patchJob(id: string, patch: Partial<BackgroundDownloadJob>) {
   emit();
 }
 
-async function ensureDownloadChannel() {
-  if (channelReady || Platform.OS !== 'android') return;
-  try {
-    await Notifications.setNotificationChannelAsync(DOWNLOADS_CHANNEL, {
-      name: 'Downloads',
-      importance: Notifications.AndroidImportance.LOW,
-      vibrationPattern: [100, 250],
-      sound: undefined,
-    });
-    channelReady = true;
-  } catch (_) {}
-}
-
-async function updateJobNotification(job: BackgroundDownloadJob, force = false) {
-  if (
-    job.status === 'running' &&
-    reportDownloadProgress(job.title, job.progress, getStageLabel(job.stage), force)
-  ) {
-    return;
-  }
-  const now = Date.now();
-  const last = lastNotifyAt.get(job.id) || 0;
-  if (!force && now - last < 1500) return;
-  lastNotifyAt.set(job.id, now);
-
-  try {
-    await ensureDownloadChannel();
-    const content: Notifications.NotificationContentInput = {
-      title:
-        job.status === 'completed'
-          ? 'Download complete'
-          : job.status === 'failed'
-            ? 'Download failed'
-            : job.status === 'cancelled'
-              ? 'Download cancelled'
-              : `Downloading ${Math.round(job.progress)}%`,
-      body:
-        job.status === 'failed'
-          ? job.error || job.title
-          : `${job.title} — ${getStageLabel(job.stage)}`,
-      sound: job.status === 'completed' || job.status === 'failed',
-    };
-    await Notifications.scheduleNotificationAsync({
-      content,
-      trigger: null,
-      identifier: job.id,
-    });
-  } catch (_) {}
-}
-
 /** The download server sometimes fails within seconds and works on the next try. */
 const isPassingServerFailure = (error: any) =>
   !!error?.isJobFailure && /background job failed|try again in a moment/i.test(error?.message || '');
@@ -172,7 +112,6 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
   const isCancelled = () => cancelledIds.has(job.id);
 
   try {
-    await updateJobNotification(job, true);
 
     const json = await startYoutubeDownloadJob({
       url: job.url,
@@ -206,8 +145,6 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
             title: data.title || jobs.get(job.id)?.title || job.title,
           };
           patchJob(job.id, next);
-          const latest = jobs.get(job.id);
-          if (latest) updateJobNotification(latest);
         },
       });
       fileUrl = completed.file_url;
@@ -227,18 +164,13 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
         stage: 'saving',
         progress: Math.max(jobs.get(job.id)?.progress || 0, 5),
       });
-      const saving = jobs.get(job.id);
-      if (saving) await updateJobNotification(saving, true);
 
       await downloadVideoAndSave(fileUrl, finalTitle, {
         extension: job.audioOnly ? 'mp3' : 'mp4',
         thumbnail: `https://i.ytimg.com/vi/${job.videoId}/hqdefault.jpg`,
-        silent: true,
         isCancelled,
         onProgress: (pct) => {
           patchJob(job.id, { stage: 'saving', progress: pct });
-          const latest = jobs.get(job.id);
-          if (latest) updateJobNotification(latest);
         },
       });
     }
@@ -253,15 +185,11 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
       fileUrl,
       watchId,
     });
-    const done = jobs.get(job.id);
-    if (done) await updateJobNotification(done, true);
 
     setTimeout(() => forget(job.id), 8000);
   } catch (error: any) {
     if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) {
       patchJob(job.id, { status: 'cancelled', stage: 'failed', error: DOWNLOAD_CANCELLED });
-      const cancelled = jobs.get(job.id);
-      if (cancelled) await updateJobNotification(cancelled, true);
       forget(job.id);
       return;
     }
@@ -282,8 +210,6 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
           'Failed to download video';
     console.error('Background YouTube download error:', error);
     patchJob(job.id, { status: 'failed', stage: 'failed', error: errMsg });
-    const failed = jobs.get(job.id);
-    if (failed) await updateJobNotification(failed, true);
   }
 }
 
@@ -332,7 +258,6 @@ export function dismissBackgroundDownload(id: string) {
     return;
   }
   jobs.delete(id);
-  lastNotifyAt.delete(id);
   emit();
 }
 
@@ -367,17 +292,13 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
     downloadVideoAndSave(url, fileName, {
       extension: 'mp4',
       thumbnail: extras.thumbnail,
-      silent: true,
       isCancelled,
       onProgress: (pct) => {
         patchJob(job.id, { stage: 'saving', progress: pct });
-        const latest = jobs.get(job.id);
-        if (latest) updateJobNotification(latest);
       },
     });
 
   try {
-    await updateJobNotification(job, true);
 
     let savedToDevice = false;
     let watchPosted = false;
@@ -415,8 +336,6 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
             stage: data.stage || 'downloading',
             progress: Math.max(jobs.get(job.id)?.progress || 0, Math.round((Number(data.pct) || 0) * scale)),
           });
-          const latest = jobs.get(job.id);
-          if (latest) updateJobNotification(latest);
         },
       });
       watchPosted = !!done.watch_posted;
@@ -437,14 +356,10 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
       watchPosted,
       savedToDevice,
     });
-    const finished = jobs.get(job.id);
-    if (finished) await updateJobNotification(finished, true);
     setTimeout(() => forget(job.id), 8000);
   } catch (error: any) {
     if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) {
       patchJob(job.id, { status: 'cancelled', stage: 'failed', error: DOWNLOAD_CANCELLED });
-      const cancelled = jobs.get(job.id);
-      if (cancelled) await updateJobNotification(cancelled, true);
       forget(job.id);
       return;
     }
@@ -458,8 +373,6 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
           'Failed to download the Facebook video';
     console.error('Background Facebook download error:', error);
     patchJob(job.id, { status: 'failed', stage: 'failed', error: errMsg });
-    const failed = jobs.get(job.id);
-    if (failed) await updateJobNotification(failed, true);
   }
 }
 

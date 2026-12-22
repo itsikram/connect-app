@@ -17,7 +17,7 @@ jest.mock('../src/lib/voiceMessageAudio', () => ({
 }));
 jest.mock('../src/lib/downloads', () => ({ saveToDeviceGallery: jest.fn(async () => true) }));
 jest.mock('../src/lib/downloadQueue', () => ({
-  enqueueDownload: jest.fn((_id: string, _title: string, run: () => Promise<unknown>) => run()),
+  enqueueDownload: jest.fn((_id: string, run: () => Promise<unknown>) => run()),
 }));
 jest.mock('../src/lib/privateChatFiles', () => ({
   driveChatFile: (value?: string | null) =>
@@ -107,7 +107,7 @@ describe('saving attachments', () => {
 
   test('a photo goes into the gallery through the download queue', async () => {
     await expect(save.saveChatAttachment('https://x.test/p.jpg', 'image', 'm1')).resolves.toBe('gallery');
-    expect(queue.enqueueDownload).toHaveBeenCalledWith('chat-save-m1', 'Saving photo', expect.any(Function));
+    expect(queue.enqueueDownload).toHaveBeenCalledWith('chat-save-m1', expect.any(Function));
     expect(downloads.saveToDeviceGallery).toHaveBeenCalledWith(expect.stringMatching(/chat-saves\/\d+-p\.jpg$/));
     expect(sharing.shareAsync).not.toHaveBeenCalled();
   });
