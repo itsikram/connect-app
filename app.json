@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.4.22",
+    "version": "2.4.24",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
