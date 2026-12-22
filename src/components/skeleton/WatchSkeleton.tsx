@@ -1,9 +1,13 @@
-import React from 'react';
-import { Dimensions, StatusBar, StyleSheet, View } from 'react-native';
-import { SkeletonBlock, SkeletonColumn, SkeletonRow } from './Skeleton';
-import { useWatchTokens } from '../../theme/watchTokens';
-
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
+import React, { useState } from 'react';
+import { StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  SKELETON_HIDDEN,
+  SKELETON_SCREEN,
+  SkeletonBlock,
+  SkeletonCircle,
+  SkeletonText,
+} from './Skeleton';
+import { fitWatchContainSize, useWatchTokens } from '../../theme/watchTokens';
 
 type WatchSkeletonProps = {
   showBack?: boolean;
@@ -11,52 +15,169 @@ type WatchSkeletonProps = {
   variant?: 'feed' | 'page';
 };
 
+/** Stands in for screens/SingleWatch.tsx: header, video card, comments, composer. */
 const WatchPageSkeleton: React.FC<{ showBack?: boolean }> = ({ showBack }) => {
   const t = useWatchTokens();
-  const mediaH = Math.min(220, Math.round(SCREEN_WIDTH * (9 / 16)));
+  const { width } = useWindowDimensions();
+  // Same box the real player takes before the video's size is known.
+  const playerMaxH = Math.min(420, Math.round(width * 0.72));
+  const playerH = fitWatchContainSize(0, 0, width - 2, playerMaxH).height;
 
   return (
-    <View style={[pageStyles.page, { backgroundColor: t.pageBg }]}>
+    <View style={[pageStyles.page, { backgroundColor: t.pageBg }]} {...SKELETON_SCREEN}>
       <StatusBar barStyle={t.statusBar} />
       {showBack ? (
-        <View style={[pageStyles.header, { borderBottomColor: t.border }]}>
-          <SkeletonBlock width={36} height={36} borderRadius={18} />
-          <SkeletonBlock width={92} height={16} borderRadius={999} />
+        <View
+          {...SKELETON_HIDDEN}
+          style={[pageStyles.header, { borderBottomColor: t.border, backgroundColor: t.pageBg }]}
+        >
+          <View style={pageStyles.headerBtn}>
+            <SkeletonCircle size={24} />
+          </View>
+          <View style={pageStyles.headerTitle}>
+            <SkeletonText width={58} fontSize={18} align="center" />
+          </View>
+          <View style={pageStyles.headerBtn}>
+            <SkeletonCircle size={22} />
+          </View>
         </View>
       ) : null}
-      <View style={[pageStyles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
-        <SkeletonRow spacing={10} style={pageStyles.author}>
-          <SkeletonBlock width={44} height={44} borderRadius={22} />
-          <SkeletonColumn style={{ flex: 1 }} spacing={8}>
-            <SkeletonBlock width={150} height={14} borderRadius={999} />
-            <SkeletonBlock width={90} height={10} borderRadius={999} />
-          </SkeletonColumn>
-          <SkeletonBlock width={72} height={28} borderRadius={16} />
-        </SkeletonRow>
-        <SkeletonColumn style={pageStyles.caption} spacing={8}>
-          <SkeletonBlock width={SCREEN_WIDTH - 56} height={12} borderRadius={999} />
-          <SkeletonBlock width={SCREEN_WIDTH - 120} height={12} borderRadius={999} />
-        </SkeletonColumn>
-        <SkeletonBlock width={SCREEN_WIDTH - 32} height={mediaH} borderRadius={0} />
-        <View style={pageStyles.actions}>
-          {[0, 1, 2, 3].map((key) => (
-            <View key={key} style={pageStyles.action}>
-              <SkeletonBlock width={44} height={44} borderRadius={22} />
-              <SkeletonBlock width={48} height={10} borderRadius={999} style={{ marginTop: 6 }} />
+
+      <View style={pageStyles.scroll} {...SKELETON_HIDDEN}>
+        <View style={[pageStyles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
+          <View style={pageStyles.authorRow}>
+            <View style={pageStyles.authorLeft}>
+              <SkeletonCircle size={44} />
+              <View style={pageStyles.authorInfo}>
+                <SkeletonText width={144} fontSize={16} />
+                <SkeletonText width={72} fontSize={12} />
+              </View>
+            </View>
+            {/* Follow: 12 px label with 6 px padding above and below */}
+            <SkeletonBlock width={66} height={28} borderRadius={16} />
+          </View>
+          <View style={pageStyles.caption}>
+            <SkeletonText width="92%" lastWidth="58%" lines={2} fontSize={15} lineHeight={22} />
+          </View>
+          <View style={[pageStyles.player, { height: playerH, backgroundColor: t.pageBg }]}>
+            <SkeletonBlock fill borderRadius={0} />
+          </View>
+          <View style={pageStyles.stats}>
+            <SkeletonText width={58} fontSize={13} />
+            <SkeletonText width={132} fontSize={13} />
+          </View>
+          <View style={pageStyles.actions}>
+            {[26, 56, 34, 60, 22].map((labelWidth, key) => (
+              <View key={key} style={pageStyles.action}>
+                <View style={[pageStyles.actionBtn, { backgroundColor: t.btnBg, borderColor: t.chipBorder }]}>
+                  <SkeletonCircle size={20} />
+                </View>
+                <SkeletonText width={labelWidth} fontSize={12} align="center" style={pageStyles.actionLabel} />
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <View style={[pageStyles.card, pageStyles.commentsCard, { backgroundColor: t.surface, borderColor: t.border }]}>
+          <View style={pageStyles.commentsTitle}>
+            <SkeletonText width={118} fontSize={16} />
+          </View>
+          {[
+            [92, '86%'],
+            [70, '62%'],
+            [84, '74%'],
+          ].map(([nameWidth, lineWidth], key) => (
+            <View key={key} style={pageStyles.commentRow}>
+              <SkeletonCircle size={32} />
+              <View style={[pageStyles.commentBubble, { backgroundColor: t.chipBg }]}>
+                <SkeletonText width={nameWidth as number} fontSize={13} style={pageStyles.commentAuthor} />
+                <SkeletonText width={lineWidth as `${number}%`} fontSize={14} lineHeight={20} />
+                <SkeletonText width={48} fontSize={11} style={pageStyles.commentTime} />
+              </View>
             </View>
           ))}
         </View>
-        <SkeletonColumn style={pageStyles.comments} spacing={12}>
-          {[0, 1, 2].map((key) => (
-            <SkeletonRow key={key} spacing={10}>
-              <SkeletonBlock width={32} height={32} borderRadius={16} />
-              <SkeletonColumn style={{ flex: 1 }} spacing={6}>
-                <SkeletonBlock width={120} height={10} borderRadius={999} />
-                <SkeletonBlock width={SCREEN_WIDTH - 110} height={12} borderRadius={999} />
-              </SkeletonColumn>
-            </SkeletonRow>
-          ))}
-        </SkeletonColumn>
+      </View>
+
+      <View
+        {...SKELETON_HIDDEN}
+        style={[pageStyles.composer, { backgroundColor: t.surface, borderTopColor: t.border }]}
+      >
+        <SkeletonCircle size={34} />
+        <SkeletonBlock
+          width="auto"
+          height={40}
+          borderRadius={20}
+          style={[pageStyles.input, { borderColor: t.chipBorder }]}
+        />
+        <SkeletonCircle size={22} />
+      </View>
+    </View>
+  );
+};
+
+/** Stands in for one full-height video of screens/Videos.tsx. */
+const WatchFeedSkeleton: React.FC<{ showBack?: boolean; height?: number }> = ({ showBack, height }) => {
+  const t = useWatchTokens();
+  const { width, height: windowHeight } = useWindowDimensions();
+  const [measured, setMeasured] = useState(0);
+  const wellHeight = height || measured || windowHeight;
+  // The box the real video takes before its size is known.
+  const videoBox = fitWatchContainSize(0, 0, width, wellHeight);
+  const fillStyle = height ? { height } : { flex: 1 };
+  const actionLabelWidths = [40, 22, 22, 48, 30];
+
+  return (
+    <View
+      {...SKELETON_SCREEN}
+      style={[styles.item, fillStyle, { width, backgroundColor: t.pageBg }]}
+      onLayout={event => {
+        const next = Math.round(event.nativeEvent.layout.height);
+        if (!height && next > 0 && next !== measured) setMeasured(next);
+      }}
+    >
+      <StatusBar barStyle={t.statusBar} />
+
+      <View style={[styles.videoWell, { width, height: wellHeight, backgroundColor: t.pageBg }]} {...SKELETON_HIDDEN}>
+        <SkeletonBlock width={videoBox.width} height={videoBox.height} borderRadius={0} style={styles.video} />
+        <View
+          pointerEvents="none"
+          style={[styles.pauseToggle, { backgroundColor: t.playBadgeBg, borderColor: t.chipBorder }]}
+        >
+          <SkeletonCircle size={18} />
+        </View>
+      </View>
+
+      {showBack ? (
+        <View style={styles.header} {...SKELETON_HIDDEN}>
+          <SkeletonCircle size={40} />
+          <View style={[styles.titleChip, { backgroundColor: t.metaBg, borderColor: t.chipBorder }]}>
+            <SkeletonText width={72} fontSize={14} />
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.actions} {...SKELETON_HIDDEN}>
+        {actionLabelWidths.map((labelWidth, key) => (
+          <View key={key} style={styles.action}>
+            <View style={[styles.sideBtn, { backgroundColor: t.btnBg, borderColor: t.chipBorder }]}>
+              <SkeletonCircle size={20} />
+            </View>
+            <SkeletonText width={labelWidth} fontSize={12} align="center" style={styles.count} />
+          </View>
+        ))}
+      </View>
+
+      <View style={[styles.meta, { backgroundColor: t.metaBg, borderColor: t.chipBorder }]} {...SKELETON_HIDDEN}>
+        <View style={styles.authorRow}>
+          <SkeletonCircle size={40} />
+          <View style={styles.authorInfo}>
+            <SkeletonText width={136} fontSize={16} />
+          </View>
+          {/* Follow: 12 px label with 6 px padding above and below */}
+          <SkeletonBlock width={66} height={28} borderRadius={16} />
+        </View>
+        <SkeletonText width="94%" lastWidth="60%" lines={2} fontSize={14} />
       </View>
     </View>
   );
@@ -66,77 +187,17 @@ const WatchSkeleton: React.FC<WatchSkeletonProps> = ({ showBack = false, height,
   if (variant === 'page') {
     return <WatchPageSkeleton showBack={showBack} />;
   }
-
-  const t = useWatchTokens();
-  const fillStyle = height ? { height } : { flex: 1 };
-  const wellHeight = height || SCREEN_HEIGHT;
-  const videoHeight = Math.min(wellHeight, Math.round(SCREEN_WIDTH * (9 / 16)));
-  const metaContentWidth = SCREEN_WIDTH * 0.9 - 24;
-  const actionLabelWidths = [44, 24, 24, 52, 32];
-
-  return (
-    <View style={[styles.item, fillStyle, { backgroundColor: t.pageBg }]}>
-      <StatusBar barStyle={t.statusBar} />
-
-      <View style={[styles.videoWell, fillStyle, { backgroundColor: t.pageBg }]}>
-        <SkeletonBlock
-          width={SCREEN_WIDTH}
-          height={videoHeight}
-          borderRadius={18}
-          style={styles.video}
-        />
-        <View pointerEvents="none" style={styles.pauseToggle}>
-          <SkeletonBlock width={36} height={36} borderRadius={18} />
-        </View>
-      </View>
-
-      {showBack ? (
-        <View style={styles.header}>
-          <SkeletonBlock width={40} height={40} borderRadius={20} />
-          <View style={[styles.titleChip, { backgroundColor: t.metaBg, borderColor: t.chipBorder }]}>
-            <SkeletonBlock width={72} height={14} borderRadius={999} />
-          </View>
-        </View>
-      ) : null}
-
-      <View style={styles.actions}>
-        {actionLabelWidths.map((labelWidth, key) => (
-          <View key={key} style={styles.action}>
-            <View style={[styles.sideBtn, { backgroundColor: t.btnBg, borderColor: t.chipBorder }]}>
-              <SkeletonBlock width={22} height={22} borderRadius={11} />
-            </View>
-            <SkeletonBlock width={labelWidth} height={14} borderRadius={999} style={styles.count} />
-          </View>
-        ))}
-      </View>
-
-      <View style={[styles.meta, { backgroundColor: t.metaBg, borderColor: t.chipBorder }]}>
-        <View style={styles.authorRow}>
-          <SkeletonBlock width={40} height={40} borderRadius={20} />
-          <SkeletonColumn style={styles.authorInfo} spacing={8}>
-            <SkeletonBlock width={140} height={14} borderRadius={999} />
-            <SkeletonBlock width={86} height={10} borderRadius={999} />
-          </SkeletonColumn>
-          <SkeletonBlock width={72} height={28} borderRadius={16} />
-        </View>
-        <SkeletonColumn spacing={8}>
-          <SkeletonBlock width={metaContentWidth} height={12} borderRadius={999} />
-          <SkeletonBlock width={metaContentWidth - 60} height={12} borderRadius={999} />
-        </SkeletonColumn>
-      </View>
-    </View>
-  );
+  return <WatchFeedSkeleton showBack={showBack} height={height} />;
 };
 
+// Same as the styles in screens/Videos.tsx.
 const styles = StyleSheet.create({
   item: {
-    width: SCREEN_WIDTH,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
   },
   videoWell: {
-    width: SCREEN_WIDTH,
     alignSelf: 'center',
     justifyContent: 'center',
     alignItems: 'center',
@@ -145,7 +206,6 @@ const styles = StyleSheet.create({
   video: {
     alignSelf: 'center',
     marginBottom: 120,
-    borderRadius: 18,
   },
   pauseToggle: {
     position: 'absolute',
@@ -156,6 +216,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
     zIndex: 12,
   },
   header: {
@@ -222,6 +283,7 @@ const styles = StyleSheet.create({
   },
 });
 
+// Same as the styles in screens/SingleWatch.tsx.
 const pageStyles = StyleSheet.create({
   page: {
     flex: 1,
@@ -229,38 +291,123 @@ const pageStyles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  scroll: {
+    flex: 1,
+    overflow: 'hidden',
+    padding: 12,
+  },
   card: {
-    margin: 12,
     borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
-    paddingBottom: 16,
+    marginBottom: 12,
   },
-  author: {
+  authorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
     paddingTop: 14,
-    paddingBottom: 10,
+    paddingBottom: 8,
+    gap: 8,
+  },
+  authorLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  authorInfo: {
+    flex: 1,
+    marginLeft: 10,
   },
   caption: {
     paddingHorizontal: 14,
-    marginBottom: 12,
+    paddingBottom: 12,
+  },
+  player: {
+    width: '100%',
+    overflow: 'hidden',
+  },
+  stats: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   actions: {
     flexDirection: 'row',
     justifyContent: 'center',
+    alignItems: 'flex-end',
     gap: 22,
-    paddingVertical: 16,
+    paddingBottom: 16,
+    paddingTop: 4,
   },
   action: {
     alignItems: 'center',
+    minWidth: 48,
   },
-  comments: {
+  actionBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionLabel: {
+    marginTop: 6,
+  },
+  commentsCard: {
+    paddingBottom: 8,
+  },
+  commentsTitle: {
     paddingHorizontal: 14,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  commentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  commentBubble: {
+    flex: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  commentAuthor: {
+    marginBottom: 2,
+  },
+  commentTime: {
+    marginTop: 4,
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  input: {
+    flex: 1,
+    borderWidth: 1,
   },
 });
 
