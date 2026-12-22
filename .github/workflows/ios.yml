@@ -129,6 +129,26 @@ jobs:
           echo "main.jsbundle: $(du -h "$app/main.jsbundle" | cut -f1)"
           mkdir -p build/ipa/Payload
           cp -R "$app" build/ipa/Payload/
+          # Placeholder (ad-hoc) signatures. CODE_SIGNING_ALLOWED=NO leaves the
+          # signature slot out of every program, and Sideloadly then installs the
+          # app unsigned: the iPhone refuses it with 0xe800801c ApplicationVerificationFailed
+          # "No code signature found". Sideloadly replaces these with the Apple ID's.
+          signed=build/ipa/Payload/Connect.app
+          for fw in "$signed"/Frameworks/*.framework; do
+            bin="$fw/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$fw/Info.plist")"
+            chmod 755 "$bin"
+            codesign --force --sign - --timestamp=none "$fw"
+          done
+          find "$signed/Frameworks" -maxdepth 1 -name '*.dylib' -exec codesign --force --sign - --timestamp=none {} \;
+          codesign --force --sign - --timestamp=none "$signed"
+          codesign --verify --deep --strict "$signed"
+          unsigned=0
+          for bin in "$signed/Connect" "$signed"/Frameworks/*.framework/*; do
+            [ -f "$bin" ] && file -b "$bin" | grep -q 'Mach-O' || continue
+            codesign -dv "$bin" 2>&1 | grep -q 'Signature=adhoc' || { echo "::error::not signed: $bin"; unsigned=1; }
+          done
+          [ "$unsigned" = 0 ] || exit 1
+          echo "Placeholder signatures on the app and $(ls -d "$signed"/Frameworks/*.framework | wc -l | tr -d ' ') frameworks."
           (cd build/ipa && zip -qry ../../app.ipa Payload)
           unzip -l app.ipa | grep -E 'Payload/Connect.app/(main.jsbundle|Connect|Info.plist)$'
           echo "app.ipa: $(du -h app.ipa | cut -f1), sha256 $(shasum -a 256 app.ipa | cut -d' ' -f1)"
