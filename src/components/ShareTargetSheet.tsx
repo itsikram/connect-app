@@ -23,6 +23,7 @@ import { YoutubeDownloadSheet } from './YoutubeDownloadUI';
 import { FacebookDownloadSheet } from './FacebookDownloadUI';
 import ShareMenu from './share/ShareMenu';
 import ShareSendSheet from './share/ShareSendSheet';
+import { takeSharedFiles } from '../lib/connectShare/outbox';
 
 type Step = 'menu' | ShareChoice | 'between';
 
@@ -32,7 +33,7 @@ const DIRECT_PEOPLE = 4;
 
 /**
  * Shown when another app shares something to Connect: a menu with Story, Post,
- * Watch and Send. Each opens the app's own screen for it, already filled in;
+ * Watch, Send and Connect Share. Each opens the app's own screen for it, already filled in;
  * nothing is published before the user taps its button. The share waits until
  * the user is signed in and App lock is open, and it is kept through a restart
  * of the app's code (switching accounts) until it is used or cancelled.
@@ -183,6 +184,16 @@ export default function ShareTargetSheet({
     setQueue(list => list.filter(item => item !== original));
     openStep(queue[1]?.person ? 'send' : 'menu');
   };
+  /** Connect Share: its own screen, with the files moved out of the share first. */
+  const choose = async (next: Step) => {
+    if (next !== 'nearby') {
+      openStep(next);
+      return;
+    }
+    const uris = await takeSharedFiles(share.files.map(file => file.uri));
+    done();
+    navigate('Menu', { screen: 'ConnectShare', params: { uris } });
+  };
   /** Closed without publishing: back to the menu, the share is still there. */
   const back = () => openStep('menu');
   const removeFile = (file: SharedFile) => {
@@ -196,7 +207,7 @@ export default function ShareTargetSheet({
         <ShareMenu
           share={share}
           choices={shareChoices(share)}
-          onChoose={openStep}
+          onChoose={choose}
           onRemoveFile={removeFile}
           onClose={done}
         />
