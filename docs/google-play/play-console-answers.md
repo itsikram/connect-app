@@ -15,10 +15,10 @@ Choose **All or some functionality is restricted**. Add an account for the revie
 - Instructions (Google allows 500 characters):
 
   > Sign in with the email and password above. No code is sent; no 2-step verification, face login
-  > or app lock is on for this account. Home, Chats, Videos and Menu then work. The account is
-  > connected with a second test account, so you can open Chats to send a message or start a call.
-  > To report: open the menu of a post, comment, message or profile and choose Report. To delete the
-  > account: Menu > Settings > Account > Delete account.
+  > or app lock is on for this account. The tabs Home, Connects, Videos, Message and Menu then work.
+  > The account is connected with the official Connect account, so you can open Message to send a
+  > message or start a call. To report: open the menu of a post, comment, message or profile and
+  > choose Report. To delete the account: Menu > Settings > Account > Delete account.
 
 - Tick "Sign in details in this declaration provide full access to all the features and content".
 
