@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef,
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
+import { emitCaptionAudio } from '../lib/callCaptions';
 
 export type AgoraJoinPayload = {
   appId: string;
@@ -65,7 +66,7 @@ export type AgoraWebEngineHandle = {
   renewToken: (token: string) => void;
   /** Drags my small camera view (gesture deltas from where the drag began). */
   dragLocal: (phase: 'start' | 'move' | 'end', dx?: number, dy?: number) => void;
-  /** Any other page command (diagnostics: 'diag', 'renderMode'). */
+  /** Any other page command (diagnostics: 'diag', 'renderMode'; live captions: 'captions'). */
   send: (cmd: { type: string; [key: string]: unknown }) => void;
 };
 
@@ -167,7 +168,13 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     try {
-      const data = JSON.parse(event.nativeEvent.data) as AgoraEngineEvent;
+      const data = JSON.parse(event.nativeEvent.data) as AgoraEngineEvent | { type: 'caption-audio'; data?: string };
+      // The other person's audio for live captions (several a second): straight
+      // to lib/callCaptions, never through the call screen's event handler.
+      if (data?.type === 'caption-audio') {
+        emitCaptionAudio(data.data);
+        return;
+      }
       if (data?.type === 'ready') {
         readyRef.current = true;
         flushPending();

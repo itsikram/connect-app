@@ -426,6 +426,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         joining = false;
         earlyJoin = false;
         stopHealthCheck();
+        setCaptions(false);
         wantAudio = false;
         micMuted = false;
         videoMuted = false;
@@ -1300,6 +1301,119 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
         } catch (e) {}
       }
 
+      /*
+       * Live captions (the call screen's Captions button). While on, the
+       * other person's audio, as this page plays it, goes to the app as
+       * 16 kHz 16-bit PCM in base64 ('caption-audio', about 4 a second); the
+       * app sends it to the speech server (lib/callCaptions.ts). Only their
+       * camera uid's audio, never a shared screen's, and no microphone.
+       * Their track is looked up every second: it changes when they rejoin
+       * or turn their microphone back on.
+       */
+      var CAPTION_RATE = 16000;
+      var CAPTION_POST_SAMPLES = 4000;
+      var captionsOn = false;
+      var captionTrack = null;
+      var captionTimer = null;
+      var captionChunks = [];
+      var captionSamples = 0;
+
+      function captionPeerTrack() {
+        if (!client) return null;
+        var remotes = client.remoteUsers || [];
+        for (var i = 0; i < remotes.length; i++) {
+          if (isScreenUid(remotes[i].uid)) continue;
+          if (remotes[i].audioTrack) return remotes[i].audioTrack;
+        }
+        return null;
+      }
+
+      function flushCaptionAudio() {
+        if (!captionSamples) return;
+        var pcm = new Int16Array(captionSamples);
+        var offset = 0;
+        for (var i = 0; i < captionChunks.length; i++) {
+          pcm.set(captionChunks[i], offset);
+          offset += captionChunks[i].length;
+        }
+        captionChunks = [];
+        captionSamples = 0;
+        var bytes = new Uint8Array(pcm.buffer);
+        var binary = '';
+        for (var j = 0; j < bytes.length; j += 4096) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(j, j + 4096));
+        }
+        post({ type: 'caption-audio', data: btoa(binary) });
+      }
+
+      function onCaptionFrame(buffer) {
+        if (!captionsOn || !buffer) return;
+        try {
+          var channels = buffer.numberOfChannels || 1;
+          var length = buffer.length;
+          var data = [];
+          for (var c = 0; c < channels; c++) data.push(buffer.getChannelData(c));
+          var ratio = (buffer.sampleRate || CAPTION_RATE) / CAPTION_RATE;
+          var count = Math.max(1, Math.floor(length / ratio));
+          var out = new Int16Array(count);
+          for (var i = 0; i < count; i++) {
+            var start = Math.floor(i * ratio);
+            var end = Math.min(length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+            var sum = 0;
+            for (var k = start; k < end; k++) {
+              for (var ch = 0; ch < channels; ch++) sum += data[ch][k] || 0;
+            }
+            var sample = sum / ((end - start) * channels);
+            if (sample > 1) sample = 1;
+            else if (sample < -1) sample = -1;
+            out[i] = sample < 0 ? sample * 32768 : sample * 32767;
+          }
+          captionChunks.push(out);
+          captionSamples += count;
+          if (captionSamples >= CAPTION_POST_SAMPLES) flushCaptionAudio();
+        } catch (e) {}
+      }
+
+      function detachCaptions() {
+        var track = captionTrack;
+        captionTrack = null;
+        captionChunks = [];
+        captionSamples = 0;
+        if (!track) return;
+        try { track.setAudioFrameCallback(null); } catch (e) {}
+      }
+
+      function watchCaptions() {
+        if (!captionsOn) return;
+        var next = captionPeerTrack();
+        if (next === captionTrack) return;
+        detachCaptions();
+        if (!next || typeof next.setAudioFrameCallback !== 'function') return;
+        try {
+          next.setAudioFrameCallback(onCaptionFrame, 2048);
+          captionTrack = next;
+        } catch (e) {
+          post({ type: 'log', message: 'captions: audio tap failed: ' + (e && e.message) });
+        }
+      }
+
+      function setCaptions(on) {
+        var wasOn = captionsOn;
+        captionsOn = !!on;
+        if (!captionsOn) {
+          if (captionTimer) clearInterval(captionTimer);
+          captionTimer = null;
+          detachCaptions();
+          return;
+        }
+        watchCaptions();
+        // The app repeats "on" every few seconds (it may have reloaded this page).
+        if (!wasOn || !captionTimer) {
+          if (captionTimer) clearInterval(captionTimer);
+          captionTimer = setInterval(watchCaptions, 1000);
+        }
+      }
+
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;
         try {
@@ -1314,6 +1428,7 @@ export const AGORA_WEB_HTML = `<!DOCTYPE html>
           else if (cmd.type === 'switchCamera') await switchCamera();
           else if (cmd.type === 'dragLocal') dragLocal(cmd);
           else if (cmd.type === 'diag') setDiag(!!cmd.on);
+          else if (cmd.type === 'captions') setCaptions(!!cmd.on);
           else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
           else if (cmd.type === 'remoteVideo') setRemoteVideoMode(cmd.mode);
           else if (cmd.type === 'renewToken') {
