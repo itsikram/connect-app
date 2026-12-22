@@ -220,7 +220,7 @@
           "faceIDPermission": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device."
         }
       ],
-      "./plugins/withAgoraReactImports",
+      "./plugins/withIosLibraryFixes",
       "./plugins/withShareExtensionDetails",
       [
         "expo-sharing",
