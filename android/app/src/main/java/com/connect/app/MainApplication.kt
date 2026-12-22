@@ -16,6 +16,7 @@ import com.connect.app.download.DownloadPackage
 import com.connect.app.update.AppUpdatePackage
 import com.connect.app.update.AppUpdater
 import com.connect.app.vpn.VpnProxyPackage
+import com.connect.app.walkie.WalkiePackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -95,6 +96,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(AdBlockPackage())
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
+    packages.add(WalkiePackage())
     return packages
   }
 

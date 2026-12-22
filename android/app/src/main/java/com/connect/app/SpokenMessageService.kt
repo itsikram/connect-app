@@ -67,6 +67,7 @@ class SpokenMessageService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
+    isPlaying = true
     if ((!isAudio && message.isEmpty()) || isBusyWithCall()) {
       finish()
       return START_NOT_STICKY
@@ -287,6 +288,7 @@ class SpokenMessageService : Service() {
   }
 
   private fun finish() {
+    isPlaying = false
     handler.removeCallbacks(giveUp)
     generation += 1
     stopPlayback()
@@ -303,6 +305,7 @@ class SpokenMessageService : Service() {
   }
 
   override fun onDestroy() {
+    isPlaying = false
     handler.removeCallbacksAndMessages(null)
     stopPlayback()
     abandonFocus()
@@ -368,6 +371,11 @@ class SpokenMessageService : Service() {
 
   companion object {
     private const val TAG = "SpokenMessageService"
+
+    /** A message is being read out (the walkie-talkie does not talk over it). */
+    @Volatile
+    var isPlaying: Boolean = false
+      private set
     private const val CHANNEL_ID = "spoken_messages_v1"
     private const val NOTIFICATION_ID = 42011
     private const val ACTION_STOP = "com.connect.app.STOP_SPOKEN_MESSAGE"

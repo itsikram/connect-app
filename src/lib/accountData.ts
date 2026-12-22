@@ -30,6 +30,7 @@ const ACCOUNT_KEYS = new Set([
   '@connect_sounds_map',
   '@connect/ai-provider',
   'appMenuOrder',
+  '@connect/call-captions',
   'feed:topicsPromptDismissed',
   'headerRecentSearches',
   'videoPlayerCustomPlaylist',

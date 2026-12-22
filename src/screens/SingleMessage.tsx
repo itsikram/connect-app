@@ -50,6 +50,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { openWalkieTalkie } from '../lib/walkie';
 import { isWalkieActive, onWalkieActiveChange } from '../lib/walkieSession';
+import { useMicBusy } from '../lib/micSession';
 import Slider from '@react-native-community/slider';
 // react-native-permissions replaced with expo-permissions for Expo compatibility
 import { Audio } from '../lib/avCompat';
@@ -724,6 +725,8 @@ const SingleMessage = () => {
     return () => subscription.remove();
   }, []);
   const [isRecording, setIsRecording] = useState(false);
+  // The walkie-talkie does not join by itself into a recording.
+  useMicBusy('voice-message', isRecording);
   const [recordSecs, setRecordSecs] = useState(0);
   const [recordTime, setRecordTime] = useState('00:00');
   const [recordMeter, setRecordMeter] = useState(0.12);
@@ -9854,10 +9857,16 @@ const SingleMessage = () => {
               </View>
               {showAttachTray ? (
                 <View style={{ marginTop: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
+                  {/* Scrolls sideways when the buttons don't fit (phones);
+                      spreads them out when there is room (tablets). */}
+                  <ScrollView
+                    horizontal
+                    keyboardShouldPersistTaps="handled"
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{
+                      flexGrow: 1,
                       justifyContent: 'space-between',
+                      gap: 8,
                     }}
                   >
                     {[
@@ -9904,7 +9913,7 @@ const SingleMessage = () => {
                       <TouchableOpacity
                         key={item.key}
                         onPress={item.onPress}
-                        style={{ alignItems: 'center', width: '18%' }}
+                        style={{ alignItems: 'center', width: 60 }}
                       >
                         <View
                           style={{
@@ -9938,7 +9947,7 @@ const SingleMessage = () => {
                         </Text>
                       </TouchableOpacity>
                     ))}
-                  </View>
+                  </ScrollView>
                   {editReactionOpen ? (
                     <ScrollView
                       horizontal

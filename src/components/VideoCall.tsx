@@ -50,7 +50,7 @@ import { startIncomingCallAlert, stopIncomingCallAlert } from '../lib/incomingCa
 import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callStatus';
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
-import CallTranscript from './CallTranscript';
+import CallTranscript, { useCallCaptions } from './CallTranscript';
 import useCallScreenShare from '../hooks/useCallScreenShare';
 import { consumeExpectedScreenShareCall } from '../lib/screenShare';
 import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
@@ -141,6 +141,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   callerPicRef.current = callerProfilePic;
 
   const engineRef = useRef<AgoraWebEngineHandle>(null);
+  // Live captions of the other person (off while the call is minimized).
+  const captions = useCallCaptions({
+    active: callAccepted && isVideoCall && !isMinimized,
+    channelName: currentChannel,
+    myId,
+    peerName: callerName,
+    engineRef,
+  });
   const isTerminating = useRef(false);
   const isJoiningOrJoined = useRef(false);
   const receivingCallRef = useRef(false);
@@ -1289,7 +1297,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
               ) : null}
             </View>
           )}
-          {callAccepted ? <CallTranscript enabled channelName={currentChannel} peerId={caller} myId={myId} /> : null}
+          {callAccepted ? <CallTranscript captions={captions} avoidRect={localRect} /> : null}
           <View style={styles.bottom} pointerEvents="box-none">
             {phase === 'incoming' ? (
               <IncomingCallActions isVideo onAccept={answerCall} onDecline={endCall} />

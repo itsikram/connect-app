@@ -56,6 +56,8 @@ object IncomingCallNotifier {
     val callData = if (fullScreen) data else data + (FULL_SCREEN_KEY to "false")
     activeCallerId = (data["callerId"] ?: data["from"]).orEmpty()
     activeChannelName = channelName
+    // A ringing call wins over a walkie-talkie in the background (WalkiePolicy).
+    com.connect.app.walkie.WalkieService.onCallStarted(context)
     if (!IncomingCallRingService.start(context, callData)) {
       // Background start limits refused the foreground service: let the
       // notification ring by itself.
