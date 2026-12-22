@@ -28,8 +28,11 @@ WORKSPACE="ios/Connect.xcworkspace"
 SCHEME="Connect"
 BUNDLE_ID="com.connect.app"
 
-MIN_XCODE="16.1"      # React Native 0.88 refuses older
-STORE_XCODE="26.0"    # App Store Connect wants the newest SDK
+# Expo SDK 58 is made for Xcode 27. The GitHub Mac check passed with Xcode 26.6
+# and 27.2; Xcode 26.3 fails compiling expo-modules-jsi ("sending 'slot' risks
+# causing data races"). Xcode 26.6 needs macOS Tahoe 26.2+, Xcode 27 macOS 26.6+.
+MIN_XCODE="26.6"
+MIN_MACOS="26.2"
 MIN_POD="1.13.0"
 MIN_FREE_GB=25
 
@@ -102,7 +105,11 @@ APP_VERSION="$(node -p "require('./app.json').expo.version" 2>/dev/null || echo 
 
 check_mac() {
   [[ "$(uname -s)" == "Darwin" ]] || die "this needs macOS. On Windows, use it on the cloud Mac over SSH."
-  ok "macOS $(sw_vers -productVersion) on $(uname -m)"
+  local os
+  os="$(sw_vers -productVersion)"
+  version_ge "$os" "$MIN_MACOS" ||
+    die "macOS $os cannot run Xcode $MIN_XCODE, the oldest Xcode that builds this app (Expo SDK 58). Use a Mac with macOS Tahoe $MIN_MACOS or newer (Xcode 27 needs 26.6): on a rented Mac, reinstall it with the newest macOS image offered. See docs/ios-cloud-mac.md, section 2."
+  ok "macOS $os on $(uname -m)"
 }
 
 check_xcode() {
@@ -113,15 +120,12 @@ check_xcode() {
   fi
   ver="$(xcodebuild -version 2>/dev/null | awk '/^Xcode/{print $2}')"
   [[ -n "$ver" ]] || die "xcodebuild does not run. Open Xcode once, or run: sudo xcodebuild -runFirstLaunch"
-  version_ge "$ver" "$MIN_XCODE" || die "Xcode $ver is too old; React Native needs $MIN_XCODE or newer."
+  version_ge "$ver" "$MIN_XCODE" ||
+    die "Xcode $ver is too old: this app (Expo SDK 58) needs Xcode $MIN_XCODE or newer; Xcode 27 is best. Install it from https://developer.apple.com/download/all/ (or: brew install xcodes && xcodes install 27.2), then: sudo xcode-select -s /Applications/Xcode-27.2.app"
   if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
     die "Xcode still has first-launch steps to do. Run: sudo xcodebuild -runFirstLaunch (and accept the license)"
   fi
-  if version_ge "$ver" "$STORE_XCODE"; then
-    ok "Xcode $ver ($dev)"
-  else
-    warn "Xcode $ver works for testing, but App Store Connect only takes builds from Xcode $STORE_XCODE or newer."
-  fi
+  ok "Xcode $ver ($dev)"
 }
 
 # ios_platform_ok: the Simulator runtime of this Xcode's iOS SDK is installed.
