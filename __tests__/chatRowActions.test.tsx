@@ -292,6 +292,13 @@ describe('the menu', () => {
     expect(menu.onClose).not.toHaveBeenCalled();
   });
 
+  test('a chat without messages is not told that messages are deleted', () => {
+    const menu = open({ target: { person: cleo, hasMessages: false } });
+    act(() => menu.item('Delete chat').props.onPress());
+    expect(menu.text()).toContain('Cleo Test leaves your message list until one of you writes again.');
+    expect(menu.text()).not.toContain('Every message is deleted');
+  });
+
   test('a failure is shown in the menu', () => {
     const menu = open({ error: 'Unable to delete this chat.' });
     expect(menu.text()).toContain('Unable to delete this chat.');

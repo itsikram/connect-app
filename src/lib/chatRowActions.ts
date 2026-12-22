@@ -14,7 +14,7 @@ type ActionText = {
   /** Asked before it runs; without it the action runs at once. */
   confirm?: {
     title: (name: string) => string;
-    text: (name: string) => string;
+    text: (name: string, hasMessages?: boolean) => string;
     button: string;
   };
   done: (name: string) => string;
@@ -27,8 +27,8 @@ export const CHAT_ROW_ACTIONS: Record<ChatRowAction, ActionText> = {
     icon: 'cleaning-services',
     confirm: {
       title: name => `Clear conversation with ${name}?`,
-      text: () =>
-        'Every message in this chat is deleted for both of you. The person stays in your list.',
+      text: name =>
+        `Every message is deleted for both of you and can't be brought back. ${name} stays in your list.`,
       button: 'Clear',
     },
     done: name => `Conversation with ${name} cleared`,
@@ -40,8 +40,11 @@ export const CHAT_ROW_ACTIONS: Record<ChatRowAction, ActionText> = {
     destructive: true,
     confirm: {
       title: name => `Delete chat with ${name}?`,
-      text: () =>
-        'Every message is deleted for both of you and the person leaves your message list. They come back when one of you writes again.',
+      // Without messages there is nothing to lose: only the row goes.
+      text: (name, hasMessages = true) =>
+        hasMessages
+          ? `Every message is deleted for both of you and can't be brought back. ${name} leaves your message list until one of you writes again.`
+          : `${name} leaves your message list until one of you writes again.`,
       button: 'Delete',
     },
     done: name => `Chat with ${name} deleted`,
@@ -53,8 +56,8 @@ export const CHAT_ROW_ACTIONS: Record<ChatRowAction, ActionText> = {
     destructive: true,
     confirm: {
       title: name => `Block ${name}?`,
-      text: () =>
-        'They can no longer message or call you. You can unblock them here at any time.',
+      text: name =>
+        `${name} can no longer message or call you. You can unblock them from this menu at any time.`,
       button: 'Block',
     },
     done: name => `${name} is blocked`,

@@ -117,7 +117,7 @@ export default function ChatRowMenu({
                   {question.title(name)}
                 </Text>
                 <Text style={[styles.text, { color: palette.muted }]}>
-                  {question.text(name)}
+                  {question.text(name, target.hasMessages)}
                 </Text>
                 {error ? (
                   <Text
