@@ -38,6 +38,7 @@ import AppTileIcon from './AppTileIcon';
 import UserPP from './UserPP';
 import VoiceTextInput from './VoiceTextInput';
 import { glassFill, glassHairline } from '../theme/glass';
+import { keepAliveAvailable } from '../lib/iosBackground';
 
 interface SearchModalProps {
   visible: boolean;
@@ -248,7 +249,13 @@ const SearchModal: React.FC<SearchModalProps> = ({
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
   const subscriptionEnabled = useFeatureFlag('subscriptionEnabled');
   const appItems = useMemo(
-    () => availableAppSearchItems(Platform.OS, { walletEnabled, recoveryEnabled, subscriptionEnabled }),
+    () =>
+      availableAppSearchItems(Platform.OS, {
+        walletEnabled,
+        recoveryEnabled,
+        subscriptionEnabled,
+        iosStayConnected: keepAliveAvailable(),
+      }),
     [recoveryEnabled, subscriptionEnabled, walletEnabled],
   );
   const appMatches = useMemo(

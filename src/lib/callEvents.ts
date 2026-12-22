@@ -6,6 +6,10 @@ export const CALL_EVENTS = {
   INCOMING_FROM_PUSH: 'incomingCallFromPush',
   REJECT_FROM_PUSH: 'rejectCallFromPush',
   LOCAL_ENDED: 'localCallEnded',
+  /** Hang up the call in progress (the iPhone's call screen ended it). */
+  HANG_UP: 'hangUpCall',
+  /** Mute or unmute the call in progress (the iPhone's call screen). */
+  SET_MUTED: 'setCallMuted',
 } as const;
 
 const PENDING_TTL_MS = 90 * 1000;
@@ -65,6 +69,14 @@ export function takeLastRejectCallFromPush(): IncomingCallPushDetail | null {
   return lastReject.detail;
 }
 
-export function emitLocalCallEnded(): void {
-  DeviceEventEmitter.emit(CALL_EVENTS.LOCAL_ENDED);
+export function emitLocalCallEnded(channelName?: string): void {
+  DeviceEventEmitter.emit(CALL_EVENTS.LOCAL_ENDED, { channelName });
+}
+
+export function emitHangUpCall(channelName: string): void {
+  DeviceEventEmitter.emit(CALL_EVENTS.HANG_UP, { channelName });
+}
+
+export function emitSetCallMuted(channelName: string, muted: boolean): void {
+  DeviceEventEmitter.emit(CALL_EVENTS.SET_MUTED, { channelName, muted });
 }

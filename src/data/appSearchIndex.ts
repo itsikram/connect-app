@@ -32,7 +32,8 @@ export type AppSearchAction =
   | 'switch-account'
   | 'logout';
 
-export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled';
+/** iosStayConnected: the iPhone app installed with Sideloadly (no Apple push). */
+export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled' | 'iosStayConnected';
 
 /** What navigation.navigate() gets. */
 export type AppSearchTarget = [route: string, params?: Record<string, unknown>];
@@ -319,6 +320,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['notification', 'Accepted requests', 'Accepted request alerts', 'notification push friend'],
   ['notification', 'Emails', 'Emails from Connect', 'email notification unread unsubscribe stop'],
   ['notification', 'Other devices', 'Stop alerts on other devices', 'notification lost phone sold unregister remove'],
+  ['notification', 'Stay connected in the background', 'Stay connected in the background', 'iphone background battery messages calls keep running sideload', { flag: 'iosStayConnected' }],
 
   ['message', "Show when I'm typing", "Show when I'm typing", 'typing indicator status'],
   ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera auto react reaction'],

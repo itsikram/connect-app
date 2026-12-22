@@ -48,6 +48,12 @@ jest.mock('../src/lib/ringtoneAssets', () => ({
   stopRingtonePreview: async () => {},
 }));
 jest.mock('../src/lib/push', () => ({ getOrCreateFcmToken: async () => 'this-phone' }));
+// As on the iPhone app installed with Sideloadly, so its own setting is shown too.
+jest.mock('../src/lib/iosBackground', () => ({
+  keepAliveAvailable: () => true,
+  getStayConnected: async () => true,
+  setStayConnected: jest.fn(async () => {}),
+}));
 const mockAllowed = async () => ({ granted: true, canAskAgain: true });
 jest.mock('expo-notifications', () => ({ getPermissionsAsync: () => mockAllowed() }));
 jest.mock('expo-location', () => ({ getForegroundPermissionsAsync: () => mockAllowed() }));

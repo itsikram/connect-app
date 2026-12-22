@@ -164,6 +164,8 @@ import PermissionsInitializer from './src/components/PermissionsInitializer';
 import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
 import { isCallBusy } from './src/lib/callSession';
+import { applyStayConnected, isIosWithoutPush, setBackgroundKeepAliveInCall } from './src/lib/iosBackground';
+import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
 
 import * as Speech from 'expo-speech';
@@ -920,6 +922,20 @@ function AppContent() {
   const dispatch = useDispatch<AppDispatch>();
   // Realtime online/offline status of connects + this device's foreground state.
   usePresenceSync(myProfile?._id, isConnected);
+
+  // iPhone app installed with Sideloadly: keep running in the background while
+  // someone is signed in, so messages and calls still arrive (Settings ›
+  // Notifications › Stay connected in the background).
+  React.useEffect(() => {
+    applyStayConnected(!!myProfile?._id).catch(() => {});
+  }, [myProfile?._id]);
+  React.useEffect(() => {
+    if (!isIosWithoutPush()) return;
+    const sub = DeviceEventEmitter.addListener('communication-session-active', (busy: boolean) =>
+      setBackgroundKeepAliveInCall(!!busy),
+    );
+    return () => sub.remove();
+  }, []);
   const appUpdate = useAutoUpdate();
 
   React.useEffect(() => {
@@ -1210,6 +1226,19 @@ function AppContent() {
 
       const isOwn = String(updatedMessage?.senderId) === String(myProfile?._id);
       if (!allowToast || isOwn) return;
+
+      // iPhone app installed with Sideloadly: no Apple push, so while it runs
+      // in the background the app shows the message notification itself.
+      if (AppState.currentState !== 'active' && isIosWithoutPush()) {
+        presentIosMessageNotification({
+          myId: String(myProfile?._id || ''),
+          message: updatedMessage,
+          senderName,
+          senderPP,
+          connect: friendProfile,
+        }).catch(error => console.warn('Message notification failed', error));
+        return;
+      }
 
       if (
         currentScreenRef.current === 'MessageList' ||

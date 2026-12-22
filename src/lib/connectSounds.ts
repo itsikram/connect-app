@@ -105,6 +105,17 @@ export async function resolveIncomingRingtoneId(
   return fallback ? fallback() : '1';
 }
 
+/**
+ * iPhone notification sound for a chat message from `connectId`: their own
+ * sound (chat → User info → Sounds), 'none' for Silent, or 'default'.
+ */
+export async function getMessageSoundFileFor(connectId?: string | null): Promise<string> {
+  if (!connectId) return 'default';
+  const id = normalizeConnectNotificationSound((await readConnectSoundsMap())[String(connectId)]?.notificationSound);
+  if (!id) return 'default';
+  return id === 'none' ? 'none' : `msg_${id}.wav`;
+}
+
 /** Android channel for a chat notification from `connectId`. */
 export async function getMessageChannelIdFor(connectId?: string | null): Promise<string | null> {
   if (!connectId) return null;

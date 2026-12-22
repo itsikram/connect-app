@@ -127,6 +127,21 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' \
             -c 'Print :MinimumOSVersion' "$app/Info.plist"
           echo "main.jsbundle: $(du -h "$app/main.jsbundle" | cut -f1)"
+          # Without Apple push the app must keep running in the background
+          # (modules/connect-ios-background): needs the "audio" background mode
+          # and both native modules linked in.
+          # No pipes into grep -q: with pipefail, the writer's SIGPIPE fails the step.
+          modes=$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist")
+          grep -qx '[[:space:]]*audio' <<< "$modes" ||
+            { echo "::error::UIBackgroundModes has no audio: the app cannot stay connected in the background"; exit 1; }
+          for module in ConnectKeepAliveModule ConnectCallKitModule; do
+            grep -aq "$module" "$app/Connect" || grep -raq "$module" "$app/Frameworks" || { echo "::error::$module is not in the app"; exit 1; }
+          done
+          # The app switches all of it on from extra.sideload (app.config.js).
+          cfg=$(find "$app" -path '*EXConstants.bundle/app.config' -print -quit)
+          { test -n "$cfg" && grep -q '"sideload":true' "$cfg"; } ||
+            { echo "::error::the app's config has no sideload: true (${cfg:-no app.config found})"; exit 1; }
+          echo "Background running and the iPhone call screen are built in."
           mkdir -p build/ipa/Payload
           cp -R "$app" build/ipa/Payload/
           # Placeholder (ad-hoc) signatures. CODE_SIGNING_ALLOWED=NO leaves the
