@@ -32,6 +32,8 @@ export type StoredAccount = {
   usedAt: number;
   renewedAt?: number;
   pushToken?: string;
+  /** iPhone builds with Apple push: the address for call pushes registered for this account. */
+  voipToken?: string;
   pushAt?: number;
 };
 export type Account = StoredAccount & { expired: boolean };

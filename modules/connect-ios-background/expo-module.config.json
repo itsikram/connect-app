@@ -1,6 +1,14 @@
 {
-  "platforms": ["apple"],
+  "platforms": [
+    "apple"
+  ],
   "apple": {
-    "modules": ["ConnectKeepAliveModule", "ConnectCallKitModule"]
+    "modules": [
+      "ConnectKeepAliveModule",
+      "ConnectCallKitModule"
+    ],
+    "appDelegateSubscribers": [
+      "ConnectVoipAppDelegate"
+    ]
   }
 }

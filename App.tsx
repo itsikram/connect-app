@@ -166,6 +166,7 @@ import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
 import { isCallBusy } from './src/lib/callSession';
 import { applyStayConnected, isIosWithoutPush, setBackgroundKeepAliveInCall } from './src/lib/iosBackground';
+import { startIosCallPushes } from './src/lib/iosCallScreen';
 import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
 
@@ -932,6 +933,11 @@ function AppContent() {
   React.useEffect(() => {
     applyStayConnected(!!myProfile?._id).catch(() => {});
   }, [myProfile?._id]);
+  // iPhone app with Apple push: a call that arrived as a call push, perhaps
+  // while the app was closed, is taken over from the iPhone's call screen.
+  React.useEffect(() => {
+    startIosCallPushes();
+  }, []);
   React.useEffect(() => {
     if (!isIosWithoutPush()) return;
     const sub = DeviceEventEmitter.addListener('communication-session-active', (busy: boolean) =>

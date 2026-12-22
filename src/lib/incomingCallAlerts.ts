@@ -367,6 +367,9 @@ export async function startIncomingCallAlert(payload: RingingPayload): Promise<v
     // with the iPhone's ringtone. If it is not available or iOS refuses it
     // (Do Not Disturb), ring with the looping ringtone and a notification.
     if (!inForeground && (await showIosCallScreen(next))) return;
+    // In the app, the app's own ringing screen rings. A call that came as an
+    // Apple call push shows on the iPhone's call screen first: close that one.
+    if (inForeground) await closeIosCallScreenRinging(next.channelName);
     if (token !== alertToken || !ringingPayload || !sameCall(ringingPayload, next)) return;
     await playIncomingRingtone(ringtoneId);
     if (token !== alertToken || !ringingPayload || !sameCall(ringingPayload, next)) return;

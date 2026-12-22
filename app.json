@@ -38,7 +38,8 @@
         "UIBackgroundModes": [
           "audio",
           "fetch",
-          "remote-notification"
+          "remote-notification",
+          "voip"
         ],
         "NSSpeechRecognitionUsageDescription": "Connect turns your speech into text when you talk to the AI assistant or dictate a message.",
         "NSLocationWhenInUseUsageDescription": "Connect uses your location to show nearby places and weather, and when you choose to share where you are.",
