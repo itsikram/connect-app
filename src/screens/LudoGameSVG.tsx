@@ -58,7 +58,7 @@ import { LudoIcon } from '../lib/ludo/LudoIcons';
 import { NearbySheet } from '../lib/ludo/NearbySheet';
 import { SeatPanel } from '../lib/ludo/SeatPanel';
 import { TokenView, type TokenPlace } from '../lib/ludo/Token';
-import { getLanSession, isLanGameId, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
+import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
 import type { FeedEvent } from '../lib/ludo/stateFeed';
 import type { ConnectUser, GameSummary, LudoInvite, Player, ServerPlayer, ServerState } from '../lib/ludo/types';
 
@@ -732,6 +732,13 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const paused = Boolean(state?.paused);
   const ended = Boolean(state?.gameEnded);
   const lobby = state?.status === 'lobby';
+  // Nearby host: friends can also join by holding their phone against this one (NFC).
+  const hostTap = useHostTap({
+    active: nearby && isHost && lobby,
+    name: myProfile?.fullName,
+    status: link.status,
+    onNote: setNotice,
+  });
   const playing = state?.status === 'playing';
   const renderOrder = useMemo(() => getRenderPlayerOrder(playerCount), [playerCount]);
   const connectionHealth = useConnectionHealth(true, isConnected, emit, isMember ? gameId : null);
@@ -1326,10 +1333,32 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             {lobby && (
               <View style={styles.overlay}>
                 <View style={styles.card}>
-                  {nearby && isHost && link.status.code ? (
-                    <View style={styles.roomBadge} testID="ludo-room-code">
-                      <Text style={styles.roomLabel}>Room</Text>
-                      <Text style={styles.roomCode}>{link.status.code}</Text>
+                  {nearby && isHost && (link.status.code || hostTap.mode) ? (
+                    <View style={styles.roomRow}>
+                      {link.status.code ? (
+                        <View style={styles.roomBadge} testID="ludo-room-code">
+                          <Text style={styles.roomLabel}>Room</Text>
+                          <Text style={styles.roomCode}>{link.status.code}</Text>
+                        </View>
+                      ) : null}
+                      {hostTap.mode === 'ready' ? (
+                        <View style={styles.tapChip} testID="ludo-room-tap">
+                          <LudoIcon name="tap" size={17} color={THEME.accent} />
+                          <Text style={styles.tapChipText}>Tap to join</Text>
+                        </View>
+                      ) : hostTap.mode ? (
+                        <TouchableOpacity
+                          style={[styles.tapChip, styles.tapChipButton, hostTap.scanning && { opacity: 0.5 }]}
+                          onPress={hostTap.mode === 'off' ? hostTap.openSettings : hostTap.invite}
+                          disabled={hostTap.scanning}
+                          testID="ludo-room-tap"
+                        >
+                          <LudoIcon name="tap" size={17} color={THEME.onAccent} />
+                          <Text style={[styles.tapChipText, { color: THEME.onAccent }]}>
+                            {hostTap.mode === 'off' ? 'Turn on NFC' : 'Invite by tap'}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
                   ) : null}
                   <Text style={styles.cardTitle}>
@@ -1338,7 +1367,9 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
                   <Text style={styles.cardBody}>
                     {nearby
                       ? isHost
-                        ? 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.'
+                        ? hostTap.mode === 'ready'
+                          ? 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game, or hold their phone against yours.'
+                          : 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.'
                         : 'The host starts the match when everyone is in.'
                       : isHost
                         ? 'The match starts as soon as everyone you invited accepts.'
@@ -1668,6 +1699,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(18, 200, 234, 0.45)',
   },
+  roomRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 8, maxWidth: '100%' },
+  tapChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    marginBottom: 8,
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 200, 234, 0.45)',
+  },
+  tapChipButton: { backgroundColor: THEME.accent, borderColor: THEME.accent },
+  tapChipText: { color: THEME.text, fontSize: 12.5, fontWeight: '800' },
   roomLabel: { color: THEME.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
   roomCode: { color: THEME.text, fontSize: 26, fontWeight: '900', letterSpacing: 1 },
   primaryBtn: {

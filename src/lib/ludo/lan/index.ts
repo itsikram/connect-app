@@ -10,6 +10,7 @@ import { createLanSession, type LanSession, type LanStatus } from './session';
 export { isLanGameId } from './gameHost';
 export { lanNetwork, type LanNetwork } from './network';
 export type { LanIdentity, LanRoom, LanStatus } from './session';
+export { useGuestTap, useHostTap, type TapMode } from './useTap';
 
 let session: LanSession | null = null;
 

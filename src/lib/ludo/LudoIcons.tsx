@@ -16,6 +16,7 @@ export type LudoIconName =
   | 'refresh'
   | 'restart'
   | 'nearby'
+  | 'tap'
   | 'computer'
   | 'people'
   | 'globe'
@@ -77,6 +78,8 @@ const ICONS: Record<LudoIconName, Draw> = {
       <Circle cx="12" cy="19.3" r="1.4" fill={color} />
     </>
   ),
+  // A phone with NFC waves: tap phones together.
+  tap: line('M5 4.5h5.5A1.5 1.5 0 0112 6v12a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 18V6A1.5 1.5 0 015 4.5zM15.4 9.4a3.8 3.8 0 010 5.2M18.1 7.2a7 7 0 010 9.6'),
   computer: (color, width) => (
     <>
       <Rect x="4.5" y="8.5" width="15" height="11" rx="3" stroke={color} strokeWidth={width} fill="none" />

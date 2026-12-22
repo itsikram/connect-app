@@ -50,7 +50,7 @@ export interface LanNative {
   onEvent(listener: (event: LanEvent) => void): () => void;
 }
 
-type Module = {
+type Module = TapModule & {
   listen(port: number): Promise<number>;
   // No result on Android; a promise on iPhone, where these are queued calls.
   stopListening(): void | Promise<void>;
@@ -58,6 +58,16 @@ type Module = {
   send(conn: string, text: string): Promise<boolean>;
   close(conn: string): void | Promise<void>;
   scan(ips: string[], port: number, hello: string, timeoutMs: number): Promise<string>;
+};
+
+/** Tap to join. Android has the card and the reader, iPhone has the scan; builds before it have none. */
+type TapModule = {
+  nfcState?(): Promise<string>;
+  nfcSetCard?(card: string | null): void;
+  nfcSetReader?(enabled: boolean, hello: string | null, breaks: boolean): Promise<boolean>;
+  nfcOpenSettings?(): void;
+  nfcScan?(hello: string, prompt: string, doneText: string): Promise<string>;
+  nfcCancel?(): void | Promise<void>;
 };
 
 type Subscription = { remove(): void };
@@ -168,6 +178,144 @@ export const lanNative: LanNative = {
     if (!mod) return () => {};
     const sub = DeviceEventEmitter.addListener(NAME, (raw: unknown) => {
       const event = toEvent(raw);
+      if (event) listener(event);
+    });
+    return () => sub.remove();
+  },
+};
+
+// ------------------------------------------------------------ tap to join
+
+/**
+ * NFC for "tap phones to join" (./tap.ts says what the phones tell each other).
+ *  - Android answers as a card (`setCard`) and reads other phones
+ *    (`setReader`); what happens arrives through `onEvent`.
+ *  - An iPhone can only read, one scan at a time under Apple's own sheet
+ *    (`scan`), and only in a build signed with a paid Apple developer
+ *    account: a sideloaded build has `sideload` set and no NFC.
+ */
+export type TapEvent =
+  /** This phone read the other phone's card. */
+  | { type: 'card'; text: string }
+  /** The other phone read this one and wrote its card to it. */
+  | { type: 'tapped'; text: string }
+  /** not_a_phone, not_ready (the other phone is not in Ludo nearby), not_connect, lost */
+  | { type: 'error'; code: string };
+
+export interface TapState {
+  /** This phone has NFC. */
+  supported: boolean;
+  /** And it is switched on. */
+  enabled: boolean;
+  /** It can answer as a card (Android only). */
+  hce: boolean;
+}
+
+export interface TapScan {
+  card?: string;
+  /** This phone's own card reached the other phone. */
+  written?: boolean;
+  /** cancelled, timeout, busy, unavailable, not_ready, not_connect, lost, failed */
+  error?: string;
+}
+
+export interface TapNative {
+  kind: 'android' | 'ios' | 'none';
+  /** An iPhone build that Apple does not let use NFC (signed with a free Apple ID). */
+  sideload: boolean;
+  state(): Promise<TapState>;
+  setCard(card: string | null): void;
+  setReader(on: boolean, hello: string | null, breaks: boolean): Promise<boolean>;
+  scan(hello: string, prompt: string, doneText: string): Promise<TapScan>;
+  cancelScan(): void;
+  openSettings(): void;
+  onEvent(listener: (event: TapEvent) => void): () => void;
+}
+
+const NO_TAP: TapState = { supported: false, enabled: false, hce: false };
+
+const sideloadBuild = (() => {
+  if (Platform.OS !== 'ios') return false;
+  try {
+    return require('expo-constants').default?.expoConfig?.extra?.sideload === true;
+  } catch {
+    return false;
+  }
+})();
+
+const tapKind: TapNative['kind'] =
+  Platform.OS === 'android' && typeof mod?.nfcSetReader === 'function'
+    ? 'android'
+    : Platform.OS === 'ios' && !sideloadBuild && typeof mod?.nfcScan === 'function'
+      ? 'ios'
+      : 'none';
+
+const toTapEvent = (raw: unknown): TapEvent | null => {
+  let event: any = raw;
+  if (typeof raw === 'string') {
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!event || typeof event.text !== 'string') return null;
+  if (event.type === 'nfcCard') return { type: 'card', text: event.text };
+  if (event.type === 'nfcTapped') return { type: 'tapped', text: event.text };
+  if (event.type === 'nfcError') return { type: 'error', code: event.text };
+  return null;
+};
+
+export const tapNative: TapNative = {
+  kind: tapKind,
+  sideload: sideloadBuild,
+
+  async state() {
+    if (tapKind === 'none' || !mod?.nfcState) return NO_TAP;
+    try {
+      const state = JSON.parse(await mod.nfcState());
+      return { supported: state?.supported === true, enabled: state?.enabled === true, hce: state?.hce === true };
+    } catch {
+      return NO_TAP;
+    }
+  },
+
+  setCard(card) {
+    if (tapKind === 'android') quietly(() => mod!.nfcSetCard!(card || null));
+  },
+
+  async setReader(on, hello, breaks) {
+    if (tapKind !== 'android') return false;
+    try {
+      return (await mod!.nfcSetReader!(on, hello || null, breaks)) === true;
+    } catch {
+      return false;
+    }
+  },
+
+  async scan(hello, prompt, doneText) {
+    if (tapKind !== 'ios') return { error: 'unavailable' };
+    try {
+      const result = JSON.parse(await mod!.nfcScan!(hello, prompt, doneText));
+      if (typeof result?.card === 'string' && result.card) return { card: result.card, written: result.written === true };
+      return { error: typeof result?.error === 'string' ? result.error : 'failed' };
+    } catch {
+      return { error: 'failed' };
+    }
+  },
+
+  cancelScan() {
+    if (tapKind === 'ios') quietly(() => mod!.nfcCancel!());
+  },
+
+  openSettings() {
+    if (tapKind === 'android') quietly(() => mod!.nfcOpenSettings!());
+  },
+
+  onEvent(listener) {
+    if (tapKind !== 'android') return () => {};
+    const sub = DeviceEventEmitter.addListener(NAME, (raw: unknown) => {
+      const event = toTapEvent(raw);
       if (event) listener(event);
     });
     return () => sub.remove();

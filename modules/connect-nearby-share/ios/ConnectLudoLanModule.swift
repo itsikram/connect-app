@@ -10,6 +10,8 @@ import ExpoModulesCore
  * Events go to JavaScript as one "ConnectLudoLan" event whose payload is a
  * JSON string with a "type": open, line, close.
  *
+ * Tap to join: nfcState, nfcScan and nfcCancel (LudoNfc.swift).
+ *
  * listen, stopListening, send and close do their work right here, on the one
  * queue Expo runs these calls on, so they take effect in the order
  * JavaScript called them. None of them waits for the network; connect and
@@ -74,6 +76,25 @@ public class ConnectLudoLanModule: Module {
       self.work.async {
         promise.resolve(self.hub.scan(ips: ips, port: port, hello: hello, timeoutMs: timeoutMs))
       }
+    }
+
+    // ------------------------------------------------ tap to join (NFC)
+    // An iPhone only reads (LudoNfc.swift): there is no card to set and no
+    // reader to leave on, so JavaScript asks for one scan at a time.
+
+    AsyncFunction("nfcState") { () -> String in
+      let has = LudoNfcScan.available
+      return Json.string(["supported": has, "enabled": has, "hce": false, "scan": true, "reading": false])
+    }
+
+    AsyncFunction("nfcScan") { (hello: String, prompt: String, doneText: String, promise: Promise) in
+      LudoNfcScan.start(hello: hello, prompt: prompt, doneText: doneText) { result in
+        promise.resolve(Json.string(result))
+      }
+    }
+
+    AsyncFunction("nfcCancel") {
+      LudoNfcScan.cancel()
     }
   }
 }
