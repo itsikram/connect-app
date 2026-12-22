@@ -30,11 +30,7 @@ jobs:
           xcrun simctl list runtimes | grep -i ios
       - name: Start a Simulator
         run: |
-          id=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys
-          d=json.load(sys.stdin)['devices']
-          r=sorted((k for k in d if 'iOS' in k and any('iPhone' in x['name'] for x in d[k])), key=lambda k:[int(n) for n in k.split('iOS-')[1].split('-')])[-1]
-          print(next(x['udid'] for x in d[r] if 'iPhone' in x['name'])); print(r, file=sys.stderr)")
+          id=$(python3 pick-sim.py)
           echo "SIM=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
       - name: Make the project
         run: |
