@@ -10,6 +10,12 @@ export type DetectedExpression = {
   expression: string;
   emoji: string;
   confidence: number;
+  /** Not sure, only leaning to this mood ("Maybe happy" on the Emotion detector screen). */
+  maybe: boolean;
+  /** What a friend reads: "Smiling", "Maybe happy". */
+  text: string;
+  /** The emoji of the feeling on the face; '' when there is none (relaxed, just speaking). */
+  reaction: string;
 };
 
 type Props = {
@@ -24,7 +30,7 @@ type Props = {
 type PageEvent =
   | { type: 'loaded' }
   | { type: 'loading' }
-  | { type: 'ready'; delegate?: string; width?: number; height?: number }
+  | { type: 'ready'; delegate?: string; width?: number; height?: number; loadMs?: number }
   | ({ type: 'expression' } & DetectedExpression)
   | { type: 'camera-error'; name?: string; message?: string }
   | { type: 'camera-ended' }
@@ -87,7 +93,8 @@ const isForeground = (state: string | null | undefined) =>
 
 /**
  * Real-time facial expression detection on the phone (see
- * src/lib/expressionDetectorHtml.ts). Renders a tiny, nearly transparent
+ * src/lib/expressionDetectorHtml.ts): the engine of the Emotion detector
+ * screen, reporting the mood that screen would name. Renders a tiny, nearly transparent
  * WebView that owns the front camera while it runs.
  *
  * It runs only while `active` is true AND no call holds the
@@ -258,6 +265,7 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
             delegate: data.delegate,
             width: data.width,
             height: data.height,
+            loadMs: data.loadMs,
           });
           break;
         case 'expression':
@@ -267,6 +275,9 @@ const ExpressionDetector = ({ active, onExpression, onUnavailable, onCameraError
             expression: String(data.expression || 'none'),
             emoji: String(data.emoji || ''),
             confidence: Number(data.confidence) || 0,
+            maybe: data.maybe === true,
+            text: String(data.text || data.label || 'Neutral'),
+            reaction: String(data.reaction || ''),
           });
           break;
         case 'stats':

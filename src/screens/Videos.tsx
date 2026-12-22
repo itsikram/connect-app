@@ -47,6 +47,8 @@ import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
 import { useGlassHeaderInset } from '../components/glass';
+import { FeedMenuSheet, FeedSheets, usePostFeed } from '../components/post/PostFeedControls';
+import { createPlayMeter, flushWatchViews, reportWatchView } from '../utils/watchSeen';
 
 type Video = {
   _id: string;
@@ -74,6 +76,11 @@ type Video = {
   reacts?: Array<{ profile?: any; type?: string }>;
   comments?: any[];
   shares?: any[];
+  /** Why the server put this video here (the ranked video feed). */
+  feedContext?: {
+    reason?: { kind?: string; label?: string } | null;
+    why?: Array<{ kind: string; text: string }>;
+  };
 };
 
 const sameId = (a: any, b: any) =>
@@ -100,12 +107,15 @@ const VideoItem = ({
   containerHeight,
   onOpenPip,
   onDeleted,
+  onHidden,
 }: {
   post: Video;
   isActive: boolean;
   containerHeight: number;
   onOpenPip?: (post: Video) => void;
   onDeleted?: (watchId: string) => void;
+  /** Hidden from the feed, or (with `authorId`) its author snoozed. */
+  onHidden?: (watchId: string, authorId?: string) => void;
 }) => {
   const t = useWatchTokens();
   const navigation =
@@ -153,6 +163,32 @@ const VideoItem = ({
   const [followBusy, setFollowBusy] = useState(false);
   const isOwnWatch = sameId(post?.author?._id || post?.author, myId);
   const { pip: currentPip, isPipActive } = useWatchPip();
+
+  // "Show more / fewer like this", "Snooze" and "Why am I seeing this?", as
+  // on posts. A video hidden or snoozed leaves the list once the server has it.
+  const [feedMenuOpen, setFeedMenuOpen] = useState(false);
+  const closeFeedMenu = useCallback(() => setFeedMenuOpen(false), []);
+  const feed = usePostFeed(post, { video: true, viewerId: myId, onMenuClose: closeFeedMenu });
+  const feedDone = !feed.busy && (feed.state === 'hidden' || feed.state === 'snoozed') ? feed.state : null;
+  useEffect(() => {
+    if (!feedDone) return;
+    onHidden?.(post._id, feedDone === 'snoozed' ? post?.author?._id : undefined);
+    // onHidden is made anew on each render of the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedDone, post._id]);
+
+  // How much of the video was played: the server learns from that, and shows
+  // a played video lower next time. Told when the person moves on.
+  const playMeter = useRef(createPlayMeter()).current;
+  const tellWatchTime = useCallback(() => {
+    if (isOwnWatch || !post?._id) return;
+    const view = playMeter.take();
+    if (view) reportWatchView({ watchId: post._id, ...view });
+  }, [isOwnWatch, playMeter, post?._id]);
+  useEffect(() => {
+    if (!isActive) tellWatchTime();
+  }, [isActive, tellWatchTime]);
+  useEffect(() => () => tellWatchTime(), [tellWatchTime]);
 
   const [isManuallyPaused, setIsManuallyPaused] = useState(false);
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
@@ -349,6 +385,7 @@ const VideoItem = ({
               isLooping
               isMuted={!!currentPip?.muted}
               useNativeControls={true}
+              onPlaybackStatusUpdate={playMeter.tick}
               onReadyForDisplay={(event: any) => {
                 const size = event?.naturalSize;
                 if (size?.width && size?.height) {
@@ -411,7 +448,25 @@ const VideoItem = ({
             </View>
             <Text style={[styles.sideCount, { color: t.chromeMuted }]}>Delete</Text>
           </TouchableOpacity>
-        ) : null}
+        ) : (
+          <TouchableOpacity
+            onPress={() => setFeedMenuOpen(true)}
+            activeOpacity={0.8}
+            style={styles.sideAction}
+            accessibilityRole="button"
+            accessibilityLabel="More options for this video"
+          >
+            <View
+              style={[
+                styles.sideBtn,
+                { backgroundColor: t.btnBg, borderColor: t.chipBorder },
+              ]}
+            >
+              <Icon name="ellipsis-horizontal" size={20} color={t.chromeText} />
+            </View>
+            <Text style={[styles.sideCount, { color: t.chromeMuted }]}>More</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={() =>
             navigation.navigate('SingleWatch', { watchId: post._id })
@@ -558,6 +613,17 @@ const VideoItem = ({
             </TouchableOpacity>
           )}
         </View>
+        {!!post?.feedContext?.reason?.label && (
+          <View style={styles.feedReason}>
+            <Icon name="sparkles-outline" size={12} color={t.primary} />
+            <Text
+              style={{ color: t.chromeMuted, fontSize: 12, flexShrink: 1 }}
+              numberOfLines={1}
+            >
+              {post.feedContext.reason.label}
+            </Text>
+          </View>
+        )}
         {!!post?.caption && (
           <Text
             style={{ color: t.chromeMuted, fontSize: 14 }}
@@ -567,6 +633,9 @@ const VideoItem = ({
           </Text>
         )}
       </View>
+
+      <FeedMenuSheet feed={feed} post={post} visible={feedMenuOpen} onClose={closeFeedMenu} />
+      <FeedSheets feed={feed} post={post} />
 
       <Modal
         visible={shareOpen}
@@ -661,6 +730,10 @@ const Videos = () => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [listHeight, setListHeight] = useState(SCREEN_HEIGHT);
+  const { showSuccess } = useToast();
+  // The server ranks the videos for this person and keeps that order under a
+  // visit id: later pages ask for the same visit, so nothing repeats.
+  const feedVisitRef = useRef<string | null>(null);
 
   // Use global WatchPipContext to open a floating Pip player that persists across screens
   const { pip: currentPip, isPipActive, startPip } = useWatchPip();
@@ -692,15 +765,18 @@ const Videos = () => {
     // Keep a no-op here; WatchPipPlayer will provide its own close control.
   };
 
-  const fetchFeed = useCallback(async (pageNum = 1, append = false) => {
+  // `fresh` asks the server for a new ranking now (pull to refresh).
+  const fetchFeed = useCallback(async (pageNum = 1, append = false, fresh = false) => {
     if (append) setLoadingMore(true);
     else setLoading(true);
     try {
-      const res = await api.get('/feed/watches', {
-        params: { page: pageNum, limit: 10 },
-      });
+      const params: Record<string, unknown> = { page: pageNum, limit: 10 };
+      if (pageNum > 1 && feedVisitRef.current) params.visit = feedVisitRef.current;
+      if (pageNum === 1 && fresh) params.refresh = 1;
+      const res = await api.get('/feed/watches', { params });
       if (res.status === 200) {
         const data = res.data || {};
+        if (pageNum === 1) feedVisitRef.current = data.visit || null;
         const items: Video[] = Array.isArray(data.watches)
           ? data.watches
           : [];
@@ -727,9 +803,33 @@ const Videos = () => {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     setPage(1);
-    await fetchFeed(1, false);
+    // What was just watched goes first, so the new ranking knows about it.
+    await flushWatchViews();
+    await fetchFeed(1, false, true);
     setRefreshing(false);
   }, [fetchFeed]);
+
+  // Leaving the screen: the video that was playing has told its watch time
+  // by now (children run first); send it rather than wait for the timer.
+  useEffect(() => {
+    if (!isScreenFocused) void flushWatchViews();
+  }, [isScreenFocused]);
+
+  const onVideoHidden = useCallback(
+    (watchId: string, authorId?: string) => {
+      setVideos(prev =>
+        prev.filter(
+          video => video._id !== watchId && !(authorId && sameId(video.author?._id, authorId)),
+        ),
+      );
+      showSuccess(
+        authorId
+          ? 'Snoozed for 30 days. You can undo this in Settings, under Feed.'
+          : "Video hidden. You'll see fewer videos like this.",
+      );
+    },
+    [showSuccess],
+  );
 
   useEffect(() => {
     fetchFeed(1, false);
@@ -810,6 +910,7 @@ const Videos = () => {
             onDeleted={watchId =>
               setVideos(prev => prev.filter(video => video._id !== watchId))
             }
+            onHidden={onVideoHidden}
           />
         )}
         pagingEnabled
@@ -937,6 +1038,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
     zIndex: 12,
+  },
+  feedReason: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 4,
   },
   sideAction: {
     alignItems: 'center',
