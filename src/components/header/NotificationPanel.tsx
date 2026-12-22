@@ -214,6 +214,8 @@ export default function NotificationPanel({
       >
         <GlassSurface
           variant="sheet"
+          // The feed is right behind this list, and iOS drew no glass here.
+          solid
           bordered
           highlight
           style={[
