@@ -1,20 +1,14 @@
 import React from 'react';
 import { StyleSheet, View, type ViewProps } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import {
-  GLASS_RADIUS,
-  glassElevation,
-  glassLite,
-  glassPalette,
-  glassShadow,
-} from '../../theme/glass';
-import GlassSurface, { useGlassMode } from './GlassSurface';
+import { GLASS_RADIUS, glassLite, glassLiteRaised } from '../../theme/glass';
+import GlassSurface from './GlassSurface';
 
 type Props = ViewProps & {
   /**
-   * 'glass' draws a real glass/blur card (use for one-off cards and
-   * chrome). 'lite' is a tinted card with a hairline and no blur, for rows
-   * repeated in lists.
+   * 'lite' (default) is the content-layer card: a translucent tint with the
+   * glass rim and a soft shadow, no blur (posts, list groups, settings).
+   * 'glass' draws real glass / blur, for one-off floating cards.
    */
   look?: 'glass' | 'lite';
   radius?: number;
@@ -22,8 +16,9 @@ type Props = ViewProps & {
   children?: React.ReactNode;
 };
 
+/** A content card, radius 26 (DESIGN.md §3). */
 export default function GlassCard({
-  look = 'glass',
+  look = 'lite',
   radius = GLASS_RADIUS.card,
   elevated = true,
   style,
@@ -31,25 +26,12 @@ export default function GlassCard({
   ...rest
 }: Props) {
   const { isDarkMode } = useTheme();
-  const mode = useGlassMode();
 
-  // Lite cards, and every card where no blur is available (Android, web,
-  // Reduce Transparency), are one plain view: the fill, hairline and
-  // elevation sit on the same view as the content.
-  if (look === 'lite' || mode === 'solid') {
-    const fill =
-      look === 'lite'
-        ? glassLite(isDarkMode, radius)
-        : {
-            ...glassLite(isDarkMode, radius),
-            backgroundColor: glassPalette(isDarkMode).fallback.card,
-          };
+  if (look === 'lite') {
     return (
       <View
         style={[
-          fill,
-          elevated && glassShadow(isDarkMode),
-          elevated && glassElevation(),
+          elevated ? glassLiteRaised(isDarkMode, radius) : glassLite(isDarkMode, radius),
           style,
         ]}
         {...rest}
@@ -59,21 +41,19 @@ export default function GlassCard({
     );
   }
 
-  // iOS glass/blur clips its own content, so the shadow sits on an outer
-  // view and the glass is drawn behind the children.
   return (
-    <View
-      style={[{ borderRadius: radius }, elevated && glassShadow(isDarkMode), style]}
+    <GlassSurface
+      variant="card"
+      rim
+      shadow={elevated ? 'low' : undefined}
+      style={[{ borderRadius: radius }, styles.clip, style]}
       {...rest}
     >
-      <GlassSurface
-        variant="card"
-        bordered
-        highlight
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
-      />
       {children}
-    </View>
+    </GlassSurface>
   );
 }
+
+const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
+});

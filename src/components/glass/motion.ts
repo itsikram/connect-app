@@ -1,6 +1,6 @@
 import React from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
-import { GLASS_PRESS } from '../../theme/glass';
+import { GLASS_PRESS, GLASS_SPRING } from '../../theme/glass';
 
 // One shared "Reduce Motion" subscription for every glass control.
 let reduceMotion = false;
@@ -112,4 +112,45 @@ export function useSheetSpring(visible: boolean, distance = 40) {
       },
     ],
   };
+}
+
+/**
+ * An Animated.Value that springs to `target` with the glass spring (the tab
+ * lens, segmented thumb, switch). Jumps straight there with Reduce Motion.
+ * `native` uses the native driver (transforms and opacity only).
+ */
+export function useGlassSpring(
+  target: number,
+  {
+    native = false,
+    spring = GLASS_SPRING,
+    jump,
+  }: {
+    native?: boolean;
+    spring?: { speed: number; bounciness: number };
+    /** When this changes (e.g. a measured width), jump instead of springing. */
+    jump?: unknown;
+  } = {},
+) {
+  const reduce = useReduceMotion();
+  const value = React.useRef(new Animated.Value(target)).current;
+  const first = React.useRef(true);
+  const lastJump = React.useRef(jump);
+  React.useEffect(() => {
+    const jumped = lastJump.current !== jump;
+    lastJump.current = jump;
+    if (first.current || reduce || jumped) {
+      first.current = false;
+      value.setValue(target);
+      return;
+    }
+    const animation = Animated.spring(value, {
+      toValue: target,
+      useNativeDriver: native,
+      ...spring,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [target, reduce, value, native, spring, jump]);
+  return value;
 }

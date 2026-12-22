@@ -10,7 +10,16 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { GLASS, GLASS_BLUR_INTENSITY, type GlassVariant } from '../../theme/glass';
+import {
+  CAN_INSET_SHADOW,
+  GLASS,
+  GLASS_BLUR_INTENSITY,
+  GLASS_PROMINENT_SHEEN,
+  glassGradient,
+  glassRimShadow,
+  glassShadow,
+  type GlassVariant,
+} from '../../theme/glass';
 import { ANDROID_CAN_BLUR } from './GlassBlurTarget';
 
 /**
@@ -118,13 +127,53 @@ export type GlassSurfaceProps = ViewProps & {
   fallbackColor?: ColorValue;
   /** Android 12+: the content to blur behind this surface (see useGlassBlurTarget). */
   blurTarget?: React.RefObject<React.ComponentRef<typeof View> | null>;
-  /** Draw a hairline border on the blur / solid fallbacks. */
+  /** Draw the hairline outline on the blur / solid fallbacks. */
   bordered?: boolean;
-  /** Draw the top specular highlight on the blur / solid fallbacks. */
+  /** Draw the bright top edge (and faint bottom edge) on the fallbacks. */
   highlight?: boolean;
+  /**
+   * The whole Liquid Glass rim on the fallbacks: hairline outline, bright
+   * top edge, faint bottom edge, inner glow and the top-to-bottom sheen.
+   */
+  rim?: boolean;
+  /** Sheen colours (top, middle, bottom); false for none. Defaults with `rim`. */
+  sheen?: readonly string[] | false;
+  /** Soft drop shadow under the glass (box-shadow, or elevation on old Android). */
+  shadow?: 'low' | 'high';
+  /**
+   * Brand-tinted ("prominent") glass: a white top sheen and a light top
+   * edge, without the inner glow that would grey a coloured fill.
+   */
+  prominent?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 };
+
+type Corners = Pick<
+  ViewStyle,
+  | 'borderRadius'
+  | 'borderTopLeftRadius'
+  | 'borderTopRightRadius'
+  | 'borderBottomLeftRadius'
+  | 'borderBottomRightRadius'
+>;
+
+function cornersOf(style: StyleProp<ViewStyle>): Corners {
+  const flat = (StyleSheet.flatten(style) || {}) as ViewStyle;
+  return {
+    borderRadius: flat.borderRadius,
+    borderTopLeftRadius: flat.borderTopLeftRadius,
+    borderTopRightRadius: flat.borderTopRightRadius,
+    borderBottomLeftRadius: flat.borderBottomLeftRadius,
+    borderBottomRightRadius: flat.borderBottomRightRadius,
+  };
+}
+
+/** Joins box-shadow lists: a view has a single boxShadow property. */
+function joinShadows(...parts: Array<string | undefined | false | null>) {
+  const list = parts.filter(Boolean) as string[];
+  return list.length ? list.join(', ') : undefined;
+}
 
 const GlassSurface = React.forwardRef<
   React.ComponentRef<typeof View>,
@@ -140,6 +189,10 @@ const GlassSurface = React.forwardRef<
       blurTarget,
       bordered = false,
       highlight = false,
+      rim = false,
+      sheen,
+      shadow,
+      prominent = false,
       style,
       children,
       ...rest
@@ -149,6 +202,7 @@ const GlassSurface = React.forwardRef<
     const { isDarkMode } = useTheme();
     const mode = useGlassMode(Boolean(blurTarget));
     const palette = isDarkMode ? GLASS.dark : GLASS.light;
+    const drop = shadow ? glassShadow(isDarkMode, shadow) : null;
 
     // Repeated rows never get a real blur or glass view (too costly in lists).
     if (mode === 'liquid' && LiquidGlassView && variant !== 'listCell') {
@@ -167,17 +221,41 @@ const GlassSurface = React.forwardRef<
       );
     }
 
-    const border = bordered
+    const outline = (rim || bordered) && !prominent;
+    const edges = rim || highlight;
+    const sheenStops =
+      sheen === false
+        ? null
+        : sheen ?? (prominent ? GLASS_PROMINENT_SHEEN : rim ? palette.sheen : null);
+    const rimShadow = !edges
+      ? undefined
+      : prominent
+      ? CAN_INSET_SHADOW
+        ? 'inset 0px 1px 0px 0px rgba(255, 255, 255, 0.35)'
+        : undefined
+      : glassRimShadow(isDarkMode);
+    // Android 9 and older cannot draw the inset rim: a highlight line instead.
+    const highlightLine =
+      edges && !CAN_INSET_SHADOW ? (
+        <GlassHighlight color={palette.highlight} style={style} />
+      ) : null;
+    const border = outline
       ? { borderWidth: StyleSheet.hairlineWidth, borderColor: palette.hairline }
       : null;
-
-    const highlightLine = highlight ? (
-      <GlassHighlight color={palette.highlight} style={style} />
-    ) : null;
+    const dropShadow = (drop as { boxShadow?: string } | null)?.boxShadow;
 
     if (mode === 'blur' && BlurView && variant !== 'listCell') {
+      const corners = cornersOf(style);
       return (
-        <View ref={ref} style={[styles.clip, border, style]} {...rest}>
+        <View
+          ref={ref}
+          style={[
+            styles.clip,
+            drop,
+            style,
+          ]}
+          {...rest}
+        >
           <BlurView
             pointerEvents="none"
             tint={palette.blurTint}
@@ -191,7 +269,13 @@ const GlassSurface = React.forwardRef<
             pointerEvents="none"
             style={[
               StyleSheet.absoluteFill,
+              corners,
               { backgroundColor: tintColor ?? palette.overlay[variant] },
+              border,
+              rimShadow ? ({ boxShadow: rimShadow } as ViewStyle) : null,
+              sheenStops
+                ? ({ backgroundImage: glassGradient(sheenStops) } as ViewStyle)
+                : null,
             ]}
           />
           {highlightLine}
@@ -200,12 +284,20 @@ const GlassSurface = React.forwardRef<
       );
     }
 
+    // Solid: one view carries the fill, sheen, outline, rim and shadow.
     return (
       <View
         ref={ref}
         style={[
           { backgroundColor: fallbackColor ?? tintColor ?? palette.fallback[variant] },
+          drop,
           border,
+          sheenStops
+            ? ({ backgroundImage: glassGradient(sheenStops) } as ViewStyle)
+            : null,
+          rimShadow || dropShadow
+            ? ({ boxShadow: joinShadows(dropShadow, rimShadow) } as ViewStyle)
+            : null,
           style,
         ]}
         {...rest}
@@ -218,8 +310,9 @@ const GlassSurface = React.forwardRef<
 );
 
 /**
- * The thin bright line along a glass surface's top edge. Inset by the corner
- * radius so it never pokes out of rounded corners.
+ * The thin bright line along a glass surface's top edge, for Android
+ * versions that cannot draw the inset rim. Inset by the corner radius so it
+ * never pokes out of rounded corners.
  */
 function GlassHighlight({
   color,

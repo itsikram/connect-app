@@ -8,7 +8,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { glassElevation, glassShadow } from '../../theme/glass';
 import GlassSurface from './GlassSurface';
 import { usePressScale } from './motion';
 
@@ -30,13 +29,13 @@ export default function GlassFAB({
   onPressOut,
   ...rest
 }: Props) {
-  const { colors, isDarkMode } = useTheme();
+  const { colors } = useTheme();
   const press = usePressScale(0.92);
   const round = { width: size, height: size, borderRadius: size / 2 };
   const tinted = tone === 'tinted';
 
   return (
-    <Animated.View style={[round, glassShadow(isDarkMode, 'high'), press.style, style]}>
+    <Animated.View style={[round, press.style, style]}>
       <Pressable
         accessibilityRole="button"
         onPressIn={e => {
@@ -52,11 +51,12 @@ export default function GlassFAB({
         <GlassSurface
           variant="fab"
           interactive
-          bordered={!tinted}
-          highlight
+          rim
+          shadow="high"
+          prominent={tinted}
           tintColor={tinted ? colors.primary : undefined}
           fallbackColor={tinted ? colors.primary : undefined}
-          style={[styles.center, round, glassElevation('high')]}
+          style={[styles.center, round]}
         >
           {children}
         </GlassSurface>
