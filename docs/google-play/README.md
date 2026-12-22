@@ -72,21 +72,29 @@ Never commit a key: this repository is public.
 
 ## Where the Play Console stands (2026-12-22)
 
-Version 2.4.27 (299) is on the **internal testing** track with no testers; the next upload needs
-`versionCode` 300 or higher. Saved: store listing, content rating (Teen / 12+), privacy policy, ads,
-health, finance, government, advertising ID, trader status, child safety, full-screen intent, and
-**Foreground service permissions** (data sync: "Other" under network processing; media playback;
-media projection; background audio input). Each of the four has a screen recording in the Google
-Drive folder "Connect - Google Play review videos" (anyone with the link can view; the links are in
-the form). The **closed testing (Alpha)** track has all 178 countries and a saved release
-299 (2.4.27); it has no testers yet and nothing has been sent for review.
-Still open, in this order:
+**Sent to Google for review on 2026-12-22, about 23:00.** Dashboard shows "Update status: In review";
+Google says a review usually takes up to 7 days. App content shows "You're all caught up".
 
-1. **Sign in details**: a reviewer account and its password (text in `play-console-answers.md`).
-2. **Target audience** (opens only after 1), then send the saved **Data safety** draft (only after
-   that).
-3. Testers on the closed track (12 or more Gmail addresses), then "Submit changes for review" in
-   Publishing overview.
-4. Those 12 testers stay opted in for 14 days, then apply for production.
+Version 2.4.27 (299) is on the **internal testing** track with no testers; the next upload needs
+`versionCode` 300 or higher. Saved and sent: store listing, content rating (Teen / 12+), privacy
+policy, ads, health, finance, government, advertising ID, trader status, child safety, full-screen
+intent, **Sign in details** ("Reviewer account"; the user typed its email and password), **Target
+audience** (13-15, 16-17, 18 and over), **Data safety**, and **Foreground service permissions** (data
+sync: "Other" under network processing; media playback; media projection; background audio input).
+Each of the four has a screen recording in the Google Drive folder "Connect - Google Play review
+videos" (anyone with the link can view; the links are in the form). Keep that folder and the
+reviewer account working: Google uses both again for every update.
+
+The **closed testing (Alpha)** track has all 178 countries and release 299 (2.4.27), sent for review
+with the rest. It has no testers yet. Managed publishing is off, so the release goes out to the
+closed track by itself once Google approves it.
+
+Still open:
+
+1. Testers on the closed track: 12 or more Gmail addresses (Closed testing > Alpha > Testers). Give
+   them the opt-in link from that page.
+2. Those 12 testers stay opted in for 14 days, then apply for production on the Dashboard. A
+   personal developer account cannot skip this.
+3. If Google rejects something, the reason is under Publishing overview and Policy status.
 
 If the app gains or drops a foreground service type, record a new video and update that form.
