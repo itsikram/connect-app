@@ -355,7 +355,9 @@ for _ in 0..<4 { _ = fetch(traceAddress, throughLocalPort: port) }
 spin(0.5)
 info("events: \(recorder.events)")
 check(recorder.events.contains("switched \(goodHttp.key)"), "the working server takes over")
-check(recorder.events.contains("dropped \(dead.key)"), "the dead server is dropped")
+before = logCount("http CONNECT www.cloudflare.com:443")
+_ = fetch(traceAddress, throughLocalPort: port)
+check(logCount("http CONNECT www.cloudflare.com:443") == before + 1 && !recorder.events.contains("exhausted"), "the dead server is no longer tried first")
 let nowCurrent: String? = waitFor(5) { done in proxy.currentServer { done($0?.key ?? "none") } }
 check(nowCurrent == goodHttp.key, "the working server is the current one", nowCurrent ?? "")
 
@@ -542,9 +544,10 @@ stopProxy(proxy)
 VpnWebViewStores.setPort(nil)
 browser = show(Page(store: WKWebsiteDataStore.default()))
 before = proxyLog().count
-outcome = browser.load("https://example.com/?off=1")
+outcome = browser.load(traceAddress)
 shown = outcome == "ok" ? browser.text() : ""
-check(outcome == "ok" && shown.contains("Example Domain"), "with the VPN off pages open normally", outcome)
+info("VPN off page: \(outcome) ip=\(line("ip", in: shown))")
+check(outcome == "ok" && line("ip", in: shown) == line("ip", in: direct.body), "with the VPN off pages open normally, from this Mac's own address", outcome)
 check(proxyLog().count == before, "and not through a proxy")
 
 if tryRealServers {
