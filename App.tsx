@@ -90,6 +90,7 @@ import AboutScreen from './src/screens/AboutScreen';
 import EmotionDetectorScreen from './src/screens/EmotionDetectorScreen';
 import HeartRateScreen from './src/screens/HeartRateScreen';
 import WalkieTalkieScreen from './src/screens/WalkieTalkieScreen';
+import ConnectShareScreen from './src/screens/ConnectShareScreen';
 import BloodPressureScreen from './src/screens/BloodPressureScreen';
 import AdBlockerScreen from './src/screens/AdBlockerScreen';
 import Tasks from './src/screens/Tasks';
@@ -118,6 +119,7 @@ import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
+import ConnectShareHost from './src/components/connectShare/ConnectShareHost';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
 import GalleryScreen from './src/screens/GalleryScreen';
@@ -411,6 +413,7 @@ function MenuStack() {
       <Stack.Screen name="EmotionDetector" component={EmotionDetectorScreen} />
       <Stack.Screen name="HeartRate" component={HeartRateScreen} />
       <Stack.Screen name="WalkieTalkie" component={WalkieTalkieScreen} />
+      <Stack.Screen name="ConnectShare" component={ConnectShareScreen} />
       <Stack.Screen name="BloodPressure" component={BloodPressureScreen} />
       <Stack.Screen name="AdBlocker" component={AdBlockerScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
@@ -1354,6 +1357,7 @@ function AppContent() {
                 <AudioCall myId={myProfile._id} />
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
+                <ConnectShareHost />
               </>
             ) : null}
             {/* Global update modal */}

@@ -88,6 +88,13 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Connect Share: tap phones together (NFC) and find phones on the same
+         Wi-Fi (UDP broadcast). Phones without NFC still install. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
@@ -296,6 +303,25 @@
           <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
         </intent-filter>
       </receiver>
+
+      <!-- Connect Share: files go on sending/arriving with the screen off -->
+      <service
+        android:name="com.connect.app.nearby.TransferService"
+        android:exported="false"
+        android:foregroundServiceType="dataSync" />
+
+      <!-- Connect Share: the "card" another phone reads when the two are tapped together -->
+      <service
+        android:name="com.connect.app.nearby.ShareHceService"
+        android:exported="true"
+        android:permission="android.permission.BIND_NFC_SERVICE">
+        <intent-filter>
+          <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.nfc.cardemulation.host_apdu_service"
+          android:resource="@xml/connect_share_apdu" />
+      </service>
 
       <!-- Video and song downloads go on while the app is off the screen -->
       <service
