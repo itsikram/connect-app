@@ -321,7 +321,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['notification', 'Other devices', 'Stop alerts on other devices', 'notification lost phone sold unregister remove'],
 
   ['message', "Show when I'm typing", "Show when I'm typing", 'typing indicator status'],
-  ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera'],
+  ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera auto react reaction'],
   ['message', 'Chat background', 'Chat background', 'wallpaper theme picture image'],
 
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],

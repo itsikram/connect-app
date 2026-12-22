@@ -87,7 +87,7 @@ const MessageSettings = () => {
         />
         <SettingsSwitchRow
           label="Face mode"
-          tip="While a chat is open, your camera reads your expression. The other person sees only the mood, like Smiling, never your camera."
+          tip="While a chat is open, your camera reads your expression. The other person sees only the mood, like Smiling, never your camera. A new message also gets your mood as a reaction when your face changes."
           value={settings.isShareEmotion === true}
           status={statusOf('isShareEmotion')}
           onValueChange={isShareEmotion => void save({ isShareEmotion })}
