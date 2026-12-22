@@ -518,7 +518,10 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
         visible={showNearby}
         me={lanIdentity}
         onClose={() => setShowNearby(false)}
-        onOpenGame={(id, take) => onOpenGame?.(id, take ? { acceptInvite: {} } : undefined)}
+        onOpenGame={(id, take) => {
+          setShowNearby(false);
+          onOpenGame?.(id, take ? { acceptInvite: {} } : undefined);
+        }}
         playSound={fx.playSound}
       />
 
@@ -1614,8 +1617,9 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
   },
   stage: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingBottom: 24, gap: 10 },
-  plates: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, maxWidth: '100%' },
-  plateGap: { flex: 1, maxWidth: '49%' },
+  plates: { flexDirection: 'row', justifyContent: 'space-between', maxWidth: '100%' },
+  // Same width as a name plate (SeatPanel), so a lone plate keeps its side.
+  plateGap: { width: '48.6%' },
   // The dark tray the board sits in.
   frame: {
     borderRadius: 22,

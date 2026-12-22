@@ -108,9 +108,10 @@ export const SeatPanel = memo(function SeatPanel({
 });
 
 const styles = StyleSheet.create({
+  // A fixed share of the row, not "flex: 1" with a percentage maxWidth: on
+  // Android that pair squeezes the first plate of a row down to its padding.
   panel: {
-    flex: 1,
-    maxWidth: '49%',
+    width: '48.6%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
