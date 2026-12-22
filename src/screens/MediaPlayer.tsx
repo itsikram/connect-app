@@ -19,6 +19,7 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  Platform,
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -52,6 +53,15 @@ import {
 import { usePlayableUri, useTrackPreload } from '../lib/playerPreload';
 import { usePlayerMode } from '../lib/playerMode';
 import { setRepeatPlaylist, useRepeatPlaylist } from '../lib/playerRepeat';
+import {
+  PLAYBACK_RATES,
+  formatRate,
+  makeShuffleOrder,
+  setPlayerSettings,
+  stepIndex,
+  usePlayerSettings,
+} from '../lib/playerSettings';
+import PlayerOptionSheet, { PlayerOption } from '../components/PlayerOptionSheet';
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { Thumbnail } from '../components/Thumbnail';
 import { useNowPlaying } from '../lib/mediaCover';
@@ -117,6 +127,27 @@ type MediaSource = {
   title?: string;
   poster?: string;
 };
+
+type SleepTimer = { mode: 'off' | 'time' | 'track'; endsAt: number };
+const SLEEP_OFF: SleepTimer = { mode: 'off', endsAt: 0 };
+const SLEEP_OPTIONS: PlayerOption<string>[] = [
+  { value: 'off', label: 'Off' },
+  { value: '5', label: '5 minutes' },
+  { value: '15', label: '15 minutes' },
+  { value: '30', label: '30 minutes' },
+  { value: '45', label: '45 minutes' },
+  { value: '60', label: '1 hour' },
+  { value: 'track', label: 'End of this song' },
+];
+const SPEED_OPTIONS: PlayerOption<number>[] = PLAYBACK_RATES.map((rate) => ({
+  value: rate,
+  label: rate === 1 ? 'Normal (1×)' : formatRate(rate),
+}));
+// Skip back / forward buttons.
+const SKIP_SECONDS = 10;
+// Playback spot is saved this often while playing (and on every pause,
+// song change and when the app goes to the background).
+const PERSIST_EVERY_MS = 5000;
 
 const TABS = [
   { id: 'queue', label: 'Up next', icon: 'queue-play-next' },
@@ -192,6 +223,14 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [showEqualizerModal, setShowEqualizerModal] = useState(false);
   const playerMode = usePlayerMode();
   const audioMode = playerMode === 'audio';
+  const listening = usePlayerSettings();
+  const shuffleOn = listening.shuffle;
+  const repeatOne = listening.repeatOne;
+  const [sleepTimer, setSleepTimer] = useState<SleepTimer>(SLEEP_OFF);
+  const [sheet, setSheet] = useState<'none' | 'speed' | 'sleep'>('none');
+  // Seek bar being dragged: its spot, which playback reports must not move.
+  const [scrubValue, setScrubValue] = useState<number | null>(null);
+  const [showRemaining, setShowRemaining] = useState(false);
 
   // Search runs against two sources in parallel: Watches stored on our server
   // (all of them, not just the recent page cached in the library) and YouTube.
@@ -294,6 +333,13 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const wantPlayingRef = useRef(false);
   const libraryRefreshRef = useRef<Promise<void> | null>(null);
   const htmlVideoRef = useRef<HTMLMediaElement | null>(null);
+  const scrubbingRef = useRef(false);
+  const lastPersistRef = useRef(0);
+  const sleepTimerRef = useRef<SleepTimer>(SLEEP_OFF);
+  sleepTimerRef.current = sleepTimer;
+  const fireSleepRef = useRef<() => void>(() => {});
+  const shuffleOrderRef = useRef<{ sig: string; order: number[] } | null>(null);
+  const driftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const equalizer = useAudioEqualizer(htmlVideoRef.current);
 
@@ -431,12 +477,49 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const isThisPip =
     watchPip?.pip?.source === 'library' && !!watchPip.pip.videoUrl;
 
+  // Shuffle: one random order for the list, starting at the song playing when
+  // shuffle was turned on. Songs added later go somewhere after the current one.
+  const playbackSignature = useMemo(
+    () => playbackList.map((item) => item.queueId).join('|'),
+    [playbackList],
+  );
+  const shuffleOrder = useMemo(() => {
+    if (!shuffleOn || playbackList.length < 2) {
+      shuffleOrderRef.current = null;
+      return null;
+    }
+    const prev = shuffleOrderRef.current;
+    if (prev && prev.sig === playbackSignature) return prev.order;
+    const length = playbackList.length;
+    let order: number[];
+    if (prev && prev.order.length < length && playbackSignature.startsWith(`${prev.sig}|`)) {
+      order = [...prev.order];
+      const at = Math.max(0, order.indexOf(playbackIndex));
+      for (let i = prev.order.length; i < length; i += 1) {
+        order.splice(at + 1 + Math.floor(Math.random() * (order.length - at)), 0, i);
+      }
+    } else {
+      order = makeShuffleOrder(length, Math.min(playbackIndex, length - 1));
+    }
+    shuffleOrderRef.current = { sig: playbackSignature, order };
+    return order;
+    // The current index only seeds a new order; moving on must not reshuffle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shuffleOn, playbackSignature]);
+
+  const preloadList = useMemo(
+    () => (shuffleOrder ? shuffleOrder.map((i) => playbackList[i]).filter(Boolean) : playbackList),
+    [shuffleOrder, playbackList],
+  );
+  const preloadIndex = shuffleOrder ? Math.max(0, shuffleOrder.indexOf(playbackIndex)) : playbackIndex;
+
   // Upcoming tracks load while one plays: all of them on Wi-Fi, only the next
   // on mobile data. Waits for the current one, which needs the bandwidth first.
+  // With shuffle on they load in the shuffled order.
   useTrackPreload({
     owner: 'media-player',
-    playlist: playbackList,
-    index: playbackIndex,
+    playlist: preloadList,
+    index: preloadIndex,
     looping: isLooping,
     enabled: !isThisPip,
     playing: isPlaying && mediaReady,
@@ -831,6 +914,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
         return;
       }
       await videoRef.current?.setPositionAsync(0);
+      // An iPhone stays paused at the end of a song: going back to the start
+      // does not start it again (Android does by itself).
+      await videoRef.current?.playAsync();
       setIsPlaying(true);
     } catch (_) {}
   }, []);
@@ -872,10 +958,21 @@ const MediaPlayer = ({ route, navigation }: any) => {
   useEffect(() => {
     return () => {
       ScreenOrientation.unlockAsync().catch(() => {});
+      if (driftTimerRef.current) clearTimeout(driftTimerRef.current);
     };
   }, []);
 
   const handleVideoEnd = useCallback(() => {
+    // Sleep timer "end of this song".
+    if (sleepTimerRef.current.mode === 'track') {
+      setSleepTimer(SLEEP_OFF);
+      stopPlayback();
+      return;
+    }
+    if (repeatOne) {
+      replayCurrent();
+      return;
+    }
     const item = currentPlaybackRef.current;
     const times = clampPlayCount(item?.playCount);
     if (playPass < times) {
@@ -892,13 +989,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
       }
       return;
     }
-    const nextIndex = playbackIndex + 1;
-    if (nextIndex >= playbackList.length) {
-      if (isLooping) {
-        setPlayPass(1);
-        setPlaybackIndex(0, false);
-        return;
-      }
+    const nextIndex = stepIndex(playbackList.length, playbackIndex, 1, isLooping, shuffleOrder);
+    if (nextIndex < 0) {
       stopPlayback();
       return;
     }
@@ -908,10 +1000,40 @@ const MediaPlayer = ({ route, navigation }: any) => {
     playbackList.length,
     playbackIndex,
     isLooping,
+    repeatOne,
+    shuffleOrder,
     replayCurrent,
     stopPlayback,
     setPlaybackIndex,
   ]);
+
+  // Sleep timer: playback pauses when it runs out (checked on a timer and on
+  // every playback report, which keeps coming while the screen is off).
+  const fireSleep = useCallback(() => {
+    setSleepTimer(SLEEP_OFF);
+    if (watchPip?.pip?.source === 'library' && watchPip.pip.videoUrl) {
+      watchPip.updatePip?.({ playing: false });
+    }
+    stopPlayback();
+  }, [stopPlayback, watchPip]);
+  fireSleepRef.current = fireSleep;
+
+  const [, setSleepTick] = useState(0);
+  useEffect(() => {
+    if (sleepTimer.mode !== 'time') return undefined;
+    const timer = setTimeout(() => fireSleepRef.current(), Math.max(0, sleepTimer.endsAt - Date.now()));
+    const tick = setInterval(() => setSleepTick((n) => n + 1), 1000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(tick);
+    };
+  }, [sleepTimer]);
+
+  const chooseSleepTimer = useCallback((value: string) => {
+    if (value === 'off') setSleepTimer(SLEEP_OFF);
+    else if (value === 'track') setSleepTimer({ mode: 'track', endsAt: 0 });
+    else setSleepTimer({ mode: 'time', endsAt: Date.now() + Number(value) * 60 * 1000 });
+  }, []);
 
   handleVideoEndRef.current = handleVideoEnd;
 
@@ -967,6 +1089,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', async (next: AppStateStatus) => {
+      if (next !== 'active') persistPlaybackState();
       if (supportsNativeVideoBackgroundPlayback) return;
       if (isAppBackgrounded(next) && wantPlayingRef.current) {
         await startBackgroundSound();
@@ -986,7 +1109,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
       subscription.remove();
       stopBackgroundSound();
     };
-  }, [startBackgroundSound, stopBackgroundSound]);
+  }, [startBackgroundSound, stopBackgroundSound, persistPlaybackState]);
 
   useEffect(() => {
     if (!bgActiveRef.current || !wantPlayingRef.current) return;
@@ -1020,7 +1143,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   );
 
   const handlePrev = useCallback(() => {
-    if (currentTimeRef.current > 3) {
+    // Past the first seconds, "previous" goes back to the start of this song.
+    if (!isThisPip && currentTimeRef.current > 3) {
       replayCurrent();
       return;
     }
@@ -1032,10 +1156,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
       switchLibraryPipByOffset(-1);
       return;
     }
-    setPlaybackIndex((playbackIndex - 1 + playbackList.length) % playbackList.length);
+    setPlaybackIndex(stepIndex(playbackList.length, playbackIndex, -1, true, shuffleOrder));
   }, [
     playbackList.length,
     playbackIndex,
+    shuffleOrder,
     isThisPip,
     switchLibraryPipByOffset,
     setPlaybackIndex,
@@ -1051,24 +1176,64 @@ const MediaPlayer = ({ route, navigation }: any) => {
       switchLibraryPipByOffset(1);
       return;
     }
-    setPlaybackIndex((playbackIndex + 1) % playbackList.length);
-  }, [playbackList.length, playbackIndex, isThisPip, switchLibraryPipByOffset, setPlaybackIndex, replayCurrent]);
+    setPlaybackIndex(stepIndex(playbackList.length, playbackIndex, 1, true, shuffleOrder));
+  }, [
+    playbackList.length,
+    playbackIndex,
+    shuffleOrder,
+    isThisPip,
+    switchLibraryPipByOffset,
+    setPlaybackIndex,
+    replayCurrent,
+  ]);
 
+  // A song is in Up next once. Adding it again plays it more times in a row
+  // (its play count goes up, 2×, 3×, ...) instead of adding a second copy.
+  const playQueueRef = useRef<QueueItem[]>([]);
+  playQueueRef.current = playQueue;
   const addToPlayQueue = useCallback((video: PlaylistItem, playCount = MIN_PLAY_COUNT) => {
+    const sameSong = (item: QueueItem) =>
+      item.videoId === video?.id || (!!video?.url && item.url === video.url);
+    const existing = playQueueRef.current.find(sameSong);
+    if (existing) {
+      const nextCount = clampPlayCount(clampPlayCount(existing.playCount) + playCount);
+      const bumped = playQueueRef.current.map((item) =>
+        item.queueId === existing.queueId ? { ...item, playCount: nextCount } : item,
+      );
+      // Several adds in one go ("Add all") see each other's changes.
+      playQueueRef.current = bumped;
+      setPlayQueue(bumped);
+      return existing.queueId;
+    }
     const item = videoToQueueItem(video, playCount);
     if (!item) return null;
-    setPlayQueue((prev) => {
-      if (prev.length === 0) {
-        setQueueIndex(0);
-        setPlayPass(1);
-      }
-      return [...prev, item];
-    });
+    if (playQueueRef.current.length === 0) {
+      setQueueIndex(0);
+      setPlayPass(1);
+    }
+    const next = [...playQueueRef.current, item];
+    playQueueRef.current = next;
+    setPlayQueue(next);
     return item.queueId;
   }, []);
 
+  // Songs already in Up next, by library id and by link, with their play count.
+  const queuedCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    playQueue.forEach((item) => {
+      const count = clampPlayCount(item.playCount);
+      if (item.videoId) counts.set(`id:${item.videoId}`, count);
+      if (item.url) counts.set(`url:${item.url}`, count);
+    });
+    return counts;
+  }, [playQueue]);
+  const queuedCountOf = (video: PlaylistItem) =>
+    queuedCounts.get(`id:${video.id}`) || (video.url ? queuedCounts.get(`url:${video.url}`) : 0) || 0;
+
   const playVideoNow = useCallback((video: PlaylistItem) => {
-    const existingIndex = playQueue.findIndex((item) => item.videoId === video.id);
+    const existingIndex = playQueue.findIndex(
+      (item) => item.videoId === video.id || (!!video.url && item.url === video.url),
+    );
     let target: QueueItem | null = existingIndex >= 0 ? playQueue[existingIndex] : null;
     if (!target) {
       target = videoToQueueItem(video);
@@ -1196,9 +1361,18 @@ const MediaPlayer = ({ route, navigation }: any) => {
     );
   }, []);
 
+  // Removing a song must not change the one playing: songs above it move the
+  // index down by one. Removing the playing song moves on to the next.
   const removeFromPlayQueue = useCallback((queueId: string) => {
+    const removedAt = playQueue.findIndex((item) => item.queueId === queueId);
+    if (removedAt < 0) return;
     setPlayQueue((prev) => prev.filter((item) => item.queueId !== queueId));
-  }, []);
+    if (removedAt < queueIndexRef.current) {
+      setQueueIndex((prev) => Math.max(0, prev - 1));
+    } else if (removedAt === queueIndexRef.current) {
+      setPlayPass(1);
+    }
+  }, [playQueue]);
 
   const clearPlayQueue = useCallback(() => {
     setPlayQueue([]);
@@ -1324,14 +1498,24 @@ const MediaPlayer = ({ route, navigation }: any) => {
       savePlaylistOrder(next);
       return next;
     });
+    // Same for the queue and the library list: keep the song playing.
+    const queueBefore = playQueue
+      .slice(0, queueIndexRef.current)
+      .filter((item) => item.videoId === video.id).length;
     setPlayQueue((prev) => prev.filter((item) => item.videoId !== video.id));
-    setCurrentVideoIndex((prev) => Math.max(0, prev - 1));
+    if (queueBefore) setQueueIndex((prev) => Math.max(0, prev - queueBefore));
+    const libraryAt = filteredVideos.findIndex((v) => v.id === video.id);
+    if (libraryAt >= 0 && libraryAt < currentVideoIndexRef.current) {
+      setCurrentVideoIndex((prev) => Math.max(0, prev - 1));
+    }
   };
 
   const handlePlayVideo = (index: number) => {
     const video = filteredVideos[index];
+    // Tapping a song plays it (from Up next, where it is added if needed);
+    // the add button is for queueing it.
     if (usingQueue && video) {
-      addToPlayQueue(video);
+      playVideoNow(video);
       return;
     }
     if (isThisPip && video && watchPip?.updatePip) {
@@ -1374,7 +1558,32 @@ const MediaPlayer = ({ route, navigation }: any) => {
       watchPip?.updatePip?.({ playing: watchPip.pip?.playing === false });
       return;
     }
+    // Stopped at the end of the list (repeat off): play starts it again.
+    const atEnd = videoDuration > 0 && currentTimeRef.current >= videoDuration - 0.5;
+    if (!isPlaying && atEnd) {
+      setPlayPass(1);
+      const first = shuffleOrder ? shuffleOrder[0] : 0;
+      if (playbackList.length > 1 && first !== playbackIndex) {
+        setPlaybackIndex(first);
+        setIsPlaying(true);
+      } else {
+        replayCurrent();
+      }
+      return;
+    }
     setIsPlaying((prev) => !prev);
+  };
+
+  const cycleRepeat = () => {
+    // Off -> repeat playlist -> repeat this song -> off.
+    if (repeatOne) {
+      setPlayerSettings({ repeatOne: false });
+      setRepeatPlaylist(false);
+    } else if (isLooping) {
+      setPlayerSettings({ repeatOne: true });
+    } else {
+      setRepeatPlaylist(true);
+    }
   };
 
   const applyPlaylistReorder = (fromIndex: number, toIndex: number) => {
@@ -1425,9 +1634,37 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const handleSeekTo = useCallback(async (value: number) => {
     if (!videoRef.current || !Number.isFinite(value)) return;
     const safeValue = Math.max(0, Math.min(value, videoDuration || value));
-    await videoRef.current.setPositionAsync(Math.max(0, safeValue * 1000));
+    currentTimeRef.current = safeValue;
+    endedKeyRef.current = '';
     setVideoPosition(safeValue);
+    await videoRef.current.setPositionAsync(safeValue * 1000).catch(() => {});
   }, [videoDuration]);
+
+  const skipBy = useCallback((seconds: number) => {
+    if (isThisPip || videoDuration <= 0) return;
+    const end = Math.max(0, videoDuration - 1);
+    handleSeekTo(Math.max(0, Math.min(end, currentTimeRef.current + seconds)));
+  }, [isThisPip, videoDuration, handleSeekTo]);
+
+  const onScrubStart = useCallback(() => {
+    scrubbingRef.current = true;
+    setScrubValue(currentTimeRef.current);
+  }, []);
+  const onScrubChange = useCallback((value: number) => {
+    if (scrubbingRef.current) setScrubValue(value);
+  }, []);
+  const onScrubEnd = useCallback(async (value: number) => {
+    await handleSeekTo(value);
+    scrubbingRef.current = false;
+    setScrubValue(null);
+  }, [handleSeekTo]);
+  const shownPosition = scrubValue ?? videoPosition;
+  const sleepLabel =
+    sleepTimer.mode === 'track'
+      ? 'End of song'
+      : sleepTimer.mode === 'time'
+        ? formatTime(Math.max(0, (sleepTimer.endsAt - Date.now()) / 1000))
+        : 'Sleep';
 
   const stats = useMemo(
     () => ({
@@ -1457,9 +1694,41 @@ const MediaPlayer = ({ route, navigation }: any) => {
     const nextPos = (status.positionMillis || 0) / 1000;
     const nextDuration = (status.durationMillis || 0) / 1000;
     currentTimeRef.current = nextPos;
-    setVideoPosition(nextPos);
+    if (!scrubbingRef.current) setVideoPosition(nextPos);
     if (nextDuration > 0) setVideoDuration(nextDuration);
-    if (pendingResumePositionRef.current === null) persistPlaybackState();
+    const now = Date.now();
+    if (pendingResumePositionRef.current === null && now - lastPersistRef.current >= PERSIST_EVERY_MS) {
+      lastPersistRef.current = now;
+      persistPlaybackState();
+    }
+    const sleep = sleepTimerRef.current;
+    if (sleep.mode === 'time' && now >= sleep.endsAt) fireSleepRef.current();
+    // Paused or started from outside the app (lock screen, headphones, a phone
+    // call): the play button follows. Checked twice, a moment apart, and never
+    // while loading or at the end of a song, where "not playing" is expected.
+    const drifted =
+      status.isPlaying !== isPlayingRef.current && !status.isBuffering && !scrubbingRef.current;
+    if (!drifted) {
+      if (driftTimerRef.current) clearTimeout(driftTimerRef.current);
+      driftTimerRef.current = null;
+    } else if (!driftTimerRef.current) {
+      const readDrift = async (): Promise<boolean | null> => {
+        const live = await videoRef.current?.getStatusAsync?.().catch(() => null);
+        if (!live?.isLoaded) return null;
+        const length = (live.durationMillis || 0) / 1000;
+        if (length > 0 && (live.positionMillis || 0) / 1000 >= length - 0.5) return null;
+        return live.isPlaying === isPlayingRef.current ? null : !!live.isPlaying;
+      };
+      driftTimerRef.current = setTimeout(async () => {
+        const first = await readDrift();
+        if (first !== null) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const second = await readDrift();
+          if (second === first) setIsPlaying(second);
+        }
+        driftTimerRef.current = null;
+      }, 600);
+    }
     const reachedEnd =
       status.didJustFinish ||
       (status.isPlaying === false && nextDuration > 0 && nextPos >= nextDuration - 0.25);
@@ -1620,7 +1889,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         shouldPlay={isPlaying && !bgActiveRef.current}
                         isLooping={false}
                         useNativeControls={false}
-                        progressUpdateIntervalMillis={500}
+                        progressUpdateIntervalMillis={250}
+                        rate={listening.rate}
                         posterSource={
                           currentVideo.thumbnail ? { uri: currentVideo.thumbnail } : undefined
                         }
@@ -1676,30 +1946,65 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         style={styles.scrubSlider}
                         minimumValue={0}
                         maximumValue={Math.max(videoDuration, 1)}
-                        value={Math.min(videoPosition, Math.max(videoDuration, 1))}
+                        value={Math.min(shownPosition, Math.max(videoDuration, 1))}
                         minimumTrackTintColor={t.primary}
                         maximumTrackTintColor={t.chipBorder}
                         thumbTintColor={t.primary}
                         disabled={videoDuration <= 0}
-                        onValueChange={setVideoPosition}
-                        onSlidingComplete={handleSeekTo}
+                        onSlidingStart={onScrubStart}
+                        onValueChange={onScrubChange}
+                        onSlidingComplete={onScrubEnd}
+                        accessibilityLabel="Seek"
                       />
                       <View style={styles.timeRow}>
-                        <Text style={[styles.timeText, { color: t.muted }]}>{formatTime(videoPosition)}</Text>
-                        <Text style={[styles.timeText, { color: t.muted }]}>{formatTime(videoDuration)}</Text>
+                        <Text style={[styles.timeText, styles.timeLabel, { color: scrubValue !== null ? t.primary : t.muted }]}>
+                          {formatTime(shownPosition)}
+                        </Text>
+                        <View style={styles.skipRow}>
+                          <Pressable
+                            style={styles.skipBtn}
+                            onPress={() => skipBy(-SKIP_SECONDS)}
+                            disabled={videoDuration <= 0}
+                            hitSlop={6}
+                            accessibilityLabel={`Back ${SKIP_SECONDS} seconds`}
+                          >
+                            <Icon name="replay-10" size={22} color={videoDuration > 0 ? t.text : t.disabled} />
+                          </Pressable>
+                          <Pressable
+                            style={styles.skipBtn}
+                            onPress={() => skipBy(SKIP_SECONDS)}
+                            disabled={videoDuration <= 0}
+                            hitSlop={6}
+                            accessibilityLabel={`Forward ${SKIP_SECONDS} seconds`}
+                          >
+                            <Icon name="forward-10" size={22} color={videoDuration > 0 ? t.text : t.disabled} />
+                          </Pressable>
+                        </View>
+                        <Pressable
+                          onPress={() => setShowRemaining((prev) => !prev)}
+                          hitSlop={8}
+                          accessibilityLabel={showRemaining ? 'Show song length' : 'Show time left'}
+                        >
+                          <Text style={[styles.timeText, styles.timeLabel, styles.timeRight, { color: t.muted }]}>
+                            {showRemaining && videoDuration > 0
+                              ? `-${formatTime(Math.max(0, videoDuration - shownPosition))}`
+                              : formatTime(videoDuration)}
+                          </Text>
+                        </Pressable>
                       </View>
                     </View>
                   ) : null}
 
                   <View style={styles.transport}>
                     <Pressable
-                      style={styles.transportSide}
-                      onPress={() => setRepeatPlaylist(!isLooping)}
-                      accessibilityLabel={isLooping ? 'Repeat playlist on' : 'Repeat playlist off'}
-                      accessibilityState={{ selected: isLooping }}
+                      style={[styles.transportSide, playbackList.length <= 1 && styles.disabled]}
+                      onPress={() => setPlayerSettings({ shuffle: !shuffleOn })}
+                      disabled={playbackList.length <= 1}
+                      accessibilityLabel={shuffleOn ? 'Shuffle on' : 'Shuffle off'}
+                      accessibilityState={{ selected: shuffleOn }}
                     >
-                      <Icon name="repeat" size={22} color={isLooping ? t.primary : t.muted} />
-                      {isLooping ? <View style={[styles.activeDot, { backgroundColor: t.primary }]} /> : null}
+                      <Icon name="shuffle" size={22} color={shuffleOn ? t.primary : t.muted} />
+                      {shuffleOn ? <View style={[styles.activeDot, { backgroundColor: t.primary }]} /> : null}
                     </Pressable>
                     <Pressable
                       style={[styles.transportBtn, playbackList.length <= 1 && styles.disabled]}
@@ -1725,53 +2030,88 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       <Icon name="skip-next" size={32} color={t.text} />
                     </Pressable>
                     <Pressable
-                      style={[styles.transportSide, audioMode && styles.disabled]}
-                      onPress={toggleFullscreen}
-                      disabled={audioMode}
-                      accessibilityLabel="Fullscreen"
+                      style={styles.transportSide}
+                      onPress={cycleRepeat}
+                      accessibilityLabel={
+                        repeatOne ? 'Repeat this song' : isLooping ? 'Repeat playlist' : 'Repeat off'
+                      }
+                      accessibilityState={{ selected: repeatOne || isLooping }}
                     >
-                      <Icon name={isFullscreen ? 'fullscreen-exit' : 'fullscreen'} size={24} color={t.muted} />
+                      <Icon
+                        name={repeatOne ? 'repeat-one' : 'repeat'}
+                        size={22}
+                        color={repeatOne || isLooping ? t.primary : t.muted}
+                      />
+                      {repeatOne || isLooping ? (
+                        <View style={[styles.activeDot, { backgroundColor: t.primary }]} />
+                      ) : null}
                     </Pressable>
                   </View>
 
                   <View style={[styles.actionRow, { borderTopColor: t.border }]}>
+                    <Pressable
+                      style={styles.actionItem}
+                      onPress={() => setSheet('speed')}
+                      disabled={isThisPip}
+                      accessibilityLabel={`Playback speed ${formatRate(listening.rate)}`}
+                    >
+                      <Text
+                        style={[
+                          styles.rateBadge,
+                          { color: listening.rate !== 1 ? t.primary : t.text, borderColor: listening.rate !== 1 ? t.primary : t.text },
+                        ]}
+                      >
+                        {formatRate(listening.rate)}
+                      </Text>
+                      <Text style={[styles.actionLabel, { color: t.muted }]}>Speed</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.actionItem}
+                      onPress={() => setSheet('sleep')}
+                      accessibilityLabel={sleepTimer.mode === 'off' ? 'Sleep timer' : `Sleep timer ${sleepLabel}`}
+                    >
+                      <Icon name="bedtime" size={20} color={sleepTimer.mode !== 'off' ? t.primary : t.text} />
+                      <Text
+                        style={[styles.actionLabel, { color: sleepTimer.mode !== 'off' ? t.primary : t.muted }]}
+                        numberOfLines={1}
+                      >
+                        {sleepLabel}
+                      </Text>
+                    </Pressable>
                     {watchPip && !isThisPip ? (
                       <Pressable style={styles.actionItem} onPress={minimizeToPip}>
                         <Icon name="picture-in-picture-alt" size={20} color={t.text} />
                         <Text style={[styles.actionLabel, { color: t.muted }]}>Pop out</Text>
                       </Pressable>
                     ) : null}
-                    <Pressable style={styles.actionItem} onPress={() => setShowEqualizerModal(true)}>
-                      <Icon name="equalizer" size={20} color={t.text} />
-                      <Text style={[styles.actionLabel, { color: t.muted }]}>Equalizer</Text>
-                    </Pressable>
+                    {!audioMode && !isThisPip ? (
+                      <Pressable style={styles.actionItem} onPress={toggleFullscreen} accessibilityLabel="Fullscreen">
+                        <Icon name="fullscreen" size={20} color={t.text} />
+                        <Text style={[styles.actionLabel, { color: t.muted }]}>Fullscreen</Text>
+                      </Pressable>
+                    ) : null}
+                    {/* The equalizer needs Web Audio: only the web build has it. */}
+                    {Platform.OS === 'web' ? (
+                      <Pressable style={styles.actionItem} onPress={() => setShowEqualizerModal(true)}>
+                        <Icon name="equalizer" size={20} color={t.text} />
+                        <Text style={[styles.actionLabel, { color: t.muted }]}>Equalizer</Text>
+                      </Pressable>
+                    ) : null}
+                    {/* The header already has Download (YouTube songs) or Refresh. */}
                     {currentYoutubeId ? (
                       <Pressable
                         style={styles.actionItem}
-                        onPress={() =>
-                          setDownloadTarget({
-                            videoId: currentYoutubeId,
-                            title: currentVideo?.title || 'YouTube video',
-                            thumbnail: currentVideo?.thumbnail || undefined,
-                          })
-                        }
+                        onPress={() => refreshLibrary({ showSpinner: true })}
+                        disabled={libraryLoading}
                       >
-                        <Icon name="file-download" size={20} color={t.text} />
-                        <Text style={[styles.actionLabel, { color: t.muted }]}>Download</Text>
+                        {libraryLoading ? (
+                          <ActivityIndicator size="small" color={t.text} />
+                        ) : (
+                          <Icon name="refresh" size={20} color={t.text} />
+                        )}
+                        <Text style={[styles.actionLabel, { color: t.muted }]}>Refresh</Text>
                       </Pressable>
                     ) : null}
-                    <Pressable
-                      style={styles.actionItem}
-                      onPress={() => refreshLibrary({ showSpinner: true })}
-                      disabled={libraryLoading}
-                    >
-                      {libraryLoading ? (
-                        <ActivityIndicator size="small" color={t.text} />
-                      ) : (
-                        <Icon name="refresh" size={20} color={t.text} />
-                      )}
-                      <Text style={[styles.actionLabel, { color: t.muted }]}>Refresh</Text>
-                    </Pressable>
                   </View>
                 </View>
 
@@ -1793,7 +2133,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       shouldPlay={isPlaying && !bgActiveRef.current}
                       isLooping={false}
                       useNativeControls={false}
-                      progressUpdateIntervalMillis={500}
+                      progressUpdateIntervalMillis={250}
+                      rate={listening.rate}
                       onPlaybackStatusUpdate={onPlaybackStatusUpdate}
                       nowPlaying={nowPlaying}
                     />
@@ -1810,22 +2151,26 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     </View>
                     <View style={styles.fullscreenBottomBar}>
                       <View style={styles.timeRow}>
-                        <Text style={styles.fullscreenTimeText}>{formatTime(videoPosition)}</Text>
+                        <Text style={styles.fullscreenTimeText}>{formatTime(shownPosition)}</Text>
                         <Text style={styles.fullscreenTimeText}>{formatTime(videoDuration)}</Text>
                       </View>
                       <Slider
                         style={styles.fullscreenScrubSlider}
                         minimumValue={0}
                         maximumValue={Math.max(videoDuration, 1)}
-                        value={Math.min(videoPosition, Math.max(videoDuration, 1))}
+                        value={Math.min(shownPosition, Math.max(videoDuration, 1))}
                         minimumTrackTintColor={t.primary}
                         maximumTrackTintColor="rgba(255,255,255,0.35)"
                         thumbTintColor={t.primary}
                         disabled={videoDuration <= 0}
-                        onValueChange={setVideoPosition}
-                        onSlidingComplete={handleSeekTo}
+                        onSlidingStart={onScrubStart}
+                        onValueChange={onScrubChange}
+                        onSlidingComplete={onScrubEnd}
                       />
                       <View style={styles.fullscreenActions}>
+                        <Pressable style={styles.fullscreenActionBtn} onPress={() => skipBy(-SKIP_SECONDS)} accessibilityLabel={`Back ${SKIP_SECONDS} seconds`}>
+                          <Icon name="replay-10" size={26} color="#fff" />
+                        </Pressable>
                         <Pressable style={styles.fullscreenActionBtn} onPress={handlePrev} disabled={playbackList.length <= 1}>
                           <Icon name="skip-previous" size={28} color={playbackList.length <= 1 ? '#777' : '#fff'} />
                         </Pressable>
@@ -1834,6 +2179,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         </Pressable>
                         <Pressable style={styles.fullscreenActionBtn} onPress={handleNext} disabled={playbackList.length <= 1}>
                           <Icon name="skip-next" size={28} color={playbackList.length <= 1 ? '#777' : '#fff'} />
+                        </Pressable>
+                        <Pressable style={styles.fullscreenActionBtn} onPress={() => skipBy(SKIP_SECONDS)} accessibilityLabel={`Forward ${SKIP_SECONDS} seconds`}>
+                          <Icon name="forward-10" size={26} color="#fff" />
                         </Pressable>
                       </View>
                     </View>
@@ -2131,8 +2479,14 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       style={[styles.ghostBtn, { borderColor: t.border }]}
                       onPress={() => filteredVideos.forEach((video) => addToPlayQueue(video))}
                     >
-                      <Icon name="playlist-add" size={16} color={t.primary} />
-                      <Text style={[styles.ghostBtnText, { color: t.primary }]}>Add all</Text>
+                      <Icon
+                        name={filteredVideos.every((video) => queuedCountOf(video) > 0) ? 'playlist-add-check' : 'playlist-add'}
+                        size={16}
+                        color={t.primary}
+                      />
+                      <Text style={[styles.ghostBtnText, { color: t.primary }]}>
+                        {filteredVideos.every((video) => queuedCountOf(video) > 0) ? 'All added' : 'Add all'}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
@@ -2249,14 +2603,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
                             </Text>
                           </View>
                         </View>
-                        <Pressable
-                          style={[styles.roundBtn, { backgroundColor: t.primarySoft }]}
+                        <QueueAddButton
+                          count={queuedCountOf(video)}
+                          title={video.title}
                           onPress={() => addToPlayQueue(video)}
-                          hitSlop={4}
-                          accessibilityLabel="Add to up next"
-                        >
-                          <Icon name="playlist-add" size={18} color={t.primary} />
-                        </Pressable>
+                        />
                         {(video.type === 'url' || video.type === 'file') && (
                           <Pressable
                             style={styles.iconBtn}
@@ -2439,14 +2790,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
                                 {video.type === 'saved' ? 'Saved on this device' : author || 'Watch'}
                               </Text>
                             </View>
-                            <Pressable
-                              style={[styles.roundBtn, { backgroundColor: t.primarySoft }]}
+                            <QueueAddButton
+                              count={queuedCountOf(video)}
+                              title={video.title}
                               onPress={() => handleQueueWatchResult(video)}
-                              hitSlop={6}
-                              accessibilityLabel={`Add ${video.title} to up next`}
-                            >
-                              <Icon name="playlist-add" size={18} color={t.primary} />
-                            </Pressable>
+                            />
                           </Pressable>
                         );
                       })}
@@ -2548,9 +2896,63 @@ const MediaPlayer = ({ route, navigation }: any) => {
           overlay: t.overlay,
         }}
       />
+      <PlayerOptionSheet
+        visible={sheet === 'speed'}
+        title="Playback speed"
+        subtitle="Songs keep their pitch."
+        options={SPEED_OPTIONS}
+        selected={listening.rate}
+        onSelect={(rate) => setPlayerSettings({ rate })}
+        onClose={() => setSheet('none')}
+      />
+      <PlayerOptionSheet
+        visible={sheet === 'sleep'}
+        title="Sleep timer"
+        subtitle={
+          sleepTimer.mode === 'time'
+            ? `Pauses in ${sleepLabel}.`
+            : sleepTimer.mode === 'track'
+              ? 'Pauses when this song ends.'
+              : 'Pause the music after a while.'
+        }
+        options={SLEEP_OPTIONS}
+        selected={sleepTimer.mode === 'off' ? 'off' : sleepTimer.mode === 'track' ? 'track' : ''}
+        onSelect={chooseSleepTimer}
+        onClose={() => setSheet('none')}
+      />
     </SafeAreaView>
   );
 };
+
+/**
+ * "Add to Up next" button. Once the song is in Up next it shows a check and
+ * "Added" (with "2×" etc. when it plays more than once); pressing it again
+ * makes it play one more time.
+ */
+function QueueAddButton({ count, title, onPress }: { count: number; title: string; onPress: () => void }) {
+  const t = useWatchTokens();
+  const added = count > 0;
+  return (
+    <Pressable
+      style={[
+        added ? styles.addedBtn : styles.roundBtn,
+        { backgroundColor: added ? t.primary : t.primarySoft },
+      ]}
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityLabel={
+        added
+          ? `${title} is in Up next${count > 1 ? `, plays ${count} times` : ''}. Add it to play once more`
+          : `Add ${title} to Up next`
+      }
+    >
+      <Icon name={added ? 'playlist-add-check' : 'playlist-add'} size={18} color={added ? t.ctaText : t.primary} />
+      {added ? (
+        <Text style={[styles.addedText, { color: t.ctaText }]}>{count > 1 ? `${count}×` : 'Added'}</Text>
+      ) : null}
+    </Pressable>
+  );
+}
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -2718,8 +3120,22 @@ const styles = StyleSheet.create({
   stageMeta: { fontSize: 12, marginTop: 4 },
   progressBlock: { marginTop: 8, marginHorizontal: -8 },
   scrubSlider: { width: '100%', height: 30 },
-  timeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 8 },
+  timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8 },
   timeText: { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  timeLabel: { minWidth: 48 },
+  timeRight: { textAlign: 'right' },
+  skipRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  skipBtn: { width: 34, height: 30, alignItems: 'center', justifyContent: 'center' },
+  rateBadge: {
+    fontSize: 11,
+    fontWeight: '800',
+    borderWidth: 1.5,
+    borderRadius: 6,
+    paddingHorizontal: 4,
+    minWidth: 30,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
   transport: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2742,7 +3158,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingVertical: 10,
   },
-  actionItem: { alignItems: 'center', gap: 4, minWidth: 64, paddingVertical: 2 },
+  actionItem: { alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 60, paddingVertical: 2 },
   actionLabel: { fontSize: 11, fontWeight: '500' },
   disabled: { opacity: 0.35 },
   fullscreenOverlay: {
@@ -2975,6 +3391,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  addedBtn: {
+    height: 36,
+    minWidth: 36,
+    borderRadius: 18,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    gap: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addedText: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   emptyList: { paddingVertical: 24, alignItems: 'center', gap: 6 },
   emptyListTitle: { fontSize: 15, fontWeight: '600' },
   filterInputRow: {
