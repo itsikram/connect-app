@@ -1,6 +1,6 @@
 {
   "name": "Connect",
-  "version": "2.4.24",
+  "version": "2.4.25",
   "private": true,
   "main": "index.js",
   "scripts": {
