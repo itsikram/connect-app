@@ -74,11 +74,19 @@ Never commit a key: this repository is public.
 
 Version 2.4.27 (299) is on the **internal testing** track with no testers; the next upload needs
 `versionCode` 300 or higher. Saved: store listing, content rating (Teen / 12+), privacy policy, ads,
-health, finance, government, advertising ID, trader status, child safety, full-screen intent.
+health, finance, government, advertising ID, trader status, child safety, full-screen intent, and
+**Foreground service permissions** (data sync: "Other" under network processing; media playback;
+media projection; background audio input). Each of the four has a screen recording in the Google
+Drive folder "Connect - Google Play review videos" (anyone with the link can view; the links are in
+the form). The **closed testing (Alpha)** track has all 178 countries and a saved release
+299 (2.4.27); it has no testers yet and nothing has been sent for review.
 Still open, in this order:
 
 1. **Sign in details**: a reviewer account and its password (text in `play-console-answers.md`).
 2. **Target audience** (opens only after 1), then send the saved **Data safety** draft (only after
    that).
-3. **Foreground service permissions**: four short screen recordings as unlisted YouTube links.
-4. Closed test with 12 testers for 14 days, then apply for production.
+3. Testers on the closed track (12 or more Gmail addresses), then "Submit changes for review" in
+   Publishing overview.
+4. Those 12 testers stay opted in for 14 days, then apply for production.
+
+If the app gains or drops a foreground service type, record a new video and update that form.
