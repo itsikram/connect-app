@@ -9,6 +9,11 @@ export const PUSH_TOKEN_STORAGE_KEY = 'fcmToken';
 const EXPO_PROJECT_ID =
   Constants.expoConfig?.extra?.eas?.projectId;
 
+// iPhone builds signed with a free Apple ID (SIDELOAD=1, see app.config.js)
+// cannot receive pushes, so they never ask Apple for a push token.
+const IOS_SIDELOAD_BUILD =
+  Platform.OS === 'ios' && Constants.expoConfig?.extra?.sideload === true;
+
 export function isExpoPushToken(token: string | null | undefined): boolean {
   const value = String(token || '');
   return value.startsWith('ExponentPushToken[') || value.startsWith('ExpoPushToken');
@@ -30,7 +35,7 @@ export async function getNativeOrExpoPushToken(): Promise<{
   token: string;
   previousToken: string | null;
 } | null> {
-  if (isAndroidExpoGo()) return null;
+  if (isAndroidExpoGo() || IOS_SIDELOAD_BUILD) return null;
   const previousToken = await AsyncStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
   const runningInExpoGo =
     Constants.appOwnership === 'expo' || Constants.executionEnvironment === 'storeClient';

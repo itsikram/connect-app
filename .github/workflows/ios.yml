@@ -1,0 +1,151 @@
+name: iOS sideload IPA
+
+# Builds an unsigned Connect.ipa for iPhones, to be signed and installed with
+# Sideloadly and a free Apple ID (no Mac, no paid Apple Developer account).
+#
+# SIDELOAD=1 makes app.config.js leave out what a free Apple ID cannot sign:
+# push notifications and the "Share to Connect" extension with its App Group.
+# Normal and Android builds never set it.
+#
+# Starts by hand (Actions -> iOS sideload IPA -> Run workflow) and on pushes to
+# the ios/sideload branch: GitHub only offers "Run workflow" for workflows that
+# are on the default branch, and this one lives on ios/sideload.
+# Result: the "ios-ipa" artifact (app.ipa) on the run's page.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ios/sideload']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-sideload-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SIDELOAD: '1'
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_GIT_STATUS: '1'
+  # Optional build-time settings (Settings -> Secrets and variables -> Actions
+  # -> Variables). None is needed: unset, the app uses the live servers, as the
+  # Android release does.
+  EXPO_PUBLIC_SERVER_URLS: ${{ vars.EXPO_PUBLIC_SERVER_URLS }}
+  EXPO_PUBLIC_SERVER_CONFIG_URL: ${{ vars.EXPO_PUBLIC_SERVER_CONFIG_URL }}
+  EXPO_PUBLIC_FACE_SERVICE_URL: ${{ vars.EXPO_PUBLIC_FACE_SERVICE_URL }}
+
+jobs:
+  ipa:
+    # Expo SDK 58 is built against Xcode 27 (same Mac as the iOS build check).
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Use the newest released Xcode on the runner
+        run: |
+          # Xcode_*.app names include symlinks to betas and release candidates: follow them.
+          newest="$(for app in /Applications/Xcode_*.app; do (cd "$app" && pwd -P); done |
+            grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)"
+          echo "Using $newest"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+          echo "Node $(node -v), CocoaPods $(pod --version)"
+
+      - name: Install JavaScript packages
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Generate the iOS project (expo prebuild)
+        run: |
+          # Prebuild rewrites the "ios"/"android" scripts in package.json; keep ours.
+          cp package.json "$RUNNER_TEMP/package.json"
+          npx expo prebuild --platform ios --clean --no-install
+          cp "$RUNNER_TEMP/package.json" package.json
+          # Xcode's "Bundle React Native code" step runs in a bare shell; tell it where node is.
+          printf 'export NODE_BINARY="%s"\n' "$(command -v node)" > ios/.xcode.env.local
+
+      - name: Check that nothing needs a paid Apple account
+        run: |
+          ent=ios/Connect/Connect.entitlements
+          if [ -f "$ent" ]; then
+            plutil -p "$ent"
+            if grep -qE 'aps-environment|application-groups|associated-domains|applesignin' "$ent"; then
+              echo "::error::$ent still asks for something a free Apple ID cannot sign"
+              exit 1
+            fi
+          fi
+          if [ -d ios/expo-sharing-extension ]; then
+            echo "::error::the share extension is still there (SIDELOAD did not reach app.config.js)"
+            exit 1
+          fi
+          echo "No push, App Group or extension: a free Apple ID can sign this app."
+
+      - name: Install iOS libraries (pod install)
+        working-directory: ios
+        run: pod install || pod install --repo-update
+
+      - name: Build for iPhone (Release, unsigned)
+        run: |
+          set -o pipefail
+          log=build/ios/logs/xcodebuild-iphoneos.log
+          mkdir -p build/ios/logs
+          # Keep compiling after the first error, so one run lists every failing file.
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+          # Unsigned: Sideloadly signs the app with the Apple ID on the PC.
+          if ! xcodebuild \
+            -workspace ios/Connect.xcworkspace -scheme Connect -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$log" |
+            { if command -v xcbeautify >/dev/null; then xcbeautify --quieter; else grep -E '\*\* BUILD'; fi; true; }
+          then
+            echo "--- errors from $log"
+            grep -nE '(^|[^A-Za-z_])(error|fatal error): ' "$log" | tail -n 40 || true
+            grep -A10 'The following build commands failed:' "$log" || true
+            exit 1
+          fi
+
+      - name: Check the app and package app.ipa
+        run: |
+          app=build/ios/DerivedData/Build/Products/Release-iphoneos/Connect.app
+          test -d "$app" || { echo "::error::$app is missing"; exit 1; }
+          test -s "$app/main.jsbundle" || { echo "::error::no main.jsbundle: the JavaScript was not bundled"; exit 1; }
+          lipo -info "$app/Connect"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' \
+            -c 'Print :MinimumOSVersion' "$app/Info.plist"
+          echo "main.jsbundle: $(du -h "$app/main.jsbundle" | cut -f1)"
+          mkdir -p build/ipa/Payload
+          cp -R "$app" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../../app.ipa Payload)
+          unzip -l app.ipa | grep -E 'Payload/Connect.app/(main.jsbundle|Connect|Info.plist)$'
+          echo "app.ipa: $(du -h app.ipa | cut -f1), sha256 $(shasum -a 256 app.ipa | cut -d' ' -f1)"
+          echo "Built from ${GITHUB_SHA}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: app.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-sideload-logs
+          path: build/ios/logs
+          if-no-files-found: ignore
+          retention-days: 7
