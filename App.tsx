@@ -121,6 +121,7 @@ import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
 import ConnectShareHost from './src/components/connectShare/ConnectShareHost';
+import NearbyPeopleHost from './src/components/nearby/NearbyPeopleHost';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
 import GalleryScreen from './src/screens/GalleryScreen';
@@ -166,6 +167,7 @@ import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
 import { isCallBusy } from './src/lib/callSession';
 import { applyStayConnected, isIosWithoutPush, setBackgroundKeepAliveInCall } from './src/lib/iosBackground';
+import { startIosCallPushes } from './src/lib/iosCallScreen';
 import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
 
@@ -175,10 +177,13 @@ import { addNotifications } from './src/reducers/notificationReducer';
 import {
   addNewMessage,
   applyRelationship,
+  clearConversation,
   editChatMessage,
   fetchChatList,
+  removeConversation,
   updateUnreadMessageCount,
 } from './src/reducers/chatReducer';
+import { forgetStoredMessages } from './src/lib/chatRowActions';
 import {
   setConnectOnline,
   setConnectOffline,
@@ -932,6 +937,11 @@ function AppContent() {
   React.useEffect(() => {
     applyStayConnected(!!myProfile?._id).catch(() => {});
   }, [myProfile?._id]);
+  // iPhone app with Apple push: a call that arrived as a call push, perhaps
+  // while the app was closed, is taken over from the iPhone's call screen.
+  React.useEffect(() => {
+    startIosCallPushes();
+  }, []);
   React.useEffect(() => {
     if (!isIosWithoutPush()) return;
     const sub = DeviceEventEmitter.addListener('communication-session-active', (busy: boolean) =>
@@ -1179,6 +1189,22 @@ function AppContent() {
       loadChats();
     };
     on('connectRelationshipUpdate', handleRelationshipUpdate);
+
+    // A conversation was cleared or deleted: by the other person, or by me
+    // on another device. The list and the stored messages follow at once.
+    const handleConversationDeleted = (data: any) => {
+      const myId = String(myProfile?._id || '');
+      const connectId = String(data?.connectId || '');
+      if (!myId || !connectId || String(data?.profileId || '') !== myId) return;
+      dispatch(
+        (data?.hidden ? removeConversation : clearConversation)({
+          connectId,
+          currentUserId: myId,
+        }),
+      );
+      forgetStoredMessages(myId, connectId);
+    };
+    on('conversationDeleted', handleConversationDeleted);
     // This runs when the connection is (back) up: something may have been missed.
     if (chatsLoadedForRef.current === myProfile?._id) loadChats();
     chatsLoadedForRef.current = myProfile?._id;
@@ -1346,6 +1372,7 @@ function AppContent() {
       off('friend_location_update', handleConnectLocationUpdate);
       off('connectCacheUpdate', handleConnectCacheUpdate);
       off('connectRelationshipUpdate', handleRelationshipUpdate);
+      off('conversationDeleted', handleConversationDeleted);
     };
   }, [isConnected, on, off, myProfile?._id]);
 
@@ -1390,6 +1417,9 @@ function AppContent() {
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
                 <ConnectShareHost />
+                {/* Not in the Google Play version, which is built without location
+                    (there the file itself is swapped for an empty one). */}
+                {PLAY_STORE || Platform.OS === 'web' ? null : <NearbyPeopleHost myId={myProfile._id} />}
               </>
             ) : null}
             {/* Global update modal */}

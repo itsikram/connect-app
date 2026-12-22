@@ -49,8 +49,15 @@ jest.mock('../src/contexts/ThemeContext', () => {
     useTheme: () => ({ colors: themes.dark, isDarkMode: true, currentTheme: 'dark', setTheme: mockSetTheme }),
   };
 });
-const mockToast = { showSuccess: jest.fn(), showError: jest.fn() };
+const mockToast = { showSuccess: jest.fn(), showError: jest.fn(), showInfo: jest.fn() };
 jest.mock('../src/contexts/ToastContext', () => ({ useToast: () => mockToast }));
+const mockLocation = { status: 'granted', asked: 0 };
+jest.mock('expo-location', () => ({
+  requestForegroundPermissionsAsync: async () => {
+    mockLocation.asked += 1;
+    return { status: mockLocation.status };
+  },
+}));
 jest.mock('../src/lib/connectSounds', () => ({ persistConnectSoundsMap: jest.fn() }));
 const mockPreview = jest.fn(async (_id: string) => {});
 jest.mock('../src/lib/ringtoneAssets', () => ({
@@ -147,6 +154,31 @@ it('saves a switch at once, sending only that setting', async () => {
   expect(mockPost).toHaveBeenLastCalledWith('/setting/update', { isShareLocation: false });
   expect(find('Share my location').props.value).toBe(false);
   expect(tree.root.findAll((n) => n.props?.accessibilityLabel === 'Saved').length).toBeGreaterThan(0);
+});
+
+it('People nearby is off until chosen; turning it on asks the phone for the location first', async () => {
+  mockLocation.asked = 0;
+  mockLocation.status = 'granted';
+  mockServer.setting = { ...mockServer.setting, nearbyPeople: 'ask' };
+  await open('privacy');
+  expect(find('People nearby').props.value).toBe(false);
+  await flip('People nearby', true);
+  expect(mockLocation.asked).toBe(1);
+  expect(mockPost).toHaveBeenLastCalledWith('/setting/update', { nearbyPeople: true });
+  expect(find('People nearby').props.value).toBe(true);
+  expect(mockToast.showInfo).not.toHaveBeenCalled();
+  await flip('People nearby', false);
+  expect(mockLocation.asked).toBe(1);
+  expect(mockPost).toHaveBeenLastCalledWith('/setting/update', { nearbyPeople: false });
+  expect(find('People nearby').props.value).toBe(false);
+});
+
+it('People nearby says so when the phone does not allow the location', async () => {
+  mockLocation.status = 'denied';
+  await open('privacy');
+  await flip('People nearby', true);
+  expect(mockPost).toHaveBeenLastCalledWith('/setting/update', { nearbyPeople: true });
+  expect(mockToast.showInfo).toHaveBeenCalledTimes(1);
 });
 
 it('leaves face mode on when another setting changes', async () => {

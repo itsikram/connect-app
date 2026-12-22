@@ -7,6 +7,8 @@ import {
 } from './settingsUi';
 import { useSettingSaver } from './useSettingSaver';
 import { PLAY_STORE } from '../../config/store';
+import { useToast } from '../../contexts/ToastContext';
+import { modeOf, requestLocationPermission } from '../../lib/nearbyPeople';
 
 /** The assistant in older app versions stored its own words for these. */
 const readVisibility = (value?: string) => {
@@ -18,6 +20,17 @@ const readVisibility = (value?: string) => {
 const PrivacySettings = () => {
   const { settings } = useSettings();
   const { save, statusOf } = useSettingSaver();
+  const { showInfo } = useToast();
+
+  // People nearby needs the phone's location; its own question belongs right
+  // after the tap that turns the feature on.
+  const setNearbyPeople = async (nearbyPeople: boolean) => {
+    const allowed = nearbyPeople ? await requestLocationPermission() : true;
+    const saved = await save({ nearbyPeople });
+    if (saved && !allowed) {
+      showInfo('Allow Location for Connect in your phone settings to use People nearby.', 6000);
+    }
+  };
 
   return (
     <SettingsCard>
@@ -53,6 +66,15 @@ const PrivacySettings = () => {
           value={settings.isShareLocation !== false}
           status={statusOf('isShareLocation')}
           onValueChange={isShareLocation => void save({ isShareLocation })}
+        />
+      )}
+      {PLAY_STORE ? null : (
+        <SettingsSwitchRow
+          label="People nearby"
+          tip="Get a popup when someone new on Connect is close by, and let them find you the same way. It uses your location while Connect is open. Nobody sees where you are, only that you are nearby."
+          value={modeOf(settings.nearbyPeople) === 'on'}
+          status={statusOf('nearbyPeople')}
+          onValueChange={nearbyPeople => void setNearbyPeople(nearbyPeople)}
         />
       )}
       <SettingsSelectRow

@@ -10,6 +10,9 @@
 //   - no NFC reading: a free Apple ID cannot sign the "NFC Tag Reading"
 //     entitlement either, so Ludo's tap to join is left out (the app sees
 //     extra.sideload and does not offer it).
+//   - no Apple call pushes either: the "voip" background mode is left out,
+//     which is how the native code knows not to ask Apple for them
+//     (modules/connect-ios-background/ios/ConnectVoipPush.swift).
 // The "Share to Connect" extension stays: a free Apple ID can sign it and its
 // App Group. Sideloadly registers two App IDs for it (of the 10 a week a free
 // Apple ID gets) and may rename the group; modules/connect-share-inbox copes.
@@ -23,7 +26,16 @@ const withSideload = config => {
     return [name, { ...rest, enableRemoteNotifications: false }];
   });
   const { 'com.apple.developer.nfc.readersession.formats': _nfc, ...entitlements } = config.ios?.entitlements || {};
-  return { ...config, plugins, ios: { ...config.ios, entitlements }, extra: { ...config.extra, sideload: true } };
+  const infoPlist = { ...(config.ios?.infoPlist || {}) };
+  if (Array.isArray(infoPlist.UIBackgroundModes)) {
+    infoPlist.UIBackgroundModes = infoPlist.UIBackgroundModes.filter(mode => mode !== 'voip');
+  }
+  return {
+    ...config,
+    ios: { ...config.ios, infoPlist, entitlements },
+    plugins,
+    extra: { ...config.extra, sideload: true },
+  };
 };
 
 module.exports = ({ config }) => (process.env.SIDELOAD === '1' ? withSideload(config) : config);

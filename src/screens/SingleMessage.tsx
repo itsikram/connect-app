@@ -2312,6 +2312,22 @@ const SingleMessage = () => {
     };
     on('messageEdited', handleMessageEdited);
 
+    // This conversation was cleared or deleted elsewhere (by the other
+    // person, or by me on another device or from the message list).
+    const handleConversationDeleted = (data: any) => {
+      if (
+        !connect?._id ||
+        !myProfile?._id ||
+        String(data?.connectId || '') !== String(connect._id) ||
+        String(data?.profileId || '') !== String(myProfile._id)
+      )
+        return;
+      clearPendingMessageSave();
+      setMessages([]);
+      clearMessagesFromStorage(myProfile._id, connect._id);
+    };
+    on('conversationDeleted', handleConversationDeleted);
+
     const handleSecureOpened = (data: any) => {
       if (!isConversationMessage(data, myProfile?._id, connect?._id)) return;
       const openedId = String(data?.messageId || data?._id || '');
@@ -2361,6 +2377,7 @@ const SingleMessage = () => {
       off('connect_location_update', handleConnectLocationUpdate);
       off('deleteMessage', handleDeleteMessage);
       off('messageEdited', handleMessageEdited);
+      off('conversationDeleted', handleConversationDeleted);
       off('secureMessageOpened', handleSecureOpened);
       off('speak_message', handleSpeakMessage);
       off('speak-message', handleSpeakMessage);

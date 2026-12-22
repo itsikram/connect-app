@@ -48,7 +48,7 @@ import { POST_UPDATED_EVENT } from '../utils/postEvents';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
 import config from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
-import { glassFill, glassHairline } from '../theme/glass';
+import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
 
 function formatMonthYear(dateInput: any): string {
@@ -516,7 +516,7 @@ const MyProfile = () => {
   };
 
   const renderPosts = () => (
-    <View style={{ gap: 10 }}>
+    <View>
       {postsLoading && <PostSkeleton count={2} />}
       {!postsLoading && posts.length === 0 && (
         <View
@@ -1778,7 +1778,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   profileContentContainer: {
-    padding: 8,
+    paddingVertical: 8,
+    paddingHorizontal: GLASS_SIZE.tabBarSide,
     gap: 0,
   },
   placeholderCard: {

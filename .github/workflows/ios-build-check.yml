@@ -85,6 +85,30 @@ jobs:
           defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
           bash scripts/ios/cloud-mac.sh simulator
 
+      - name: Check the call push setup of this build
+        run: |
+          # Apple call pushes ring an iPhone after the app was closed. Only a
+          # build for a paid Apple Developer account may ask for them (the
+          # "voip" background mode); the native code is in every build.
+          app=build/ios/DerivedData-simulator/Build/Products/Release-iphonesimulator/Connect.app
+          modes="$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist")"
+          echo "$modes"
+          if [ "$SIDELOAD" = 1 ]; then
+            # No pipes into grep -q: with pipefail, the writer's SIGPIPE fails the step.
+            if grep -qx '[[:space:]]*voip' <<< "$modes"; then
+              echo "::error::a sideload build must not ask for Apple call pushes"; exit 1
+            fi
+            echo "Sideload build: no Apple call pushes, as intended."
+          else
+            grep -qx '[[:space:]]*voip' <<< "$modes" ||
+              { echo "::error::the voip background mode is missing from Info.plist"; exit 1; }
+            echo "Build for a paid Apple account: Apple call pushes are on."
+          fi
+          for name in ConnectVoipAppDelegate ConnectCallKitModule; do
+            grep -aq "$name" "$app/Connect" || grep -raq "$name" "$app/Frameworks" ||
+              { echo "::error::$name is not in the app: modules/connect-ios-background was not linked"; exit 1; }
+          done
+
       - name: Start the app in the Simulator and watch it for a minute
         run: bash scripts/ios/launch-check.sh
 

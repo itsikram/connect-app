@@ -37,7 +37,7 @@ import { GlassBackground, useGlassHeaderInset } from '../components/glass';
 import { HOME_SCROLL_TOP_EVENT } from '../components/FacebookHeader';
 import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { POST_UPDATED_EVENT, mergeUpdatedPost } from '../utils/postEvents';
-import { glassHairline } from '../theme/glass';
+import { GLASS_SIZE, glassHairline } from '../theme/glass';
 
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
@@ -562,7 +562,8 @@ const Home = () => {
           flexGrow: 1,
           paddingTop: headerInset,
           paddingBottom: 100,
-          paddingHorizontal: 10,
+          // The one side margin of the feed: header, tab bar and cards line up.
+          paddingHorizontal: GLASS_SIZE.tabBarSide,
         }}
         initialNumToRender={INITIAL_POSTS_TO_RENDER}
         maxToRenderPerBatch={MAX_BATCH_SIZE}

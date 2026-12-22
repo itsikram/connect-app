@@ -1,8 +1,15 @@
 // One download at a time, whatever it was started from, and the Android
-// service that keeps them going off the screen.
+// service that keeps them going off the screen. No download puts a
+// notification on the phone.
 const mockApi = { get: jest.fn(), post: jest.fn() };
 const mockSaves: Array<{ url: string; options: any; finish: () => void; fail: (e: Error) => void }> = [];
-const mockService = { start: jest.fn(), update: jest.fn(), stop: jest.fn() };
+const mockService = { start: jest.fn(), stop: jest.fn() };
+const mockNotifications = {
+  scheduleNotificationAsync: jest.fn(async () => ''),
+  presentNotificationAsync: jest.fn(async () => ''),
+  setNotificationChannelAsync: jest.fn(async () => null),
+  requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
+};
 
 jest.mock('../src/lib/api', () => ({
   __esModule: true,
@@ -13,7 +20,6 @@ jest.mock('../src/lib/downloads', () => ({
   ensureDownloadsDir: async () => {},
   sanitizeFileName: (name: string) => name,
   toFileUri: (path: string) => path,
-  askToNotify: async () => {},
   downloadVideoAndSave: (url: string, _name: string, options: any) =>
     new Promise((resolve, reject) => {
       mockSaves.push({ url, options, finish: () => resolve('file:///x.mp4'), fail: reject });
@@ -26,13 +32,15 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => {} },
 }));
 jest.mock('expo-notifications', () => ({
-  scheduleNotificationAsync: jest.fn(async () => ''),
-  setNotificationChannelAsync: jest.fn(async () => null),
+  scheduleNotificationAsync: (...a: any[]) => (mockNotifications.scheduleNotificationAsync as any)(...a),
+  presentNotificationAsync: (...a: any[]) => (mockNotifications.presentNotificationAsync as any)(...a),
+  setNotificationChannelAsync: (...a: any[]) => (mockNotifications.setNotificationChannelAsync as any)(...a),
+  requestPermissionsAsync: (...a: any[]) => (mockNotifications.requestPermissionsAsync as any)(...a),
   AndroidImportance: { LOW: 2 },
 }));
 jest.mock('../src/lib/config', () => ({ __esModule: true, default: { SOCKET_BASE_URL: 'http://srv' } }));
 
-import { NativeModules, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 import { downloadsHeadlessTask, whenDownloadsIdle } from '../src/lib/downloadQueue';
 import { cancelWatchVideoDownload, saveWatchVideoFromUrl } from '../src/lib/saveWatchVideo';
 import { createStallGuard } from '../src/lib/ytDownload';
@@ -44,6 +52,12 @@ import {
   waitForBackgroundDownload,
 } from '../src/lib/ytDownloadManager';
 import { getWatchDownload } from '../src/utils/watchDownloadProgress';
+
+// What the queue asked to hear from AppState, taken before the mocks are cleared.
+const appStateListeners: Array<(state: string) => void> = ((AppState.addEventListener as jest.Mock).mock?.calls || [])
+  .filter(([name]: [string]) => name === 'change')
+  .map(([, listener]: [string, (state: string) => void]) => listener);
+const appState = (state: string) => appStateListeners.forEach(listener => listener(state));
 
 const settle = async () => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
@@ -164,17 +178,59 @@ it('music player: the server fetches it for Watch, nothing is saved on the phone
 
 it('the service runs while there is work, and its task ends with it', async () => {
   youtube('jjj');
-  expect(mockService.start).toHaveBeenCalledWith('jjj');
+  expect(mockService.start).toHaveBeenCalledTimes(1);
   let ended = false;
   const task = downloadsHeadlessTask().then(() => { ended = true; });
   await settle();
   mockSaves[0].options.onProgress(40);
   expect(ended).toBe(false);
-  expect(mockService.update).toHaveBeenCalled();
-  expect(require('expo-notifications').scheduleNotificationAsync).not.toHaveBeenCalled();
   mockSaves[0].finish();
   await task;
   expect(mockService.stop).toHaveBeenCalled();
+});
+
+it('puts no notification on the phone: not for progress, the end, a failure or a cancel', async () => {
+  const done = youtube('nnn1');
+  const failing = youtube('nnn2');
+  const cancelled = youtube('nnn3');
+  const watch = saveWatchVideoFromUrl({ _id: 'wn', videoUrl: 'http://files/wn.mp4', caption: 'Clip' });
+  await settle();
+  mockSaves[0].options.onProgress(50);
+  mockSaves[0].finish();
+  await settle();
+  jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+  mockSaves[1].fail(new Error('no space'));
+  await settle();
+  cancelBackgroundDownload(cancelled.id);
+  mockSaves[2].fail(new Error('Download cancelled'));
+  await settle();
+  mockSaves[3].options.onProgress(70);
+  mockSaves[3].finish();
+  await watch;
+  await whenDownloadsIdle();
+
+  expect(statusOf(done.id)).toBe('completed');
+  expect(statusOf(failing.id)).toBe('failed');
+  Object.values(mockNotifications).forEach(call => expect(call).not.toHaveBeenCalled());
+  // The service is only told to run and to stop.
+  expect(Object.keys(mockService)).toEqual(['start', 'stop']);
+  expect(mockService.start.mock.calls.every(args => args.length === 0)).toBe(true);
+});
+
+it('back on the screen with work left, the service is started again', async () => {
+  expect(appStateListeners.length).toBeGreaterThan(0);
+  youtube('ooo');
+  await settle();
+  mockService.start.mockClear();
+  appState('background');
+  expect(mockService.start).not.toHaveBeenCalled();
+  appState('active');
+  expect(mockService.start).toHaveBeenCalledTimes(1);
+  mockSaves[0].finish();
+  await whenDownloadsIdle();
+  mockService.start.mockClear();
+  appState('active');
+  expect(mockService.start).not.toHaveBeenCalled();
 });
 
 it('gives up on a job the server has lost', () => {
