@@ -28,7 +28,7 @@ import RelationshipPickerModal from '../components/RelationshipPickerModal'
 import EditConnectionModal from '../components/EditConnectionModal'
 import { GlassBackground, useGlassHeaderInset } from '../components/glass'
 import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext'
-import { glassFill, glassHairline } from '../theme/glass'
+import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass'
 
 function formatMonthYear(dateInput: any): string {
     try {
@@ -280,7 +280,7 @@ const ConnectProfile = () => {
     }, []);
 
     const renderPosts = () => (
-        <View style={{ gap: 10 }}>
+        <View>
             {postsLoading && <PostSkeleton count={2} />}
             {!postsLoading && posts.length === 0 && (
                 <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
@@ -1131,7 +1131,8 @@ const styles = StyleSheet.create({
         borderRadius: 6,
     },
     profileContentContainer: {
-        padding: 8,
+        paddingVertical: 8,
+        paddingHorizontal: GLASS_SIZE.tabBarSide,
         gap: 0,
     },
     placeholderCard: {

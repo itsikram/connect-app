@@ -2,14 +2,16 @@ import React from 'react';
 import { Dimensions, View, StyleSheet } from 'react-native';
 import { SKELETON_HIDDEN, SkeletonBlock, SkeletonCircle, SkeletonText } from './Skeleton';
 import { useFeedTokens } from '../../theme/feedTokens';
-import { GLASS_RADIUS } from '../../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE } from '../../theme/glass';
 
 interface PostSkeletonProps {
     count?: number;
 }
 
-// Post.tsx: Math.min(POST_IMAGE_MAX_HEIGHT, SCREEN_WIDTH), the box a photo keeps until its size is known.
-const MEDIA_HEIGHT = Math.min(620, Dimensions.get('window').width);
+// Post.tsx: Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH), the box a photo keeps until its size is known.
+const MEDIA_HEIGHT = Math.min(620, Dimensions.get('window').width - GLASS_SIZE.tabBarSide * 2);
+// Post.tsx: CARD_PADDING
+const CARD_PADDING = 14;
 
 // Name / caption widths, varied by card so a list doesn't look stamped.
 const NAME_WIDTHS = [132, 108, 148];
@@ -38,8 +40,8 @@ export const PostCardSkeleton: React.FC<{ index?: number }> = ({ index = 0 }) =>
                 <View style={styles.authorRow}>
                     <SkeletonCircle size={40} />
                     <View style={styles.headerInfo}>
-                        <SkeletonText width={NAME_WIDTHS[index % NAME_WIDTHS.length]} fontSize={14.4} lineHeight={19} />
-                        <SkeletonText width={74} fontSize={12} style={styles.time} />
+                        <SkeletonText width={NAME_WIDTHS[index % NAME_WIDTHS.length]} fontSize={15} lineHeight={20} />
+                        <SkeletonText width={74} fontSize={12.5} lineHeight={16} style={styles.time} />
                     </View>
                     <View style={styles.headerRight}>
                         <View style={styles.headerIconBtn}>
@@ -87,10 +89,8 @@ export const PostCardSkeleton: React.FC<{ index?: number }> = ({ index = 0 }) =>
                     ))}
                 </View>
 
-                <View style={styles.commentsList} />
-
                 <View style={styles.composer}>
-                    <SkeletonCircle size={34} />
+                    <SkeletonCircle size={32} />
                     <SkeletonBlock
                         width="auto"
                         height={40}
@@ -116,8 +116,7 @@ const PostSkeleton: React.FC<PostSkeletonProps> = ({ count = 3 }) => {
 const styles = StyleSheet.create({
     // styles.postContainer
     card: {
-        borderRadius: GLASS_RADIUS.card,
-        marginHorizontal: 0,
+        borderRadius: GLASS_RADIUS.feedCard,
         marginBottom: 12,
         borderWidth: StyleSheet.hairlineWidth,
         shadowColor: '#000',
@@ -127,8 +126,8 @@ const styles = StyleSheet.create({
     },
     // styles.header
     header: {
-        paddingTop: 10,
-        paddingHorizontal: 5,
+        paddingTop: 12,
+        paddingHorizontal: CARD_PADDING,
         paddingBottom: 10,
     },
     authorRow: {
@@ -139,6 +138,8 @@ const styles = StyleSheet.create({
         flex: 1,
         marginLeft: 10,
         minWidth: 0,
+        minHeight: 40,
+        justifyContent: 'center',
     },
     time: {
         marginTop: 2,
@@ -146,7 +147,9 @@ const styles = StyleSheet.create({
     headerRight: {
         flexDirection: 'row',
         alignItems: 'center',
+        height: 40,
         marginLeft: 4,
+        marginRight: -9,
     },
     headerIconBtn: {
         width: 34,
@@ -154,11 +157,10 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    // styles.caption
+    // styles.captionBlock
     caption: {
-        paddingHorizontal: 12,
-        paddingTop: 2,
-        paddingBottom: 12,
+        paddingHorizontal: CARD_PADDING,
+        paddingBottom: 10,
     },
     media: {
         width: '100%',
@@ -167,7 +169,7 @@ const styles = StyleSheet.create({
     },
     // styles.footer
     footer: {
-        paddingHorizontal: 12,
+        paddingHorizontal: CARD_PADDING,
         paddingBottom: 12,
     },
     // styles.countsRow
@@ -175,16 +177,16 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingVertical: 10,
+        paddingVertical: 5,
         borderBottomWidth: 1,
-        minHeight: 40,
+        minHeight: 41,
     },
     countsLeft: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
     },
-    // PlacedReactIcons: the reaction pile is 30 high, which makes the row 51
+    // PlacedReactIcons: the reaction pile is 30 high, which makes the row 41
     reactStack: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -198,7 +200,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingVertical: 6,
+        paddingVertical: 4,
         borderBottomWidth: 1,
         gap: 8,
     },
@@ -213,16 +215,12 @@ const styles = StyleSheet.create({
     actionLabel: {
         marginLeft: 5,
     },
-    // styles.commentsList (empty)
-    commentsList: {
-        height: 16,
-    },
     // styles.commentBoxContainer + commentInputRow
     composer: {
-        paddingTop: 10,
+        paddingTop: 12,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        gap: 8,
     },
     composerField: {
         flex: 1,

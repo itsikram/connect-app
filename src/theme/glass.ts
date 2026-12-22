@@ -220,6 +220,8 @@ export const GLASS_RADIUS = {
   textArea: 20,
   /** Content cards, feed posts, list groups. */
   card: 26,
+  /** The Home feed: composer, question card and posts, all the same. */
+  feedCard: 20,
   listCell: 26,
   /** Images and tiles inside a card (outer radius minus padding). */
   inner: 16,

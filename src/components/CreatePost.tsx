@@ -20,7 +20,7 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
-import { glassHairline } from '../theme/glass';
+import { GLASS_RADIUS, glassHairline } from '../theme/glass';
 import { UPLOAD_TIMEOUT_MS } from '../lib/chatUpload';
 
 // Making a Watch thumbnail reads the video on the server first.
@@ -1110,8 +1110,9 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
 
 const styles = StyleSheet.create({
   composerCard: {
-    padding: 10,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: GLASS_RADIUS.feedCard,
     marginTop: 12,
     marginBottom: 12,
     borderWidth: StyleSheet.hairlineWidth,

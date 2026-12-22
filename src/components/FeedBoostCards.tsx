@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useFeedTokens } from '../theme/feedTokens';
+import { GLASS_RADIUS } from '../theme/glass';
 import { formatBilingualPrompt, getDailyIcebreaker, isoDateKey } from '../utils/feedPrompts';
 
 const WELCOME_KEY = 'feedBoost:welcomeDismissed';
@@ -116,14 +117,14 @@ const FeedBoostCards: React.FC<FeedBoostCardsProps> = ({
 
 const styles = StyleSheet.create({
   wrap: {
-    marginBottom: 10,
-    gap: 10,
+    marginBottom: 12,
+    gap: 12,
   },
   card: {
     position: 'relative',
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 20,
-    paddingHorizontal: 16,
+    borderRadius: GLASS_RADIUS.feedCard,
+    paddingHorizontal: 14,
     paddingTop: 16,
     paddingBottom: 14,
   },
