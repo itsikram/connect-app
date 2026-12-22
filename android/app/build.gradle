@@ -26,6 +26,14 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Two versions come out of this code (docs/google-play/README.md): "website", the APK
+// on connect-bd.online, and "play", without what Google Play does not allow. Metro
+// reads the same variable (scripts/play/storeBuild.js), so set it for the whole build.
+def connectStore = System.getenv("EXPO_PUBLIC_STORE") ?: "website"
+if (!["website", "play"].contains(connectStore)) {
+    throw new GradleException("EXPO_PUBLIC_STORE must be 'website' or 'play', not '${connectStore}'")
+}
+
 def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBuilds') ?: true).toBoolean()
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
@@ -52,7 +60,9 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.connect.app"
+        // Another developer already has an app called com.connect.app on Google Play, so
+        // the Play version has its own id. The code's package (namespace) is the same in both.
+        applicationId connectStore == "play" ? "online.connectbd.app" : "com.connect.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // GitHub release builds use this number; EAS replaces it with its own. Raise it for
@@ -76,6 +86,13 @@ android {
         release {
             // EAS injects the production keystore into this config via eas-build.gradle.
             // Local assembleRelease falls back to the debug keystore when that file is absent.
+        }
+    }
+
+    sourceSets {
+        main.java.srcDirs += "src/${connectStore}/java"
+        if (connectStore == "play") {
+            release.manifest.srcFile "src/play/AndroidManifest.xml"
         }
     }
 
@@ -118,6 +135,22 @@ android {
     externalNativeBuild {
         cmake {
             path "src/main/jni/CMakeLists.txt"
+        }
+    }
+}
+
+// Bundle the JavaScript again when the other version is built.
+tasks.matching { it.name ==~ /createBundle.*JsAndAssets/ }.configureEach {
+    inputs.property("connectStore", connectStore)
+}
+
+// Expo's build plugin drops android:maxSdkVersion from a permission as soon as one
+// library asks for it without a limit. The Play version wants the gallery on Android 12
+// and older only (src/play/AndroidManifest.xml), so there the merged manifest stays as it is.
+if (connectStore == "play") {
+    tasks.matching { it.name ==~ /expo.*OverrideMaxSdkConflicts/ }.configureEach {
+        doLast { task ->
+            task.modifiedManifestOut.get().asFile.bytes = task.mergedManifestIn.get().asFile.bytes
         }
     }
 }

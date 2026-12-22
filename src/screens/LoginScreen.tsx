@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme } from '../contexts/ThemeContext';
 import Logo from '../components/Logo';
+import LegalNote from '../components/LegalNote';
 import Toast from 'react-native-toast-message';
 import { AuthContext } from '../contexts/AuthContext';
 // import { GoogleSigninButton } from '@react-native-google-signin/google-signin'; // Temporarily disabled due to ViewManagerDelegate error
@@ -466,6 +467,7 @@ const LoginScreen = ({ route }: { route?: { params?: { email?: string } } }) => 
               <Text style={[styles.linkText, { color: themeColors.text.secondary }]}>Don’t have an account? </Text>
               <Text style={[styles.linkAction, { color: themeColors.primary }]}>Sign up</Text>
             </TouchableOpacity>
+            <LegalNote action="continuing" />
             <ForgotPasswordModal
               visible={showForgot}
               initialEmail={email}

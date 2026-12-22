@@ -7,7 +7,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'notification', title: 'Notifications', hint: 'Alerts and emails', icon: 'notifications' },
   { id: 'message', title: 'Chats', hint: 'Typing, face mode, background', icon: 'chat' },
   { id: 'preference', title: 'Display and sound', hint: 'Theme, language, ringtone', icon: 'tune' },
-  { id: 'permissions', title: 'Permissions', hint: 'Microphone, camera, location', icon: 'vpn-key' },
+  { id: 'permissions', title: 'Permissions', hint: 'Microphone, camera, notifications', icon: 'vpn-key' },
   { id: 'storage', title: 'Storage', hint: 'Google Drive, temporary files', icon: 'storage' },
 ] as const;
 

@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
+import { PLAY_STORE } from '../config/store';
 
 export const FEATURE_FLAG_NAMES = [
   'subscriptionEnabled',
@@ -33,6 +34,17 @@ const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   recoveryEnabled: true,
 };
 
+// Google Play only allows its own billing for digital goods, so nothing in the
+// Play version may be switched on that sells something or points to a sale.
+const OFF_ON_PLAY: readonly FeatureFlagName[] = [
+  'subscriptionEnabled',
+  'walletEnabled',
+  'fitnessCoachingUpsellEnabled',
+  'tippingEnabled',
+  'affiliateLinksEnabled',
+  'manualPaymentEnabled',
+];
+
 const STORAGE_KEY = '@connect/feature-flags';
 const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -52,6 +64,9 @@ const parseFeatureFlags = (value: unknown): FeatureFlags => {
     if (typeof (source as Record<string, unknown>)[name] === 'boolean') {
       flags[name] = (source as Record<string, boolean>)[name];
     }
+  }
+  if (PLAY_STORE) {
+    for (const name of OFF_ON_PLAY) flags[name] = false;
   }
 
   return flags;

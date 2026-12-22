@@ -47,6 +47,7 @@ import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
 import { useGlassHeaderInset } from '../components/glass';
+import { useReport } from '../components/report/useReport';
 import { FeedMenuSheet, FeedSheets, usePostFeed } from '../components/post/PostFeedControls';
 import { createPlayMeter, flushWatchViews, reportWatchView } from '../utils/watchSeen';
 
@@ -161,6 +162,7 @@ const VideoItem = ({
     ),
   );
   const [followBusy, setFollowBusy] = useState(false);
+  const report = useReport();
   const isOwnWatch = sameId(post?.author?._id || post?.author, myId);
   const { pip: currentPip, isPipActive } = useWatchPip();
 
@@ -169,6 +171,16 @@ const VideoItem = ({
   const [feedMenuOpen, setFeedMenuOpen] = useState(false);
   const closeFeedMenu = useCallback(() => setFeedMenuOpen(false), []);
   const feed = usePostFeed(post, { video: true, viewerId: myId, onMenuClose: closeFeedMenu });
+  const reportVideo = useCallback(() => {
+    setFeedMenuOpen(false);
+    report.open({
+      kind: 'watch',
+      contentId: post._id,
+      profileId: String(post?.author?._id || post?.author || ''),
+      name: post?.author?.fullName,
+      text: post?.caption,
+    });
+  }, [post, report.open]);
   const feedDone = !feed.busy && (feed.state === 'hidden' || feed.state === 'snoozed') ? feed.state : null;
   useEffect(() => {
     if (!feedDone) return;
@@ -634,8 +646,15 @@ const VideoItem = ({
         )}
       </View>
 
-      <FeedMenuSheet feed={feed} post={post} visible={feedMenuOpen} onClose={closeFeedMenu} />
+      <FeedMenuSheet
+        feed={feed}
+        post={post}
+        visible={feedMenuOpen}
+        onClose={closeFeedMenu}
+        onReport={reportVideo}
+      />
       <FeedSheets feed={feed} post={post} />
+      {report.sheet}
 
       <Modal
         visible={shareOpen}

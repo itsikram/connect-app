@@ -175,6 +175,7 @@ import {
   CATCH_UP_MIN_UNREAD,
   selectUnreadForCatchUp,
 } from '../services/chatCatchUpService';
+import { useReport } from '../components/report/useReport';
 import {
   CAN_INSET_SHADOW,
   glassFill,
@@ -4921,14 +4922,6 @@ const SingleMessage = () => {
     setContextMenuVisible(false);
   };
 
-  // Add function to forward message
-  const forwardMessage = () => {
-    if (selectedMessage) {
-      Alert.alert('Forward', 'Forward feature coming soon!');
-      setContextMenuVisible(false);
-    }
-  };
-
   // Image modal functions
   const openImageModal = (imageUrl: string) => {
     setSelectedImage(imageUrl);
@@ -5077,6 +5070,24 @@ const SingleMessage = () => {
       setIsBlocking(false);
     }
   }, [connect?._id, myProfile?._id, isBlocking, patchMyBlockedUsers]);
+
+  const report = useReport({
+    onBlocked: (profileId) => patchMyBlockedUsers(true, profileId),
+  });
+  const reportMessage = () => {
+    setContextMenuVisible(false);
+    if (!selectedMessage) return;
+    report.open({
+      kind: 'message',
+      contentId: selectedMessage._id,
+      profileId: connect?._id,
+      name: connect?.fullName,
+      // A secure message stays between the two people.
+      text: isSecureMessage(selectedMessage)
+        ? undefined
+        : selectedMessage.message || selectedMessage.attachment,
+    });
+  };
 
   const openUserInfo = useCallback(async () => {
     if (!connect?._id) return;
@@ -7536,31 +7547,6 @@ const SingleMessage = () => {
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 12,
-                  paddingHorizontal: 16,
-                }}
-                onPress={forwardMessage}
-              >
-                <Icon
-                  name="forward"
-                  size={20}
-                  color={themeColors.text.primary}
-                />
-                <Text
-                  style={{
-                    marginLeft: 12,
-                    fontSize: 16,
-                    color: themeColors.text.primary,
-                  }}
-                >
-                  Forward
-                </Text>
-              </TouchableOpacity>
-
               {canEditMessage(selectedMessage, myProfile?._id) && (
                 <TouchableOpacity
                   style={{
@@ -7586,6 +7572,33 @@ const SingleMessage = () => {
                     }}
                   >
                     Edit
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {selectedMessage && selectedMessage.senderId !== myProfile?._id && (
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingVertical: 12,
+                    paddingHorizontal: 16,
+                    borderTopWidth: 1,
+                    borderTopColor: glassHairline(themeColors),
+                  }}
+                  onPress={reportMessage}
+                  accessibilityRole="button"
+                  accessibilityLabel="Report message"
+                >
+                  <Icon name="flag" size={20} color={themeColors.status.error} />
+                  <Text
+                    style={{
+                      marginLeft: 12,
+                      fontSize: 16,
+                      color: themeColors.status.error,
+                    }}
+                  >
+                    Report
                   </Text>
                 </TouchableOpacity>
               )}
@@ -7621,6 +7634,8 @@ const SingleMessage = () => {
             </View>
           </Pressable>
         </Modal>
+
+        {report.sheet}
 
         <Modal
           visible={Boolean(translation)}
@@ -8494,7 +8509,7 @@ const SingleMessage = () => {
                 ) : null}
 
                 <TouchableOpacity
-                  key="mute-notifications"
+                  key="report-user"
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -8504,43 +8519,45 @@ const SingleMessage = () => {
                   }}
                   onPress={() => {
                     setOptionMenuVisible(false);
-                    Alert.alert(
-                      'Mute',
-                      'Mute conversation feature coming soon!',
-                    );
+                    report.open({
+                      kind: 'profile',
+                      profileId: connect?._id,
+                      name: connect?.fullName,
+                    });
                   }}
+                  accessibilityRole="button"
                 >
                   <View
                     style={{
                       width: 40,
                       height: 40,
                       borderRadius: 20,
-                      backgroundColor: `${themeColors.primary}20`,
+                      backgroundColor: themeColors.status.error + '15',
                       alignItems: 'center',
                       justifyContent: 'center',
                       marginRight: 15,
                     }}
                   >
-                    <Icon name="volume-off" size={20} color={themeColors.primary} />
+                    <Icon name="flag" size={20} color={themeColors.status.error} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
                       style={{
                         fontSize: 16,
                         fontWeight: '500',
-                        color: themeColors.text.primary,
+                        color: themeColors.status.error,
                       }}
                     >
-                      Mute Notifications
+                      Report User
                     </Text>
                     <Text
                       style={{
                         fontSize: 12,
-                        color: themeColors.text.secondary,
+                        color: themeColors.status.error + '80',
                         marginTop: 2,
                       }}
                     >
-                      Stop getting notifications from this chat
+                      Tell us what is wrong
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -8633,7 +8650,7 @@ const SingleMessage = () => {
                     >
                       {isBlocked
                         ? 'Unblock this user'
-                        : 'Block and report this user'}
+                        : 'Stop their messages and calls'}
                     </Text>
                   </View>
                   {isBlocking && (
@@ -8697,68 +8714,6 @@ const SingleMessage = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  key="report-user"
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingVertical: 15,
-                  }}
-                  onPress={() => {
-                    setOptionMenuVisible(false);
-                    Alert.alert('Report', `Report ${connect?.fullName}?`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Report',
-                        style: 'destructive',
-                        onPress: () => {
-                          Alert.alert(
-                            'Report',
-                            'Report user feature coming soon!',
-                          );
-                        },
-                      },
-                    ]);
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 20,
-                      backgroundColor: themeColors.status.error + '15',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginRight: 15,
-                    }}
-                  >
-                    <Icon
-                      name="flag"
-                      size={20}
-                      color={themeColors.status.error}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontSize: 16,
-                        fontWeight: '500',
-                        color: themeColors.status.error,
-                      }}
-                    >
-                      Report User
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: themeColors.status.error + '80',
-                        marginTop: 2,
-                      }}
-                    >
-                      Report inappropriate behavior
-                    </Text>
-                  </View>
-                </TouchableOpacity>
               </ScrollView>
             </View>
           </TouchableOpacity>

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Laid over src/main/AndroidManifest.xml in the Google Play version only
+     (EXPO_PUBLIC_STORE=play, see android/app/build.gradle). It takes out what
+     Google Play does not allow or what the Play version does not use.
+     scripts/check_play_bundle.py checks the finished bundle, so a new
+     permission also has to be added to the list there. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Google Play installs the updates. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+
+    <!-- The ad blocker and the floating overlay are left out. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+
+    <!-- The app only opens Android's battery settings, which needs no permission. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <!-- Reminders may be a few minutes late; only alarm and calendar apps may be exact. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" tools:node="remove" />
+
+    <!-- Photos and videos come from the phone's own picker. Saving to the
+         gallery needs a permission on Android 12 and older only. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"
+        tools:replace="android:maxSdkVersion" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"
+        tools:replace="android:maxSdkVersion" />
+
+    <!-- Never used by the app's own code; libraries and the blood pressure cuff ask for them. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" tools:node="remove" />
+    <!-- The app shows no ads. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+
+    <!-- Apps the ad blocker looks for on phones of different makers. -->
+    <queries>
+      <package android:name="com.miui.msa.global" tools:node="remove" />
+      <package android:name="com.xiaomi.mipicks" tools:node="remove" />
+      <package android:name="com.android.thememanager" tools:node="remove" />
+      <package android:name="com.mi.globalbrowser" tools:node="remove" />
+      <package android:name="com.sec.android.app.samsungapps" tools:node="remove" />
+      <package android:name="com.sec.spp.push" tools:node="remove" />
+      <package android:name="com.heytap.market" tools:node="remove" />
+      <package android:name="com.oppo.market" tools:node="remove" />
+      <package android:name="com.heytap.browser" tools:node="remove" />
+      <package android:name="com.vivo.appstore" tools:node="remove" />
+      <package android:name="com.vivo.browser" tools:node="remove" />
+      <package android:name="com.hihonor.appmarket" tools:node="remove" />
+      <package android:name="com.huawei.appmarket" tools:node="remove" />
+      <package android:name="com.huawei.browser" tools:node="remove" />
+      <package android:name="com.transsnet.store" tools:node="remove" />
+    </queries>
+
+    <!-- Android 16 draws its own "back" preview for apps built for it. Off keeps
+         the back button working as it does in the website version. -->
+    <application android:enableOnBackInvokedCallback="false">
+      <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" tools:node="remove" />
+
+      <!-- Classes that only src/website has. -->
+      <service android:name="com.connect.app.KeepAliveService" tools:node="remove" />
+      <service android:name="com.connect.app.BackgroundTtsService" tools:node="remove" />
+      <service android:name="com.connect.app.adblock.AdBlockVpnService" tools:node="remove" />
+      <service android:name="com.connect.app.update.AppUpdateJobService" tools:node="remove" />
+      <service android:name="com.connect.app.overlay.FloatingOverlayService" tools:node="remove" />
+      <receiver android:name="com.connect.app.adblock.AdBlockBootReceiver" tools:node="remove" />
+      <receiver android:name="com.connect.app.update.AppUpdateInstallReceiver" tools:node="remove" />
+      <receiver android:name="com.connect.app.BootReceiver" tools:node="remove" />
+      <receiver android:name="com.connect.app.AppRestartReceiver" tools:node="remove" />
+      <!-- The location library's background tracking, never started by the app. -->
+      <service android:name="expo.modules.location.services.LocationTaskService" tools:node="remove" />
+      <service android:name="expo.modules.location.next.locationForegroundService.LocationForegroundService" tools:node="remove" />
+    </application>
+</manifest>

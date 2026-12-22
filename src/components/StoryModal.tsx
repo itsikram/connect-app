@@ -20,6 +20,7 @@ import { useSelector } from 'react-redux';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import ProfileImage from './ProfileImage';
 import UserPP from './UserPP';
+import { useReport } from './report/useReport';
 import StoryEngagementSheet from './story/StoryEngagementSheet';
 import { storyAPI } from '../lib/api';
 import { RootState } from '../store';
@@ -102,7 +103,8 @@ const StoryModal: React.FC<StoryModalProps> = ({
   const progressForRef = useRef<string | undefined>(undefined);
 
   const activeStory = storyData || story;
-  const paused = !!panel || inputFocused || holding;
+  const report = useReport();
+  const paused = !!panel || inputFocused || holding || report.isOpen;
   const isOwnStory = sameProfileId(activeStory?.author, myId);
   const reacts = Array.isArray(activeStory?.reacts) ? activeStory.reacts.filter(Boolean) : [];
   const populatedComments = useMemo(
@@ -387,7 +389,23 @@ const StoryModal: React.FC<StoryModalProps> = ({
                   <TouchableOpacity onPress={handleDeleteStory} style={styles.closeButton}>
                     <Icon name="delete" size={20} color="#FF5A5A" />
                   </TouchableOpacity>
-                ) : null}
+                ) : (
+                  <TouchableOpacity
+                    onPress={() =>
+                      report.open({
+                        kind: 'story',
+                        contentId: activeStory._id,
+                        profileId: String(activeStory.author?._id || activeStory.author || ''),
+                        name: authorName,
+                      })
+                    }
+                    style={styles.closeButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Report story"
+                  >
+                    <Icon name="flag" size={20} color="white" />
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity onPress={onClose} style={styles.closeButton}>
                   <Icon name="close" size={24} color="white" />
                 </TouchableOpacity>
@@ -510,6 +528,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
           ) : null}
         </View>
       </KeyboardSafeView>
+      {report.sheet}
     </Modal>
   );
 };

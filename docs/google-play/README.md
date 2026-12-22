@@ -1,0 +1,62 @@
+# Connect on Google Play
+
+One code base gives two Android versions. They are two separate apps on a phone: Google Play
+already has another developer's app called `com.connect.app`, so the Play version is
+`online.connectbd.app`. Both can be installed side by side; someone who moves from the website
+APK to Google Play installs the Play version and signs in again.
+
+| | Website version | Google Play version |
+| --- | --- | --- |
+| Where | APK on connect-bd.online | Bundle (.aab) in Play Console |
+| Built by | tag `v2.4.17` | tag `play-v2.4.17` |
+| Switch | nothing | `EXPO_PUBLIC_STORE=play` |
+| Updates | the app updates itself | Google Play |
+| App id | `com.connect.app` | `online.connectbd.app` (`applicationId` in `android/app/build.gradle`) |
+
+## What the Play version leaves out, and why
+
+| Left out | Google's rule |
+| --- | --- |
+| Update inside the app | Apps may only update through Google Play |
+| Ad blocker, VPN Browser | VPNs may not touch other apps' ads and need approval |
+| YouTube, Facebook, Google apps, Cricbuzz and quick apps in our own window, and downloads from them | No access to other services against their terms |
+| Wallet, coins, subscriptions with bKash or Nagad | Digital goods must use Google Play's billing |
+| Heart rate, blood pressure, Recovery | Counted as medical; medical apps need an organisation account |
+| Video library, floating window, location | Permissions that are not needed for the app's main purpose |
+| Opening an app file (.apk) received in Connect Share | Apps are installed from Google Play only |
+
+The helplines page of Recovery stays, because the AI agent opens it for people in danger.
+
+## Where it is in the code
+
+- `scripts/play/storeBuild.js`: the screens left out, and the rule that `X.play.ts` replaces `X.ts`.
+- `src/config/playLeftOut.ts`: Menu tiles and AI agent actions left out. The header search
+  (`src/data/appSearchIndex.ts`) hides the same tiles, plus the entries in its `LEFT_OUT_OF_PLAY`.
+- `src/config/store.ts`: `PLAY_STORE`, for small differences.
+- `android/app/src/website`: native code only the APK has. `android/app/src/play`: its counterpart and the permissions taken out.
+- `scripts/check_play_bundle.py`: checks the finished bundle. A build with a forbidden permission or feature fails.
+- `npm run test:play`: tests of the Play version.
+
+To bring something back, for example the health screens with an organisation account: remove it
+from the first two files, run `npm run test:play`, and update the forms in Play Console
+([play-console-answers.md](play-console-answers.md)).
+
+## Making a new version
+
+1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and the version in `app.json`
+   and `package.json`. Google never accepts the same `versionCode` twice.
+2. `git tag play-v2.4.17 && git push origin play-v2.4.17`
+3. After about 25 minutes, open the run "Google Play bundle" on GitHub and download `connect-play-bundle`.
+4. Upload the `.aab` in Play Console.
+
+## Signing, Firebase and Google sign-in
+
+- The bundle from GitHub is signed with the app's own key (SHA-256 `045E6B76…F439FB`). On Google
+  Play that key is only the **upload key**: Google signs what people install with a key it keeps
+  (Play app signing, the default). The two versions are separate apps, so they need not share a key.
+- `google-services.json` has a second client for `online.connectbd.app` (Firebase project
+  `connect-2c209`, app "Connect (Google Play)"). Notifications need it.
+- Google sign-in needs an Android OAuth client for `online.connectbd.app` with the SHA-1 of
+  **Google's** signing key (Play Console, App integrity), in the same Google Cloud project as the
+  web client id in `src/services/googleAuth.ts`.
+Never commit a key: this repository is public.

@@ -62,11 +62,13 @@ import { getAudienceOption } from '../constants/audience';
 import { useModernToast } from '../contexts/ModernToastContext';
 import config from '../lib/config';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../lib/photoPermission';
 import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { glassFill, glassHairline } from '../theme/glass';
+import { useReport } from '../components/report/useReport';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SHOW_ACTION_LABELS = SCREEN_WIDTH > 420;
@@ -330,6 +332,7 @@ const SinglePost = () => {
   const [isUpdatingAudience, setIsUpdatingAudience] = useState(false);
   const [placedReacts, setPlacedReacts] = useState<string[]>([]);
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
+  const report = useReport();
 
   const styles = StyleSheet.create({
     container: {
@@ -1234,7 +1237,7 @@ const SinglePost = () => {
     if (isPostingComment || isUploadingCommentAttachment) return;
     try {
       const permission =
-        await ImagePicker.requestMediaLibraryPermissionsAsync();
+        await requestPhotoPermission();
       if (permission.status !== 'granted') {
         Alert.alert(
           'Permission needed',
@@ -1705,7 +1708,7 @@ const SinglePost = () => {
                 resizeMode="cover"
               />
             ) : null}
-            {canDelete ? (
+            {myProfile?._id ? (
               <TouchableOpacity
                 onPress={() => setCommentMenuId(menuOpen ? null : comment._id)}
                 hitSlop={8}
@@ -1719,7 +1722,27 @@ const SinglePost = () => {
               </TouchableOpacity>
             ) : null}
           </View>
-          {menuOpen ? (
+          {menuOpen && !isMine ? (
+            <TouchableOpacity
+              onPress={() => {
+                setCommentMenuId(null);
+                report.open({
+                  kind: 'comment',
+                  contentId: comment._id,
+                  profileId: String((comment.author as any)?._id || comment.author || ''),
+                  name: commentAuthorName(comment),
+                  text: body,
+                });
+              }}
+              style={{ paddingVertical: 6, paddingHorizontal: 4 }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.deleteButtonText}>
+                {isReply ? 'Report Reply' : 'Report Comment'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          {menuOpen && canDelete ? (
             <TouchableOpacity
               onPress={() => {
                 setCommentMenuId(null);
@@ -2812,6 +2835,7 @@ const SinglePost = () => {
           </View>
         </TouchableOpacity>
       </Modal>
+      {report.sheet}
     </SafeAreaView>
   );
 };

@@ -5,7 +5,9 @@
  * so one request gives the same plan on web and mobile. Change both together.
  */
 
-export const AGENT_SYSTEM_PROMPT = `
+import { PLAY_STORE } from '../config/store';
+
+const FULL_SYSTEM_PROMPT = `
 You are Connect AI: a capable, warm, and practical mobile assistant inside the Connect app.
 Turn what the user says into the right app action, or into a short, helpful answer.
 
@@ -80,6 +82,13 @@ EXAMPLES (names and dates are only examples)
 "how do I delete a post?" -> {"type":"response","message":"Open the post, tap the three dots and choose Delete.","actions":[]}
 "call koro" -> {"type":"question","message":"Kake call korbo?","actions":[]}
 `.trim();
+
+// The Google Play version has none of these.
+export const AGENT_SYSTEM_PROMPT = PLAY_STORE
+  ? FULL_SYSTEM_PROMPT.replace(/^- "Play\/find\/search X on YouTube".*\n/m, '')
+      .replace(', "open blood pressure" -> navigate_blood_pressure', '')
+      .replace(/^- Recovery \(quitting[\s\S]*?RECOVERY_SUMMARY\.\n/m, '')
+  : FULL_SYSTEM_PROMPT;
 
 // Local models get a short prompt: the server truncates Ollama system prompts
 // to 5000 characters and the action list must survive that.

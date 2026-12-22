@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Signs an APK with the app's release key and checks the result.
+# Signs an APK, or a Google Play bundle (.aab), with the app's release key and
+# checks the result.
 #
 #   ANDROID_SIGNING=... sign-apk.sh input.apk output.apk
+#   ANDROID_SIGNING=... sign-apk.sh input.aab output.aab
 #
 # ANDROID_SIGNING is base64 of this JSON (values from `eas credentials`):
 #   {"keystore":"<base64 of the .jks>","keystorePassword":"","keyAlias":"","keyPassword":""}
@@ -19,7 +21,7 @@ expected=${EXPECTED_CERT:-045e6b76baf8d3be6b8d9e57b3e6572a75a64e938c6cdb9bc3cf39
 fail() { echo "::error title=$1::$2"; exit 1; }
 
 [ -n "${ANDROID_SIGNING:-}" ] || fail "Signing key missing" \
-  "Add the repository secret ANDROID_SIGNING, then choose Re-run failed jobs. The compiled APK is kept, so only signing runs again."
+  "Add the repository secret ANDROID_SIGNING, then choose Re-run failed jobs. The compiled app is kept, so only signing runs again."
 
 tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
 work=$(mktemp -d)
@@ -43,6 +45,24 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
 fi
 export KS_PASS KEY_PASS
 printf %s "$keystore" | base64 -d > "$work/release.jks"
+
+if [[ $out == *.aab ]]; then
+  # A bundle is signed like a Java archive. Take off the debug signature first.
+  cp "$in" "$work/bundle.aab"
+  zip -q -d "$work/bundle.aab" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' META-INF/MANIFEST.MF || [ $? = 12 ]
+  jarsigner -keystore "$work/release.jks" -storepass:env KS_PASS -keypass:env KEY_PASS \
+    -sigalg SHA256withRSA -digestalg SHA-256 "$work/bundle.aab" "$alias" > "$work/log" \
+    || fail "Signing failed" "jarsigner could not use the key. Check the passwords and alias."
+  jarsigner -verify "$work/bundle.aab" > "$work/log" && grep -q '^jar verified' "$work/log" \
+    || fail "Signing failed" "The signed bundle does not verify."
+  cert=$(keytool -printcert -jarfile "$work/bundle.aab" | sed -nE 's/^[[:space:]]*SHA256: ([0-9A-F:]+).*/\1/p' \
+    | tr -d : | tr A-F a-f | sort -u)
+  [ "$cert" = "$expected" ] \
+    || fail "Wrong signing key" "The bundle was signed by $cert, but the app's key is $expected."
+  mv "$work/bundle.aab" "$out"
+  echo "Signed with the app's key ($expected)"
+  exit 0
+fi
 
 "${tools}zipalign" -c 4 "$in" || fail "APK not aligned" "zipalign rejected $in"
 rm -f "$out"

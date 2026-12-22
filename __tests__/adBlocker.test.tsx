@@ -151,10 +151,10 @@ test('lets a blocked name through and blocks it again', async () => {
 test('every app in the guides can be seen by Connect, and every maker has a guide', async () => {
   await mount();
   const fs = require('fs');
-  const native = require('path').resolve('android/app/src/main');
-  const manifest = fs.readFileSync(`${native}/AndroidManifest.xml`, 'utf8');
+  const native = require('path').resolve('android/app/src');
+  const manifest = fs.readFileSync(`${native}/main/AndroidManifest.xml`, 'utf8');
   for (const app of ALL_GUIDES.flatMap(guideApps)) expect(manifest).toContain(`<package android:name="${app}" />`);
-  const brands: string = fs.readFileSync(`${native}/java/com/connect/app/adblock/PhoneBrand.kt`, 'utf8');
+  const brands: string = fs.readFileSync(`${native}/website/java/com/connect/app/adblock/PhoneBrand.kt`, 'utf8');
   const ids = [...brands.matchAll(/^ {2}[A-Z]+\(\s*"([a-z]+)"/gm)].map(m => m[1]);
   expect(ids).toEqual(expect.arrayContaining(['xiaomi', 'samsung', 'realme', 'oneplus', 'oppo', 'vivo', 'honor', 'huawei', 'transsion', 'other']));
   for (const id of ids) expect(guideFor(id).length).toBeGreaterThan(id === 'other' ? 0 : 1);

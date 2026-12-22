@@ -11,6 +11,8 @@
  * The website has its own list in web/src/constants/appSearchIndex.js.
  */
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../components/settings/sections';
+import { isTileLeftOut } from '../config/playLeftOut';
+import { PLAY_STORE } from '../config/store';
 import {
   APP_ONLY_MENU_STYLE,
   BRAND_TILES,
@@ -372,11 +374,27 @@ export const APP_SEARCH_ITEMS: AppSearchItem[] = [
   ...SETTINGS,
 ];
 
+// Search entries of what the Google Play version leaves out, besides the Menu
+// tiles in config/playLeftOut.ts (docs/google-play/README.md).
+const LEFT_OUT_OF_PLAY = new Set([
+  'screen:device-videos',
+  'setting:privacy:Share my location',
+  'setting:permissions:Location',
+  'setting:permissions:Photos and videos',
+  'setting:permissions:Show over other apps',
+]);
+
+const isLeftOutOfPlay = (item: AppSearchItem): boolean =>
+  PLAY_STORE && (LEFT_OUT_OF_PLAY.has(item.id) || Boolean(item.tile && isTileLeftOut(item.tile)));
+
 /** What this phone, with these features switched on, can open. */
 export const availableAppSearchItems = (
   os: string,
   flags: Partial<Record<AppSearchFlag, boolean>>,
 ): AppSearchItem[] =>
   APP_SEARCH_ITEMS.filter(
-    (item) => !(item.androidOnly && os !== 'android') && (!item.flag || Boolean(flags[item.flag])),
+    (item) =>
+      !isLeftOutOfPlay(item) &&
+      !(item.androidOnly && os !== 'android') &&
+      (!item.flag || Boolean(flags[item.flag])),
   );

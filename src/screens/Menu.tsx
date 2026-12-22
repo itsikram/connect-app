@@ -34,6 +34,8 @@ import {
   WEB_MENU_STYLE,
   type MenuAppStyle,
 } from '../data/menuAppStyle';
+import { PLAY_STORE } from '../config/store';
+import { isTileLeftOut } from '../config/playLeftOut';
 import { quickAppTile, useQuickApps } from '../hooks/useQuickApps';
 import useRecentMenuTiles from '../hooks/useRecentMenuTiles';
 import useAskLogout from '../hooks/useAskLogout';
@@ -106,7 +108,8 @@ const SECTIONS: SectionDef[] = [
   },
 ];
 
-const COMING_SOON_IDS = [
+// Google Play does not allow tiles with other brands' names that do nothing.
+const COMING_SOON_IDS = PLAY_STORE ? [] : [
   'whatsapp',
   'instagram',
   'twitter',
@@ -255,6 +258,7 @@ const Menu = () => {
 
   const isAvailable = useCallback(
     (id: string) => {
+      if (isTileLeftOut(id)) return false;
       if (id === 'wallet' && !walletEnabled) return false;
       if (id === 'recovery' && !recoveryEnabled) return false;
       if (id === 'adBlocker' && Platform.OS !== 'android') return false;
@@ -653,6 +657,7 @@ const Menu = () => {
                 </View>,
               )}
 
+            {/* Quick apps sit above "Web & Google", or last when that is left out. */}
             {sections.map((section) => (
               <React.Fragment key={section.id}>
                 {section.id === 'internet' &&
@@ -661,26 +666,31 @@ const Menu = () => {
                 {renderSection(section.id, section.title, renderGrid(section.tiles, true))}
               </React.Fragment>
             ))}
+            {!sections.some((section) => section.id === 'internet') &&
+              quickTiles.length > 0 &&
+              renderSection('quick', 'Quick apps', renderGrid(quickTiles))}
 
             <Text style={[styles.reorderHint, { color: themeColors.text.tertiary }]}>
               Hold a tile and drag it to move it.
             </Text>
 
-            <Pressable
-              onPress={() => setShowComingSoon((open) => !open)}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: showComingSoon }}
-              style={({ pressed }) => [styles.moreToggle, { opacity: pressed ? 0.6 : 1 }]}
-            >
-              <Text style={[styles.moreToggleText, { color: themeColors.primary }]}>
-                {showComingSoon ? 'Hide coming soon' : `Coming soon (${comingSoonTiles.length})`}
-              </Text>
-              <Icon
-                name={showComingSoon ? 'expand-less' : 'expand-more'}
-                size={22}
-                color={themeColors.primary}
-              />
-            </Pressable>
+            {comingSoonTiles.length > 0 && (
+              <Pressable
+                onPress={() => setShowComingSoon((open) => !open)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showComingSoon }}
+                style={({ pressed }) => [styles.moreToggle, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Text style={[styles.moreToggleText, { color: themeColors.primary }]}>
+                  {showComingSoon ? 'Hide coming soon' : `Coming soon (${comingSoonTiles.length})`}
+                </Text>
+                <Icon
+                  name={showComingSoon ? 'expand-less' : 'expand-more'}
+                  size={22}
+                  color={themeColors.primary}
+                />
+              </Pressable>
+            )}
             {showComingSoon && (
               <View style={styles.dimmed}>{renderGrid(comingSoonTiles, true)}</View>
             )}

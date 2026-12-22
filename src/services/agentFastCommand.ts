@@ -10,6 +10,7 @@
  * Kept in step with the Connect web app:
  * src/components/modal/AIAgentModal/agentFastCommand.js.
  */
+import { isAgentActionLeftOut } from '../config/playLeftOut';
 import {
   findRelation,
   matchRelationConnects,
@@ -299,6 +300,15 @@ const command = (
  * when the command needs someone; the caller must resolve it to one connect.
  */
 export const parseFastCommand = (text = ''): FastCommand | null => {
+  const found = matchFastCommand(text);
+  if (!found || !isAgentActionLeftOut(found.action)) return found;
+  // Without Google Calendar, "calendar" means Connect's own.
+  return found.action === 'navigate_calendar'
+    ? command('navigate_my_calendar')
+    : null;
+};
+
+const matchFastCommand = (text: string): FastCommand | null => {
   const clean = cleanCommand(text);
   if (!clean || clean.length > 70) return null;
 

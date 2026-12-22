@@ -369,6 +369,12 @@ class NearbyShareModule(private val reactContext: ReactApplicationContext) :
 
   @ReactMethod
   fun openFile(uri: String, mime: String?, promise: Promise) {
+    // Google Play: apps are installed from Play only, so a received app file
+    // stays a file in Downloads (StoreFeatures.OPENS_APP_FILES).
+    if (!com.connect.app.StoreFeatures.OPENS_APP_FILES && FileStore.isAppFile(reactContext, uri, mime)) {
+      promise.resolve(false)
+      return
+    }
     UiThreadUtil.runOnUiThread {
       try {
         val intent = FileStore.openIntent(uri, mime)

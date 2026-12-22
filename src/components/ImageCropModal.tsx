@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import Modal from './SystemBarsModal';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import * as ImagePicker from 'expo-image-picker';
+import { requestPhotoPermission } from '../lib/photoPermission';
 import { useTheme } from '../contexts/ThemeContext';
 import { compatibleImagePickerOptions } from '../utils/imageUpload';
 import { glassFill } from '../theme/glass';
@@ -55,7 +56,7 @@ const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const handleGalleryPress = async () => {
     try {
       // Request media library permissions
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const { status } = await requestPhotoPermission();
       if (status !== 'granted') {
         Alert.alert('Permission needed', 'Gallery permission is required to select photos');
         return;

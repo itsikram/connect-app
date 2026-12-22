@@ -67,6 +67,7 @@ class SavedFile(
 
 object FileStore {
   const val FOLDER = "Connect Share"
+  const val APP_FILE_MIME = "application/vnd.android.package-archive"
 
   fun open(context: Context, uriString: String): InputStream {
     val uri = parse(uriString)
@@ -129,7 +130,7 @@ object FileStore {
   fun mimeOf(name: String): String? {
     val ext = name.substringAfterLast('.', "").lowercase()
     if (ext.isEmpty()) return null
-    if (ext == "apk") return "application/vnd.android.package-archive"
+    if (ext == "apk") return APP_FILE_MIME
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
   }
 
@@ -238,6 +239,17 @@ object FileStore {
     val ratio = size.toFloat() / maxOf(bitmap.width, bitmap.height)
     if (ratio >= 1f) return bitmap
     return Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1), (bitmap.height * ratio).toInt().coerceAtLeast(1), true)
+  }
+
+  /** An Android app (.apk), whatever the sender called its type. */
+  fun isAppFile(context: Context, uriString: String, mime: String?): Boolean {
+    if (mime == APP_FILE_MIME) return true
+    if (Uri.decode(uriString).substringBefore('?').lowercase().endsWith(".apk")) return true
+    return try {
+      context.contentResolver.getType(parse(uriString)) == APP_FILE_MIME
+    } catch (_: Exception) {
+      false
+    }
   }
 
   fun openIntent(uriString: String, mime: String?): Intent {

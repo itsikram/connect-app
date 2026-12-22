@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
 import type { MenuTileItem } from '../components/MenuTile';
+import { PLAY_STORE } from '../config/store';
 import { BRAND_TILES } from '../data/menuAppStyle';
 
 /**
@@ -65,8 +66,11 @@ export const useQuickApps = (): QuickApp[] => {
   return apps;
 };
 
+// Google Play does not allow other people's sites inside our own window.
+const opensInBrowser = (app: QuickApp) => PLAY_STORE || app.openIn === 'browser';
+
 export const openQuickApp = (app: QuickApp, navigation: any) => {
-  if (app.openIn === 'browser') {
+  if (opensInBrowser(app)) {
     Linking.openURL(app.url).catch(() => {});
     return;
   }
@@ -84,6 +88,6 @@ export const quickAppTile = (app: QuickApp, navigation: any): MenuTileItem => ({
       ? app.colors
       : app.color ? [app.color, '#334155'] : BRAND_TILES.deep,
   imageUrl: app.imageUrl,
-  accessibilityHint: app.openIn === 'browser' ? 'Opens in your browser' : 'Opens inside Connect',
+  accessibilityHint: opensInBrowser(app) ? 'Opens in your browser' : 'Opens inside Connect',
   onPress: () => openQuickApp(app, navigation),
 });

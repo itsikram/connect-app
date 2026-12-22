@@ -5,7 +5,8 @@ buildscript {
         buildToolsVersion = "37.0.0"
         minSdkVersion = 24
         compileSdkVersion = 37
-        targetSdkVersion = 35
+        // Google Play asks for Android 16; the website version keeps Android 15's rules.
+        targetSdkVersion = System.getenv("EXPO_PUBLIC_STORE") == "play" ? 36 : 35
         ndkVersion = "27.1.12297006"
         // Expo SDK 58 modules need Kotlin 2.2.0 or newer (React Native 0.88 ships 2.2.0).
         kotlinVersion = "2.2.0"

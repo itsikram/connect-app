@@ -1,0 +1,137 @@
+name: Google Play bundle
+
+# Builds the Google Play version (docs/google-play/README.md) on GitHub when a
+# play-v tag is pushed, e.g.  git tag play-v2.4.17 && git push origin play-v2.4.17
+# A test build may add something to the version: play-v2.4.17-test1
+#
+#   build  compiles the bundle and checks it against Google Play's rules;
+#          it has no access to any secret
+#   sign   signs it with the app's key, and refuses any other key
+#
+# Download "connect-play-bundle" from the finished run and upload the .aab in
+# Play Console. Nothing reaches a phone before that.
+#
+# Needs the repository secret ANDROID_SIGNING (see .github/scripts/sign-apk.sh).
+
+on:
+  push:
+    tags: ['play-v*.*.*']
+
+permissions: {}
+
+# Moving a tag to a newer commit drops the build of the older one.
+concurrency:
+  group: android-play-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_STORE: play
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        id: version
+        run: |
+          name=$(sed -nE 's/^ *versionName "([^"]+)".*/\1/p' android/app/build.gradle)
+          code=$(sed -nE 's/^ *versionCode ([0-9]+).*/\1/p' android/app/build.gradle)
+          app=$(node -p "require('./app.json').expo.version")
+          echo "tag=$GITHUB_REF_NAME versionName=$name versionCode=$code app.json=$app"
+          tag=${GITHUB_REF_NAME#play-v}
+          if [ "${tag%%-*}" != "$name" ] || [ "$app" != "$name" ]; then
+            echo "::error title=Version mismatch::tag $GITHUB_REF_NAME, build.gradle $name and app.json $app must match"
+            exit 1
+          fi
+          echo "version=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore the Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            android/.gradle
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" > sdk.log 2>&1 \
+            || echo "::warning title=sdkmanager::$(tail -c 1500 sdk.log | tr '\n' ' ')"
+
+      # Job logs need a GitHub sign-in; annotations do not, so errors go there too.
+      - name: Build the bundle
+        working-directory: android
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :app:bundleRelease --no-daemon 2>&1 | tee ../gradle.log || {
+            echo "::error title=bundleRelease::$(grep -E 'What went wrong|FAILURE|error:|> ' ../gradle.log | tail -c 3000 | tr '\n' ' ')"
+            exit 1
+          }
+
+      - name: Check it against Google Play's rules
+        run: python3 -I scripts/check_play_bundle.py android/app/build/outputs/bundle/release/app-release.aab
+
+      # Signed with the public debug key at this point; `sign` replaces that.
+      # Kept when the check fails too, to be able to look inside.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-bundle
+
+      - name: Sign and verify
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash .github/scripts/sign-apk.sh app-release.aab "connect-play-$VERSION.aab"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connect-play-bundle
+          path: connect-play-*.aab
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30

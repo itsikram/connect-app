@@ -20,6 +20,7 @@ import PostSkeleton from '../components/skeleton/PostSkeleton'
 import { POST_UPDATED_EVENT } from '../utils/postEvents'
 import ConnectCacheManager from '../utils/connectCacheManager'
 import VerifiedName from '../components/VerifiedName'
+import ProfileSafetyButton from '../components/report/ProfileSafetyButton'
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat'
 import config from '../lib/config'
 import { setProfile } from '../reducers/profileReducer'
@@ -882,6 +883,9 @@ const ConnectProfile = () => {
                                 {messageLoading ? <ActivityIndicator size="small" color={themeColors.text.secondary} /> : <><Icon name="message" size={18} color={themeColors.text.secondary} />
                                 <Text style={[styles.buttonText, { color: themeColors.text.secondary }]}>Message</Text></>}
                             </Pressable>
+                            {connectId && myProfile?._id && String(connectId) !== String(myProfile._id) ? (
+                                <ProfileSafetyButton profileId={String(connectId)} name={connectData?.fullName || 'this person'} />
+                            ) : null}
                         </View>
                     </View>
                 </View>

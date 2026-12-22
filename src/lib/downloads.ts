@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { DOWNLOAD_CANCELLED, reportDownloadProgress } from './downloadQueue';
 import { saveThumbnail } from './mediaThumbnails';
+import { PLAY_STORE } from '../config/store';
 
 export const GALLERY_ALBUM_NAME = 'Connect';
 
@@ -302,9 +303,17 @@ export async function askToNotify(): Promise<void> {
   } catch (_) {}
 }
 
+const ADD_ONLY = PLAY_STORE && Platform.OS === 'android';
+
 async function requestGalleryPermission(): Promise<boolean> {
   try {
     const MediaLibrary = await getMediaLibrary();
+    // The Google Play version may add files to the gallery, not read it.
+    if (ADD_ONLY) {
+      const known = await MediaLibrary.getPermissionsAsync(true);
+      if (known.granted || AppState.currentState !== 'active') return known.granted;
+      return (await MediaLibrary.requestPermissionsAsync(true)).granted;
+    }
     const granular = ['video', 'audio', 'photo'] as any[];
     if (AppState.currentState !== 'active') {
       const known = await MediaLibrary.getPermissionsAsync(false, granular);
@@ -343,6 +352,17 @@ export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
     return false;
   }
   const MediaLibrary = await getMediaLibrary();
+
+  // Finding the "Connect" album means reading the gallery.
+  if (ADD_ONLY) {
+    try {
+      await MediaLibrary.saveToLibraryAsync(uri);
+      return true;
+    } catch (saveError) {
+      console.error('Failed to save media to Gallery:', saveError);
+      return false;
+    }
+  }
 
   try {
     await createInAlbum(uri, MediaLibrary);

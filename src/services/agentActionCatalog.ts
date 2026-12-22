@@ -1,3 +1,4 @@
+import { isAgentActionLeftOut } from '../config/playLeftOut';
 import { navigate as navigateWithQueue } from '../lib/navigationService';
 import { isHealthAction } from './agentHealth';
 import type { ProfileChoice } from './agentPeople';
@@ -398,13 +399,15 @@ const ACTIONS: readonly [
 ];
 
 export const AGENT_ACTION_CATALOG: readonly AgentActionDefinition[] =
-  ACTIONS.map(([name, label, sensitive, destructive, params]) => ({
-    name,
-    label,
-    sensitive,
-    destructive,
-    params,
-  }));
+  ACTIONS.filter(([name]) => !isAgentActionLeftOut(name)).map(
+    ([name, label, sensitive, destructive, params]) => ({
+      name,
+      label,
+      sensitive,
+      destructive,
+      params,
+    }),
+  );
 
 export const getAgentActionLabel = (name: string) =>
   AGENT_ACTION_CATALOG.find(definition => definition.name === name)?.label ||
@@ -638,7 +641,7 @@ export function parseAgentIntent(value: string): ParseAgentIntentResult {
     if (!requested) return;
     const key = actionKey(requested);
     const name = canonicalNames.get(key) || ACTION_ALIASES[key];
-    if (!name) {
+    if (!name || isAgentActionLeftOut(name)) {
       unsupportedActions.push(requested);
       return;
     }
@@ -953,8 +956,13 @@ export const resolveAgentPage = (route: string): AgentActionName | null => {
     .replace(/(page|screen|tab)$/, '')
     .replace(/[^a-z0-9]/g, '');
   if (!key) return null;
-  if (PAGE_ALIASES[key]) return PAGE_ALIASES[key];
+  const alias = PAGE_ALIASES[key];
+  if (alias) return isAgentActionLeftOut(alias) ? null : alias;
+  // Without Google Calendar, "calendar" means Connect's own.
+  if (key === 'calendar' && isAgentActionLeftOut('navigate_calendar'))
+    return 'navigate_my_calendar';
   for (const [name, target] of Object.entries(navigationTargets)) {
+    if (isAgentActionLeftOut(name)) continue;
     const screen = String(target?.[1]?.screen || target?.[0] || '');
     if (
       name.slice('navigate_'.length).replace(/_/g, '') === key ||
