@@ -78,6 +78,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
     if (!aliveRef.current) return;
     setNetwork(net);
     setRooms(found.rooms);
+    if (found.rooms.length) setMessage('');
     setScanning(false);
   }, [lan, me]);
 
@@ -269,7 +270,10 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                     <TextInput
                       style={styles.codeInput}
                       value={code}
-                      onChangeText={(text) => setCode(text.replace(/[^0-9.:]/g, '').slice(0, 21))}
+                      onChangeText={(text) => {
+                        setCode(text.replace(/[^0-9.:]/g, '').slice(0, 21));
+                        setMessage('');
+                      }}
                       placeholder="e.g. 23"
                       placeholderTextColor={THEME.muted}
                       keyboardType="numbers-and-punctuation"
