@@ -7,15 +7,16 @@ name: iOS sideload IPA
 # push notifications. Normal and Android builds never set it. The "Share to
 # Connect" extension is in: do not tick "Remove extensions" in Sideloadly.
 #
-# Starts by hand (Actions -> iOS sideload IPA -> Run workflow) and on pushes to
-# the ios/sideload branch: GitHub only offers "Run workflow" for workflows that
-# are on the default branch, and this one lives on ios/sideload.
+# Starts on every version tag (vX.Y.Z, the same tag that builds the Android
+# release APK), by hand (Actions -> iOS sideload IPA -> Run workflow) and on
+# pushes to the ios/sideload branch.
 # Result: the "ios-ipa" artifact (app.ipa) on the run's page.
 
 on:
   workflow_dispatch:
   push:
     branches: ['ios/sideload']
+    tags: ['v*.*.*']
     paths-ignore:
       - '**.md'
       - 'docs/**'

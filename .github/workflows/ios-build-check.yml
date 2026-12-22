@@ -6,13 +6,20 @@ name: iOS build check
 # account and no secret. It proves the project builds before paying for cloud
 # Mac time; it does not make an .ipa for iPhones.
 #
+# Then it starts the app in the Simulator and watches it for a minute
+# (scripts/ios/launch-check.sh): the run fails if the app closes by itself,
+# and it reports how busy the app is while idle. Screenshots are in the
+# "ios-launch-check-..." artifact.
+#
 # Free on this public repository. Runs on pull requests that touch the native
-# setup, on pushes to feature/ios-* branches, and by hand (Actions -> Run workflow).
+# setup, on pushes to feature/ios-* branches, on version tags (every release),
+# and by hand (Actions -> Run workflow).
 
 on:
   workflow_dispatch:
   push:
     branches: ['feature/ios-*']
+    tags: ['v*.*.*']
   pull_request:
     paths:
       - app.json
@@ -37,14 +44,20 @@ jobs:
       matrix:
         include:
           # Expo SDK 58 is built against Xcode 27 (Swift 6.4).
+          # This one is built the way the sideload IPA is (SIDELOAD=1, see
+          # ios.yml), so the launch check runs what iPhones really get.
           - label: Xcode 27
             runner: xcode-27
+            sideload: '1'
           # Newest Xcode 26 (26.6 on 2026-12-22): the oldest the script accepts
           # (MIN_XCODE), for a cloud Mac on macOS Tahoe 26.2-26.5. 26.3 fails.
           - label: Xcode 26
             runner: macos-26
+            sideload: ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    env:
+      SIDELOAD: ${{ matrix.sideload }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -71,6 +84,18 @@ jobs:
           # Keep compiling after the first error, so one run lists every failing file.
           defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
           bash scripts/ios/cloud-mac.sh simulator
+
+      - name: Start the app in the Simulator and watch it for a minute
+        run: bash scripts/ios/launch-check.sh
+
+      - name: Keep the launch screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-launch-check-${{ matrix.runner }}
+          path: build/ios/launch-check
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Keep the logs
         if: always()
