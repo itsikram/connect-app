@@ -492,7 +492,7 @@ const Connects = () => {
         <Text style={[styles.headingTitle, { color: textColor }]}>Sent Requests</Text>
       </View>
       <View style={styles.connectGridContainer}>
-        {loading && <ConnectCardSkeleton count={4} />}
+        {loading && <ConnectCardSkeleton count={4} buttons={1} />}
         {!loading && sentRequests.map((connect: any) => (
           <View key={connect._id} style={[styles.connectGridItem, { backgroundColor: cardBg }]}>
             <TouchableOpacity

@@ -5479,7 +5479,7 @@ const SingleMessage = () => {
       <View
         style={{
           marginBottom: 8,
-          marginHorizontal: 16,
+          marginHorizontal: 12,
           flexDirection: 'row',
           alignItems: 'flex-end',
           justifyContent: isMyMessage ? 'flex-end' : 'flex-start',
@@ -5510,12 +5510,9 @@ const SingleMessage = () => {
               maxWidth: isMyMessage ? '75%' : '78%',
             }}
           >
-            <SkeletonBlock
-              width="70%"
-              height={20}
-              borderRadius={4}
-              style={{ marginBottom: 4 }}
-            />
+            <View style={{ height: 20, justifyContent: 'center' }}>
+              <SkeletonBlock width="70%" height={11} borderRadius={6} />
+            </View>
             <View
               style={{
                 flexDirection: 'row',
@@ -5524,21 +5521,22 @@ const SingleMessage = () => {
                 marginTop: 4,
               }}
             >
+              <SkeletonBlock width={35} height={7} borderRadius={4} />
               {isMyMessage && (
                 <SkeletonBlock
-                  width={14}
-                  height={14}
-                  style={{ marginRight: 4 }}
+                  width={10}
+                  height={10}
+                  borderRadius={5}
+                  style={{ marginLeft: 6 }}
                 />
               )}
-              <SkeletonBlock width={35} height={11} borderRadius={4} />
             </View>
           </View>
         </View>
 
         {isMyMessage && (
           <View style={{ marginLeft: 8, marginBottom: 2 }}>
-            <SkeletonBlock width={15} height={15} borderRadius={8} />
+            <SkeletonBlock width={36} height={36} borderRadius={18} />
           </View>
         )}
       </View>
