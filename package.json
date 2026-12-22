@@ -16,7 +16,8 @@
     "eas-build-post-install": "bash scripts/eas-fix-hermesc.sh",
     "eas:android:dev": "eas build --platform android --profile development",
     "eas:android:preview": "eas build --platform android --profile preview",
-    "eas:android:production": "eas build --platform android --profile production"
+    "eas:android:production": "eas build --platform android --profile production",
+    "ios:mac": "bash scripts/ios/cloud-mac.sh"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

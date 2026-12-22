@@ -1,0 +1,64 @@
+name: iOS build check
+
+# Builds the iPhone app for the iOS Simulator on GitHub's Mac with the same
+# script the cloud Mac uses (scripts/ios/cloud-mac.sh simulator): prebuild,
+# pod install, Release compile and JS bundle. Unsigned, so it needs no Apple
+# account and no secret. It proves the project builds before paying for cloud
+# Mac time; it does not make an .ipa for iPhones.
+#
+# Free on this public repository. Runs on pull requests that touch the native
+# setup, on pushes to feature/ios-* branches, and by hand (Actions -> Run workflow).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/ios-*']
+  pull_request:
+    paths:
+      - app.json
+      - package.json
+      - package-lock.json
+      - plugins/**
+      - scripts/ios/**
+      - .github/workflows/ios-build-check.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          newest="$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+
+      - name: Check the Mac and add missing tools (same as on the cloud Mac)
+        run: bash scripts/ios/cloud-mac.sh setup
+
+      - name: Build for the iOS Simulator
+        run: bash scripts/ios/cloud-mac.sh simulator
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs
+          path: build/ios/logs
+          if-no-files-found: ignore
+          retention-days: 7
