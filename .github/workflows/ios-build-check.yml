@@ -1,0 +1,81 @@
+name: iOS build check
+
+# Builds the iPhone app for the iOS Simulator on GitHub's Mac with the same
+# script the cloud Mac uses (scripts/ios/cloud-mac.sh simulator): prebuild,
+# pod install, Release compile and JS bundle. Unsigned, so it needs no Apple
+# account and no secret. It proves the project builds before paying for cloud
+# Mac time; it does not make an .ipa for iPhones.
+#
+# Free on this public repository. Runs on pull requests that touch the native
+# setup, on pushes to feature/ios-* branches, and by hand (Actions -> Run workflow).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/ios-*']
+  pull_request:
+    paths:
+      - app.json
+      - package.json
+      - package-lock.json
+      - plugins/**
+      - scripts/ios/**
+      - .github/workflows/ios-build-check.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: simulator (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Expo SDK 58 is built against Xcode 27 (Swift 6.4).
+          - label: Xcode 27
+            runner: xcode-27
+          # Newest Xcode 26: what a macOS 15 Sequoia cloud Mac can run.
+          - label: Xcode 26
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Use the newest released Xcode on the runner
+        run: |
+          # Xcode_*.app names include symlinks to betas and release candidates: follow them.
+          newest="$(for app in /Applications/Xcode_*.app; do (cd "$app" && pwd -P); done |
+            grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)"
+          echo "Using $newest"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+
+      - name: Check the Mac and add missing tools (same as on the cloud Mac)
+        run: bash scripts/ios/cloud-mac.sh setup
+
+      - name: Build for the iOS Simulator
+        run: |
+          # Keep compiling after the first error, so one run lists every failing file.
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+          bash scripts/ios/cloud-mac.sh simulator
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs-${{ matrix.runner }}
+          path: build/ios/logs
+          if-no-files-found: ignore
+          retention-days: 7

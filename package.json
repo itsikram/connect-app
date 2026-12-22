@@ -16,7 +16,8 @@
     "eas-build-post-install": "bash scripts/eas-fix-hermesc.sh",
     "eas:android:dev": "eas build --platform android --profile development",
     "eas:android:preview": "eas build --platform android --profile preview",
-    "eas:android:production": "eas build --platform android --profile production"
+    "eas:android:production": "eas build --platform android --profile production",
+    "ios:mac": "bash scripts/ios/cloud-mac.sh"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -46,7 +47,7 @@
     "expo-clipboard": "~58.0.4",
     "expo-dev-client": "~58.0.22",
     "expo-document-picker": "~58.0.5",
-    "expo-file-system": "~58.0.15",
+    "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.6",
     "expo-image-picker": "~58.0.10",

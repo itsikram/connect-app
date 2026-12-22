@@ -32,7 +32,8 @@ export type AppSearchAction =
   | 'switch-account'
   | 'logout';
 
-export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled';
+/** iosStayConnected: the iPhone app installed with Sideloadly (no Apple push). */
+export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled' | 'iosStayConnected';
 
 /** What navigation.navigate() gets. */
 export type AppSearchTarget = [route: string, params?: Record<string, unknown>];
@@ -110,6 +111,7 @@ const TILES: AppSearchItem[] = [
   tile('messages', WEB.messages, 'Chat with people', 'message chat chats text conversation মেসেজ চ্যাট', chats),
   tile('connects', WEB.connects, 'Your friends and people you know', 'contacts কানেক্ট বন্ধু', connects),
   tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'push ptt radio auto join background voice ওয়াকি টকি', menu('WalkieTalkie')),
+  tile('connect-share', APP['connect-share'], 'Send files to phones nearby or to connects online', 'file transfer send receive ফাইল শেয়ার পাঠানো', menu('ConnectShare')),
   // "call" is mostly about calling: Voice and video calls comes first.
   tile('call-recordings', WEB['call-recordings'], 'Calls you recorded, kept on this phone', 'কল রেকর্ড recordings recorded', menu('CallRecordings'), { after: true }),
   tile('videos', WEB.videos, 'Watch videos', 'video ভিডিও', ['Videos', { screen: 'VideosMain' }]),
@@ -323,6 +325,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['notification', 'Accepted requests', 'Accepted request alerts', 'notification push friend'],
   ['notification', 'Emails', 'Emails from Connect', 'email notification unread unsubscribe stop'],
   ['notification', 'Other devices', 'Stop alerts on other devices', 'notification lost phone sold unregister remove'],
+  ['notification', 'Stay connected in the background', 'Stay connected in the background', 'iphone background battery messages calls keep running sideload', { flag: 'iosStayConnected' }],
 
   ['message', "Show when I'm typing", "Show when I'm typing", 'typing indicator status'],
   ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera auto react reaction'],

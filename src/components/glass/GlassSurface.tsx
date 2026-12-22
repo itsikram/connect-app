@@ -116,6 +116,11 @@ export type GlassSurfaceProps = ViewProps & {
   tintColor?: ColorValue;
   /** Overrides the solid fallback colour (Android, web, Reduce Transparency). */
   fallbackColor?: ColorValue;
+  /**
+   * Always the solid fallback colour, for text over a busy screen. iOS also
+   * draws no glass at all on a surface that fades in from nothing.
+   */
+  solid?: boolean;
   /** Android 12+: the content to blur behind this surface (see useGlassBlurTarget). */
   blurTarget?: React.RefObject<React.ComponentRef<typeof View> | null>;
   /** Draw a hairline border on the blur / solid fallbacks. */
@@ -137,6 +142,7 @@ const GlassSurface = React.forwardRef<
       glassStyle = 'regular',
       tintColor,
       fallbackColor,
+      solid = false,
       blurTarget,
       bordered = false,
       highlight = false,
@@ -147,7 +153,8 @@ const GlassSurface = React.forwardRef<
     ref,
   ) => {
     const { isDarkMode } = useTheme();
-    const mode = useGlassMode(Boolean(blurTarget));
+    const glassMode = useGlassMode(Boolean(blurTarget));
+    const mode = solid ? 'solid' : glassMode;
     const palette = isDarkMode ? GLASS.dark : GLASS.light;
 
     // Repeated rows never get a real blur or glass view (too costly in lists).

@@ -214,7 +214,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     if (channel) {
       try { endMinimizedCall(`audio-${channel}`); } catch (_) {}
     }
-    if (hadCall) emitLocalCallEnded();
+    if (hadCall) emitLocalCallEnded(channel || undefined);
     setIsAudioCall(false);
     setReceivingCall(false);
     setCallAccepted(false);
@@ -353,6 +353,17 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 
+  // Hung up on the iPhone's call screen (CallKit): end this call as the red button would.
+  const endCallRef = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(CALL_EVENTS.HANG_UP, (detail?: { channelName?: string }) => {
+      const channel = detail?.channelName ? String(detail.channelName) : '';
+      if (!currentChannelRef.current || (channel && currentChannelRef.current !== channel)) return;
+      endCallRef.current?.().catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
+
   const endCall = useCallback(async () => {
     await stopIncomingCallAlert();
     const incoming = incomingCallRef.current;
@@ -378,6 +389,8 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     }
     await cleanupAudioCall();
   }, [cleanupAudioCall, emit, myId, showEnded]);
+
+  useEffect(() => { endCallRef.current = endCall; }, [endCall]);
 
   const markCallSeenIfNeeded = useCallback(() => {
     if (
@@ -754,6 +767,17 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       updateMinimizedCall(`audio-${currentChannelRef.current}`, { isMuted: next });
     }
   }, [updateMinimizedCall]);
+
+  // Mute on the iPhone's call screen (CallKit): the same as the mute button here.
+  const toggleMuteRef = useRef(toggleMute);
+  useEffect(() => { toggleMuteRef.current = toggleMute; }, [toggleMute]);
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(CALL_EVENTS.SET_MUTED, (detail?: { channelName?: string; muted?: boolean }) => {
+      if (!currentChannelRef.current || detail?.channelName !== currentChannelRef.current) return;
+      if (!!detail.muted !== isMutedRef.current) toggleMuteRef.current();
+    });
+    return () => sub.remove();
+  }, []);
 
   const toggleSpeaker = useCallback(async () => {
     const next = !isSpeakerOn;

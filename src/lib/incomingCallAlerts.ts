@@ -17,6 +17,7 @@ import { resolveIncomingRingtoneId } from './connectSounds';
 import { getIncomingCallOsSound } from './expoGo';
 import { setLockScreenCallRinging } from './lockScreenCall';
 import { wasCallHandled } from './callSession';
+import { closeIosCallScreenRinging, isIosCallScreenRinging, showIosCallScreen } from './iosCallScreen';
 
 export const INCOMING_CALL_CATEGORY = 'incoming_call';
 const LEGACY_CALL_CHANNELS = ['incoming_calls', 'incoming_calls_v3', ANDROID_INCOMING_CALL_CHANNEL_ID];
@@ -180,12 +181,25 @@ function ensureAppStateWatch() {
       if (!payload) return;
       if (state === 'active') {
         cancelAndroidCallForegroundNotification().catch(() => {});
+        // Back in the app while the iPhone's call screen rings: the app's own
+        // ringing screen takes over.
+        closeIosCallScreenRinging(payload.channelName).catch(() => {});
         playInAppRingtone(payload);
         return;
       }
       if (Platform.OS === 'ios') {
-        playIncomingRingtone(payload.ringtoneId).catch(stopAfterRingtoneError);
-        presentIncomingCallNotification(payload).catch(() => {});
+        // Left the ringing call (home button, screen locked): the iPhone's own
+        // call screen takes over where it can, else keep ringing in the app.
+        showIosCallScreen(payload).then((shown) => {
+          if (ringingPayload !== payload) return;
+          if (shown) {
+            stopIncomingRingtone().catch(() => {});
+            cancelIncomingCallNotifications(payload.channelName).catch(() => {});
+            return;
+          }
+          playIncomingRingtone(payload.ringtoneId).catch(stopAfterRingtoneError);
+          presentIncomingCallNotification(payload).catch(() => {});
+        });
         return;
       }
       // Left the ringing call screen (home button, screen locked): the in-app
@@ -338,7 +352,7 @@ export async function startIncomingCallAlert(payload: RingingPayload): Promise<v
   if (token !== alertToken) return;
 
   if (sameCall(ringingPayload, next)) {
-    if (!isIncomingRingtonePlaying() && (inForeground || Platform.OS === 'ios')) {
+    if (!isIncomingRingtonePlaying() && !isIosCallScreenRinging(next.channelName) && (inForeground || Platform.OS === 'ios')) {
       playInAppRingtone(next);
     }
     return;
@@ -349,6 +363,11 @@ export async function startIncomingCallAlert(payload: RingingPayload): Promise<v
   setLockScreenCallRinging(true);
 
   if (Platform.OS === 'ios') {
+    // In the background: the iPhone's own incoming call screen, which rings
+    // with the iPhone's ringtone. If it is not available or iOS refuses it
+    // (Do Not Disturb), ring with the looping ringtone and a notification.
+    if (!inForeground && (await showIosCallScreen(next))) return;
+    if (token !== alertToken || !ringingPayload || !sameCall(ringingPayload, next)) return;
     await playIncomingRingtone(ringtoneId);
     if (token !== alertToken || !ringingPayload || !sameCall(ringingPayload, next)) return;
     if (!inForeground) {
@@ -387,6 +406,7 @@ export async function stopIncomingCallAlert(channelName?: string): Promise<void>
   await stopNativeIncomingCallRing();
   await cancelAndroidCallForegroundNotification();
   await cancelIncomingCallNotifications(channelName);
+  await closeIosCallScreenRinging(channelName);
 }
 
 /**
@@ -397,6 +417,7 @@ export async function stopIncomingCallAlert(channelName?: string): Promise<void>
 export async function stopRingingForHandledCall(channelName?: string): Promise<void> {
   if (ringingPayload && channelName && ringingPayload.channelName !== channelName) {
     await Notifications.dismissNotificationAsync(callNotificationId(channelName)).catch(() => {});
+    await closeIosCallScreenRinging(channelName);
     return;
   }
   await stopIncomingCallAlert(channelName);

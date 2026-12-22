@@ -82,6 +82,7 @@ export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
   phone: { title: 'Phone', faIcon: 'phone', colors: BRAND_TILES.deep },
   files: { title: 'Files', faIcon: 'folder', colors: BRAND_TILES.dark },
   clock: { title: 'Clock', faIcon: 'clock', colors: BRAND_TILES.mid },
+  'connect-share': { title: 'Connect Share', faIcon: 'share-alt', colors: BRAND_TILES.mid },
 };
 
 /**
@@ -92,6 +93,7 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   messages: 'chat inbox sms call',
   connects: 'friends people find requests suggestions',
   'walkie-talkie': 'push to talk ptt radio voice',
+  'connect-share': 'share send files transfer nearby nfc tap wifi hotspot airdrop quick share',
   'call-recordings': 'recorded calls recording record saved calls রেকর্ড',
   videos: 'watch reels clips',
   mediaPlayer: 'music song audio play',

@@ -13,6 +13,7 @@ import com.connect.app.overlay.FloatingOverlayPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
+import com.connect.app.nearby.NearbySharePackage
 import com.connect.app.update.AppUpdatePackage
 import com.connect.app.update.AppUpdater
 import com.connect.app.vpn.VpnProxyPackage
@@ -96,6 +97,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(AdBlockPackage())
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
+    packages.add(NearbySharePackage())
     packages.add(WalkiePackage())
     return packages
   }
