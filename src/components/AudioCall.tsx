@@ -51,6 +51,8 @@ import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callSta
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
 import CallTranscript, { useCallCaptions } from './CallTranscript';
+import { useCallRecording } from '../hooks/useCallRecording';
+import { CallRecordButton, CallRecordingBadge, CallRecordingNotice, CallRecordingPrompt } from './call/CallRecordingUi';
 import { ensureCallMicrophonePermission, showCallMicrophonePermissionAlert } from '../lib/callMicrophonePermission';
 import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
 
@@ -137,6 +139,18 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     channelName: currentChannel,
     myId,
     peerName: callerName,
+    engineRef,
+  });
+  // Recording the call (asks the other person first; saved on this phone).
+  const recording = useCallRecording({
+    active: callAccepted && !!currentChannel,
+    ready: engineJoined,
+    channelName: currentChannel,
+    peerId: caller || null,
+    peerName: callerName,
+    peerPic: callerProfilePic,
+    myId,
+    kind: 'audio',
     engineRef,
   });
 
@@ -949,7 +963,12 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
               status={`${statusText} · Sharing screen`}
               reconnecting={isReconnecting || peerReconnecting}
             />
+            <CallRecordingBadge recording={recording} />
             <View style={styles.center} pointerEvents="none" />
+            <View style={styles.recordRow} pointerEvents="box-none">
+              <CallRecordingNotice recording={recording} />
+              <CallRecordButton recording={recording} disabled={!engineJoined} />
+            </View>
             <CallTranscript captions={captions} />
             <View style={styles.bottom} pointerEvents="box-none">
               <CallControlBar>
@@ -971,6 +990,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
             </View>
           </SafeAreaView>
         ) : null}
+        {screenStage ? <CallRecordingPrompt recording={recording} callKind="audio" inline /> : null}
       </View>
       {/*
         The Agora engine (a hidden WebView) is rendered OUTSIDE this modal so it
@@ -1011,6 +1031,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
               status={showEndedScreen ? endedInfo?.label || '' : statusText}
               reconnecting={!showEndedScreen && (isReconnecting || peerReconnecting)}
             />
+            {callAccepted && !showEndedScreen ? <CallRecordingBadge recording={recording} /> : null}
             {!showEndedScreen ? (
               <ScreenShareBanner
                 sharing={screenShare.sharing}
@@ -1025,6 +1046,12 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
                 ringing={!showEndedScreen && (phase === 'incoming' || phase === 'outgoing')}
               />
             </View>
+            {callAccepted && !showEndedScreen ? (
+              <View style={styles.recordRow} pointerEvents="box-none">
+                <CallRecordingNotice recording={recording} />
+                <CallRecordButton recording={recording} disabled={!engineJoined} />
+              </View>
+            ) : null}
             {callAccepted && !showEndedScreen ? <CallTranscript captions={captions} /> : null}
             <View style={styles.bottom}>
               {showEndedScreen ? null : phase === 'incoming' ? (
@@ -1050,8 +1077,11 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
               )}
             </View>
           </SafeAreaView>
+          {callAccepted && !showEndedScreen ? <CallRecordingPrompt recording={recording} callKind="audio" inline /> : null}
         </View>
       </Modal>
+      {/* Minimized: the question still has to be answered. */}
+      {callAccepted && isMinimized ? <CallRecordingPrompt recording={recording} callKind="audio" /> : null}
     </>
   );
 };
@@ -1070,6 +1100,7 @@ const styles = StyleSheet.create({
   },
   iconButtonSpacer: { width: 40, height: 40 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  recordRow: { alignItems: 'center', gap: 8, marginBottom: 8 },
   bottom: { paddingHorizontal: 16, paddingBottom: 36, paddingTop: 12 },
   // Over everything while the other side's screen is on stage.
   screenLayer: { zIndex: 1000, elevation: 1000, backgroundColor: '#000' },

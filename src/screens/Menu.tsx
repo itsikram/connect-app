@@ -79,7 +79,7 @@ const styleFor = (id: string): MenuAppStyle | undefined =>
 type SectionDef = { id: string; title: string; ids: string[] };
 
 const SECTIONS: SectionDef[] = [
-  { id: 'people', title: 'Chat & friends', ids: ['messages', 'connects', 'walkie-talkie', 'connect-share'] },
+  { id: 'people', title: 'Chat & friends', ids: ['messages', 'connects', 'walkie-talkie', 'connect-share', 'call-recordings'] },
   {
     id: 'watch',
     title: 'Watch & play',
@@ -216,6 +216,7 @@ const Menu = () => {
       connects: () => go('Connects'),
       'walkie-talkie': menu('WalkieTalkie'),
       'connect-share': menu('ConnectShare'),
+      'call-recordings': menu('CallRecordings'),
       videos: () => go('Videos'),
       mediaPlayer: menu('MediaPlayer'),
       downloads: menu('Downloads'),

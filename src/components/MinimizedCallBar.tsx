@@ -12,6 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { useRecordingIndicator } from '../lib/callRecordingSession';
+import { formatRecordingTime } from '../hooks/useCallRecording';
 
 export const MINIMIZED_CALL_BAR_HEIGHT = 64;
 export const MINIMIZED_CALL_BAR_TOP_GAP = 10;
@@ -22,6 +24,8 @@ const MinimizedCallBar: React.FC = () => {
   const insets = useSafeAreaInsets();
 
   const currentCall = minimizedCalls[0];
+  // The call is being recorded (by me or them): say so here too.
+  const recording = useRecordingIndicator();
 
   if (!currentCall) {
     return null;
@@ -70,6 +74,19 @@ const MinimizedCallBar: React.FC = () => {
             <Text style={styles.callStatus}>
               {currentCall.type === 'video' ? 'Video Call' : 'Audio Call'} • {formatDuration(currentCall.duration)}
             </Text>
+            {recording.on ? (
+              <View
+                style={styles.recBadge}
+                accessibilityLabel={recording.byMe ? 'You are recording this call' : 'This call is being recorded'}
+              >
+                <View style={styles.recDot} />
+                <Text style={styles.recText}>
+                  {`${recording.byMe ? 'Recording' : 'Being recorded'} ${formatRecordingTime(
+                    recording.startedAt ? Date.now() - recording.startedAt : 0,
+                  )}`}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -113,6 +130,19 @@ const MinimizedCallBar: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
+  recBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    marginTop: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 8,
+    backgroundColor: '#c8102e',
+  },
+  recDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
+  recText: { color: '#fff', fontSize: 10, fontWeight: '700' },
   container: {
     position: 'absolute',
     left: 8,
