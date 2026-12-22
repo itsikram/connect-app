@@ -86,13 +86,15 @@ videos" (anyone with the link can view; the links are in the form). Keep that fo
 reviewer account working: Google uses both again for every update.
 
 The **closed testing (Alpha)** track has all 178 countries and release 299 (2.4.27), sent for review
-with the rest. It has no testers yet. Managed publishing is off, so the release goes out to the
-closed track by itself once Google approves it.
+with the rest. Its testers are the email list "Internal testers" (2 people), added at 23:10; that
+restarted the review that had begun ten minutes earlier. Managed publishing is off, so the release
+goes out to the closed track by itself once Google approves it.
 
 Still open:
 
-1. Testers on the closed track: 12 or more Gmail addresses (Closed testing > Alpha > Testers). Give
-   them the opt-in link from that page.
+1. Ten more testers: the closed track needs 12 or more Gmail addresses and has 2 (Closed testing >
+   Alpha > Testers, open the list to add addresses). Give everyone the opt-in link from that page.
+   A change sent while a review is running restarts that review.
 2. Those 12 testers stay opted in for 14 days, then apply for production on the Dashboard. A
    personal developer account cannot skip this.
 3. If Google rejects something, the reason is under Publishing overview and Policy status.
