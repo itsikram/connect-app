@@ -56,11 +56,8 @@ jobs:
       - name: Use the newest released Xcode on the runner
         run: |
           # Xcode_*.app names include symlinks to betas and release candidates: follow them.
-          newest="$(for app in /Applications/Xcode_*.app; do
-              real="$(cd "$app" && pwd -P)"
-              case "$real" in *[Bb]eta*|*Release_Candidate*|*_RC*) continue ;; esac
-              echo "$real"
-            done | sort -uV | tail -1)"
+          newest="$(for app in /Applications/Xcode_*.app; do (cd "$app" && pwd -P); done |
+            grep -viE 'beta|release_candidate|_rc' | sort -uV | tail -1)"
           echo "Using $newest"
           sudo xcode-select -s "$newest"
           xcodebuild -version
