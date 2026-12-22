@@ -45,7 +45,7 @@ from the first two files, run `npm run test:play`, and update the forms in Play 
 
 1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and the version in `app.json`
    and `package.json`. Google never accepts the same `versionCode` twice.
-2. `git tag play-v2.4.17 && git push origin play-v2.4.17`
+2. `git tag play-v2.4.28 && git push origin play-v2.4.28` (the version you just set)
 3. After about 25 minutes, open the run "Google Play bundle" on GitHub and download `connect-play-bundle`.
 4. Upload the `.aab` in Play Console.
 
@@ -55,8 +55,30 @@ from the first two files, run `npm run test:play`, and update the forms in Play 
   Play that key is only the **upload key**: Google signs what people install with a key it keeps
   (Play app signing, the default). The two versions are separate apps, so they need not share a key.
 - `google-services.json` has a second client for `online.connectbd.app` (Firebase project
-  `connect-2c209`, app "Connect (Google Play)"). Notifications need it.
+  `connect-2c209`, app "Connect (Google Play)"). Notifications need it. There are two copies of
+  the file, `google-services.json` and `android/app/google-services.json`; Gradle reads the second,
+  so change both.
 - Google sign-in needs an Android OAuth client for `online.connectbd.app` with the SHA-1 of
-  **Google's** signing key (Play Console, App integrity), in the same Google Cloud project as the
-  web client id in `src/services/googleAuth.ts`.
+  **Google's** signing key (Play Console, Protected with Play, App signing), in the same Google
+  Cloud project as the web client id in `src/services/googleAuth.ts`. Done on 2026-12-22: client
+  "Android client (Google Play)" in the Cloud project "Connect" (`uplifted-record-235507`), with
+  Google's SHA-1 `42:CC:59:69:04:59:EE:EE:9D:49:A2:42:81:25:A0:5E:EF:1B:A6:2E`. Google's SHA-256
+  (`1D:37:39:67…58:3A:65`) is in the Firebase app. Do not add the SHA-1 in Firebase as well: one
+  package and SHA-1 pair can belong to one Cloud project only, and sign-in uses the other one.
+- The sign-in consent screen of that Cloud project is "In production" since 2026-12-22 (it was
+  "Testing", which let only listed test accounts sign in with Google). It has no logo and asks for
+  no extra scopes; adding either starts a Google verification.
 Never commit a key: this repository is public.
+
+## Where the Play Console stands (2026-12-22)
+
+Version 2.4.27 (299) is on the **internal testing** track with no testers; the next upload needs
+`versionCode` 300 or higher. Saved: store listing, content rating (Teen / 12+), privacy policy, ads,
+health, finance, government, advertising ID, trader status, child safety, full-screen intent.
+Still open, in this order:
+
+1. **Sign in details**: a reviewer account and its password (text in `play-console-answers.md`).
+2. **Target audience** (opens only after 1), then send the saved **Data safety** draft (only after
+   that).
+3. **Foreground service permissions**: four short screen recordings as unlisted YouTube links.
+4. Closed test with 12 testers for 14 days, then apply for production.
