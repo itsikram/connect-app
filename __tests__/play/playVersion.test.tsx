@@ -150,3 +150,21 @@ test('choosing and saving photos asks for no access to the gallery', async () =>
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => original });
   }
 });
+
+test('the header search does not offer what is left out', () => {
+  const { availableAppSearchItems } = require('../../src/data/appSearchIndex');
+  const { searchAppItems } = require('../../src/utils/appSearch');
+  const { AGENT_SETTINGS } = require('../../src/services/agentSettings');
+  const items = availableAppSearchItems('android', { walletEnabled: true, recoveryEnabled: true, subscriptionEnabled: true });
+  const labels = items.map((item: any) => `${item.label} ${item.hint}`).join('\n');
+  expect(labels).not.toMatch(
+    /youtube|facebook|cricbuzz|vpn|ad blocker|blocks ads|google maps|gmail|google photos|wallet|connect plus|heart rate|blood pressure|location|over other apps|^videos on this phone/im,
+  );
+  for (const text of ['youtube', 'ad blocker', 'vpn', 'download', 'location']) {
+    expect([text, searchAppItems(items, text).filter((item: any) => /youtube|vpn|ad blocker|location/i.test(item.label))]).toEqual([text, []]);
+  }
+  // What the Play version has is still found.
+  expect(searchAppItems(items, 'walkie').length).toBeGreaterThan(0);
+  expect(searchAppItems(items, 'connect share').length).toBeGreaterThan(0);
+  expect(AGENT_SETTINGS.map((setting: any) => setting.key)).not.toContain('isShareLocation');
+});

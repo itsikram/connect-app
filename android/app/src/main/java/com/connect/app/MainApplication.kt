@@ -11,6 +11,8 @@ import com.connect.app.CallNotificationPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
+import com.connect.app.nearby.NearbySharePackage
+import com.connect.app.walkie.WalkiePackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -87,6 +89,8 @@ class MainApplication : Application(), ReactApplication {
     packages.add(ShareIntentPackage())
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
+    packages.add(NearbySharePackage())
+    packages.add(WalkiePackage())
     return packages
   }
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../store';
@@ -293,7 +294,7 @@ const AccountSettings = () => {
 
   const handleRemoveFace = async () => {
     if (isRemovingFace || isRegisteringFace) return;
-    Alert.alert('Remove face login', 'You can add it again later from this screen.', [
+    glassAlert('Remove face login', 'You can add it again later from this screen.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -444,7 +445,7 @@ const AccountSettings = () => {
   };
 
   const deleteAccount = useCallback(() => {
-    Alert.alert(
+    glassAlert(
       'Delete Account',
       'Delete your account permanently? This cannot be undone.',
       [

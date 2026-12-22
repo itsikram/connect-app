@@ -76,6 +76,14 @@ push, AI) do not count as sharing, and neither does what people send each other.
 Not collected by this version: location, contacts, SMS, call log, payment info, web history,
 installed apps.
 
+Notes for the answers above:
+- Call recordings (only after the other person agreed in the call) stay on the phone of the person
+  who recorded; we never receive them. Captions in a call send the other person's sound to our
+  speech service for the length of the call; that is covered by "Voice or sound recordings".
+- Connect Share sends files from phone to phone on the same Wi-Fi, or through our server without
+  keeping them; that is covered by "Files and docs" and "Photos, videos".
+- NFC and the Wi-Fi permissions of Connect Share need no form.
+
 ## Health apps
 Choose only these two:
 - **Activity and fitness**
@@ -90,10 +98,10 @@ screen of a phone, put the video on YouTube as *unlisted*, and paste the link.
 
 | Type | What to write | What the video shows |
 | --- | --- | --- |
-| Microphone | Keeps the user's voice in a call or the walkie-talkie when they switch to another app or turn the screen off. If stopped, the other person no longer hears them. | Start a call, go to the home screen, show the notification, come back, end the call |
-| Media playback | Rings for an incoming call, plays the other person's voice, music, videos and spoken messages with the screen off. If stopped, the sound ends. | Play a song in Media Player, go to the home screen, pause from the notification |
+| Microphone | Keeps the user's voice in a call when they switch to another app or turn the screen off, and sends it in the walkie-talkie only while they hold Talk in its notification. If stopped, the other person no longer hears them. | Start a call, go to the home screen, show the notification, come back, end the call |
+| Media playback | Rings for an incoming call, plays the other person's voice in a call or the walkie-talkie, music, videos and spoken messages with the screen off. If stopped, the sound ends. | Play a song in Media Player, go to the home screen, pause from the notification |
 | Media projection | Shares the user's screen in a video call after they agree in Android's own dialog. If stopped, the other person no longer sees it. | In a video call tap share screen, accept, switch apps, stop |
-| Data sync | Downloads a video or file the user chose to save, with its progress in a notification. If stopped, the download fails. | Tap download on a video in a chat, show the notification until it is done |
+| Data sync | Downloads a video or file the user chose to save, and sends or receives the files the user chose in Connect Share, with the progress in a notification. If stopped, the download or transfer fails. | Tap download on a video in a chat, show the notification until it is done |
 
 ## Full-screen intent
 **Yes**, main purpose **Making and receiving calls**. The app shows who is calling over the lock screen.

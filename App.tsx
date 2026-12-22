@@ -90,6 +90,8 @@ import AboutScreen from './src/screens/AboutScreen';
 import EmotionDetectorScreen from './src/screens/EmotionDetectorScreen';
 import HeartRateScreen from './src/screens/HeartRateScreen';
 import WalkieTalkieScreen from './src/screens/WalkieTalkieScreen';
+import ConnectShareScreen from './src/screens/ConnectShareScreen';
+import CallRecordingsScreen from './src/screens/CallRecordingsScreen';
 import BloodPressureScreen from './src/screens/BloodPressureScreen';
 import AdBlockerScreen from './src/screens/AdBlockerScreen';
 import Tasks from './src/screens/Tasks';
@@ -118,6 +120,7 @@ import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
+import ConnectShareHost from './src/components/connectShare/ConnectShareHost';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
 import { getCameraScreen } from './src/screens/LazyCameraScreen';
 import GalleryScreen from './src/screens/GalleryScreen';
@@ -139,7 +142,7 @@ import {
 import ErrorBoundary from './src/components/ErrorBoundary';
 import LoadingScreen from './src/components/LoadingScreen';
 import FacebookHeader from './src/components/FacebookHeader';
-import { withGlassBlur } from './src/components/glass';
+import { GlassAlertHost, withGlassBlur } from './src/components/glass';
 import { getHeaderPage } from './src/components/header/headerPages';
 import AIAgentModal from './src/components/AIAgentModal';
 import { type AgentSpeechLanguage } from './src/services/agentSpeechService';
@@ -162,6 +165,8 @@ import PermissionsInitializer from './src/components/PermissionsInitializer';
 import ExpoGoFallback from './src/components/ExpoGoFallback';
 import { isAndroidExpoGo } from './src/lib/expoGo';
 import { isCallBusy } from './src/lib/callSession';
+import { applyStayConnected, isIosWithoutPush, setBackgroundKeepAliveInCall } from './src/lib/iosBackground';
+import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
 
 import * as Speech from 'expo-speech';
@@ -412,6 +417,8 @@ function MenuStack() {
       <Stack.Screen name="EmotionDetector" component={EmotionDetectorScreen} />
       <Stack.Screen name="HeartRate" component={HeartRateScreen} />
       <Stack.Screen name="WalkieTalkie" component={WalkieTalkieScreen} />
+      <Stack.Screen name="ConnectShare" component={ConnectShareScreen} />
+      <Stack.Screen name="CallRecordings" component={CallRecordingsScreen} />
       <Stack.Screen name="BloodPressure" component={BloodPressureScreen} />
       <Stack.Screen name="AdBlocker" component={AdBlockerScreen} />
       <Stack.Screen name="Tasks" component={Tasks} />
@@ -918,6 +925,20 @@ function AppContent() {
   const dispatch = useDispatch<AppDispatch>();
   // Realtime online/offline status of connects + this device's foreground state.
   usePresenceSync(myProfile?._id, isConnected);
+
+  // iPhone app installed with Sideloadly: keep running in the background while
+  // someone is signed in, so messages and calls still arrive (Settings ›
+  // Notifications › Stay connected in the background).
+  React.useEffect(() => {
+    applyStayConnected(!!myProfile?._id).catch(() => {});
+  }, [myProfile?._id]);
+  React.useEffect(() => {
+    if (!isIosWithoutPush()) return;
+    const sub = DeviceEventEmitter.addListener('communication-session-active', (busy: boolean) =>
+      setBackgroundKeepAliveInCall(!!busy),
+    );
+    return () => sub.remove();
+  }, []);
   const appUpdate = useAutoUpdate();
 
   React.useEffect(() => {
@@ -1209,6 +1230,19 @@ function AppContent() {
       const isOwn = String(updatedMessage?.senderId) === String(myProfile?._id);
       if (!allowToast || isOwn) return;
 
+      // iPhone app installed with Sideloadly: no Apple push, so while it runs
+      // in the background the app shows the message notification itself.
+      if (AppState.currentState !== 'active' && isIosWithoutPush()) {
+        presentIosMessageNotification({
+          myId: String(myProfile?._id || ''),
+          message: updatedMessage,
+          senderName,
+          senderPP,
+          connect: friendProfile,
+        }).catch(error => console.warn('Message notification failed', error));
+        return;
+      }
+
       if (
         currentScreenRef.current === 'MessageList' ||
         currentScreenRef.current === 'SingleMessage'
@@ -1355,6 +1389,7 @@ function AppContent() {
                 <AudioCall myId={myProfile._id} />
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
+                <ConnectShareHost />
               </>
             ) : null}
             {/* Global update modal */}
@@ -1803,6 +1838,8 @@ function App() {
                                     <HeaderVisibilityProvider>
                                       <WatchPipProvider>
                                         <AppWithTopProgress />
+                                        {/* Liquid Glass alerts for glassAlert(); without it they fall back to Alert.alert. */}
+                                        <GlassAlertHost />
                                       </WatchPipProvider>
                                     </HeaderVisibilityProvider>
                                   </ChessGameProvider>

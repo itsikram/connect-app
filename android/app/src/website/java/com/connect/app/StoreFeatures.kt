@@ -16,6 +16,9 @@ import com.facebook.react.ReactPackage
  * android/app/build.gradle picks this file or src/play's StoreFeatures.kt.
  */
 object StoreFeatures {
+  /** Connect Share may hand a received .apk to Android's installer. */
+  const val OPENS_APP_FILES = true
+
   fun packages(): List<ReactPackage> =
     listOf(FloatingOverlayPackage(), AppUpdatePackage(), VpnProxyPackage(), AdBlockPackage())
 

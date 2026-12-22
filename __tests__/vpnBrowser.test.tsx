@@ -100,6 +100,7 @@ const emitter = RN.DeviceEventEmitter as any;
 const vpn: typeof import('../src/lib/vpnProxy') = require('../src/lib/vpnProxy');
 const { ThemeProvider: Theme } = require('../src/contexts/ThemeContext');
 const { default: Screen, isConnectionError } = require('../src/screens/VpnBrowserScreen');
+const { default: GlassSwitch } = require('../src/components/glass/GlassSwitch');
 
 let finishFind: (count: number) => void = () => {};
 let tree: ReactTestRenderer | null = null;
@@ -260,7 +261,7 @@ describe('VPN browser screen', () => {
     await found(DE);
     await press('VPN: 🇩🇪  Germany');
     await act(async () => {
-      tree!.root.findByType(RN.Switch).props.onValueChange(false);
+      tree!.root.findByType(GlassSwitch).props.onValueChange(false);
     });
     await flush();
     expect(mockWebView.props).toBeNull();

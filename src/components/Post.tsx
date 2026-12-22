@@ -56,7 +56,7 @@ import { emitPostUpdated } from '../utils/postEvents';
 import { getAudienceOption } from '../constants/audience';
 import { useModernToast } from '../contexts/ModernToastContext';
 import { SkeletonBlock } from './skeleton/Skeleton';
-import { GLASS_RADIUS } from '../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE, glassLiteRaised, glassPalette, glassShadow } from '../theme/glass';
 import GlassSheetFill, { useGlassFillColor } from './glass/GlassSheetFill';
 import {
   compatibleImagePickerOptions,
@@ -65,6 +65,9 @@ import {
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SCREEN_HEIGHT = Dimensions.get('window').height;
+// Cards float in from the screen sides, lined up with the header and tab bar.
+const CARD_INSET = GLASS_SIZE.tabBarSide;
+const CARD_WIDTH = SCREEN_WIDTH - CARD_INSET * 2;
 const POST_IMAGE_MAX_HEIGHT = 620;
 const PROFILE_PIC_SIZE = Math.min(280, SCREEN_WIDTH - 24);
 // Labelled actions are easier to understand; only the narrowest phones fall back to icons.
@@ -317,7 +320,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const [imageLoading, setImageLoading] = useState<boolean>(true);
   const [imageRetryKey, setImageRetryKey] = useState<number>(0);
   const [imageHeight, setImageHeight] = useState<number>(
-    Math.min(POST_IMAGE_MAX_HEIGHT, SCREEN_WIDTH),
+    Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
   );
   const [isEditAudienceModal, setIsEditAudienceModal] = useState(false);
   const [selectedAudience, setSelectedAudience] = useState<number>(
@@ -808,7 +811,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     const width = source?.width;
     const height = source?.height;
     if (!width || !height) return;
-    const scaled = (SCREEN_WIDTH / width) * height;
+    const scaled = (CARD_WIDTH / width) * height;
     setImageHeight(Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled)));
   };
 
@@ -1499,11 +1502,9 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     <View
       style={[
         styles.postContainer,
-        {
-          backgroundColor: cardBg,
-          borderColor,
-          shadowOpacity: feed.shadowOpacity,
-        },
+        // Content layer: "glass-lite" with the rim and a soft shadow.
+        glassLiteRaised(isDarkMode, GLASS_RADIUS.card),
+        { backgroundColor: cardBg, borderColor },
       ]}
     >
       <View style={styles.header}>
@@ -1631,6 +1632,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             <View
               style={[
                 styles.optionMenu,
+                glassShadow(isDarkMode, 'high'),
                 { backgroundColor: sheetBg, borderColor },
               ]}
             >
@@ -1639,7 +1641,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                 <View
                   style={[
                     styles.optionMenuHandle,
-                    { backgroundColor: borderColor },
+                    { backgroundColor: glassPalette(isDarkMode).grabber },
                   ]}
                 />
               </View>
@@ -1782,7 +1784,11 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             <View
               style={[
                 styles.deleteConfirmModal,
-                { backgroundColor: cardBg, borderColor },
+                glassShadow(isDarkMode, 'high'),
+                {
+                  backgroundColor: glassPalette(isDarkMode).fallback.sheet,
+                  borderColor,
+                },
               ]}
             >
               <View style={styles.deleteConfirmHeader}>
@@ -1814,7 +1820,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                   style={[
                     styles.deleteConfirmBtn,
                     styles.cancelBtn,
-                    { borderColor },
+                    { backgroundColor: glassPalette(isDarkMode).fallback.input },
                   ]}
                   onPress={() => setShowDeleteConfirmation(false)}
                 >
@@ -2486,16 +2492,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
 
 const styles = StyleSheet.create({
   postContainer: {
-    marginHorizontal: 0,
+    marginHorizontal: CARD_INSET,
     marginBottom: 12,
     borderRadius: GLASS_RADIUS.card,
     padding: 0,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'visible',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 24,
-    elevation: 2,
   },
   header: {
     paddingTop: 10,
@@ -2840,42 +2842,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   optionMenu: {
+    // iOS 26 sheet: floats 8 from the sides and the bottom, all corners 34.
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: GLASS_RADIUS.sheet,
-    borderTopRightRadius: GLASS_RADIUS.sheet,
-    paddingTop: 8,
-    paddingBottom: 34,
+    borderRadius: GLASS_RADIUS.sheet,
+    paddingTop: 7,
+    paddingBottom: 14,
     paddingHorizontal: 0,
-    width: '100%',
+    alignSelf: 'stretch',
+    marginHorizontal: 8,
+    marginBottom: 8,
     maxHeight: '70%',
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: -4,
-    },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   optionMenuHeader: {
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingBottom: 20,
+    paddingTop: 0,
+    paddingBottom: 12,
   },
   optionMenuHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
+    width: 36,
+    height: 5,
+    borderRadius: 3,
     borderColor: '#EFF4F6',
   },
   optionMenuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 16,
+    minHeight: 60,
+    paddingVertical: 10,
     paddingHorizontal: 20,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#EFF4F6',
     backgroundColor: 'transparent',
   },
@@ -2883,9 +2880,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   optionMenuIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 16,
@@ -3240,27 +3237,20 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   // Delete confirmation modal styles
+  // Liquid Glass alert: radius 32, capsule buttons (DESIGN.md §4 Alert).
   deleteConfirmModal: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: GLASS_RADIUS.alert,
     width: '85%',
     maxWidth: 380,
-    paddingBottom: 24,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 8,
-    },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 12,
+    paddingBottom: 22,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   deleteConfirmHeader: {
     alignItems: 'center',
-    paddingTop: 32,
-    paddingHorizontal: 24,
-    paddingBottom: 24,
+    paddingTop: 26,
+    paddingHorizontal: 22,
+    paddingBottom: 20,
   },
   deleteConfirmIcon: {
     width: 64,
@@ -3271,7 +3261,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   deleteConfirmTitle: {
-    fontSize: 20,
+    fontSize: 17,
     fontWeight: '700',
     marginBottom: 12,
     textAlign: 'center',
@@ -3284,33 +3274,23 @@ const styles = StyleSheet.create({
   },
   deleteConfirmButtons: {
     flexDirection: 'row',
-    paddingHorizontal: 24,
-    gap: 12,
+    paddingHorizontal: 22,
+    gap: 10,
   },
   deleteConfirmBtn: {
     flex: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
   },
   cancelBtn: {
     backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: '#EFF4F6',
   },
   deleteBtn: {
     backgroundColor: '#FF3B30',
-    shadowColor: '#FF4444',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
   },
   deleteConfirmBtnText: {
     fontSize: 16,

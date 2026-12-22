@@ -4,6 +4,8 @@
  * setting directly instead of only opening the Settings screen.
  */
 
+import { PLAY_STORE } from '../config/store';
+
 type SettingKind =
   | { type: 'boolean' }
   | { type: 'enum'; values: Record<string, string[]> }
@@ -75,7 +77,10 @@ export const AGENT_SETTINGS: SettingDefinition[] = [
   { key: 'messagePreview', label: 'Message preview', aliases: ['message preview', 'message previews', 'preview'], kind: bool },
   { key: 'autoSaveDrafts', label: 'Auto-save drafts', aliases: ['auto save drafts', 'autosave drafts', 'save drafts', 'drafts'], kind: bool },
   { key: 'isShareEmotion', label: 'Share emotion', aliases: ['share emotion', 'emotion sharing', 'face mode', 'share face mode', 'emotion'], kind: bool },
-  { key: 'isShareLocation', label: 'Share location', aliases: ['share location', 'location sharing', 'location', 'লোকেশন'], kind: bool },
+  // The Google Play version never reads the phone's location.
+  ...(PLAY_STORE
+    ? []
+    : [{ key: 'isShareLocation', label: 'Share location', aliases: ['share location', 'location sharing', 'location', 'লোকেশন'], kind: bool }]),
   {
     key: 'postVisibility',
     label: 'Post visibility',

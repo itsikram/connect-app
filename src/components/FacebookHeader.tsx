@@ -25,10 +25,12 @@ import {
 import { RootState } from '../store';
 import api from '../lib/api';
 import type { LudoInvite } from '../lib/ludo/types';
-import { glassPalette, glassShadow, withAlpha } from '../theme/glass';
+import { GLASS_SIZE, glassPalette, withAlpha } from '../theme/glass';
 import { useGlassBlurTarget } from './glass/GlassBlurTarget';
-import GlassSurface, { useGlassMode } from './glass/GlassSurface';
+import GlassSurface from './glass/GlassSurface';
 import { usePressScale } from './glass/motion';
+import { ConnectGlyphView } from './icons/ConnectIcon';
+import { CONNECT_ICONS } from './icons/connectIcons';
 import AnimatedLogo from './AnimatedLogo';
 import NotificationPanel from './header/NotificationPanel';
 import { goBackInTab } from './header/goBackInTab';
@@ -48,14 +50,18 @@ interface FacebookHeaderProps {
 export const HOME_SCROLL_TOP_EVENT = 'home-scroll-to-top';
 
 const IS_IOS = Platform.OS === 'ios';
-const BAR_HEIGHT = 48;
+// iOS 26 header (DESIGN.md §4): no full-width bar, floating glass pieces
+// (a round back button or the logo, and a capsule that groups the actions)
+// over a "scroll edge" fade that keeps content scrolling under readable.
+const BAR_HEIGHT = GLASS_SIZE.bar;
 const BAR_GAP = (APP_HEADER_HEIGHT - BAR_HEIGHT) / 2;
+const EDGE_FADE = 34;
 
 let LinearGradient: React.ComponentType<any> | null = null;
 try {
   LinearGradient = require('expo-linear-gradient').LinearGradient;
 } catch (_) {
-  // The bar just goes without its sheen.
+  // The header just goes without its scroll-edge fade.
 }
 
 /** A 44pt header action that shrinks a little and lights up while pressed. */
@@ -65,6 +71,7 @@ function HeaderButton({
   state,
   onPress,
   onLongPress,
+  size = 40,
   children,
 }: {
   label: string;
@@ -72,6 +79,8 @@ function HeaderButton({
   state?: AccessibilityState;
   onPress?: () => void;
   onLongPress?: () => void;
+  /** Diameter; 40 inside the action capsule, 48 as a piece of its own. */
+  size?: number;
   children: React.ReactNode;
 }) {
   const { isDarkMode } = useTheme();
@@ -91,6 +100,7 @@ function HeaderButton({
         <Animated.View
           style={[
             styles.button,
+            { width: size, height: size, borderRadius: size / 2 },
             press.style,
             (pressed || state?.expanded) && {
               backgroundColor: glassPalette(isDarkMode).activeLens,
@@ -112,7 +122,6 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
 }) => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const blurTarget = useGlassBlurTarget(blurTab);
-  const glassMode = useGlassMode(Boolean(blurTarget));
   const navigation = useNavigation();
   const { translateY, show: showHeader } = useHeaderVisibility();
   const myProfile = useSelector((state: RootState) => state.profile);
@@ -508,84 +517,80 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
 
   const badgeCount = unreadCount + ludoInvites.length;
   const palette = glassPalette(isDarkMode);
+  const pageColor = themeColors.background.primary;
+  // One look for every floating piece; Android 12+ blurs the screen behind.
+  const pieceProps = {
+    variant: 'bar' as const,
+    rim: true,
+    shadow: 'high' as const,
+    tintColor: blurTarget && !IS_IOS ? palette.barTintAndroid : IS_IOS ? palette.barTint : undefined,
+    fallbackColor: palette.barSolid,
+    blurTarget,
+  };
 
   return (
     <Animated.View
       pointerEvents="box-none"
       style={[styles.container, { transform: [{ translateY }] }]}
     >
-      {LinearGradient && glassMode === 'solid' ? (
-        // Softens whatever scrolls through the gap around the bar. Real
-        // glass goes without: it needs the content behind it.
+      {LinearGradient ? (
+        // The scroll edge: page colour fading out, so what scrolls under the
+        // floating pieces never fights with them.
         <LinearGradient
           pointerEvents="none"
           colors={[
-            withAlpha(themeColors.background.primary, 0.9),
-            withAlpha(themeColors.background.primary, 0),
+            withAlpha(pageColor, 0.94),
+            withAlpha(pageColor, 0.72),
+            withAlpha(pageColor, 0),
           ]}
-          style={StyleSheet.absoluteFill}
+          locations={[0, 0.55, 1]}
+          style={styles.edge}
         />
       ) : null}
-      <View style={[styles.barShadow, IS_IOS && glassShadow(isDarkMode, 'high')]}>
-        <GlassSurface
-          variant="bar"
-          bordered
-          highlight
-          tintColor={
-            glassMode === 'solid'
-              ? undefined
-              : IS_IOS
-                ? palette.barTint
-                : palette.barTintAndroid
-          }
-          fallbackColor={palette.barSolid}
-          blurTarget={blurTarget}
-          // Android shadows need an opaque view, so only the solid bar has one.
-          style={[
-            styles.bar,
-            !IS_IOS && glassMode === 'solid' && glassShadow(isDarkMode, 'high'),
-          ]}
-        >
-          {LinearGradient && glassMode !== 'liquid' ? (
-            <LinearGradient
-              pointerEvents="none"
-              colors={
-                glassMode === 'solid'
-                  ? palette.barSheen
-                  : palette.barSheenGlass
-              }
-              locations={[0, 0.5, 1]}
-              style={[StyleSheet.absoluteFill, styles.sheen]}
-            />
-          ) : null}
-          {title ? (
-            <View style={styles.leading}>
-              <HeaderButton label="Go back" onPress={handleBack}>
-                <Icon name="arrow-back" size={23} color={iconColor} />
+      <View pointerEvents="box-none" style={styles.row}>
+        {title ? (
+          <View pointerEvents="box-none" style={styles.leading}>
+            <GlassSurface {...pieceProps} style={styles.circle}>
+              <HeaderButton label="Go back" onPress={handleBack} size={BAR_HEIGHT}>
+                <ConnectGlyphView
+                  icon={CONNECT_ICONS['chevron-left']}
+                  size={24}
+                  color={iconColor}
+                  tint={0}
+                />
               </HeaderButton>
-              <Text
-                numberOfLines={1}
-                accessibilityRole="header"
-                style={[styles.title, { color: themeColors.text.primary }]}
-              >
-                {title}
-              </Text>
-            </View>
-          ) : (
-            <Pressable
-              style={({ pressed }) => [
-                styles.leading,
-                pressed && styles.pressed,
+            </GlassSurface>
+            <Text
+              numberOfLines={1}
+              accessibilityRole="header"
+              style={[
+                styles.title,
+                {
+                  color: themeColors.text.primary,
+                  textShadowColor: withAlpha(pageColor, 0.9),
+                },
               ]}
+            >
+              {title}
+            </Text>
+          </View>
+        ) : (
+          <View pointerEvents="box-none" style={styles.leading}>
+            <Pressable
+              style={({ pressed }) => [pressed && styles.pressed]}
               onPress={handleLogoPress}
               accessibilityRole="button"
               accessibilityLabel="Connect, go to the top of Home"
             >
-              <AnimatedLogo size={44} active={focused} />
+              <GlassSurface {...pieceProps} style={styles.circle}>
+                <AnimatedLogo size={44} active={focused} />
+              </GlassSurface>
             </Pressable>
-          )}
+          </View>
+        )}
+        <GlassSurface {...pieceProps} style={styles.capsule}>
           <HeaderButton label="Search" onPress={() => setSearchOpen(true)}>
-            <Icon name="search" size={24} color={iconColor} />
+            <Icon name="search" size={23} color={iconColor} />
           </HeaderButton>
           <HeaderButton
             label="Open AI Agent"
@@ -606,7 +611,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
           >
             <Icon
               name={badgeCount > 0 ? 'notifications' : 'notifications-none'}
-              size={24}
+              size={23}
               color={iconColor}
             />
             {badgeCount > 0 ? (
@@ -685,18 +690,21 @@ const styles = StyleSheet.create({
     height: APP_HEADER_HEIGHT,
     paddingVertical: BAR_GAP,
     // Lines up with the floating tab bar below.
-    paddingHorizontal: IS_IOS ? 14 : 12,
+    paddingHorizontal: GLASS_SIZE.tabBarSide,
   },
-  barShadow: { borderRadius: BAR_HEIGHT / 2 },
-  bar: {
+  edge: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: APP_HEADER_HEIGHT + EDGE_FADE,
+  },
+  row: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    height: BAR_HEIGHT,
-    borderRadius: BAR_HEIGHT / 2,
-    paddingLeft: 5,
-    paddingRight: 4,
+    gap: 10,
   },
-  sheen: { borderRadius: BAR_HEIGHT / 2 },
   leading: {
     flex: 1,
     minWidth: 0,
@@ -704,13 +712,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  circle: {
+    width: BAR_HEIGHT,
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  capsule: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: BAR_HEIGHT,
+    borderRadius: BAR_HEIGHT / 2,
+    paddingHorizontal: 4,
+    gap: 2,
+  },
   pressed: { opacity: 0.7 },
   title: {
     flexShrink: 1,
-    marginLeft: 2,
-    fontSize: 18,
+    marginLeft: 10,
+    fontSize: 19,
     fontWeight: '700',
-    letterSpacing: -0.2,
+    letterSpacing: -0.4,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
   button: {
     width: 40,

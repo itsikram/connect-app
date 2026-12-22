@@ -10,6 +10,9 @@ import com.facebook.react.ReactPackage
  * docs/google-play/README.md).
  */
 object StoreFeatures {
+  /** Apps come from Google Play only: Connect Share does not open a received .apk. */
+  const val OPENS_APP_FILES = false
+
   fun packages(): List<ReactPackage> = emptyList()
 
   fun backgroundPackages(): List<ReactPackage> = emptyList()

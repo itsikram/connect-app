@@ -19,13 +19,15 @@ One code base gives two Android versions with the same package name and key:
 | Wallet, coins, subscriptions with bKash or Nagad | Digital goods must use Google Play's billing |
 | Heart rate, blood pressure, Recovery | Counted as medical; medical apps need an organisation account |
 | Video library, floating window, location | Permissions that are not needed for the app's main purpose |
+| Opening an app file (.apk) received in Connect Share | Apps are installed from Google Play only |
 
 The helplines page of Recovery stays, because the AI agent opens it for people in danger.
 
 ## Where it is in the code
 
 - `scripts/play/storeBuild.js`: the screens left out, and the rule that `X.play.ts` replaces `X.ts`.
-- `src/config/playLeftOut.ts`: Menu tiles and AI agent actions left out.
+- `src/config/playLeftOut.ts`: Menu tiles and AI agent actions left out. The header search
+  (`src/data/appSearchIndex.ts`) hides the same tiles, plus the entries in its `LEFT_OUT_OF_PLAY`.
 - `src/config/store.ts`: `PLAY_STORE`, for small differences.
 - `android/app/src/website`: native code only the APK has. `android/app/src/play`: its counterpart and the permissions taken out.
 - `scripts/check_play_bundle.py`: checks the finished bundle. A build with a forbidden permission or feature fails.

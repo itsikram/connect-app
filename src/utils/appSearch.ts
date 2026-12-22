@@ -9,6 +9,11 @@ export interface AppSearchable {
   words?: string;
   /** Finding the section finds everything in it. */
   section?: string;
+  /**
+   * Its name starts with a word that mostly means something else here
+   * ("Call recordings" for "call"): listed after the other good matches.
+   */
+  after?: boolean;
 }
 
 // Words people type around the thing they want: "how to change my password".
@@ -59,7 +64,7 @@ export const appMatchScore = (item: AppSearchable, query: string): number => {
   const startsAny = (list: string[], part: string) => list.some((word) => word.startsWith(part));
 
   if (label === whole || label === typed.join(' ')) return 7;
-  if (label.startsWith(whole)) return 6;
+  if (label.startsWith(whole)) return item.after ? 4.5 : 6;
   if (every((part) => startsAny(labelWords, part))) return 5;
   // One letter says too little to look any further than the names.
   if (whole.length < 2) return 0;

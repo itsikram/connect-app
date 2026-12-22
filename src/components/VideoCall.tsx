@@ -51,6 +51,8 @@ import { isAppFocused, notifyCallerRinging, sameProfileId } from '../lib/callSta
 import { PEER_RECONNECT_GRACE_MS, peerLeftOnPurpose } from '../lib/callReconnect';
 import AgoraWebEngine, { AgoraWebEngineHandle } from './AgoraWebEngine';
 import CallTranscript, { useCallCaptions } from './CallTranscript';
+import { useCallRecording } from '../hooks/useCallRecording';
+import { CallRecordButton, CallRecordingBadge, CallRecordingNotice, CallRecordingPrompt } from './call/CallRecordingUi';
 import useCallScreenShare from '../hooks/useCallScreenShare';
 import { consumeExpectedScreenShareCall } from '../lib/screenShare';
 import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
@@ -194,6 +196,18 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   });
   const screenShareEventRef = useRef(screenShare.onEngineEvent);
   screenShareEventRef.current = screenShare.onEngineEvent;
+  // Recording the call (asks the other person first; saved on this phone).
+  const recording = useCallRecording({
+    active: callAccepted && !!currentChannel,
+    ready: engineJoined,
+    channelName: currentChannel,
+    peerId: caller || null,
+    peerName: callerName,
+    peerPic: callerProfilePic,
+    myId,
+    kind: 'video',
+    engineRef,
+  });
 
   useEffect(() => { receivingCallRef.current = receivingCall; }, [receivingCall]);
   useEffect(() => { callAcceptedRef.current = callAccepted; }, [callAccepted]);
@@ -293,7 +307,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     if (channel) {
       try { endMinimizedCall(`video-${channel}`); } catch (_) {}
     }
-    if (hadCall) emitLocalCallEnded();
+    if (hadCall) emitLocalCallEnded(channel || undefined);
     setIsVideoCall(false);
     setReceivingCall(false);
     setCallAccepted(false);
@@ -455,6 +469,17 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
 
   useEffect(() => { answerCallRef.current = answerCall; }, [answerCall]);
 
+  // Hung up on the iPhone's call screen (CallKit): end this call as the red button would.
+  const endCallRef = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(CALL_EVENTS.HANG_UP, (detail?: { channelName?: string }) => {
+      const channel = detail?.channelName ? String(detail.channelName) : '';
+      if (!currentChannelRef.current || (channel && currentChannelRef.current !== channel)) return;
+      endCallRef.current?.().catch(() => {});
+    });
+    return () => sub.remove();
+  }, []);
+
   const endCall = useCallback(async () => {
     await stopIncomingCallAlert();
     const incoming = incomingCallRef.current;
@@ -480,6 +505,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
     await cleanupVideoCall();
   }, [cleanupVideoCall, emit, myId, showEnded]);
+
+  useEffect(() => { endCallRef.current = endCall; }, [endCall]);
 
   /**
    * My outgoing call was answered: the server said so, or (early join) the
@@ -911,6 +938,17 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
   }, [updateMinimizedCall]);
 
+  // Mute on the iPhone's call screen (CallKit): the same as the mute button here.
+  const toggleMuteRef = useRef(toggleMute);
+  useEffect(() => { toggleMuteRef.current = toggleMute; }, [toggleMute]);
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(CALL_EVENTS.SET_MUTED, (detail?: { channelName?: string; muted?: boolean }) => {
+      if (!currentChannelRef.current || detail?.channelName !== currentChannelRef.current) return;
+      if (!!detail.muted !== isMutedRef.current) toggleMuteRef.current();
+    });
+    return () => sub.remove();
+  }, []);
+
   const toggleCamera = useCallback(() => {
     const next = !isCameraOnRef.current;
     setIsCameraOn(next);
@@ -1225,6 +1263,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     return () => sub.remove();
   }, [androidCallVisible, showEndedScreen, clearEnded, endCall]);
 
+  // The recording question is drawn inside the call screen while it shows
+  // (iOS shows one modal at a time), on its own when the call is minimized.
+  const recordingPromptInline = showUi && (Platform.OS !== 'android' || !controlsHidden);
+
   const callScreen = (
     <View style={styles.videoScreen}>
       {showEndedScreen ? (
@@ -1276,6 +1318,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
             status={remoteScreenVisible ? `${statusText} · Sharing screen` : statusText}
             reconnecting={isReconnecting || peerReconnecting}
           />
+          {callAccepted ? <CallRecordingBadge recording={recording} /> : null}
           <ScreenShareBanner
             sharing={screenShare.sharing}
             starting={screenShare.starting}
@@ -1297,6 +1340,12 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
               ) : null}
             </View>
           )}
+          {callAccepted ? (
+            <View style={styles.recordRow} pointerEvents="box-none">
+              <CallRecordingNotice recording={recording} />
+              <CallRecordButton recording={recording} disabled={!engineJoined} />
+            </View>
+          ) : null}
           {callAccepted ? <CallTranscript captions={captions} avoidRect={localRect} /> : null}
           <View style={styles.bottom} pointerEvents="box-none">
             {phase === 'incoming' ? (
@@ -1369,6 +1418,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
           ) : null}
         </View>
       ) : null}
+      {callAccepted && recordingPromptInline ? <CallRecordingPrompt recording={recording} callKind="video" inline /> : null}
     </View>
   );
 
@@ -1398,6 +1448,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       >
         {callScreen}
       </Modal>}
+      {/* Asked even while the call is minimized: it must be answered. */}
+      {callAccepted && !recordingPromptInline ? <CallRecordingPrompt recording={recording} callKind="video" /> : null}
     </View>
   );
 };
@@ -1447,6 +1499,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.3)',
   },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  recordRow: { alignItems: 'center', gap: 8, marginBottom: 8 },
   smallAvatar: { transform: [{ scale: 0.6 }], marginTop: -120 },
   bottom: { paddingHorizontal: 16, paddingBottom: 40, paddingTop: 12 },
   endedScreen: { ...StyleSheet.absoluteFill, zIndex: 10000, elevation: 10000, backgroundColor: '#0b141a' },

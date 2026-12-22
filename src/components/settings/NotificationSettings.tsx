@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
+import { glassAlert } from '../glass/GlassAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useSettings } from '../../contexts/SettingsContext';
 import { useToast } from '../../contexts/ToastContext';
 import api, { pushAPI } from '../../lib/api';
 import { getOrCreateFcmToken } from '../../lib/push';
+import { getStayConnected, keepAliveAvailable, setStayConnected } from '../../lib/iosBackground';
 import {
   SettingsButton,
   SettingsCard,
@@ -58,6 +60,18 @@ const NotificationSettings = () => {
   const { showSuccess, showError } = useToast();
   const [permission, setPermission] = useState<Permission>(null);
   const [stopping, setStopping] = useState(false);
+  // iPhone app installed with Sideloadly: no Apple push, so it has to stay running.
+  const showStayConnected = keepAliveAvailable();
+  const [stayConnected, setStayConnectedState] = useState(true);
+
+  useEffect(() => {
+    if (showStayConnected) getStayConnected().then(setStayConnectedState).catch(() => {});
+  }, [showStayConnected]);
+
+  const changeStayConnected = (on: boolean) => {
+    setStayConnectedState(on);
+    setStayConnected(on).catch(() => {});
+  };
 
   const checkPermission = useCallback(() => {
     Notifications.getPermissionsAsync()
@@ -89,7 +103,7 @@ const NotificationSettings = () => {
   };
 
   const stopOtherDevices = () => {
-    Alert.alert(
+    glassAlert(
       'Stop alerts on other devices?',
       'All your other phones and browsers stop getting notifications. This phone keeps getting them.',
       [
@@ -139,6 +153,18 @@ const NotificationSettings = () => {
           />
         ))}
       </SettingsCard>
+
+      {showStayConnected ? (
+        <SettingsCard title="This iPhone">
+          <SettingsSwitchRow
+            label="Stay connected in the background"
+            tip="This copy of Connect can't get Apple's push notifications, so it keeps running when you leave it to bring your messages and calls. It uses some battery. If you swipe Connect away or restart the iPhone, nothing arrives until you open it again."
+            focusName="Stay connected in the background"
+            value={stayConnected}
+            onValueChange={changeStayConnected}
+          />
+        </SettingsCard>
+      ) : null}
 
       <SettingsCard title="Emails">
         {EMAILS.map(({ key, label, tip }) => (

@@ -1,0 +1,25 @@
+// app.json is the app's config. This file only changes it for sideload builds.
+//
+// Without SIDELOAD=1 (Android, EAS, scripts/ios/cloud-mac.sh) the config is
+// app.json exactly as it is.
+//
+// With SIDELOAD=1 (.github/workflows/ios.yml) the iPhone app is made so that
+// a free Apple ID can sign it in Sideloadly:
+//   - no push notifications: a free Apple ID cannot sign the aps-environment
+//     entitlement. Local notifications still work.
+// The "Share to Connect" extension stays: a free Apple ID can sign it and its
+// App Group. Sideloadly registers two App IDs for it (of the 10 a week a free
+// Apple ID gets) and may rename the group; modules/connect-share-inbox copes.
+// The app sees extra.sideload and skips push registration (src/lib/pushToken.ts).
+
+const withSideload = config => {
+  const plugins = (config.plugins || []).map(entry => {
+    const [name, props = {}] = Array.isArray(entry) ? entry : [entry];
+    if (name !== 'expo-notifications') return entry;
+    const { enableBackgroundRemoteNotifications, ...rest } = props;
+    return [name, { ...rest, enableRemoteNotifications: false }];
+  });
+  return { ...config, plugins, extra: { ...config.extra, sideload: true } };
+};
+
+module.exports = ({ config }) => (process.env.SIDELOAD === '1' ? withSideload(config) : config);

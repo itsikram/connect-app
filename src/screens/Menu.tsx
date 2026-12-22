@@ -4,13 +4,13 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Alert,
   Platform,
   StatusBar,
   Pressable,
   Vibration,
   useWindowDimensions,
 } from 'react-native';
+import { glassAlert } from '../components/glass/GlassAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -81,7 +81,7 @@ const styleFor = (id: string): MenuAppStyle | undefined =>
 type SectionDef = { id: string; title: string; ids: string[] };
 
 const SECTIONS: SectionDef[] = [
-  { id: 'people', title: 'Chat & friends', ids: ['messages', 'connects', 'walkie-talkie'] },
+  { id: 'people', title: 'Chat & friends', ids: ['messages', 'connects', 'walkie-talkie', 'connect-share', 'call-recordings'] },
   {
     id: 'watch',
     title: 'Watch & play',
@@ -218,6 +218,8 @@ const Menu = () => {
       messages: () => go('Message'),
       connects: () => go('Connects'),
       'walkie-talkie': menu('WalkieTalkie'),
+      'connect-share': menu('ConnectShare'),
+      'call-recordings': menu('CallRecordings'),
       videos: () => go('Videos'),
       mediaPlayer: menu('MediaPlayer'),
       downloads: menu('Downloads'),
@@ -286,7 +288,7 @@ const Menu = () => {
                   action();
                 }
               : () =>
-                  Alert.alert('Coming soon', `${style.title} is not available in Connect yet.`),
+                  glassAlert('Coming soon', `${style.title} is not available in Connect yet.`),
           },
         ];
       }),
@@ -400,7 +402,7 @@ const Menu = () => {
   };
 
   const chooseAiVoiceLanguage = () => {
-    Alert.alert('Voice input language', 'Choose your voice language', [
+    glassAlert('Voice input language', 'Choose your voice language', [
       { text: 'Auto', onPress: () => openAiAgentWithVoice('auto') },
       { text: 'বাংলা', onPress: () => openAiAgentWithVoice('bn-BD') },
       { text: 'English', onPress: () => openAiAgentWithVoice('en-US') },

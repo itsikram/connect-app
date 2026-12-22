@@ -1,105 +1,135 @@
 import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { SkeletonBlock, SkeletonRow, SkeletonColumn } from './Skeleton';
-import { useFeedTokens } from '../../theme/feedTokens';
+import { View, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SKELETON_HIDDEN,
+  SKELETON_SCREEN,
+  SkeletonBlock,
+  SkeletonCircle,
+  SkeletonText,
+} from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
+import { glassFill, glassHairline } from '../../theme/glass';
 
-const CommentBone = ({ nameWidth = 88, lineWidth = 160, shortWidth = 92 }: { nameWidth?: number; lineWidth?: number; shortWidth?: number }) => {
+// Every number here is the matching one in screens/SinglePost.tsx.
+
+const CommentBone = ({ nameWidth, lineWidth }: { nameWidth: number; lineWidth: number }) => {
   const { isDarkMode } = useTheme();
   const bubbleBg = isDarkMode ? '#222e32' : '#eff4f6';
 
   return (
     <View style={styles.commentRow}>
-      <SkeletonBlock width={32} height={32} borderRadius={16} />
+      <SkeletonCircle size={32} />
       <View style={styles.commentInfo}>
         <View style={[styles.commentBubble, { backgroundColor: bubbleBg }]}>
-          <SkeletonColumn spacing={6}>
-            <SkeletonBlock width={nameWidth} height={11} borderRadius={999} />
-            <SkeletonBlock width={lineWidth} height={12} borderRadius={999} />
-            <SkeletonBlock width={shortWidth} height={12} borderRadius={999} />
-          </SkeletonColumn>
+          <SkeletonText width={nameWidth} fontSize={13} lineHeight={17} style={styles.commentName} />
+          <SkeletonText width={lineWidth} fontSize={15} lineHeight={20} />
         </View>
-        <SkeletonRow style={styles.commentMeta} spacing={10}>
-          <SkeletonBlock width={28} height={8} borderRadius={999} />
-          <SkeletonBlock width={36} height={8} borderRadius={999} />
-          <SkeletonBlock width={48} height={8} borderRadius={999} />
-        </SkeletonRow>
+        <View style={styles.commentMeta}>
+          <SkeletonText width={26} fontSize={12} />
+          <SkeletonText width={32} fontSize={12} />
+          <SkeletonText width={22} fontSize={11} />
+        </View>
       </View>
     </View>
   );
 };
 
 const SinglePostSkeleton: React.FC = () => {
-  const feed = useFeedTokens();
+  const { colors: themeColors, isDarkMode } = useTheme();
+  const insets = useSafeAreaInsets();
+  const cardBg = glassFill(themeColors.surface.primary);
+  const cardBorder = themeColors.border.subtle || glassHairline(themeColors);
+  const hairline = glassHairline(themeColors);
 
   return (
-    <View style={[styles.page, { backgroundColor: feed.postBg }]} accessibilityRole="progressbar">
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        scrollEnabled={false}
+    <View style={styles.page} {...SKELETON_SCREEN}>
+      <View style={styles.scroll} {...SKELETON_HIDDEN}>
+        {/* styles.postContainer */}
+        <View
+          style={[
+            styles.card,
+            styles.postCard,
+            { backgroundColor: cardBg, borderColor: cardBorder, shadowOpacity: isDarkMode ? 0 : 0.06 },
+          ]}
+        >
+          <View style={styles.authorSection}>
+            <SkeletonCircle size={44} />
+            <View style={styles.authorInfo}>
+              <SkeletonText width={148} fontSize={15.5} style={styles.authorName} />
+              <SkeletonText width={92} fontSize={13} />
+            </View>
+            {/* styles.moreButton: 24 px icon with 9 px padding */}
+            <SkeletonBlock width={42} height={42} borderRadius={14} />
+          </View>
+
+          <View style={styles.contentSection}>
+            <SkeletonText width="94%" lastWidth="62%" lines={2} fontSize={16.5} lineHeight={25} />
+          </View>
+
+          <View style={styles.attachment}>
+            <View style={styles.media}>
+              <SkeletonBlock fill borderRadius={0} />
+            </View>
+          </View>
+
+          <View style={[styles.countsRow, { borderTopColor: cardBorder }]}>
+            <View style={styles.countsLeft}>
+              <SkeletonCircle size={18} />
+              <SkeletonCircle size={18} style={styles.reactOverlap} />
+              <SkeletonText width={24} fontSize={14} style={styles.countText} />
+            </View>
+            <View style={styles.countsRight}>
+              <SkeletonText width={30} fontSize={14} />
+              <SkeletonText width={30} fontSize={14} />
+            </View>
+          </View>
+
+          <View style={[styles.actions, { borderTopColor: hairline }]}>
+            {[40, 68, 44].map((labelWidth, slot) => (
+              <View key={slot} style={styles.action}>
+                <SkeletonCircle size={18} />
+                <SkeletonText width={labelWidth} fontSize={14.4} style={styles.actionLabel} />
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* styles.commentsSection */}
+        <View
+          style={[
+            styles.card,
+            styles.commentsCard,
+            { backgroundColor: cardBg, borderColor: cardBorder, borderTopColor: hairline },
+          ]}
+        >
+          <View style={[styles.commentsHeader, { borderBottomColor: hairline }]}>
+            <SkeletonText width={96} fontSize={17} />
+            <SkeletonText width={74} fontSize={13} />
+          </View>
+          <View style={styles.commentsBody}>
+            <CommentBone nameWidth={96} lineWidth={184} />
+            <CommentBone nameWidth={74} lineWidth={132} />
+            <CommentBone nameWidth={88} lineWidth={164} />
+          </View>
+        </View>
+      </View>
+
+      {/* styles.commentInput */}
+      <View
+        {...SKELETON_HIDDEN}
+        style={[
+          styles.composer,
+          { borderTopColor: hairline, backgroundColor: cardBg, marginBottom: insets.bottom },
+        ]}
       >
-        <View style={styles.post}>
-          <SkeletonRow style={styles.authorRow} spacing={12}>
-            <SkeletonBlock width={44} height={44} borderRadius={22} style={{ borderWidth: 1.5, borderColor: feed.postBorder }} />
-            <SkeletonColumn style={{ flex: 1 }} spacing={8}>
-              <SkeletonBlock width={140} height={13} borderRadius={999} />
-              <SkeletonBlock width={96} height={10} borderRadius={999} />
-            </SkeletonColumn>
-            <SkeletonBlock width={34} height={34} borderRadius={17} />
-          </SkeletonRow>
-
-          <SkeletonColumn style={styles.caption} spacing={8}>
-            <SkeletonBlock width={'92%'} height={13} borderRadius={999} />
-            <SkeletonBlock width={'78%'} height={13} borderRadius={999} />
-            <SkeletonBlock width={'54%'} height={13} borderRadius={999} />
-          </SkeletonColumn>
-
-          <SkeletonBlock
-            width={'100%'}
-            height={280}
-            borderRadius={0}
-            style={[styles.media, { backgroundColor: feed.mediaBg }]}
-          />
-
-          <View style={[styles.countsRow, { borderTopColor: feed.postDivider }]}>
-            <SkeletonRow spacing={6}>
-              <SkeletonBlock width={20} height={20} borderRadius={10} />
-              <SkeletonBlock width={20} height={20} borderRadius={10} />
-              <SkeletonBlock width={20} height={20} borderRadius={10} />
-              <SkeletonBlock width={52} height={10} borderRadius={999} />
-            </SkeletonRow>
-            <SkeletonRow spacing={14}>
-              <SkeletonBlock width={36} height={10} borderRadius={999} />
-              <SkeletonBlock width={36} height={10} borderRadius={999} />
-            </SkeletonRow>
-          </View>
-
-          <View style={[styles.actions, { borderTopColor: feed.postDivider }]}>
-            <View style={styles.actionSlot}>
-              <SkeletonBlock width={'100%'} height={38} borderRadius={10} />
-            </View>
-            <View style={styles.actionSlot}>
-              <SkeletonBlock width={'100%'} height={38} borderRadius={10} />
-            </View>
-            <View style={styles.actionSlot}>
-              <SkeletonBlock width={'100%'} height={38} borderRadius={10} />
-            </View>
-          </View>
+        <SkeletonCircle size={36} />
+        <SkeletonBlock width="auto" height={40} borderRadius={18} style={styles.composerField} />
+        <View style={styles.composerButton}>
+          <SkeletonCircle size={20} />
         </View>
-
-        <View style={styles.comments}>
-          <CommentBone nameWidth={96} lineWidth={180} shortWidth={110} />
-          <CommentBone nameWidth={78} lineWidth={148} shortWidth={84} />
-          <CommentBone nameWidth={88} lineWidth={166} shortWidth={98} />
-        </View>
-      </ScrollView>
-
-      <View style={[styles.composer, { borderTopColor: feed.postDivider, backgroundColor: feed.postBg }]}>
-        <SkeletonBlock width={34} height={34} borderRadius={17} />
-        <View style={{ flex: 1 }}>
-          <SkeletonBlock width={'100%'} height={40} borderRadius={22} />
+        <View style={styles.composerButton}>
+          <SkeletonCircle size={20} />
         </View>
       </View>
     </View>
@@ -112,47 +142,114 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
+    overflow: 'hidden',
   },
-  scrollContent: {
-    paddingBottom: 8,
+  card: {
+    marginHorizontal: 12,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
   },
-  post: {
-    paddingBottom: 4,
+  postCard: {
+    marginTop: 12,
+    marginBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 2,
   },
-  authorRow: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+  // styles.authorSection
+  authorSection: {
+    flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 15,
   },
-  caption: {
-    paddingHorizontal: 20,
-    paddingBottom: 14,
+  authorInfo: {
+    flex: 1,
+    marginLeft: 12,
   },
-  media: {},
+  authorName: {
+    marginBottom: 2,
+  },
+  // styles.contentSection + postContent
+  contentSection: {
+    paddingHorizontal: 16,
+    paddingBottom: 26,
+  },
+  // styles.attachmentContainer + postImage
+  attachment: {
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  media: {
+    width: '100%',
+    aspectRatio: 1.05,
+  },
+  // styles.webCountsRow
   countsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
     minHeight: 40,
     borderTopWidth: 1,
   },
+  countsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  reactOverlap: {
+    marginLeft: -5,
+  },
+  countText: {
+    marginLeft: 8,
+  },
+  countsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  // styles.actionButtons + actionButton
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     gap: 4,
     borderTopWidth: 1,
   },
-  actionSlot: {
+  action: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
   },
-  comments: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
+  actionLabel: {
+    marginLeft: 5,
   },
+  commentsCard: {
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  // styles.commentsHeader
+  commentsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+  },
+  commentsBody: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  // styles.fbCommentRow
   commentRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -162,25 +259,41 @@ const styles = StyleSheet.create({
   commentInfo: {
     flex: 1,
     minWidth: 0,
+    alignItems: 'flex-start',
   },
+  // styles.fbNameComment
   commentBubble: {
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 18,
-    alignSelf: 'flex-start',
     maxWidth: '100%',
   },
-  commentMeta: {
-    marginTop: 6,
-    paddingHorizontal: 2,
+  commentName: {
+    marginBottom: 2,
   },
-  composer: {
+  // styles.fbCommentReact
+  commentMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    marginTop: 4,
+    paddingHorizontal: 2,
+  },
+  // styles.commentInput + inputContainer + sendButton
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderTopWidth: 1,
+  },
+  composerField: {
+    flex: 1,
+    marginLeft: 10,
+  },
+  composerButton: {
+    padding: 8,
+    marginLeft: 8,
   },
 });
 

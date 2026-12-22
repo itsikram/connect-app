@@ -6,6 +6,7 @@ import {
   SettingsSwitchRow,
 } from './settingsUi';
 import { useSettingSaver } from './useSettingSaver';
+import { PLAY_STORE } from '../../config/store';
 
 /** The assistant in older app versions stored its own words for these. */
 const readVisibility = (value?: string) => {
@@ -44,12 +45,26 @@ const PrivacySettings = () => {
         ]}
         onChange={connectRequestVisibility => void save({ connectRequestVisibility })}
       />
-      <SettingsSwitchRow
-        label="Share my location"
-        tip="Your connects can see where you are in the chat info and on nearby places. Turn it off to hide it from everyone."
-        value={settings.isShareLocation !== false}
-        status={statusOf('isShareLocation')}
-        onValueChange={isShareLocation => void save({ isShareLocation })}
+      {/* The Google Play version never reads the phone's location. */}
+      {PLAY_STORE ? null : (
+        <SettingsSwitchRow
+          label="Share my location"
+          tip="Your connects can see where you are in the chat info and on nearby places. Turn it off to hide it from everyone."
+          value={settings.isShareLocation !== false}
+          status={statusOf('isShareLocation')}
+          onValueChange={isShareLocation => void save({ isShareLocation })}
+        />
+      )}
+      <SettingsSelectRow
+        label="Call recording requests"
+        tip="When someone in a call taps Record, you're asked first, and you both see a badge while it records. Always decline says no for you every time, without asking. Recordings stay on the device of the person who recorded."
+        value={settings.callRecordingRequests === 'decline' ? 'decline' : 'ask'}
+        status={statusOf('callRecordingRequests')}
+        options={[
+          { value: 'ask', label: 'Ask me' },
+          { value: 'decline', label: 'Always decline' },
+        ]}
+        onChange={callRecordingRequests => void save({ callRecordingRequests })}
       />
     </SettingsCard>
   );

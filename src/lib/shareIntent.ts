@@ -3,8 +3,8 @@ import { AppState, Linking, NativeEventEmitter, NativeModules, Platform } from '
 // Content other apps send to Connect from the share sheet.
 //   Android: android/.../share/ShareIntentModule.kt copies the files into the
 //            app cache.
-//   iPhone:  the share extension that expo-sharing adds (app.json) puts them
-//            in the app group's cache.
+//   iPhone:  the share extension that expo-sharing adds (app.json) hands them
+//            over; modules/connect-share-inbox moves them into the app cache.
 // Either way `uri` is a file:// path that the upload code can use, and the
 // share stays with the native side until finishShare(): it is offered again
 // when the app's code restarts (switching accounts) before it was dealt with.
@@ -77,6 +77,29 @@ async function nextAndroidShare(): Promise<SharedContent | null> {
 
 type IosPayload = { value: string; shareType: string; mimeType?: string };
 
+type ShareInbox = {
+  /** Everything waiting, oldest first. */
+  getShares(): Promise<Array<{ id: string; payloads: IosPayload[] }>>;
+  finish(id: string): void;
+};
+
+const INBOX_ID = 'inbox:';
+
+// Loaded on first use. Missing in Expo Go and in builds made before it: then
+// expo-sharing is read directly, which only works when the app was signed with
+// the app group from app.json (a sideloaded app is not).
+let inbox: ShareInbox | null | undefined;
+const shareInbox = (): ShareInbox | null => {
+  if (inbox === undefined) {
+    try {
+      inbox = require('expo-modules-core').requireOptionalNativeModule('ConnectShareInbox') || null;
+    } catch {
+      inbox = null;
+    }
+  }
+  return inbox || null;
+};
+
 const iosPayloads = (): IosPayload[] => {
   try {
     const list = require('expo-sharing').getSharedPayloads();
@@ -122,7 +145,12 @@ const iosFileSize = (uri: string): number => {
   }
 };
 
-const nextIosShare = (): SharedContent | null => {
+const nextIosShare = async (): Promise<SharedContent | null> => {
+  const native = shareInbox();
+  if (native) {
+    const next = (await native.getShares()).find(share => !known.has(INBOX_ID + share.id));
+    return next ? { ...fromIosPayloads(next.payloads, iosFileSize), id: INBOX_ID + next.id } : null;
+  }
   const payloads = iosPayloads();
   if (!payloads.length || known.has(iosId(payloads))) return null;
   return fromIosPayloads(payloads, iosFileSize);
@@ -130,6 +158,10 @@ const nextIosShare = (): SharedContent | null => {
 
 const finishIosShare = (share: SharedContent) => {
   try {
+    if (share.id.startsWith(INBOX_ID)) {
+      shareInbox()?.finish(share.id.slice(INBOX_ID.length));
+      return;
+    }
     const waiting = iosPayloads();
     if (waiting.length && iosId(waiting) === share.id) {
       require('expo-sharing').clearSharedPayloads();
@@ -152,7 +184,7 @@ const finishIosShare = (share: SharedContent) => {
 export async function takePendingShare(): Promise<SharedContent | null> {
   try {
     const share =
-      Platform.OS === 'ios' ? nextIosShare() : ShareIntent?.getPendingShare ? await nextAndroidShare() : null;
+      Platform.OS === 'ios' ? await nextIosShare() : ShareIntent?.getPendingShare ? await nextAndroidShare() : null;
     if (!share || known.has(share.id)) return null;
     known.add(share.id);
     return share;
@@ -166,8 +198,9 @@ export async function takePendingShare(): Promise<SharedContent | null> {
 export function finishShare(share: SharedContent) {
   if (Platform.OS === 'ios') {
     finishIosShare(share);
-    // The same text can be shared again later.
-    known.delete(share.id);
+    // The same text can be shared again later. Shares from the inbox each have
+    // an id of their own, and one being read right now must not come back.
+    if (!share.id.startsWith(INBOX_ID)) known.delete(share.id);
     return;
   }
   ShareIntent?.finishShare?.(share.id);

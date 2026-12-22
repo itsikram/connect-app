@@ -12,13 +12,15 @@ import {
 } from '../../lib/shareRules';
 import type { SharedContent, SharedFile, ShareProgress } from '../../lib/shareIntent';
 import ShareSheetFrame from './ShareSheetFrame';
+import { nearbySupported } from '../../lib/connectShare/native';
 
 const CHOICES: Array<{ id: ShareChoice; title: string; icon: string }> = [
   { id: 'story', title: 'Story', icon: 'add-circle-outline' },
   { id: 'post', title: 'Post', icon: 'edit-note' },
   { id: 'watch', title: 'Watch', icon: 'smart-display' },
   { id: 'send', title: 'Send to someone', icon: 'send' },
-];
+  { id: 'nearby', title: 'Connect Share', icon: 'wifi-tethering' },
+].filter(choice => choice.id !== 'nearby' || nearbySupported) as Array<{ id: ShareChoice; title: string; icon: string }>;
 
 const KIND_ICON: Record<FileKind, string> = {
   photo: 'image',

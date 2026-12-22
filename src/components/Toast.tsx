@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { colors } from '../theme/colors';
-import { GLASS_RADIUS } from '../theme/glass';
+import GlassToast, { GlassToastIcon } from './glass/GlassToast';
+import { useTheme } from '../contexts/ThemeContext';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -38,6 +39,7 @@ const Toast: React.FC<ToastProps> = ({
   showIcon = true,
   showCloseButton = false,
 }) => {
+  const { colors: themeColors } = useTheme();
   const translateY = useRef(new Animated.Value(-100)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.8)).current;
@@ -141,10 +143,10 @@ const Toast: React.FC<ToastProps> = ({
 
   return (
     <Animated.View
+      pointerEvents="box-none"
       style={[
         styles.container,
         {
-          backgroundColor: config.backgroundColor,
           transform: [
             {
               translateY: position === 'top' 
@@ -165,26 +167,29 @@ const Toast: React.FC<ToastProps> = ({
         },
       ]}
     >
-      <View style={styles.content}>
-        {showIcon && (
-          <Icon
-            name={config.icon as any}
-            size={24}
-            color={config.iconColor}
-            style={styles.icon}
-          />
-        )}
-        
-        <Text style={styles.message} numberOfLines={3}>
-          {message}
-        </Text>
-        
-        {showCloseButton && (
-          <TouchableOpacity onPress={hideToast} style={styles.closeButton}>
-            <Icon name="close" size={20} color={colors.white} />
-          </TouchableOpacity>
-        )}
-      </View>
+      {/* iOS 26 toast: a glass capsule; the status colour lives in the icon. */}
+      <GlassToast
+        title={message}
+        icon={
+          showIcon ? (
+            <GlassToastIcon color={config.backgroundColor}>
+              <Icon name={config.icon as any} size={19} color={config.iconColor} />
+            </GlassToastIcon>
+          ) : undefined
+        }
+        trailing={
+          showCloseButton ? (
+            <TouchableOpacity
+              onPress={hideToast}
+              style={styles.closeButton}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+            >
+              <Icon name="close" size={18} color={themeColors.text.secondary} />
+            </TouchableOpacity>
+          ) : undefined
+        }
+      />
     </Animated.View>
   );
 };
@@ -192,43 +197,14 @@ const Toast: React.FC<ToastProps> = ({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: Platform.OS === 'web' ? undefined : 16,
+    left: 16,
     right: 16,
-    width: Platform.OS === 'web' ? 380 : undefined,
     zIndex: 9999,
-    // Glass shape language: toast radius, light rim, soft wide shadow. The
-    // fill stays the solid status colour so white text keeps its contrast.
-    borderRadius: GLASS_RADIUS.toast,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    shadowColor: colors.black,
-    shadowOffset: {
-      width: 0,
-      height: 8,
-    },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 8,
-  },
-  content: {
-    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    minHeight: 56,
-  },
-  icon: {
-    marginRight: 12,
-  },
-  message: {
-    flex: 1,
-    color: colors.white,
-    fontSize: 16,
-    fontWeight: '500',
-    lineHeight: 22,
   },
   closeButton: {
-    marginLeft: 12,
+    marginLeft: 2,
+    marginRight: -6,
     padding: 4,
   },
 });

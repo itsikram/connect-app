@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import GlassSwitch from '../../components/glass/GlassSwitch';
 import { useTheme } from '../../contexts/ThemeContext';
 import { RecoveryLang, RecoveryProfile, SupportContact, recoveryApi } from '../../services/recoveryApi';
 import { ContactsEditor } from './Onboarding';
@@ -105,7 +106,7 @@ export const RecoverySettings = ({ navigation }: Props) => {
         <Text style={[styles.rowTitle, { color: colors.text.primary }]}>{title}</Text>
         <Muted style={{ fontSize: 13, marginTop: 2 }}>{body}</Muted>
       </View>
-      <Switch
+      <GlassSwitch
         accessibilityLabel={title}
         value={!!settings?.[key]}
         disabled={!settings}
@@ -142,7 +143,7 @@ export const RecoverySettings = ({ navigation }: Props) => {
                 <Text style={[styles.rowTitle, { color: colors.text.primary }]}>{s.settings.checkinReminderTitle}</Text>
                 <Muted style={{ fontSize: 13, marginTop: 2 }}>{f(s.settings.checkinReminderBody, { time: checkinTime && checkinTime !== 'off' ? checkinTime : '21:00' })}</Muted>
               </View>
-              <Switch
+              <GlassSwitch
                 accessibilityLabel={s.settings.checkinReminderTitle}
                 value={checkinTime !== null && checkinTime !== 'off'}
                 disabled={checkinTime === null}

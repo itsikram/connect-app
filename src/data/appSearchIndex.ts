@@ -11,6 +11,8 @@
  * The website has its own list in web/src/constants/appSearchIndex.js.
  */
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '../components/settings/sections';
+import { isTileLeftOut } from '../config/playLeftOut';
+import { PLAY_STORE } from '../config/store';
 import {
   APP_ONLY_MENU_STYLE,
   BRAND_TILES,
@@ -32,7 +34,8 @@ export type AppSearchAction =
   | 'switch-account'
   | 'logout';
 
-export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled';
+/** iosStayConnected: the iPhone app installed with Sideloadly (no Apple push). */
+export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled' | 'iosStayConnected';
 
 /** What navigation.navigate() gets. */
 export type AppSearchTarget = [route: string, params?: Record<string, unknown>];
@@ -52,6 +55,8 @@ export interface AppSearchItem {
   section?: string;
   /** The Menu tile it belongs to: where the tile is left out, so is this. */
   tile?: string;
+  /** Listed after the other good matches of its first word (see utils/appSearch). */
+  after?: boolean;
   /** Only while this feature is switched on in the admin panel. */
   flag?: AppSearchFlag;
   androidOnly?: boolean;
@@ -62,7 +67,7 @@ export interface AppSearchItem {
 }
 
 type Extra = Partial<
-  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'private' | 'section' | 'action' | 'brand'>
+  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'private' | 'section' | 'action' | 'brand' | 'after'>
 >;
 
 // The Menu tile shades. Only Log out is red, as a warning.
@@ -107,7 +112,10 @@ const APP = APP_ONLY_MENU_STYLE;
 const TILES: AppSearchItem[] = [
   tile('messages', WEB.messages, 'Chat with people', 'message chat chats text conversation মেসেজ চ্যাট', chats),
   tile('connects', WEB.connects, 'Your friends and people you know', 'contacts কানেক্ট বন্ধু', connects),
-  tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'ওয়াকি টকি', menu('WalkieTalkie')),
+  tile('walkie-talkie', WEB['walkie-talkie'], 'Hold to talk with your connects', 'push ptt radio auto join background voice ওয়াকি টকি', menu('WalkieTalkie')),
+  tile('connect-share', APP['connect-share'], 'Send files to phones nearby or to connects online', 'file transfer send receive ফাইল শেয়ার পাঠানো', menu('ConnectShare')),
+  // "call" is mostly about calling: Voice and video calls comes first.
+  tile('call-recordings', WEB['call-recordings'], 'Calls you recorded, kept on this phone', 'কল রেকর্ড recordings recorded', menu('CallRecordings'), { after: true }),
   tile('videos', WEB.videos, 'Watch videos', 'video ভিডিও', ['Videos', { screen: 'VideosMain' }]),
   tile('mediaPlayer', WEB['media-player'], 'Play songs and videos', 'songs playlist video গান', menu('MediaPlayer')),
   tile('downloads', WEB['saved-videos'], 'Watch them without internet', 'download downloaded ডাউনলোড সেভ', menu('Downloads')),
@@ -307,20 +315,22 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can see your posts', 'Who can see your posts', 'post visibility audience public private hide everyone only me stories videos'],
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
+  ['privacy', 'Call recording requests', 'Call recording requests', 'record recording call consent allow decline ask রেকর্ড কল', { after: true }],
 
-  ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent'],
+  ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent videos watch'],
   ['feed', 'Topics you like', 'Topics you like', 'interests interest personalise personalize'],
   ['feed', 'Snoozed people', 'Snoozed people', 'snooze mute hide unfollow'],
-  ['feed', 'Hidden posts', 'Hidden posts', 'hide unhide restore fewer'],
+  ['feed', 'Hidden posts', 'Hidden posts', 'hide unhide restore fewer videos not interested'],
 
   ['notification', 'New messages', 'New message alerts', 'notification push message mute'],
   ['notification', 'Connect requests', 'Connect request alerts', 'notification push friend'],
   ['notification', 'Accepted requests', 'Accepted request alerts', 'notification push friend'],
   ['notification', 'Emails', 'Emails from Connect', 'email notification unread unsubscribe stop'],
   ['notification', 'Other devices', 'Stop alerts on other devices', 'notification lost phone sold unregister remove'],
+  ['notification', 'Stay connected in the background', 'Stay connected in the background', 'iphone background battery messages calls keep running sideload', { flag: 'iosStayConnected' }],
 
   ['message', "Show when I'm typing", "Show when I'm typing", 'typing indicator status'],
-  ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera'],
+  ['message', 'Face mode', 'Face mode', 'emotion expression mood share camera auto react reaction'],
   ['message', 'Chat background', 'Chat background', 'wallpaper theme picture image'],
 
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],
@@ -364,11 +374,27 @@ export const APP_SEARCH_ITEMS: AppSearchItem[] = [
   ...SETTINGS,
 ];
 
+// Search entries of what the Google Play version leaves out, besides the Menu
+// tiles in config/playLeftOut.ts (docs/google-play/README.md).
+const LEFT_OUT_OF_PLAY = new Set([
+  'screen:device-videos',
+  'setting:privacy:Share my location',
+  'setting:permissions:Location',
+  'setting:permissions:Photos and videos',
+  'setting:permissions:Show over other apps',
+]);
+
+const isLeftOutOfPlay = (item: AppSearchItem): boolean =>
+  PLAY_STORE && (LEFT_OUT_OF_PLAY.has(item.id) || Boolean(item.tile && isTileLeftOut(item.tile)));
+
 /** What this phone, with these features switched on, can open. */
 export const availableAppSearchItems = (
   os: string,
   flags: Partial<Record<AppSearchFlag, boolean>>,
 ): AppSearchItem[] =>
   APP_SEARCH_ITEMS.filter(
-    (item) => !(item.androidOnly && os !== 'android') && (!item.flag || Boolean(flags[item.flag])),
+    (item) =>
+      !isLeftOutOfPlay(item) &&
+      !(item.androidOnly && os !== 'android') &&
+      (!item.flag || Boolean(flags[item.flag])),
   );

@@ -33,6 +33,7 @@ class MainActivity : ReactActivity() {
     ShareIntentModule.onShareIntent(this, intent, restored = savedInstanceState != null)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
     StoreFeatures.onActivityCreate(this)
   }
 
@@ -104,6 +105,7 @@ class MainActivity : ReactActivity() {
     ShareIntentModule.onShareIntent(this, intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
   }
 
   override fun invokeDefaultOnBackPressed() {

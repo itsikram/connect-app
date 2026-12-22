@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import AppTileIcon from './AppTileIcon';
 import type { SortableDragHandlers } from './SortableGrid';
 import { useTheme } from '../contexts/ThemeContext';
-import { glassFill, glassHairline } from '../theme/glass';
+import { glassLiteRaised, glassPalette } from '../theme/glass';
 
 /**
  * One tile of the Menu screen, matching the web /menu tile
@@ -33,7 +33,7 @@ interface MenuTileProps {
 }
 
 const MenuTile: React.FC<MenuTileProps> = ({ item, compact = false, dragHandlers }) => {
-  const { colors: themeColors } = useTheme();
+  const { colors: themeColors, isDarkMode } = useTheme();
   const [imageFailed, setImageFailed] = useState(false);
   const badge = item.badge ?? 0;
 
@@ -49,13 +49,7 @@ const MenuTile: React.FC<MenuTileProps> = ({ item, compact = false, dragHandlers
       style={({ pressed }) => [
         compact
           ? styles.compactTile
-          : [
-              styles.tile,
-              {
-                backgroundColor: glassFill(themeColors.surface.primary),
-                borderColor: glassHairline(themeColors),
-              },
-            ],
+          : [styles.tile, glassLiteRaised(isDarkMode, TILE_RADIUS)],
         { transform: [{ scale: pressed ? 0.95 : 1 }], opacity: pressed ? 0.85 : 1 },
       ]}
     >
@@ -77,7 +71,7 @@ const MenuTile: React.FC<MenuTileProps> = ({ item, compact = false, dragHandlers
           ) : undefined}
         </AppTileIcon>
         {badge > 0 && (
-          <View style={[styles.badge, { borderColor: themeColors.surface.primary }]}>
+          <View style={[styles.badge, { borderColor: glassPalette(isDarkMode).fallback.card }]}>
             <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>
               {formatBadgeCount(badge)}
             </Text>
@@ -98,6 +92,9 @@ const MenuTile: React.FC<MenuTileProps> = ({ item, compact = false, dragHandlers
   );
 };
 
+// Concentric with the 56 pt icon inside (DESIGN.md §3: cards 26, inner 16–18).
+const TILE_RADIUS = 24;
+
 const styles = StyleSheet.create({
   // flexGrow: cells in a row stretch to the tallest one, so a two-line label
   // doesn't leave its neighbours shorter.
@@ -109,8 +106,6 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingHorizontal: 4,
     paddingBottom: 10,
-    borderRadius: 20,
-    borderWidth: 1,
   },
   icon: {
     width: 56,

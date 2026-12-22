@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.4.19",
+    "version": "2.4.27",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -41,7 +41,10 @@
           "remote-notification"
         ],
         "NSSpeechRecognitionUsageDescription": "Connect turns your speech into text when you talk to the AI assistant or dictate a message.",
-        "NSLocationWhenInUseUsageDescription": "Connect uses your location to show nearby places and weather, and when you choose to share where you are."
+        "NSLocationWhenInUseUsageDescription": "Connect uses your location to show nearby places and weather, and when you choose to share where you are.",
+        "NSLocalNetworkUsageDescription": "Connect Share sends files straight to phones on the same Wi-Fi or hotspot as you.",
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -220,6 +223,7 @@
           "faceIDPermission": "Connect uses Face ID to unlock the app and secure messages, and to sign you in on this device."
         }
       ],
+      "./plugins/withIosLibraryFixes",
       "./plugins/withShareExtensionDetails",
       [
         "expo-sharing",

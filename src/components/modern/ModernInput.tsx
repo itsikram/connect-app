@@ -13,7 +13,7 @@ import {
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../VoiceTextInput';
-import { glassFill, glassHairline } from '../../theme/glass';
+import { CAN_BOX_SHADOW, CAN_INSET_SHADOW, GLASS_RADIUS, glassPalette } from '../../theme/glass';
 
 interface ModernInputProps extends TextInputProps {
   label?: string;
@@ -47,7 +47,8 @@ const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
   onBlur,
   ...props
 }, ref) => {
-  const { colors, typography, borderRadius, spacing, shadows } = useTheme();
+  const { colors, typography, spacing, isDarkMode } = useTheme();
+  const glass = glassPalette(isDarkMode);
   const [isFocused, setIsFocused] = useState(false);
 
   const handleFocus = (e: any) => {
@@ -71,47 +72,35 @@ const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
 
   const getInputContainerStyle = (): ViewStyle => {
     const sizeStyles = {
-      small: {
-        height: 40,
-        paddingHorizontal: spacing.sm,
-      },
-      medium: {
-        height: 48,
-        paddingHorizontal: spacing.md,
-      },
-      large: {
-        height: 56,
-        paddingHorizontal: spacing.lg,
-      },
+      small: { height: 36 },
+      medium: { height: 44 },
+      large: { height: 52 },
     };
 
-    const variantStyles = {
-      default: {
-        backgroundColor: glassFill(colors.surface.secondary),
-        borderWidth: 1,
-        borderColor: isFocused ? colors.primary : glassHairline(colors),
-        borderRadius: borderRadius.md,
-      },
-      filled: {
-        backgroundColor: glassFill(colors.surface.elevated),
-        borderWidth: 1,
-        borderColor: isFocused ? colors.primary : 'transparent',
-        borderRadius: borderRadius.md,
-      },
-      outlined: {
-        backgroundColor: 'transparent',
-        borderWidth: 2,
-        borderColor: isFocused ? colors.primary : glassHairline(colors),
-        borderRadius: borderRadius.md,
-      },
+    // iOS 26 text field (DESIGN.md §4): a capsule on a soft fill, no
+    // visible border, a bright top edge; focus draws a 2 px accent ring.
+    const multiline = Boolean(props.multiline);
+    const shadows = [
+      isFocused && CAN_BOX_SHADOW ? `0px 0px 0px 2px ${colors.primary}` : '',
+      CAN_INSET_SHADOW && !isDarkMode ? `inset 0px 1px 0px 0px ${glass.highlight}` : '',
+    ].filter(Boolean);
+    const variantStyles: Record<string, ViewStyle> = {
+      default: { backgroundColor: glass.field },
+      filled: { backgroundColor: glass.field },
+      outlined: { backgroundColor: 'transparent', borderColor: glass.hairline },
     };
 
     return {
       flexDirection: 'row',
       alignItems: 'center',
       ...sizeStyles[size],
+      paddingHorizontal: size === 'small' ? 14 : 16,
+      borderRadius: multiline ? GLASS_RADIUS.textArea : GLASS_RADIUS.input,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: isFocused && !CAN_BOX_SHADOW ? colors.primary : 'transparent',
       ...variantStyles[variant],
-      ...(isFocused ? shadows.small : {}),
+      ...(multiline ? { height: undefined, minHeight: 88, alignItems: 'flex-start', paddingVertical: 12 } : null),
+      ...(shadows.length ? ({ boxShadow: shadows.join(', ') } as ViewStyle) : null),
     };
   };
 
@@ -139,6 +128,7 @@ const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
       ...typography.label,
       color: isFocused ? colors.primary : colors.text.secondary,
       marginBottom: spacing.xs,
+      marginLeft: 6,
       fontFamily: 'Inter-Medium',
     };
   };
@@ -171,7 +161,7 @@ const ModernInput = forwardRef<TextInputInstance, ModernInputProps>(({
         <VoiceTextInput
           ref={ref}
           style={[getInputStyle(), inputStyle]}
-          placeholderTextColor={colors.text.tertiary}
+          placeholderTextColor={glass.muted}
           onFocus={handleFocus}
           onBlur={handleBlur}
           {...props}

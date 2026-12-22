@@ -27,6 +27,8 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   connects: { title: 'Connects', faIcon: 'user-friends', colors: BRAND_TILES.deep },
   // Font Awesome 5 Free (the app's set) has no walkie-talkie; the web uses fa-walkie-talkie.
   'walkie-talkie': { title: 'Walkie-talkie', faIcon: 'broadcast-tower', colors: BRAND_TILES.dark },
+  // The Connect icon set draws 'phone-record' (a phone with a record dot), as on the web.
+  'call-recordings': { title: 'Call recordings', faIcon: 'phone-record', colors: BRAND_TILES.mid },
   'find-friends': { title: 'Find friends', faIcon: 'user-plus', colors: BRAND_TILES.deep },
   videos: { title: 'Videos', faIcon: 'play', colors: BRAND_TILES.mid },
   'media-player': { title: 'Media Player', faIcon: 'music', colors: BRAND_TILES.deep },
@@ -80,6 +82,7 @@ export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
   phone: { title: 'Phone', faIcon: 'phone', colors: BRAND_TILES.deep },
   files: { title: 'Files', faIcon: 'folder', colors: BRAND_TILES.dark },
   clock: { title: 'Clock', faIcon: 'clock', colors: BRAND_TILES.mid },
+  'connect-share': { title: 'Connect Share', faIcon: 'share-alt', colors: BRAND_TILES.mid },
 };
 
 /**
@@ -90,6 +93,8 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   messages: 'chat inbox sms call',
   connects: 'friends people find requests suggestions',
   'walkie-talkie': 'push to talk ptt radio voice',
+  'connect-share': 'share send files transfer nearby nfc tap wifi hotspot airdrop quick share',
+  'call-recordings': 'recorded calls recording record saved calls রেকর্ড',
   videos: 'watch reels clips',
   mediaPlayer: 'music song audio play',
   downloads: 'downloads offline movies',
