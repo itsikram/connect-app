@@ -725,7 +725,7 @@ const ConnectProfile = () => {
             render: () => (
                 <View>
                     {videosLoading && (
-                        <ProfileMediaSkeleton count={2} />
+                        <ProfileMediaSkeleton count={2} variant="video" />
                     )}
                     {!videosLoading && videos.length === 0 && (
                         <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}><Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No videos found.</Text></View>

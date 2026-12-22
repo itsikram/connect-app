@@ -1,7 +1,8 @@
 /**
  * The emoji rainbow a friend's new expression plays in the open chat
  * (components/MoodRainbow.tsx). Kept in step with
- * web/src/utils/moodRainbow.js.
+ * web/src/utils/moodRainbow.js, except that a new expression is told by its
+ * emoji here (the app also shares "Maybe ..." moods).
  */
 export const RAINBOW_MS = 2000;
 export const RAINBOW_ROWS = [9, 7]; // emojis on the outer and the inner arc
@@ -42,11 +43,13 @@ export function createMoodWatcher() {
       }
       const emotion = String(data.emotion || '').trim();
       if (!emotion || data.ended) return null;
-      const key = `${data.emotionText || emotion}|${data.expression || 'none'}`;
+      const emoji = String(data.emoji || '').trim() || emotion.split(' ')[0];
+      // By the emoji, not the words: "Maybe happy" turning into "Smiling" is
+      // the same mood growing surer, not a new one.
+      const key = `${emoji}|${data.expression || 'none'}`;
       if (key === seen) return null;
       seen = key;
       if (data.current) return null;
-      const emoji = String(data.emoji || '').trim() || emotion.split(' ')[0];
       // Another person's device sends this: only a symbol, never words.
       return emoji.length <= 16 && !/[ -~]/.test(emoji) ? emoji : null;
     },

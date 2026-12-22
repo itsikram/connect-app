@@ -33,7 +33,7 @@ import GlassBackground from '../components/glass/GlassBackground';
 
 /**
  * Menu → Emotions: the same on-device detection a chat uses when face mode is
- * on (same model, same classifier), on the front camera. Matches the
+ * on (one engine, lib/moodEnginePage.ts), on the front camera. Matches the
  * website's /emotion-detector page.
  * - Live: the mood right now, how sure it is, and how the session went.
  * - Teach it your face: the person makes each face once; the detector then
@@ -687,7 +687,8 @@ const EmotionDetectorScreen = () => {
 
         <Text style={[styles.foot, { color: colors.text.secondary }]}>
           To show your mood to the person you are chatting with, turn on Face mode in Settings › Chats. They see
-          a mood only when the detector is sure of it. It reads faces, not feelings.
+          what this screen shows, the moment it changes, and a new message gets your mood as a reaction. It reads
+          faces, not feelings.
         </Text>
         {live && frame ? (
           <Text style={[styles.tech, { color: colors.text.secondary }]}>

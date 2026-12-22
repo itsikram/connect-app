@@ -20,7 +20,7 @@ const ImageWithSkeleton = ({ style, onLoad, onError, ...props }: ImageWithSkelet
 
   return (
     <View style={[styles.frame, style]}>
-      {state === 'loading' && <SkeletonBlock width="100%" height={1} style={StyleSheet.absoluteFill} />}
+      {state === 'loading' && <SkeletonBlock fill borderRadius={0} />}
       {state === 'error' && (
         <TouchableOpacity
           style={styles.error}

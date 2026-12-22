@@ -1,13 +1,25 @@
 import React from 'react';
-import { View, ScrollView } from 'react-native';
-import { SkeletonBlock, SkeletonRow, SkeletonColumn } from './Skeleton';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+    SKELETON_HIDDEN,
+    SKELETON_SCREEN,
+    SkeletonBlock,
+    SkeletonCircle,
+    SkeletonText,
+    textLineHeight,
+} from './Skeleton';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { ChatThemeColors } from '../../utils/chatThemes';
 
+// Every number in this file is the matching one in screens/SingleMessage.tsx
+// (chat header, renderMessage, composer), so nothing moves when the real
+// conversation replaces the placeholder.
+
 const BUBBLE_WIDTHS = [170, 110, 150, 90, 130, 160, 100, 140];
 const SENT_PATTERN = [false, false, true, false, true, true, false, true];
-const ATTACH_PATTERN = [false, true, false, false, true, false, false, true];
-const REPLY_PATTERN = [false, false, true, false, false, false, true, false];
+const ATTACH_PATTERN = [false, false, false, false, true, false, false, false];
+const REPLY_PATTERN = [false, false, true, false, false, false, false, false];
 
 type SkeletonColors = Partial<ChatThemeColors>;
 
@@ -26,30 +38,34 @@ const useChatSkeletonColors = (theme?: SkeletonColors) => {
 
 export const ChatHeaderSkeleton: React.FC<{ theme?: SkeletonColors }> = ({ theme }) => {
     const colors = useChatSkeletonColors(theme);
+    const insets = useSafeAreaInsets();
     return (
-        <View style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingHorizontal: 16,
-            paddingVertical: 8,
-            backgroundColor: colors.headerBg,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.sentBorder || 'rgba(255,255,255,0.08)',
-        }}>
-            <SkeletonBlock width={22} height={22} borderRadius={11} style={{ marginRight: 8 }} />
-            <SkeletonRow style={{ flex: 1, alignItems: 'center' }}>
-                <SkeletonBlock width={35} height={35} borderRadius={18} />
-                <SkeletonColumn style={{ marginLeft: 10, flex: 1 }}>
-                    <SkeletonBlock width={'48%'} height={14} />
-                    <SkeletonBlock width={'32%'} height={11} />
-                </SkeletonColumn>
-            </SkeletonRow>
-            <SkeletonRow>
-                <SkeletonBlock width={35} height={35} borderRadius={18} style={{ marginLeft: 6 }} />
-                <SkeletonBlock width={35} height={35} borderRadius={18} style={{ marginLeft: 6 }} />
-                <SkeletonBlock width={35} height={35} borderRadius={18} style={{ marginLeft: 6 }} />
-                <SkeletonBlock width={35} height={35} borderRadius={18} style={{ marginLeft: 6 }} />
-            </SkeletonRow>
+        <View
+            {...SKELETON_HIDDEN}
+            style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingHorizontal: 16,
+                paddingBottom: 8,
+                paddingTop: Math.max(insets.top, 8) + 10,
+                backgroundColor: colors.headerBg,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.sentBorder,
+            }}
+        >
+            {/* back arrow */}
+            <SkeletonCircle size={22} style={{ marginRight: 5 }} />
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <SkeletonCircle size={35} />
+                <View style={{ flex: 1 }}>
+                    <SkeletonText width="52%" fontSize={16} />
+                    <SkeletonText width="34%" fontSize={12} style={{ marginTop: 1 }} />
+                </View>
+            </View>
+            {/* call, shared media, menu */}
+            <SkeletonCircle size={35} style={{ marginLeft: 5 }} />
+            <SkeletonCircle size={35} style={{ marginLeft: 5 }} />
+            <SkeletonCircle size={35} style={{ marginLeft: 5 }} />
         </View>
     );
 };
@@ -61,37 +77,55 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
     const hasSecondLine = index % 3 === 1;
     const hasAttachment = ATTACH_PATTERN[index % ATTACH_PATTERN.length];
     const hasReply = REPLY_PATTERN[index % REPLY_PATTERN.length];
-    const bubbleBg = isSent ? colors.sentBg : colors.recvBg;
-    const bubbleBorder = isSent ? colors.sentBorder : colors.recvBorder;
 
+    // Only received messages have a picture beside them (28 px).
     const avatar = (
-        <View style={{ marginBottom: 2, [isSent ? 'marginLeft' : 'marginRight']: 8 }}>
-            <SkeletonBlock width={36} height={36} borderRadius={18} />
+        <View style={{ width: 28, marginRight: 6, marginBottom: 1 }}>
+            <SkeletonCircle size={28} />
         </View>
     );
+
+    // A photo on its own is shown without a bubble around it.
+    if (hasAttachment) {
+        return (
+            <View
+                style={{
+                    marginTop: 8,
+                    marginHorizontal: 10,
+                    flexDirection: 'row',
+                    alignItems: 'flex-end',
+                    justifyContent: isSent ? 'flex-end' : 'flex-start',
+                }}
+            >
+                {!isSent && avatar}
+                <View style={{ maxWidth: '80%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
+                    {/* MessageImage: 220 x 220, radius 18 */}
+                    <SkeletonBlock width={220} height={220} borderRadius={18} />
+                </View>
+            </View>
+        );
+    }
 
     return (
         <View
             style={{
-                marginBottom: 12,
-                marginHorizontal: 16,
+                marginTop: 8,
+                marginHorizontal: 10,
                 flexDirection: 'row',
                 alignItems: 'flex-end',
                 justifyContent: isSent ? 'flex-end' : 'flex-start',
             }}
         >
             {!isSent && avatar}
-            <View style={{ maxWidth: isSent ? '75%' : '78%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
+            <View style={{ maxWidth: '80%', alignItems: isSent ? 'flex-end' : 'flex-start' }}>
                 <View
                     style={{
-                        backgroundColor: bubbleBg,
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                        borderRadius: 18,
-                        borderBottomLeftRadius: isSent ? 18 : 4,
-                        borderBottomRightRadius: isSent ? 4 : 18,
-                        borderWidth: 1,
-                        borderColor: bubbleBorder,
+                        backgroundColor: isSent ? colors.sentBg : colors.recvBg,
+                        paddingHorizontal: 13,
+                        paddingVertical: 8,
+                        borderRadius: 20,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: isSent ? colors.sentBorder : colors.recvBorder,
                     }}
                 >
                     {hasReply ? (
@@ -101,44 +135,39 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
                                 paddingVertical: 8,
                                 paddingHorizontal: 10,
                                 borderLeftWidth: 3,
-                                borderLeftColor: 'rgba(255,255,255,0.35)',
-                                backgroundColor: 'rgba(0,0,0,0.18)',
-                                borderRadius: 10,
+                                borderLeftColor: 'rgba(127,140,150,0.45)',
+                                backgroundColor: 'rgba(127,140,150,0.14)',
+                                borderRadius: 8,
                             }}
                         >
-                            <SkeletonBlock width={72} height={8} borderRadius={4} style={{ marginBottom: 6 }} />
-                            <SkeletonBlock width={Math.max(88, Math.round(primaryWidth * 0.7))} height={10} borderRadius={4} />
+                            <SkeletonText width={64} fontSize={11} style={{ marginBottom: 2 }} />
+                            <SkeletonText width={Math.max(88, Math.round(primaryWidth * 0.7))} fontSize={12} />
                         </View>
                     ) : null}
-                    {hasAttachment ? (
-                        <View
-                            style={{
-                                width: 220,
-                                maxWidth: '100%',
-                                height: 156,
-                                borderRadius: 14,
-                                overflow: 'hidden',
-                                marginBottom: 6,
-                            }}
-                        >
-                            <SkeletonBlock width={220} height={156} borderRadius={14} />
-                        </View>
-                    ) : null}
-                    <SkeletonBlock width={primaryWidth} height={11} borderRadius={6} />
-                    {hasSecondLine ? (
-                        <SkeletonBlock
-                            width={Math.round(primaryWidth * 0.55)}
-                            height={11}
-                            borderRadius={6}
-                            style={{ marginTop: 6 }}
-                        />
-                    ) : null}
-                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
-                        <SkeletonBlock width={42} height={9} borderRadius={4} />
+                    <SkeletonText
+                        width={primaryWidth}
+                        lastWidth={Math.round(primaryWidth * 0.55)}
+                        lines={hasSecondLine ? 2 : 1}
+                        fontSize={15}
+                        lineHeight={20}
+                        style={{ alignSelf: 'flex-start', width: primaryWidth }}
+                    />
+                    <View
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            marginTop: 3,
+                            gap: 4,
+                            // 10.5 px time text; a sent message adds the 14 px tick
+                            height: isSent ? 14 : textLineHeight(10.5),
+                        }}
+                    >
+                        <SkeletonBlock width={38} height={7} borderRadius={4} />
+                        {isSent ? <SkeletonCircle size={10} /> : null}
                     </View>
                 </View>
             </View>
-            {isSent && avatar}
         </View>
     );
 };
@@ -146,6 +175,7 @@ const ChatBubbleSkeletonRow: React.FC<{ index: number; theme?: SkeletonColors }>
 export const ChatBubblesSkeleton: React.FC<{
     count?: number;
     theme?: SkeletonColors;
+    /** Kept for older callers; the placeholder never scrolls. */
     scrollable?: boolean;
 }> = ({
     count = 14,
@@ -157,39 +187,75 @@ export const ChatBubblesSkeleton: React.FC<{
     ));
 
     if (!scrollable) {
-        return <View style={{ paddingVertical: 4 }}>{rows}</View>;
+        return (
+            <View style={{ paddingVertical: 8 }} {...SKELETON_HIDDEN}>
+                {rows}
+            </View>
+        );
     }
 
+    // Like the real list: 8 px above and below, newest message at the bottom.
+    // Rows that don't fit are cut off at the top, as in an open chat.
     return (
-        <ScrollView
-            style={{ flex: 1, backgroundColor: 'transparent' }}
-            contentContainerStyle={{ paddingVertical: 8, justifyContent: 'flex-end', flexGrow: 1 }}
-            showsVerticalScrollIndicator={false}
+        <View
+            {...SKELETON_SCREEN}
+            style={{ flex: 1, overflow: 'hidden', justifyContent: 'flex-end', paddingBottom: 8 }}
         >
-            {rows}
-        </ScrollView>
+            <View {...SKELETON_HIDDEN}>{rows}</View>
+        </View>
     );
 };
 
 export const ChatComposerSkeleton: React.FC<{ theme?: SkeletonColors }> = ({ theme }) => {
     const colors = useChatSkeletonColors(theme);
+    const iconButton = {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: colors.recvBg,
+        borderWidth: 1,
+        borderColor: colors.recvBorder,
+        overflow: 'hidden' as const,
+    };
     return (
         <View
+            {...SKELETON_HIDDEN}
             style={{
                 backgroundColor: colors.footerBg,
                 borderTopWidth: 1,
-                borderTopColor: colors.sentBorder || 'rgba(255,255,255,0.08)',
+                borderTopColor: colors.sentBorder,
                 paddingHorizontal: 12,
                 paddingTop: 8,
-                paddingBottom: 30,
+                paddingBottom: 10,
             }}
         >
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <SkeletonBlock width={40} height={40} borderRadius={20} style={{ marginRight: 8 }} />
-                <View style={{ flex: 1, marginRight: 8 }}>
-                    <SkeletonBlock width={'100%'} height={40} borderRadius={20} />
+                {/* attach */}
+                <View style={[iconButton, { marginRight: 8 }]}>
+                    <SkeletonBlock fill borderRadius={0} />
                 </View>
-                <SkeletonBlock width={40} height={40} borderRadius={20} />
+                {/* message field: 40 px input inside a 1 px border */}
+                <View
+                    style={{
+                        flex: 1,
+                        height: 42,
+                        marginRight: 8,
+                        borderRadius: 20,
+                        borderWidth: 1,
+                        borderColor: colors.recvBorder,
+                        backgroundColor: colors.recvBg,
+                        overflow: 'hidden',
+                    }}
+                >
+                    <SkeletonBlock fill borderRadius={0} />
+                </View>
+                {/* microphone, quick react */}
+                <View style={iconButton}>
+                    <SkeletonBlock fill borderRadius={0} />
+                </View>
+                <View style={[iconButton, { marginLeft: 8 }]}>
+                    <SkeletonBlock fill borderRadius={0} />
+                </View>
             </View>
         </View>
     );
@@ -201,11 +267,17 @@ export const ChatPageSkeleton: React.FC<{
     showHeader?: boolean;
     showComposer?: boolean;
 }> = ({ count = 14, theme, showHeader = true, showComposer = true }) => {
+    const insets = useSafeAreaInsets();
+    const colors = useChatSkeletonColors(theme);
     return (
         <View style={{ flex: 1, backgroundColor: theme?.overlay || 'transparent' }}>
             {showHeader ? <ChatHeaderSkeleton theme={theme} /> : null}
             <ChatBubblesSkeleton count={count} theme={theme} />
-            {showComposer ? <ChatComposerSkeleton theme={theme} /> : null}
+            {showComposer ? (
+                <View style={{ paddingBottom: insets.bottom, backgroundColor: colors.footerBg }}>
+                    <ChatComposerSkeleton theme={theme} />
+                </View>
+            ) : null}
         </View>
     );
 };

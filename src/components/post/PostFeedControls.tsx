@@ -15,7 +15,11 @@ import GlassSheetFill, { useGlassFillColor } from '../glass/GlassSheetFill';
 // them back: the short reason on a suggested post, "Show more / fewer like
 // this", "Snooze", "Why am I seeing this?" and "Report".
 //
-// The server sends `post.feedContext` with every home feed post:
+// The same controls work for a video of the Videos screen (`video: true`):
+// the server keeps those choices apart from the ones for posts, and snoozing
+// a person hides both their posts and their videos.
+//
+// The server sends `post.feedContext` with every home feed post and video:
 //   reason  { kind, label } | null   the line under the author's name
 //   why     [{ kind, text }]         the list behind "Why am I seeing this?"
 
@@ -78,14 +82,31 @@ export const resetPostFeedMemory = () => remembered.clear();
  *   <FeedMenuItems feed={feed} post={post} />              in the post's menu
  *   <FeedHiddenCard feed={feed} post={post} />             instead of the card when feed.state is set
  *   <FeedSheets feed={feed} post={post} />                 "why" and "report" sheets
+ *
+ * `video: true` when `post` is a video of the Videos screen. `onForget(id)`
+ * then runs once it is hidden or its author snoozed, for the screen to take
+ * it out of its list (posts leave the remembered home feed by themselves).
  */
 export const usePostFeed = (
   post: any,
-  { onMenuClose, viewerId }: { onMenuClose?: () => void; viewerId?: string } = {},
+  {
+    onMenuClose,
+    viewerId,
+    video = false,
+    onForget,
+  }: {
+    onMenuClose?: () => void;
+    viewerId?: string;
+    video?: boolean;
+    onForget?: (id: string) => void;
+  } = {},
 ) => {
   const postId = post?._id;
   const authorId = post?.author?._id;
-  const memoryKey = postId ? `${viewerId || ''}:${postId}` : '';
+  const noun: 'post' | 'video' = video ? 'video' : 'post';
+  // What the server is told this is: { postId } or { watchId }.
+  const idField = video ? 'watchId' : 'postId';
+  const memoryKey = postId ? `${viewerId || ''}:${video ? 'w:' : ''}${postId}` : '';
   const [state, setShownState] = useState<FeedState>(
     () => remembered.get(memoryKey)?.state ?? null,
   );
@@ -130,25 +151,29 @@ export const usePostFeed = (
   );
 
   const forget = useCallback(() => {
+    if (onForget) {
+      onForget(postId);
+      return;
+    }
     // So the post is not painted from the remembered feed on the next visit.
-    void CacheManager.removeCachedPost?.(postId);
-  }, [postId]);
+    if (!video) void CacheManager.removeCachedPost?.(postId);
+  }, [onForget, postId, video]);
 
   const hide = useCallback(async () => {
     if (!postId) return;
     onMenuClose?.();
     setSheet(null);
     hiddenFirst.current = true;
-    if (await run({ postId, action: 'hide' }, 'hidden', null)) forget();
-  }, [forget, onMenuClose, postId, run]);
+    if (await run({ [idField]: postId, action: 'hide' }, 'hidden', null)) forget();
+  }, [forget, idField, onMenuClose, postId, run]);
 
   const snooze = useCallback(async () => {
     if (!postId) return;
     onMenuClose?.();
     setSheet(null);
     if (!state) hiddenFirst.current = false;
-    if (await run({ postId, action: 'snooze' }, 'snoozed', state)) forget();
-  }, [forget, onMenuClose, postId, run, state]);
+    if (await run({ [idField]: postId, action: 'snooze' }, 'snoozed', state)) forget();
+  }, [forget, idField, onMenuClose, postId, run, state]);
 
   const undo = useCallback(async () => {
     if (state === 'snoozed') {
@@ -156,15 +181,15 @@ export const usePostFeed = (
       return;
     }
     hiddenFirst.current = false;
-    await run({ postId, action: 'undo' }, null, 'hidden');
-  }, [authorId, postId, run, state]);
+    await run({ [idField]: postId, action: 'undo' }, null, 'hidden');
+  }, [authorId, idField, postId, run, state]);
 
   const showMore = useCallback(async () => {
     if (!postId) return;
     onMenuClose?.();
     try {
-      await sendFeedback({ postId, action: 'more' });
-      showToast({ type: 'success', title: 'Got it', message: "You'll see more posts like this." });
+      await sendFeedback({ [idField]: postId, action: 'more' });
+      showToast({ type: 'success', title: 'Got it', message: `You'll see more ${noun}s like this.` });
     } catch (error: any) {
       showToast({
         type: 'error',
@@ -172,7 +197,7 @@ export const usePostFeed = (
         message: error?.response?.data?.message || FAILED,
       });
     }
-  }, [onMenuClose, postId, showToast]);
+  }, [idField, noun, onMenuClose, postId, showToast]);
 
   const report = useCallback(
     async (reason: string) => {
@@ -205,7 +230,7 @@ export const usePostFeed = (
   );
   const closeSheet = useCallback(() => setSheet(null), []);
 
-  return { state, busy, sheet, hide, snooze, undo, showMore, report, open, closeSheet };
+  return { state, busy, sheet, noun, hide, snooze, undo, showMore, report, open, closeSheet };
 };
 
 export type PostFeed = ReturnType<typeof usePostFeed>;
@@ -268,45 +293,52 @@ const MenuRow = ({
   );
 };
 
-/** The menu rows of someone else's post. */
+/** The menu rows of someone else's post (or video: no reports for those yet). */
 export const FeedMenuItems = ({ feed, post }: { feed: PostFeed; post: any }) => {
   const name = firstName(post?.author);
+  const { noun } = feed;
+  const isVideo = noun === 'video';
+  const hasWhy = Boolean(post?.feedContext);
   return (
     <>
       <MenuRow
         icon="thumb-up-off-alt"
         title="Show more like this"
-        subtitle="More posts like this one in your feed"
+        subtitle={`More ${noun}s like this one in your feed`}
         onPress={feed.showMore}
       />
       <MenuRow
         icon="visibility-off"
         title="Show fewer like this"
-        subtitle="Hide this post and see fewer like it"
+        subtitle={`Hide this ${noun} and see fewer like it`}
         onPress={feed.hide}
       />
       <MenuRow
         icon="notifications-paused"
         title={`Snooze ${name} for 30 days`}
-        subtitle="Take a break from their posts"
+        subtitle={isVideo ? 'Take a break from their posts and videos' : 'Take a break from their posts'}
         onPress={feed.snooze}
+        last={isVideo && !hasWhy}
       />
-      {post?.feedContext ? (
+      {hasWhy ? (
         <MenuRow
           icon="help-outline"
           title="Why am I seeing this?"
-          subtitle="What put this post in your feed"
+          subtitle={`What put this ${noun} in your feed`}
           onPress={() => feed.open('why')}
+          last={isVideo}
         />
       ) : null}
-      <MenuRow
-        icon="flag"
-        title="Report post"
-        subtitle="Tell us what is wrong with it"
-        onPress={() => feed.open('report')}
-        danger
-        last
-      />
+      {isVideo ? null : (
+        <MenuRow
+          icon="flag"
+          title="Report post"
+          subtitle="Tell us what is wrong with it"
+          onPress={() => feed.open('report')}
+          danger
+          last
+        />
+      )}
     </>
   );
 };
@@ -415,6 +447,27 @@ const Sheet = ({
   );
 };
 
+/**
+ * The menu rows in a sheet of their own, for a screen whose cards have no
+ * menu to put them in (the Videos screen).
+ */
+export const FeedMenuSheet = ({
+  feed,
+  post,
+  visible,
+  onClose,
+}: {
+  feed: PostFeed;
+  post: any;
+  visible: boolean;
+  onClose: () => void;
+}) =>
+  visible ? (
+    <Sheet title={feed.noun === 'video' ? 'This video' : 'This post'} onClose={onClose}>
+      <FeedMenuItems feed={feed} post={post} />
+    </Sheet>
+  ) : null;
+
 /** The "Why am I seeing this?" and "Report post" sheets. */
 export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
   const { colors } = useTheme();
@@ -423,7 +476,7 @@ export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
   if (feed.sheet === 'why') {
     const lines: WhyLine[] = Array.isArray(post?.feedContext?.why) ? post.feedContext.why : [];
     return (
-      <Sheet title="Why you're seeing this post" onClose={feed.closeSheet}>
+      <Sheet title={`Why you're seeing this ${feed.noun}`} onClose={feed.closeSheet}>
         <View style={styles.sheetBody}>
           {lines.length ? (
             lines.map(line => (
@@ -436,7 +489,7 @@ export const FeedSheets = ({ feed, post }: { feed: PostFeed; post: any }) => {
             ))
           ) : (
             <Text style={[styles.note, { color: tokens.postTextMuted }]}>
-              This post is from your feed.
+              This {feed.noun} is from your feed.
             </Text>
           )}
           <Text style={[styles.note, { color: tokens.postTextMuted }]}>

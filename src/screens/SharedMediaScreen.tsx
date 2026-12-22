@@ -24,7 +24,7 @@ import {
   MINIMIZED_CALL_BAR_TOP_GAP,
 } from '../components/MinimizedCallBar';
 import ScreenHeader from '../components/ScreenHeader';
-import { SkeletonBlock } from '../components/skeleton/Skeleton';
+import { SKELETON_HIDDEN, SkeletonBlock, SkeletonCircle, SkeletonText } from '../components/skeleton/Skeleton';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import { useTheme } from '../contexts/ThemeContext';
 import useChatPhoto from '../hooks/useChatPhoto';
@@ -306,6 +306,7 @@ const Notice = ({ colors, icon, title, text, children }: {
 
 const Loading = ({ kind, tile, columns }: { kind: SharedKind; tile: number; columns: number }) => (
   <View style={styles.loading} accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }}>
+    <View {...SKELETON_HIDDEN}>
     {kind === 'images' ? (
       Array.from({ length: 6 }, (_, row) => (
         <View key={row} style={styles.photos}>
@@ -318,13 +319,16 @@ const Loading = ({ kind, tile, columns }: { kind: SharedKind; tile: number; colu
       Array.from({ length: 7 }, (_, index) => (
         <View key={index} style={styles.row}>
           <SkeletonBlock width={48} height={48} borderRadius={14} />
-          <View style={styles.loadingText}>
-            <SkeletonBlock width="65%" height={13} />
-            <SkeletonBlock width="38%" height={11} />
+          {/* Same line boxes as rowTitle and rowDetail. */}
+          <View style={styles.rowText}>
+            <SkeletonText width={index % 2 === 0 ? '68%' : '54%'} fontSize={16} lineHeight={21} />
+            <SkeletonText width={index % 3 === 0 ? '34%' : '42%'} fontSize={14} lineHeight={19} />
           </View>
+          <SkeletonCircle size={40} />
         </View>
       ))
     )}
+    </View>
   </View>
 );
 
@@ -732,7 +736,6 @@ const styles = StyleSheet.create({
   rowAction: { width: 40, height: 40, borderRadius: 20 },
 
   loading: { flex: 1, paddingTop: 42, overflow: 'hidden' },
-  loadingText: { flex: 1, gap: 8 },
 
   notice: { alignItems: 'center', paddingTop: 72, paddingHorizontal: 32, paddingBottom: 40 },
   noticeIcon: { width: 84, height: 84, marginBottom: 18, borderRadius: 42 },

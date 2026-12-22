@@ -47,6 +47,7 @@ jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => mockCallBusy }));
 import { EXPRESSION_CLASSIFIER_JS } from '../src/lib/expressionClassifierSource';
 import { EXPRESSION_DETECTOR_HTML } from '../src/lib/expressionDetectorHtml';
 import { FACE_MODEL_JS } from '../src/lib/faceModelPage';
+import { MOOD_ENGINE_JS } from '../src/lib/moodEnginePage';
 import { FACE_PROFILE_KEY } from '../src/lib/faceProfile';
 import { averageFace } from './helpers/averageFaces';
 import { AppState, DeviceEventEmitter } from 'react-native';
@@ -142,6 +143,9 @@ describe('detector page', () => {
     expect(scripts).toHaveLength(2);
     expect(scripts[0]).toContain('function createExpressionClassifier');
     expect(scripts[0]).toContain('function createFaceModel');
+    // The engine of the Emotion detector screen, not a copy of it.
+    expect(scripts[0]).toContain('function createMoodEngine');
+    expect(scripts[1]).toContain('createMoodEngine(');
     expect(EXPRESSION_DETECTOR_HTML).not.toContain('${');
     expect(EXPRESSION_DETECTOR_HTML).toContain("var VERSION = '0.10.22-rc.20250304'");
   });
@@ -172,14 +176,25 @@ function loadPageScript(importModel: (url: string) => Promise<any>) {
   };
   const pageScript = [...EXPRESSION_DETECTOR_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
   const sharedModel = FACE_MODEL_JS.replace(/\bimport\(/g, '__import(');
-  new Function('window', 'document', 'navigator', '__import', `${EXPRESSION_CLASSIFIER_JS}\n${sharedModel}\n${pageScript}`)(
-    win,
-    doc,
-    nav,
-    importModel,
-  );
+  // Timers wait until the test lets them run.
+  let timers: (() => void)[] = [];
+  const setTimer = (fn: () => void) => timers.push(fn);
+  new Function(
+    'window',
+    'document',
+    'navigator',
+    'setTimeout',
+    'clearTimeout',
+    '__import',
+    `${EXPRESSION_CLASSIFIER_JS}\n${sharedModel}\n${MOOD_ENGINE_JS}\n${pageScript}`,
+  )(win, doc, nav, setTimer, () => {}, importModel);
   const command = (type: string) => win.__exprHandle({ type });
-  return { posted, requests, video, command };
+  const runTimers = () => {
+    const due = timers;
+    timers = [];
+    due.forEach((fn) => fn());
+  };
+  return { posted, requests, video, command, runTimers };
 }
 
 const fakeStream = () => {
@@ -219,11 +234,13 @@ describe('detector page script', () => {
     expect(page.video.srcObject).toBeNull();
   });
 
-  it('releases the camera when the model cannot load', async () => {
+  it('tries the model again before giving up, then releases the camera', async () => {
     let failModel!: (error: Error) => void;
+    let loads = 0;
     const page = loadPageScript(
       () =>
         new Promise((_resolve, reject) => {
+          loads += 1;
           failModel = reject;
         }),
     );
@@ -231,10 +248,42 @@ describe('detector page script', () => {
     const stream = fakeStream();
     page.requests[0].resolve(stream);
     await flush();
+    // A network that dropped for a moment: twice more, each after a wait.
+    for (const attempt of [1, 2]) {
+      expect(loads).toBe(attempt);
+      failModel(new Error('offline'));
+      await flush();
+      expect(stream.track.stop).not.toHaveBeenCalled();
+      expect(page.posted.some((message) => message.type === 'unsupported')).toBe(false);
+      page.runTimers();
+      await flush();
+    }
+    expect(loads).toBe(3);
     failModel(new Error('offline'));
     await flush();
     expect(stream.track.stop).toHaveBeenCalled();
     expect(page.posted).toContainEqual({ type: 'unsupported', message: 'offline' });
+  });
+
+  it('does not try the model again for a chat that was left meanwhile', async () => {
+    let failModel!: (error: Error) => void;
+    let loads = 0;
+    const page = loadPageScript(
+      () =>
+        new Promise((_resolve, reject) => {
+          loads += 1;
+          failModel = reject;
+        }),
+    );
+    page.command('start');
+    await flush();
+    failModel(new Error('offline'));
+    await flush();
+    page.command('stop');
+    page.runTimers();
+    await flush();
+    expect(loads).toBe(1);
+    expect(page.posted.some((message) => message.type === 'unsupported')).toBe(false);
   });
 });
 
@@ -292,6 +341,30 @@ describe('ExpressionDetector', () => {
       expression: 'none',
       emoji: 'S',
       confidence: 0.8,
+      maybe: false,
+      text: 'Smiling',
+      reaction: '',
+    });
+
+    // A mood it only leans to, as the Emotion detector screen names it.
+    await page({
+      type: 'expression',
+      label: 'Sad',
+      expression: 'none',
+      emoji: 'D',
+      confidence: 0.62,
+      maybe: true,
+      text: 'Maybe sad',
+      reaction: 'D',
+    });
+    expect(onExpression).toHaveBeenLastCalledWith({
+      label: 'Sad',
+      expression: 'none',
+      emoji: 'D',
+      confidence: 0.62,
+      maybe: true,
+      text: 'Maybe sad',
+      reaction: 'D',
     });
 
     // Inactive (app in the background, a call, another screen): camera off.

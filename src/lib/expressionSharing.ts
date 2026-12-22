@@ -1,10 +1,11 @@
 /**
- * Kept in step with web/src/utils/expressionSharing.js.
+ * Kept in step with web/src/utils/expressionSharing.js, except for 'text'
+ * (the app also shares a mood it only leans to, as "Maybe happy").
  *
  * Sends this person's expression to the friend whose chat is open.
  *
- * - Only changes are sent, at most one per interval, and the latest always
- *   goes out.
+ * - Only changes are sent, the first at once, and the latest always goes out
+ *   (quick ones are joined, at most one per interval).
  * - Nothing is queued while offline: a backlog of old expressions is worth
  *   nothing to the friend. They get the current one after the reconnect.
  * - When sharing ends (a call, the setting, another chat, the app in the
@@ -17,6 +18,8 @@ export type SharedExpression = {
   expression: string;
   emoji: string;
   confidence: number;
+  /** What the friend reads when it is not the label itself ("Maybe happy"). */
+  text?: string;
 };
 export type ShareTarget = { profileId?: string; connectId?: string };
 type ShareSocket = {
@@ -24,7 +27,7 @@ type ShareSocket = {
   emit: (event: string, data: any, ack?: (result: any) => void) => void;
 };
 
-const keyOf = (item: SharedExpression) => `${item.label}|${item.expression}`;
+const keyOf = (item: SharedExpression) => `${item.text || item.label}|${item.expression}`;
 
 export function createExpressionSharer(
   socket: ShareSocket,
@@ -57,13 +60,14 @@ export function createExpressionSharer(
     sentTo = target.connectId;
     sentAt = Date.now();
     const confidence = Math.round((Number(latest.confidence) || 0) * 100) / 100;
+    const text = latest.text || latest.label;
     socket.emit(
       'emotion_change',
       {
         profileId: target.profileId,
         connectId: target.connectId,
-        emotion: `${latest.emoji} ${latest.label}`,
-        emotionText: latest.label,
+        emotion: `${latest.emoji} ${text}`,
+        emotionText: text,
         emoji: latest.emoji,
         confidence,
         quality: confidence,
