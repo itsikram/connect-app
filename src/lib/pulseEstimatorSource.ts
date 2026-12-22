@@ -15,7 +15,9 @@ export const PULSE_ESTIMATOR_JS = `
 // Two ways to measure:
 // - "finger": a fingertip over the back camera, ideally with the flash on.
 //   Each heartbeat pushes blood into the fingertip and the frame gets a
-//   little darker (contact PPG). The red and green averages carry the pulse.
+//   little darker (contact PPG). The red, green and blue averages carry the
+//   pulse; which one is usable depends on the phone (the flash often clips
+//   red to full scale, or leaves green almost black).
 // - "face": the face in front of a camera, in steady light. Each heartbeat
 //   changes the skin colour very slightly (remote PPG). The POS method
 //   (Wang et al., 2017) separates it from brightness and motion changes.
@@ -25,13 +27,14 @@ export const PULSE_ESTIMATOR_JS = `
 // estimate() resamples the last seconds to an even 30 Hz, builds pulse-wave
 // candidates (finger: relative red and green change; face: POS),
 // removes sudden jumps, band-passes them with a zero-phase Butterworth
-// filter, clips motion spikes, and finds the beat period by normalised
-// autocorrelation. The spectrum refines and checks it (its signal-to-noise
+// filter, cuts out the stretches where the finger or head moved, and finds
+// the beat period by normalised autocorrelation of what is left. The spectrum refines and checks it (its signal-to-noise
 // ratio feeds the quality) and so does peak counting.
 //
 // createPulseSession() wraps a whole measurement (contact detection,
-// settling, estimates twice a second, live value, final summary), so pages
-// only feed it frames.
+// settling, estimates twice a second, live value, final summary, hints and
+// time limits), so pages only feed it frames. A scan always ends: with a
+// reading, or with the reason there is none.
 
 var PULSE_RATE = 30; // resampled Hz
 // Default quality floor for estimates; each mode sets its own (minQuality),
@@ -48,15 +51,32 @@ var PULSE_MODES = {
     maxBpm: 200,
     lowHz: 0.6,
     highHz: 4,
-    candidates: ["r", "g"],
+    candidates: ["r", "g", "b"],
+    // Cuts out the stretches where the finger moved (see steadyParts).
+    gate: 5,
     minQuality: 0.5,
     spanSeconds: 4,
-    // Noisier but steady (see summarisePulse): quality floor, estimates,
-    // tolerance, share that must agree.
-    steady: { quality: 0.3, count: 14, tolerance: 0.05, share: 0.85 },
+    // The final reading (see summarisePulse). Good estimates: how many must
+    // agree, over how long. Noisier but steady ones: quality floor, how many,
+    // tolerance, share that must agree, over how long. Chosen from simulated
+    // scans so that noise, a shaking hand or a covered lens without a finger
+    // gave no reading (0 of 540), while every kind of real scan still did.
+    strong: { count: 12, spanSeconds: 6 },
+    steady: { quality: 0.3, count: 18, tolerance: 0.05, share: 0.85, spanSeconds: 8 },
     measureSeconds: 20,
+    // Keeps trying this long on one placement, then says why it has nothing.
+    maxSeconds: 60,
+    // Gives up after this long without a fingertip (the flash is on).
+    waitSeconds: 45,
+    // Longest scan from the first touch, however often the finger came off.
+    totalSeconds: 120,
+    // Ends this soon when the picture stays too dark or washed out to
+    // measure and no pulse shows at all.
+    pictureSeconds: 30,
     settleSeconds: 1.5,
-    liftMs: 1000,
+    // A fingertip that slips for a moment carries on where it was; only a
+    // longer lift starts the count again.
+    liftMs: 3000,
     summarySeconds: 12,
   },
   face: {
@@ -69,12 +89,24 @@ var PULSE_MODES = {
     // Green alone is easily fooled by slow head movement (breathing sway),
     // with high confidence; POS cancels it.
     candidates: ["pos"],
+    // Cuts out the stretches where the head moved (see steadyParts): a nod
+    // or a shaking hand can look like a heartbeat for a few seconds.
+    gate: 5,
     minQuality: 0.45,
     spanSeconds: 6,
-    steady: { quality: 0.25, count: 20, tolerance: 0.04, share: 0.9 },
+    // The final reading (see summarisePulse), chosen from simulated scans so
+    // that a face without a pulse (a photo, also one held in a shaking hand
+    // or under changing light) got no reading, while real scans still did.
+    strong: { count: 12, spanSeconds: 8 },
+    steady: { quality: 0.25, count: 22, tolerance: 0.04, share: 0.9, spanSeconds: 10 },
     measureSeconds: 30,
+    maxSeconds: 60,
+    waitSeconds: 75, // includes loading the face model
+    totalSeconds: 150,
     settleSeconds: 1,
-    liftMs: 1500,
+    // A face that is lost for a moment (a turn of the head, a hand) carries
+    // on where it was.
+    liftMs: 3000,
     summarySeconds: 15,
   },
 };
@@ -83,12 +115,34 @@ function pulseMode(name) {
   return name === "face" ? "face" : "finger";
 }
 
-// A fingertip over the lens fills the frame with red light: bright and
-// strongly red with the flash, darker but still red-dominant without it.
-// Overexposed by the flash, green and blue still stay well below red.
+// How a patch of a camera frame looks, for telling a covered lens from an
+// open view. Phones differ a lot here, so anything a fingertip can look like
+// counts; the pulse itself is the proof that it is one.
+//   "dark"  almost no light: a fingertip that covers the lens but not the
+//           flash (or any covered lens, or a dark room)
+//   "hot"   washed out to yellow-white by the flash right beside the lens
+//   "skin"  light through a fingertip: red, orange, yellow or pink, from
+//           dim to clipped, never grey or bluish
+//   "other" anything else: the room
+var PULSE_DARK = 48;
+var PULSE_FACE_DIM = 70; // a face darker than this is hard to measure
+function pulseLook(r, g, b) {
+  if (Math.max(r, g, b) < PULSE_DARK) return "dark";
+  if (r >= 250 && g >= 215) return "hot";
+  if (r >= g && r >= b && r - Math.min(g, b) >= r * 0.1) return "skin";
+  return "other";
+}
+
+// A fingertip may be over the lens (average colour of the frame).
 function pulseFingerColour(r, g, b) {
-  if (r > 35 && r > g * 1.4 && r > b * 1.4) return true;
-  return r > 200 && g < r * 0.8 && b < r * 0.8;
+  var look = pulseLook(r, g, b);
+  if (look === "hot") return Math.min(r, g, b) < 250; // all white: nothing to measure
+  return look !== "other";
+}
+
+// The average of a colour channel can carry a pulse: not black, not clipped.
+function pulseUsable(v) {
+  return v >= 6 && v <= 250;
 }
 
 function pulseMedian(values) {
@@ -215,13 +269,15 @@ function createPulseEstimator(options) {
     return y;
   }
 
-  // Relative change, inverted: darker = more blood = beat (points up).
+  // Relative change, inverted: darker = more blood = beat (points up). The
+  // logarithm keeps the beat the same size when the camera changes exposure
+  // or the finger shifts part-way through.
   function relative(raw) {
     var mean = 0;
     for (var i = 0; i < raw.length; i++) mean += raw[i];
     mean /= raw.length;
     if (!(mean > 1) || mean > 252) return null; // black, or clipped to white: no signal
-    return raw.map(function (v) { return (mean - v) / mean; });
+    return raw.map(function (v) { return -Math.log(v > 0.25 ? v : 0.25); });
   }
 
   function std(x, from, to) {
@@ -272,23 +328,63 @@ function createPulseEstimator(options) {
     return H;
   }
 
-  // Band-limited, zero-mean, unit-scale pulse wave (beats point up).
+  // Where the finger or head moved, the signal is far stronger than a beat
+  // can make it, and it drowns the beats around it. Marks those stretches:
+  // 1 = steady, 0 = moved. The level is the power over about one beat; a
+  // stretch counts as movement when it is more than GATE times the usual
+  // level, with a short margin either side (the filter spreads a bump).
+  var GATE = cfg.gate || 0; // 0: keep everything
+  var GATE_HALF = Math.round(RATE * 0.4);
+  var GATE_MARGIN = Math.round(RATE * 0.2);
+  function steadyParts(wave) {
+    var n = wave.length;
+    var i;
+    var sums = [0];
+    for (i = 0; i < n; i++) sums.push(sums[i] + wave[i] * wave[i]);
+    var level = [];
+    var valid = [];
+    for (i = 0; i < n; i++) {
+      var a = Math.max(0, i - GATE_HALF);
+      var b = Math.min(n, i + GATE_HALF + 1);
+      level.push((sums[b] - sums[a]) / (b - a));
+      valid.push(1);
+    }
+    var usual = GATE ? pulseMedian(level) : 0;
+    if (!(usual > 0)) return valid;
+    var lim = usual * GATE;
+    for (i = 0; i < n; i++) {
+      if (level[i] <= lim) continue;
+      var to = Math.min(n - 1, i + GATE_MARGIN);
+      for (var j = Math.max(0, i - GATE_MARGIN); j <= to; j++) valid[j] = 0;
+    }
+    return valid;
+  }
+
+  // Band-limited, zero-mean, unit-scale pulse wave (beats point up) and which
+  // of its samples are steady (valid); the rest are set to zero and left out
+  // of every measure. null with under 4 s of steady signal.
   function shape(signal) {
     if (!signal || signal.length < RATE * 4) return null;
     var wave = bandpass(despike(signal));
-    // Clip motion spikes so one bump can't dominate.
-    var mad = pulseMedian(wave.map(Math.abs)) * 1.4826;
+    var valid = steadyParts(wave);
+    var kept = [];
+    var i;
+    for (i = 0; i < wave.length; i++) if (valid[i]) kept.push(Math.abs(wave[i]));
+    if (kept.length < RATE * 4) return null;
+    // Clip what is left of motion spikes so one bump can't dominate.
+    var mad = pulseMedian(kept) * 1.4826;
     if (!(mad > 1e-9)) return null;
     var lim = mad * 3.5;
     var energy = 0;
-    for (var i = 0; i < wave.length; i++) {
-      if (wave[i] > lim) wave[i] = lim;
+    for (i = 0; i < wave.length; i++) {
+      if (!valid[i]) wave[i] = 0;
+      else if (wave[i] > lim) wave[i] = lim;
       else if (wave[i] < -lim) wave[i] = -lim;
       energy += wave[i] * wave[i];
     }
-    var sd = Math.sqrt(energy / wave.length);
+    var sd = Math.sqrt(energy / kept.length);
     if (!(sd > 1e-9)) return null;
-    return { wave: wave.map(function (v) { return v / sd; }), sd: sd };
+    return { wave: wave.map(function (v) { return v / sd; }), valid: valid, sd: sd };
   }
 
   function candidates() {
@@ -302,25 +398,29 @@ function createPulseEstimator(options) {
       var signal = name === "pos" ? posWave(channel("r"), channel("g"), channel("b")) : relative(channel(name));
       var shaped = shape(signal);
       if (!shaped) return;
-      out.push({ source: name, wave: shaped.wave });
+      out.push({ source: name, wave: shaped.wave, valid: shaped.valid });
     });
     return out;
   }
 
-  // Normalised (Pearson) autocorrelation over the plausible beat periods.
-  function autocorrelate(wave) {
+  // Normalised (Pearson) autocorrelation over the plausible beat periods,
+  // from the pairs of samples that are both steady.
+  var MIN_PAIRS = RATE * 2;
+  function autocorrelate(wave, valid) {
     var minLag = Math.floor((RATE * 60) / MAX_BPM);
     var maxLag = Math.ceil((RATE * 60) / MIN_BPM);
     var n = wave.length;
     var values = [];
     for (var lag = minLag - 1; lag <= maxLag + 1 && lag < n - RATE * 2; lag++) {
-      var s = 0, e1 = 0, e2 = 0;
+      var s = 0, e1 = 0, e2 = 0, pairs = 0;
       for (var i = 0; i + lag < n; i++) {
+        if (!valid[i] || !valid[i + lag]) continue;
         s += wave[i] * wave[i + lag];
         e1 += wave[i] * wave[i];
         e2 += wave[i + lag] * wave[i + lag];
+        pairs++;
       }
-      values[lag] = e1 > 0 && e2 > 0 ? s / Math.sqrt(e1 * e2) : 0;
+      values[lag] = pairs >= MIN_PAIRS && e1 > 0 && e2 > 0 ? s / Math.sqrt(e1 * e2) : 0;
     }
     function isPeak(l) {
       return values[l] !== undefined && values[l - 1] !== undefined && values[l + 1] !== undefined &&
@@ -422,7 +522,9 @@ function createPulseEstimator(options) {
     return Math.max(-30, Math.min(30, (10 * Math.log(sig / noise)) / Math.LN10));
   }
 
-  function countPeaks(wave) {
+  // Rate from the usual time between beats (peaks), skipping any gap with
+  // movement in it.
+  function countPeaks(wave, valid) {
     var minGap = Math.floor((RATE * 60) / MAX_BPM);
     var peaks = [];
     for (var i = 2; i < wave.length - 2; i++) {
@@ -437,12 +539,17 @@ function createPulseEstimator(options) {
     }
     if (peaks.length < 3) return null;
     var gaps = [];
-    for (i = 1; i < peaks.length; i++) gaps.push(peaks[i] - peaks[i - 1]);
+    for (i = 1; i < peaks.length; i++) {
+      var steady = true;
+      for (var j = peaks[i - 1] + 1; j < peaks[i] && steady; j++) steady = Boolean(valid[j]);
+      if (steady) gaps.push(peaks[i] - peaks[i - 1]);
+    }
+    if (gaps.length < 2) return null;
     return (60 * RATE) / pulseMedian(gaps);
   }
 
   function analyse(c) {
-    var ac = autocorrelate(c.wave);
+    var ac = autocorrelate(c.wave, c.valid);
     if (!ac) return null;
     var sp = spectrum(c.wave);
     var top = spectralPeak(sp, MIN_BPM, MAX_BPM);
@@ -477,7 +584,7 @@ function createPulseEstimator(options) {
     var snr = snrDb(sp, bpm);
     var snrQ = Math.max(0, Math.min(1, (snr + 4) / 14));
     var quality = (0.55 * period.r + 0.45 * snrQ) * agree;
-    var peakBpm = countPeaks(c.wave);
+    var peakBpm = countPeaks(c.wave, c.valid);
     // Peaks and periodicity should agree; if not, trust it less.
     if (!peakBpm || Math.abs(peakBpm - bpm) / bpm > 0.15) quality *= 0.8;
     // Under 50 BPM they must agree: on real fingertip recordings (BUT PPG)
@@ -510,9 +617,14 @@ function createPulseEstimator(options) {
 }
 
 // Average colour of a fingertip frame drawn into a small canvas context:
-// the middle 80%, in a 3 x 3 grid. covered: the fingertip fills the frame
-// (the whole looks like lit skin and at most one cell shows something bright
-// that isn't red, like the room or light leaking past the finger).
+// the middle 80%, in a 3 x 3 grid. Returns { r, g, b, covered, look }.
+// covered: something lies on the lens. A covered lens is out of focus, so the
+// picture has no sharp detail, and every part of it looks like a fingertip
+// can (pulseLook); at most one cell may show the room (light leaking past the
+// finger). look: "finger", "dark" (covered, but hardly any light gets in),
+// "bright" (everything washed out to white) or "open" (the room).
+var PULSE_EDGE_STEP = 60; // colour change between neighbouring pixels that counts as detail
+var PULSE_EDGE_SHARE = 0.03;
 function readFingerColour(ctx, width, height) {
   var x0 = Math.floor(width * 0.1);
   var y0 = Math.floor(height * 0.1);
@@ -522,25 +634,38 @@ function readFingerColour(ctx, width, height) {
   var cells = [];
   var i, cx, cy;
   for (i = 0; i < 9; i++) cells.push({ r: 0, g: 0, b: 0, n: 0 });
+  var edges = 0, pairs = 0;
+  var row = w * 4;
   for (var y = 0; y < h; y++) {
     cy = Math.min(2, Math.floor((y * 3) / h));
     for (var x = 0; x < w; x++) {
       cx = Math.min(2, Math.floor((x * 3) / w));
       var cell = cells[cy * 3 + cx];
       var p = (y * w + x) * 4;
-      cell.r += data[p]; cell.g += data[p + 1]; cell.b += data[p + 2]; cell.n++;
+      var pr = data[p], pg = data[p + 1], pb = data[p + 2];
+      cell.r += pr; cell.g += pg; cell.b += pb; cell.n++;
+      if (x + 1 < w) {
+        pairs++;
+        if (Math.abs(pr - data[p + 4]) + Math.abs(pg - data[p + 5]) + Math.abs(pb - data[p + 6]) > PULSE_EDGE_STEP) edges++;
+      }
+      if (y + 1 < h) {
+        pairs++;
+        if (Math.abs(pr - data[p + row]) + Math.abs(pg - data[p + row + 1]) + Math.abs(pb - data[p + row + 2]) > PULSE_EDGE_STEP) edges++;
+      }
     }
   }
   var r = 0, g = 0, b = 0, n = 0, other = 0;
   for (i = 0; i < 9; i++) {
     var c = cells[i];
     r += c.r; g += c.g; b += c.b; n += c.n;
-    if (!c.n) continue;
-    var cr = c.r / c.n, cg = c.g / c.n, cb = c.b / c.n;
-    if (Math.max(cr, cg, cb) > 60 && !pulseFingerColour(cr, cg, cb)) other++;
+    if (c.n && pulseLook(c.r / c.n, c.g / c.n, c.b / c.n) === "other") other++;
   }
   r /= n; g /= n; b /= n;
-  return { r: r, g: g, b: b, covered: pulseFingerColour(r, g, b) && other <= 1 };
+  var smooth = !pairs || edges <= pairs * PULSE_EDGE_SHARE;
+  var white = Math.min(r, g, b) >= 250;
+  var covered = smooth && other <= 1 && !white && pulseLook(r, g, b) !== "other";
+  var look = covered ? (Math.max(r, g, b) < PULSE_DARK ? "dark" : "finger") : white ? "bright" : "open";
+  return { r: r, g: g, b: b, covered: covered, look: look };
 }
 
 // Forehead and cheek areas from MediaPipe face landmarks (normalised 0..1),
@@ -585,9 +710,17 @@ var PULSE_FACE_GUIDE = { x: 0.5, y: 0.47, rx: 0.2, ry: 0.34 };
 
 // Average skin colour of the face in a frame drawn into ctx (width x height):
 // forehead and cheeks from \`landmarks\` (MediaPipe, normalised) when given,
-// else the middle of the face guide. Dark, overexposed and off-colour pixels
-// (eyebrows, hair, glasses glints) are left out.
-// Returns { r, g, b, pixels, covered, regions, size }.
+// else the middle of the face guide. Overexposed and black pixels are left
+// out, and so is whatever is much darker or brighter than the skin around it
+// (eyebrows, hair, glasses, glints). That last cut is gradual: a pixel near
+// the limit counts in part, so camera noise can't flip pixels in and out
+// from frame to frame (which would add noise as large as the pulse).
+// With landmarks the colour is not judged: the detector says it is a face,
+// and skin looks bluish or grey under a screen or a cool lamp. Without them
+// the oval must hold something skin-coloured (more red than blue).
+// Returns { r, g, b, pixels, covered, look, regions, size }. look: "face",
+// or why not: "bright" (washed out), "dark", "none".
+var PULSE_FACE_SOFT = true;
 function readFaceColour(ctx, width, height, landmarks) {
   var found = landmarks ? pulseFaceRegions(landmarks, width, height) : null;
   var regions;
@@ -598,7 +731,7 @@ function readFaceColour(ctx, width, height, landmarks) {
     regions = [{ name: "guide", oval: true, x: gx, y: gy, ux: 1, uy: 0,
       hu: PULSE_FACE_GUIDE.rx * width * 0.62, hv: PULSE_FACE_GUIDE.ry * height * 0.62 }];
   }
-  var none = { r: 0, g: 0, b: 0, pixels: 0, covered: false, regions: regions, size: found ? found.size : 0 };
+  var none = { r: 0, g: 0, b: 0, pixels: 0, covered: false, look: "none", regions: regions, size: found ? found.size : 0 };
   // Bounding box of all regions.
   var x0 = width, y0 = height, x1 = 0, y1 = 0;
   regions.forEach(function (q) {
@@ -614,7 +747,7 @@ function readFaceColour(ctx, width, height, landmarks) {
   var data = ctx.getImageData(x0, y0, bw, bh).data;
   var picked = [];
   var lumas = [];
-  var inside = 0;
+  var inside = 0, clipped = 0, black = 0;
   for (var y = 0; y < bh; y++) {
     for (var x = 0; x < bw; x++) {
       var px = x0 + x + 0.5, py = y0 + y + 0.5;
@@ -629,52 +762,154 @@ function readFaceColour(ctx, width, height, landmarks) {
       inside++;
       var p = (y * bw + x) * 4;
       var r = data[p], g = data[p + 1], b = data[p + 2];
-      // Skin reflects more red than blue; skip blown-out and very dark pixels.
-      if (r >= 250 || g >= 250 || b >= 250 || r < 30 || r <= b) continue;
+      var top = r > g ? (r > b ? r : b) : g > b ? g : b;
+      if (top >= 250) { clipped++; continue; }
+      if (found) {
+        if (top < 16) { black++; continue; }
+      } else if (r < 30 || r <= b) {
+        if (top < 30) black++;
+        continue;
+      }
       picked.push(p);
       lumas.push(0.299 * r + 0.587 * g + 0.114 * b);
     }
   }
+  if (inside && clipped > inside * 0.5) none.look = "bright";
+  else if (inside && black > inside * 0.5) none.look = "dark";
   if (!inside || picked.length < 40) return none;
   var mid = pulseMedian(lumas);
   var sr = 0, sg = 0, sb = 0, n = 0;
   for (var i = 0; i < picked.length; i++) {
-    if (lumas[i] < mid * 0.65 || lumas[i] > mid * 1.45) continue;
-    sr += data[picked[i]]; sg += data[picked[i] + 1]; sb += data[picked[i] + 2]; n++;
+    var l = lumas[i] / mid;
+    var w;
+    if (PULSE_FACE_SOFT) {
+      // full weight from 0.75 to 1.3 times the usual brightness, none below 0.55 or above 1.6
+      w = l <= 0.55 || l >= 1.6 ? 0 : l < 0.75 ? (l - 0.55) / 0.2 : l > 1.3 ? (1.6 - l) / 0.3 : 1;
+      if (w > 0) {
+        var at = picked[i];
+        var high = Math.max(data[at], data[at + 1], data[at + 2]);
+        if (high > 235) w *= (250 - high) / 15; // close to clipping
+      }
+    } else {
+      w = l < 0.65 || l > 1.45 ? 0 : 1;
+    }
+    if (!(w > 0)) continue;
+    sr += w * data[picked[i]]; sg += w * data[picked[i] + 1]; sb += w * data[picked[i] + 2]; n += w;
   }
   if (n < 40) return none;
   var share = n / inside;
+  var covered = found ? share >= 0.35 : share >= 0.5;
   return {
     r: sr / n,
     g: sg / n,
     b: sb / n,
-    pixels: n,
-    covered: found ? share >= 0.35 : share >= 0.5,
+    pixels: Math.round(n),
+    covered: covered,
+    look: covered ? "face" : none.look,
     regions: regions,
     size: found ? found.size : 0,
   };
 }
 
+// Looks after the face landmarks between detections (Face mode).
+//   update(landmarks or null, timeMs, spentMs, aspect)  after every detection
+//       (aspect: frame height / width, default 0.75)
+//   current(timeMs)  the landmarks to measure with, or null (none fresh enough)
+//   nextDelay()      ms to wait before the next detection
+// - Pace: the detector runs on the page's one thread, the same that samples
+//   the camera. Run 15 times a second it leaves a slow phone hardly any time
+//   to sample the pulse, so it is given at most about a fifth of the time
+//   (and never more than 10 runs a second).
+// - Steady areas: a detector's landmarks tremble by a pixel or so, and so
+//   would the measured areas, which adds noise as large as the pulse. The
+//   areas stay put until the face has really moved (more than \`move\` of the
+//   distance between the eyes), then follow.
+// - Misses: one missed detection keeps the last landmarks (detectors miss a
+//   frame now and then); after two in a row, and half a second, the face is
+//   taken as gone, so whatever is behind it isn't measured for long.
+var PULSE_TRACK = { everyMs: 100, rest: 4, move: 0.02, staleMs: 1500, missMs: 500 };
+function createPulseFaceTracker(options) {
+  var opts = options || {};
+  var EVERY_MS = opts.everyMs || PULSE_TRACK.everyMs;
+  var REST = opts.rest === undefined ? PULSE_TRACK.rest : opts.rest;
+  var MOVE = opts.move === undefined ? PULSE_TRACK.move : opts.move;
+  var STALE_MS = opts.staleMs || PULSE_TRACK.staleMs;
+  var MISS_MS = opts.missMs || PULSE_TRACK.missMs;
+  var KEYS = [33, 263, 10, 152]; // outer eye corners, top of the forehead, chin
+  var anchor = null;
+  var seenAt = 0; // when the detector last confirmed the face
+  var misses = 0; // detections in a row without a face
+  var spent = 0; // usual time of one detection (smoothed)
+  var lastSpent = 0;
+
+  function moved(next, aspect) {
+    var a = anchor[33], b = anchor[263];
+    if (!a || !b) return true;
+    var dx = a.x - b.x, dy = (a.y - b.y) * aspect;
+    var limit = MOVE * Math.sqrt(dx * dx + dy * dy);
+    for (var i = 0; i < KEYS.length; i++) {
+      var p = anchor[KEYS[i]], q = next[KEYS[i]];
+      if (!p || !q) return true;
+      var ex = p.x - q.x, ey = (p.y - q.y) * aspect;
+      if (ex * ex + ey * ey > limit * limit) return true;
+    }
+    return false;
+  }
+
+  function update(landmarks, t, spentMs, aspect) {
+    lastSpent = spentMs > 0 ? spentMs : 0;
+    spent = spent ? spent + (lastSpent - spent) * 0.3 : lastSpent;
+    if (!landmarks || landmarks.length < 300) {
+      misses++;
+      return;
+    }
+    if (!anchor || moved(landmarks, aspect || 0.75)) anchor = landmarks;
+    seenAt = t;
+    misses = 0;
+  }
+
+  // Without any news from the detector, landmarks stay usable for a few
+  // detection rounds (longer on a slow phone).
+  function staleAfter() {
+    return Math.max(STALE_MS, 2.5 * (REST + 1) * spent);
+  }
+
+  function current(t) {
+    if (!anchor || t - seenAt >= staleAfter()) return null;
+    if (misses >= 2 && t - seenAt >= MISS_MS) return null;
+    return anchor;
+  }
+
+  function nextDelay() {
+    return Math.max(EVERY_MS - lastSpent, REST * spent, 15);
+  }
+
+  return { update: update, current: current, nextDelay: nextDelay, reset: function () { anchor = null; seenAt = 0; misses = 0; } };
+}
+
 // Final reading from a run of estimates (about two a second, each over the
 // last 8-10 s, so neighbours share most of their data): the median of the
-// good ones, as long as most of them agree over at least \`spanSeconds\`
-// (noise jumps around; a real pulse holds steady). A noisier signal still
-// counts when many more of its estimates agree closely, since noise doesn't
-// stay on one rate for long.
+// good ones, as long as enough of them agree for long enough (noise jumps
+// around; a real pulse holds steady). A noisier signal still counts when
+// many more of its estimates agree closely, since noise doesn't stay on one
+// rate for long. options: minQuality, spanSeconds (default span),
+// strong { count, spanSeconds }, steady { quality, count, tolerance, share,
+// spanSeconds }.
 function summarisePulse(readings, options) {
   var opts = options || {};
   var floor = opts.minQuality === undefined ? PULSE_MIN_QUALITY : opts.minQuality;
+  var strong = opts.strong || {};
   var still = opts.steady || { quality: floor * 0.6, count: 14, tolerance: 0.05, share: 0.85 };
-  var span = (opts.spanSeconds || 0) * 1000;
+  var span = opts.spanSeconds || 0;
   var value = function (x) { return x.bpmExact || x.bpm; };
-  function steady(minQ, count, tolShare, tolMin, share) {
+  function steady(minQ, count, tolShare, tolMin, share, seconds) {
     var good = readings.filter(function (x) { return x.quality >= minQ; });
     if (good.length < count) return null;
     var mid = pulseMedian(good.map(value));
     var tol = Math.max(tolMin, mid * tolShare);
     var inliers = good.filter(function (x) { return Math.abs(value(x) - mid) <= tol; });
     if (inliers.length < count || inliers.length < good.length * share) return null;
-    if (span && inliers[inliers.length - 1].t - inliers[0].t < span) return null;
+    if (seconds && inliers[inliers.length - 1].t - inliers[0].t < seconds * 1000) return null;
     var q = 0;
     inliers.forEach(function (x) { q += x.quality; });
     return {
@@ -682,44 +917,65 @@ function summarisePulse(readings, options) {
       quality: Math.round((q / inliers.length) * 100) / 100,
     };
   }
-  return steady(floor, 4, 0.07, 4, 0.6) || steady(still.quality, still.count, still.tolerance, 3, still.share);
+  return steady(floor, strong.count || 4, 0.07, 4, 0.6, strong.spanSeconds || span) ||
+    steady(still.quality, still.count, still.tolerance, 3, still.share, still.spanSeconds || span);
 }
 
-// One measurement from first contact to result. Feed it every camera frame:
+// One measurement from pressing Start to its end. Feed it every camera frame:
 //   push(timeMs, r, g, b, contact)
 // \`contact\`: the fingertip covers the camera / the face is in view (from
 // readFingerColour / readFaceColour). Returns
-//   { contact, finger (same), elapsed (s), progress 0..1, extended,
+//   { contact, finger (same), away, elapsed (s), progress 0..1, extended,
 //     estimate (new one or null), live (steady BPM to show, or null),
-//     quality, done, result }
-// It needs \`measureSeconds\` of steady contact; if the reading isn't steady by
-// then it keeps going (extended) up to \`maxSeconds\` before giving up.
+//     quality, hint, done, result, reason }
+// It needs \`measureSeconds\` of contact; if the reading isn't steady by then
+// it keeps going (extended) up to \`maxSeconds\`.
+// away: contact was lost a moment ago; the count goes on if it comes back
+//   within \`liftMs\`, else the measurement starts over.
+// hint (while no value shows yet): "dark" (fingertip: hardly any light gets
+//   through, the flash isn't covered; face: too little light on it), "bright"
+//   (fingertip: the flash washes the picture out), "still" (light is fine but
+//   the signal is unsteady), or null.
+// A scan always ends. Without a result, reason says why: "no-contact" (no
+//   fingertip / face for \`waitSeconds\`), "dark", "bright" or "unsteady".
 function createPulseSession(options) {
   var opts = options || {};
   var mode = pulseMode(opts.mode);
   var cfg = PULSE_MODES[mode];
   var MEASURE_S = opts.measureSeconds || cfg.measureSeconds;
-  var MAX_S = opts.maxSeconds || MEASURE_S * 2;
+  var MAX_S = opts.maxSeconds || Math.max(cfg.maxSeconds, MEASURE_S);
+  var WAIT_S = opts.waitSeconds || cfg.waitSeconds;
+  var TOTAL_S = opts.totalSeconds || Math.max(cfg.totalSeconds, MAX_S);
   var SETTLE_S = opts.settleSeconds === undefined ? cfg.settleSeconds : opts.settleSeconds; // let exposure settle
   var LIFT_MS = opts.liftMs || cfg.liftMs;
+  var STILL_S = mode === "finger" ? 12 : 16; // no steady value after this long: say what helps
+  var AWAY_MS = 400; // off this long: say so, and let the picture settle again afterwards
+  var RESETTLE_MS = 600;
   var EVERY_MS = 500;
   var SUMMARY_S = cfg.summarySeconds;
   var MIN_QUALITY = cfg.minQuality;
   var estimator = createPulseEstimator({ mode: mode });
   var readings = [];
-  var contactSince = 0;
+  var waitingSince = null; // waiting for contact since (first frame, or the last lift)
+  var firstContact = null;
+  var contactSince = null;
+  var settleUntil = 0;
   var lastOn = 0;
-  var lastEstimate = 0;
+  var lastEstimate = null;
   var live = null;
   var quality = 0;
+  var level = null; // smoothed colour while in contact, for the hints
+  var wrongSince = null; // the picture has been unusable since
   var finished = null;
 
   function restart() {
-    contactSince = 0;
-    lastEstimate = 0;
+    contactSince = null;
+    lastEstimate = null;
     readings = [];
     live = null;
     quality = 0;
+    level = null;
+    wrongSince = null;
     estimator.reset();
   }
 
@@ -731,61 +987,257 @@ function createPulseSession(options) {
     return Math.round(pulseMedian(recent.map(function (x) { return x.bpmExact; })));
   }
 
+  // What is wrong with the picture, if anything.
+  function picture() {
+    if (!level) return null;
+    // Face: measurable, but so dark that camera noise hides the pulse.
+    if (mode !== "finger") return Math.max(level.r, level.g, level.b) < PULSE_FACE_DIM ? "dark" : null;
+    if (Math.max(level.r, level.g, level.b) < PULSE_DARK) return "dark";
+    if (!pulseUsable(level.r) && !pulseUsable(level.g) && !pulseUsable(level.b)) return "bright";
+    return null;
+  }
+
+  function hintFor(elapsed) {
+    if (contactSince === null || live) return null;
+    var wrong = picture();
+    if (wrong) return elapsed >= 3 ? wrong : null;
+    return elapsed >= STILL_S ? "still" : null;
+  }
+
   function push(t, r, g, b, contact) {
     if (finished) return finished;
+    if (waitingSince === null) waitingSince = t;
     var on = contact === undefined || contact === null ? estimator.fingerOn(r, g, b) : Boolean(contact);
     if (on) {
+      if (contactSince === null) {
+        contactSince = t;
+        if (firstContact === null) firstContact = t;
+        settleUntil = t + SETTLE_S * 1000;
+      } else if (t - lastOn > AWAY_MS) {
+        settleUntil = Math.max(settleUntil, t + RESETTLE_MS); // back after a slip
+      }
       lastOn = t;
-      if (!contactSince) contactSince = t;
-      if (t - contactSince >= SETTLE_S * 1000) estimator.addFrame(t, r, g, b);
-    } else if (contactSince && t - lastOn > LIFT_MS) {
+      if (t >= settleUntil) estimator.addFrame(t, r, g, b);
+      if (!level) level = { r: r, g: g, b: b };
+      else { level.r += (r - level.r) * 0.1; level.g += (g - level.g) * 0.1; level.b += (b - level.b) * 0.1; }
+    } else if (contactSince !== null && t - lastOn > LIFT_MS) {
       restart(); // finger lifted / face gone: start over
+      waitingSince = t;
     }
-    var elapsed = contactSince ? (t - contactSince) / 1000 : 0;
+    var inContact = contactSince !== null;
+    var away = inContact && t - lastOn > AWAY_MS;
+    var elapsed = inContact ? (t - contactSince) / 1000 : 0;
     var est = null;
-    if (contactSince && t - lastEstimate >= EVERY_MS) {
+    if (inContact && !away && (lastEstimate === null || t - lastEstimate >= EVERY_MS)) {
       lastEstimate = t;
       est = estimator.estimate();
       if (est) {
         est.t = t;
         readings.push(est);
-        while (readings.length && readings[0].t < t - Math.max(SUMMARY_S, 4) * 1000) readings.shift();
         quality = est.quality;
-        live = liveValue(t);
       }
     }
+    while (readings.length && readings[0].t < t - Math.max(SUMMARY_S, 4) * 1000) readings.shift();
+    if (est || away) live = liveValue(t);
     var state = {
       mode: mode,
-      contact: Boolean(contactSince),
-      finger: Boolean(contactSince),
+      contact: inContact,
+      finger: inContact,
+      away: away,
       elapsed: elapsed,
       progress: Math.min(1, elapsed / MEASURE_S),
       extended: elapsed >= MEASURE_S,
       estimate: est,
       live: live,
       quality: quality,
+      hint: hintFor(elapsed),
       done: false,
       result: null,
+      reason: null,
     };
+    var wrong = inContact && !live ? picture() : null;
+    if (!wrong) wrongSince = null;
+    else if (wrongSince === null) wrongSince = t;
+    var summary = null;
     if (elapsed >= MEASURE_S && est) {
-      var recent = readings.filter(function (x) { return x.t >= t - SUMMARY_S * 1000; });
-      var summary = summarisePulse(recent, {
+      summary = summarisePulse(readings, {
         minQuality: MIN_QUALITY,
+        strong: cfg.strong,
         steady: cfg.steady,
         spanSeconds: cfg.spanSeconds,
       });
-      if (summary || elapsed >= MAX_S) {
-        state.done = true;
-        state.result = summary;
-        finished = state;
-      }
-    } else if (elapsed >= MAX_S) {
+    }
+    if (summary) {
       state.done = true;
+      state.result = summary;
+    } else if (elapsed >= MAX_S || (firstContact !== null && t - firstContact >= TOTAL_S * 1000)) {
+      state.done = true;
+      state.reason = picture() || "unsteady";
+    } else if (wrong && cfg.pictureSeconds && t - wrongSince >= cfg.pictureSeconds * 1000) {
+      state.done = true;
+      state.reason = wrong;
+    } else if (!inContact && t - waitingSince >= WAIT_S * 1000) {
+      state.done = true;
+      state.reason = "no-contact";
+    }
+    if (state.done) {
+      state.hint = null;
       finished = state;
     }
     return state;
   }
 
-  return { mode: mode, push: push, restart: restart, measureSeconds: MEASURE_S, maxSeconds: MAX_S, minQuality: MIN_QUALITY };
+  return {
+    mode: mode,
+    push: push,
+    restart: restart,
+    measureSeconds: MEASURE_S,
+    maxSeconds: MAX_S,
+    waitSeconds: WAIT_S,
+    minQuality: MIN_QUALITY,
+  };
+}
+
+// One steady clock for the frames, in the page's performance.now() time: the
+// capture time where the browser gives a sane one (truer spacing than the
+// time of the callback), else the callback time. It always moves forward, so
+// a camera with a stuck or jumping clock can't freeze a measurement.
+function createPulseClock() {
+  var offset = null; // callback time minus capture time, at the first frame
+  var last = null;
+  return function (now, captureTime) {
+    var t = now;
+    if (typeof captureTime === "number" && captureTime > 0) {
+      if (offset === null) offset = now - captureTime;
+      if (Math.abs(captureTime + offset - now) < 250) t = captureTime + offset;
+    }
+    if (last !== null && !(t > last)) t = last + 1;
+    last = t;
+    return t;
+  };
+}
+
+// Calls onFrame(timeMs) for the camera frames of a playing <video>:
+// requestVideoFrameCallback where the browser has it (once per real frame,
+// with its capture time), and a timer that takes over whenever those calls
+// stop coming. Some browsers never make them for a camera, and they pause
+// while the video is scrolled out of view; a scan must not hang on that.
+// The timer may hand over the same frame twice: the estimator skips repeats.
+// Returns { stop }.
+function createPulseFrameLoop(video, onFrame, clockNow) {
+  var nowMs = clockNow || function () { return performance.now(); };
+  var clock = createPulseClock();
+  var hasCallback = typeof video.requestVideoFrameCallback === "function";
+  var stopped = false;
+  var handle = 0;
+  var lastAt = null;
+  function fromVideo(now, meta) {
+    if (stopped) return;
+    handle = video.requestVideoFrameCallback(fromVideo);
+    lastAt = nowMs();
+    onFrame(clock(now, meta ? meta.captureTime : undefined));
+  }
+  if (hasCallback) handle = video.requestVideoFrameCallback(fromVideo);
+  var timer = setInterval(function () {
+    if (stopped) return;
+    var now = nowMs();
+    if (lastAt !== null && now - lastAt < 250) return; // frames are coming by themselves
+    onFrame(clock(now));
+  }, 33);
+  return {
+    stop: function () {
+      stopped = true;
+      clearInterval(timer);
+      if (handle && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(handle);
+      handle = 0;
+    },
+  };
+}
+
+// Looks after the camera during a fingertip scan. Feed it the frame colour:
+//   update(timeMs, r, g, b)
+// - Flash: some phones switch it off again by themselves; it is put back on.
+// - Exposure: on some phones the flash clips red to full scale while green
+//   and blue stay black (or everything turns white), which leaves nothing to
+//   measure. Where the camera allows it, the exposure is then lowered a step
+//   at a time until a colour is usable again, and given back if the picture
+//   gets dark. A camera that already shows a usable picture is left alone.
+// Every camera call is optional: a failure leaves the camera as it was.
+function createPulseCamera(track, options) {
+  var opts = options || {};
+  var wantTorch = Boolean(opts.torch);
+  var caps = null;
+  var settings = null;
+  try { caps = track.getCapabilities ? track.getCapabilities() : null; } catch (e) { caps = null; }
+  try { settings = track.getSettings ? track.getSettings() : null; } catch (e2) { settings = null; }
+  var range = caps && caps.exposureCompensation;
+  var canExpose = Boolean(range && typeof range.min === "number" && typeof range.max === "number" && range.max > range.min);
+  var start = canExpose && settings && typeof settings.exposureCompensation === "number" ? settings.exposureCompensation : 0;
+  if (canExpose) start = Math.min(range.max, Math.max(range.min, start));
+  var step = canExpose ? Math.max(range.step || 0, (range.max - range.min) / 8) : 0;
+  var value = start;
+  var busy = false;
+  var changedAt = null;
+  var washedSince = null;
+  var darkSince = null;
+  var torchCheckedAt = null;
+
+  function apply(sets, done) {
+    busy = true;
+    var finish = function (ok) { busy = false; if (done) done(ok); };
+    try {
+      track.applyConstraints({ advanced: sets }).then(function () { finish(true); }, function () { finish(false); });
+    } catch (e) {
+      finish(false);
+    }
+  }
+
+  function sets(exposure) {
+    var list = [];
+    if (wantTorch) list.push({ torch: true }); // a new set of constraints replaces the old one
+    if (canExpose) list.push({ exposureCompensation: exposure });
+    return list;
+  }
+
+  function expose(next, t) {
+    var from = value;
+    value = next;
+    changedAt = t;
+    apply(sets(next), function (ok) { if (!ok) { value = from; canExpose = false; } });
+  }
+
+  function update(t, r, g, b) {
+    if (busy) return;
+    if (wantTorch && (torchCheckedAt === null || t - torchCheckedAt > 2000)) {
+      torchCheckedAt = t;
+      var now = null;
+      try { now = track.getSettings ? track.getSettings() : null; } catch (e) { now = null; }
+      if (now && now.torch === false) { apply(sets(value)); return; }
+    }
+    if (!canExpose) return;
+    var top = Math.max(r, g, b);
+    var washed = top > 250 && !pulseUsable(r) && !pulseUsable(g) && !pulseUsable(b);
+    var dark = top < PULSE_DARK;
+    washedSince = washed ? (washedSince === null ? t : washedSince) : null;
+    darkSince = dark ? (darkSince === null ? t : darkSince) : null;
+    if (changedAt !== null && t - changedAt < 1200) return; // let the last change show
+    if (washed && t - washedSince > 1500 && value > range.min) expose(Math.max(range.min, value - step), t);
+    else if (dark && t - darkSince > 1500 && value < start) expose(Math.min(start, value + step), t);
+  }
+
+  return { update: update, exposure: function () { return value; }, canExpose: function () { return canExpose; } };
+}
+
+// Waits for a promise for at most \`ms\`; after that the answer is \`fallback\`
+// (the call is left to finish by itself). Camera calls on some phones never
+// answer, and a scan must not hang on one.
+function pulseWithin(promise, ms, fallback) {
+  return new Promise(function (resolve, reject) {
+    var timer = setTimeout(function () { resolve(fallback); }, ms);
+    Promise.resolve(promise).then(
+      function (value) { clearTimeout(timer); resolve(value); },
+      function (error) { clearTimeout(timer); reject(error); }
+    );
+  });
 }
 `;
