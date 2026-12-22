@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Animated,
   Platform,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
@@ -13,7 +14,9 @@ import { ConnectGlyphView } from './icons/ConnectIcon';
 import { CONNECT_ICONS, FA_NAMES } from './icons/connectIcons';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
-import { GLASS, glassShadow } from '../theme/glass';
+import { useGlassSpring } from './glass/motion';
+import { GLASS_SIZE, glassPalette, glassRimShadow } from '../theme/glass';
+import { tabBarBottomOffset } from './tabBarLayout';
 
 interface TabItem {
   name: string;
@@ -33,56 +36,32 @@ interface ProfessionalTabBarProps {
   tabs: TabItem[];
 }
 
-// Mirrors web/src/partials/MobileBottomNav/MobileBottomNav.css so the app
-// and the mobile web bar look identical.
-const BAR_HEIGHT = 60;
-const ICON_SIZE = 19; // font-size: 19px -> glyph em box height
+// iOS 26 floating tab bar (DESIGN.md §4): a glass capsule 64 tall, 12 from
+// the sides, with a "lens" under the selected tab that slides with the
+// glass spring. The same on every platform; iOS 26 draws real glass,
+// Android and older iOS the solid glass fallback with its rim and sheen.
+const CAPSULE_HEIGHT = GLASS_SIZE.tabBar;
+const CAPSULE_PAD = 5;
+const ICON_SIZE = 24;
 const PALETTE = {
   dark: {
-    background: 'rgba(16, 21, 23, 0.92)',
-    border: 'rgba(255, 255, 255, 0.08)',
-    inactive: '#9aa0a6',
+    inactive: '#c3ccd0',
     active: '#12c8ea',
-    ring: '#101517',
+    labelShadow: 'rgba(0, 0, 0, 0.6)',
   },
   light: {
-    background: 'rgba(255, 255, 255, 0.94)',
-    border: 'rgba(0, 0, 0, 0.08)',
-    inactive: '#5c6d74',
-    active: '#0790b0',
-    ring: '#FFFFFF',
-  },
-};
-const ACTIVE_PILL = 'rgba(18, 200, 234, 0.14)';
-const BADGE_BG = '#ff4444';
-// iOS gets a floating Liquid Glass capsule (iOS 26 tab bar style); Android
-// gets the same capsule shape on an opaque themed fill (no blur).
-const IS_IOS = Platform.OS === 'ios';
-const IOS_CAPSULE_HEIGHT = 64;
-// Android capsule: 6 + 56 = 62, under the 64pt TAB_BAR_HEIGHT screens pad for.
-const ANDROID_CAPSULE_HEIGHT = 56;
-const ANDROID_CAPSULE_BOTTOM = 6;
-// The glass capsule floats over feed photos, so it gets a stronger tint and
-// higher-contrast items than the opaque Android bar to stay legible.
-const IOS_GLASS = {
-  dark: {
-    tint: 'rgba(12, 17, 19, 0.62)',
-    inactive: '#e1eaee',
-    active: '#58d8f0',
-    labelShadow: 'rgba(0, 0, 0, 0.75)',
-  },
-  light: {
-    tint: 'rgba(255, 255, 255, 0.66)',
-    inactive: '#253338',
+    inactive: '#3b4a50',
     active: '#057a97',
-    labelShadow: 'rgba(255, 255, 255, 0.85)',
+    labelShadow: 'rgba(255, 255, 255, 0.8)',
   },
 };
+const BADGE_BG = '#ff3b30';
+const IS_IOS = Platform.OS === 'ios';
 
 const ProTabIcon = ({ name, active, color }: { name: string; active: boolean; color: string }) => (
   <ConnectGlyphView
     icon={CONNECT_ICONS[FA_NAMES[name]]}
-    size={ICON_SIZE + 5}
+    size={ICON_SIZE + 2}
     color={color}
     tint={active ? 0.45 : undefined}
   />
@@ -95,30 +74,18 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   tabs,
 }) => {
   const { isDarkMode } = useTheme();
-  const basePalette = isDarkMode ? PALETTE.dark : PALETTE.light;
-  const iosGlass = isDarkMode ? IOS_GLASS.dark : IOS_GLASS.light;
-  const palette = IS_IOS
-    ? {
-        ...basePalette,
-        inactive: iosGlass.inactive,
-        active: iosGlass.active,
-      }
-    : basePalette;
-  const activeLens = IS_IOS
-    ? (isDarkMode ? GLASS.dark : GLASS.light).activeLens
-    : ACTIVE_PILL;
+  const palette = isDarkMode ? PALETTE.dark : PALETTE.light;
+  const glass = glassPalette(isDarkMode);
   const insets = useSafeAreaInsets();
-  const activeAnims = useRef(tabs.map(() => new Animated.Value(0))).current;
-
-  useEffect(() => {
-    tabs.forEach((_, index) => {
-      Animated.timing(activeAnims[index], {
-        toValue: state.index === index ? 1 : 0,
-        duration: 150,
-        useNativeDriver: true,
-      }).start();
-    });
-  }, [state.index, tabs, activeAnims]);
+  const [width, setWidth] = React.useState(0);
+  const count = Math.max(tabs.length, 1);
+  const tabWidth = width > 0 ? (width - CAPSULE_PAD * 2) / count : 0;
+  // Routes past the visible tabs (e.g. the add-account screens) hide the lens.
+  const selected = state.index < tabs.length ? state.index : -1;
+  const lensX = useGlassSpring(Math.max(selected, 0) * tabWidth, {
+    native: true,
+    jump: width,
+  });
 
   const handleTabPress = (tab: TabItem, index: number) => {
     const event = navigation.emit({
@@ -161,7 +128,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
     return (
       <Pressable
         key={tab.name}
-        style={styles.tabItem}
+        style={({ pressed }) => [styles.tabItem, pressed && styles.tabPressed]}
         onPress={() => handleTabPress(tab, index)}
         accessibilityRole="tab"
         accessibilityState={{ selected: isActive }}
@@ -170,15 +137,8 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
         }
       >
         <View style={styles.iconWrap}>
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.activePill,
-              { backgroundColor: activeLens, opacity: activeAnims[index] },
-            ]}
-          />
           {tab.iconSet === 'material' ? (
-            <MaterialIcon name={tab.icon} size={ICON_SIZE + 5} color={color} />
+            <MaterialIcon name={tab.icon} size={ICON_SIZE} color={color} />
           ) : (
             <ProTabIcon
               name={tab.icon}
@@ -187,7 +147,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
             />
           )}
           {badgeCount > 0 && (
-            <View style={[styles.badge, { borderColor: palette.ring }]}>
+            <View style={[styles.badge, { borderColor: glass.barSolid }]}>
               <Text style={styles.badgeText}>
                 {badgeCount > 99 ? '99+' : badgeCount}
               </Text>
@@ -199,11 +159,11 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
           style={[
             styles.tabLabel,
             { color },
+            isActive && styles.tabLabelActive,
             IS_IOS && {
-              fontWeight: '700',
-              textShadowColor: iosGlass.labelShadow,
+              textShadowColor: palette.labelShadow,
               textShadowOffset: { width: 0, height: 0.5 },
-              textShadowRadius: 3,
+              textShadowRadius: 2,
             },
           ]}
         >
@@ -220,52 +180,40 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
     return null;
   }
 
-  if (IS_IOS) {
-    return (
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.iosWrap,
-          // Sit just above the home indicator; devices without one get a
-          // small gap. The capsule's top stays below TAB_BAR_HEIGHT, so
-          // screens padded for the old bar keep their content clear of it.
-          { bottom: Math.max(insets.bottom - 8, 10) },
-        ]}
-      >
-        <GlassSurface
-          variant="bar"
-          interactive
-          bordered
-          tintColor={iosGlass.tint}
-          fallbackColor={(isDarkMode ? GLASS.dark : GLASS.light).fallback.bar}
-          style={styles.iosCapsule}
-        >
-          <View style={[styles.tabsContainer, styles.iosTabs]}>
-            {tabs.map((tab, index) => renderTab(tab, index))}
-          </View>
-        </GlassSurface>
-      </View>
-    );
-  }
+  const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
+  const lensRim = glassRimShadow(isDarkMode);
 
-  // Android: the same floating capsule shape as iOS, drawn with the solid
-  // themed fallback (no blur). The app shell already reserves the
-  // navigation bar (insets.bottom is 0 here). The capsule's top stays below
-  // TAB_BAR_HEIGHT, so screens padded for the old bar stay clear of it.
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.androidWrap, { bottom: ANDROID_CAPSULE_BOTTOM + insets.bottom }]}
+      style={[styles.wrap, { bottom: tabBarBottomOffset(insets.bottom) }]}
     >
       <GlassSurface
         variant="bar"
-        bordered
-        highlight
-        // Opaque: elevation shadows show through translucent fills.
-        fallbackColor={isDarkMode ? '#131a1c' : '#FFFFFF'}
-        style={[styles.androidCapsule, glassShadow(isDarkMode, 'high')]}
+        interactive
+        rim
+        shadow="high"
+        tintColor={IS_IOS ? glass.barTint : undefined}
+        fallbackColor={glass.barSolid}
+        style={styles.capsule}
+        onLayout={onLayout}
       >
-        <View style={[styles.tabsContainer, styles.androidTabs]}>
+        {tabWidth > 0 && selected >= 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.lens,
+              {
+                width: tabWidth,
+                backgroundColor: glass.activeLens,
+                borderColor: glass.hairline,
+                transform: [{ translateX: lensX }],
+              },
+              lensRim ? ({ boxShadow: lensRim } as any) : null,
+            ]}
+          />
+        ) : null}
+        <View style={styles.tabsContainer}>
           {tabs.map((tab, index) => renderTab(tab, index))}
         </View>
       </GlassSurface>
@@ -274,64 +222,51 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
 };
 
 const styles = StyleSheet.create({
-  iosWrap: {
+  wrap: {
     position: 'absolute',
-    left: 14,
-    right: 14,
+    left: GLASS_SIZE.tabBarSide,
+    right: GLASS_SIZE.tabBarSide,
   },
-  iosCapsule: {
-    height: IOS_CAPSULE_HEIGHT,
-    borderRadius: IOS_CAPSULE_HEIGHT / 2,
+  capsule: {
+    height: CAPSULE_HEIGHT,
+    borderRadius: CAPSULE_HEIGHT / 2,
   },
-  iosTabs: {
-    height: IOS_CAPSULE_HEIGHT,
-    paddingHorizontal: 6,
-  },
-  androidWrap: {
+  lens: {
     position: 'absolute',
-    left: 12,
-    right: 12,
-  },
-  androidCapsule: {
-    height: ANDROID_CAPSULE_HEIGHT,
-    borderRadius: ANDROID_CAPSULE_HEIGHT / 2,
-  },
-  androidTabs: {
-    height: ANDROID_CAPSULE_HEIGHT,
-    paddingHorizontal: 6,
+    left: CAPSULE_PAD,
+    top: CAPSULE_PAD,
+    height: CAPSULE_HEIGHT - CAPSULE_PAD * 2,
+    borderRadius: (CAPSULE_HEIGHT - CAPSULE_PAD * 2) / 2,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   tabsContainer: {
     flexDirection: 'row',
-    height: BAR_HEIGHT,
-    paddingHorizontal: 4,
+    height: CAPSULE_HEIGHT,
+    paddingHorizontal: CAPSULE_PAD,
   },
   tabItem: {
     flex: 1,
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
+  tabPressed: { opacity: 0.7 },
   iconWrap: {
     width: 44,
     height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activePill: {
-    ...StyleSheet.absoluteFill,
-    borderRadius: 14,
-  },
   badge: {
-    // 18px badge + 2px ring (web draws the ring with box-shadow).
     position: 'absolute',
-    top: -6,
+    top: -5,
     right: 0,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     borderWidth: 2,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     backgroundColor: BADGE_BG,
     alignItems: 'center',
     justifyContent: 'center',
@@ -345,11 +280,12 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     maxWidth: '100%',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
-    letterSpacing: 0.11,
-    lineHeight: 12,
+    letterSpacing: 0.1,
+    lineHeight: 13,
   },
+  tabLabelActive: { fontWeight: '700' },
 });
 
 export default ProfessionalTabBar;

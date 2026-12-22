@@ -139,7 +139,7 @@ import {
 import ErrorBoundary from './src/components/ErrorBoundary';
 import LoadingScreen from './src/components/LoadingScreen';
 import FacebookHeader from './src/components/FacebookHeader';
-import { withGlassBlur } from './src/components/glass';
+import { GlassAlertHost, withGlassBlur } from './src/components/glass';
 import { getHeaderPage } from './src/components/header/headerPages';
 import AIAgentModal from './src/components/AIAgentModal';
 import { type AgentSpeechLanguage } from './src/services/agentSpeechService';
@@ -1801,6 +1801,8 @@ function App() {
                                     <HeaderVisibilityProvider>
                                       <WatchPipProvider>
                                         <AppWithTopProgress />
+                                        {/* Liquid Glass alerts for glassAlert(); without it they fall back to Alert.alert. */}
+                                        <GlassAlertHost />
                                       </WatchPipProvider>
                                     </HeaderVisibilityProvider>
                                   </ChessGameProvider>
