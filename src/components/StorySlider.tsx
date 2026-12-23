@@ -66,6 +66,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
   const [selectedStoryIndex, setSelectedStoryIndex] = useState<number>(-1);
   const [showStoryModal, setShowStoryModal] = useState(false);
   const [scrollPosition, setScrollPosition] = useState(0);
+  const scrollXRef = useRef(0);
   const [contentWidth, setContentWidth] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(0);
   const { colors: themeColors, isDarkMode } = useTheme();
@@ -178,14 +179,26 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
   };
 
   const scrollLeft = () => {
-    const next = Math.max(0, scrollPosition - SCROLL_STEP * 2);
+    const next = Math.max(0, scrollXRef.current - SCROLL_STEP * 2);
     scrollViewRef.current?.scrollTo({ x: next, animated: true });
   };
 
   const scrollRight = () => {
     const maxOffset = Math.max(0, contentWidth - viewportWidth);
-    const next = Math.min(maxOffset, scrollPosition + SCROLL_STEP * 2);
+    const next = Math.min(maxOffset, scrollXRef.current + SCROLL_STEP * 2);
     scrollViewRef.current?.scrollTo({ x: next, animated: true });
+  };
+
+  // The offset lives in a ref. State changes only when an arrow has to show
+  // or hide: setting it on every scroll frame redrew every story card (a
+  // gradient, a photo and an avatar each) sixty times a second.
+  const handleStripScroll = (event: any) => {
+    const x = event.nativeEvent.contentOffset.x;
+    scrollXRef.current = x;
+    const end = contentWidth - viewportWidth - 4;
+    setScrollPosition(prev =>
+      prev > 4 === x > 4 && prev < end === x < end ? prev : x,
+    );
   };
 
   const canScrollLeft = scrollPosition > 4;
@@ -208,7 +221,7 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           style={styles.scrollView}
-          onScroll={(event) => setScrollPosition(event.nativeEvent.contentOffset.x)}
+          onScroll={handleStripScroll}
           onContentSizeChange={(width) => setContentWidth(width)}
           onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
           scrollEventThrottle={16}

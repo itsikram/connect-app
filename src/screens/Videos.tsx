@@ -102,7 +102,7 @@ const VideoPlaceholder = ({ text, muted }: { text: string; muted: string }) => (
   </View>
 );
 
-const VideoItem = ({
+const VideoItemBase = ({
   post,
   isActive,
   containerHeight,
@@ -735,6 +735,12 @@ const VideoItem = ({
   );
 };
 
+/**
+ * Memoized: swiping changes `isActive` for two items only, and the rest of
+ * the mounted ones (each holds a video player) should not render again.
+ */
+const VideoItem = React.memo(VideoItemBase);
+
 export { VideoItem };
 
 const Videos = () => {
@@ -898,6 +904,53 @@ const Videos = () => {
     [activeIndex, listHeight],
   );
 
+  // Stable functions for the list rows, so the memoized items hold.
+  const openPipRef = useRef(openGlobalPip);
+  openPipRef.current = openGlobalPip;
+  const openPipStable = useCallback((post: Video) => openPipRef.current(post), []);
+  const hiddenRef = useRef(onVideoHidden);
+  hiddenRef.current = onVideoHidden;
+  const hiddenStable = useCallback(
+    (watchId: string, authorId?: string) => hiddenRef.current(watchId, authorId),
+    [],
+  );
+  const removeVideo = useCallback((watchId: string) => {
+    setVideos(prev => prev.filter(video => video._id !== watchId));
+  }, []);
+  const videoKey = useCallback(
+    (item: Video, idx: number) => item._id || String(idx),
+    [],
+  );
+  const videoLayout = useCallback(
+    (_: unknown, index: number) => ({
+      length: listHeight,
+      offset: listHeight * index,
+      index,
+    }),
+    [listHeight],
+  );
+  const renderVideo = useCallback(
+    ({ item, index }: { item: Video; index: number }) => (
+      <VideoItem
+        post={item}
+        isActive={index === activeIndex && isScreenFocused && !isPipActive}
+        containerHeight={listHeight}
+        onOpenPip={openPipStable}
+        onDeleted={removeVideo}
+        onHidden={hiddenStable}
+      />
+    ),
+    [
+      activeIndex,
+      isScreenFocused,
+      isPipActive,
+      listHeight,
+      openPipStable,
+      removeVideo,
+      hiddenStable,
+    ],
+  );
+
   if (loading && videos.length === 0) {
     return (
       <View style={{ flex: 1, backgroundColor: t.pageBg, paddingTop: headerInset }}>
@@ -919,19 +972,16 @@ const Videos = () => {
       <FlatList
         style={{ flex: 1 }}
         data={videos}
-        keyExtractor={(item, idx) => item._id || String(idx)}
-        renderItem={({ item, index }) => (
-          <VideoItem
-            post={item}
-            isActive={index === activeIndex && isScreenFocused && !isPipActive}
-            containerHeight={listHeight}
-            onOpenPip={openGlobalPip}
-            onDeleted={watchId =>
-              setVideos(prev => prev.filter(video => video._id !== watchId))
-            }
-            onHidden={onVideoHidden}
-          />
-        )}
+        keyExtractor={videoKey}
+        renderItem={renderVideo}
+        // Every item is a full screen with its own video player. The list's
+        // default (10 at once, 21 kept) started ten players and downloads on
+        // opening the tab; one above and one below the current video is
+        // enough for the next swipe to start at once.
+        initialNumToRender={1}
+        maxToRenderPerBatch={2}
+        windowSize={3}
+        getItemLayout={listHeight > 0 ? videoLayout : undefined}
         pagingEnabled
         onLayout={e => {
           const height = e.nativeEvent.layout.height;

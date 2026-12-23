@@ -11,6 +11,7 @@ import com.connect.app.CallNotificationPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
+import com.connect.app.ludo.LudoLanPackage
 import com.connect.app.nearby.NearbySharePackage
 import com.connect.app.walkie.WalkiePackage
 import com.facebook.react.PackageList
@@ -90,6 +91,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
     packages.add(NearbySharePackage())
+    packages.add(LudoLanPackage())
     packages.add(WalkiePackage())
     return packages
   }

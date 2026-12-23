@@ -252,6 +252,8 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     trackKey,
     // Title and picture for the notification bar (see useNowPlaying).
     nowPlaying,
+    // Playback speed; the pitch stays the same.
+    rate,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
@@ -347,6 +349,17 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     player.keepScreenOnWhilePlaying = keepScreenOn;
   }, [player, keepScreenOn]);
 
+  const playbackRate = Number(rate) > 0 ? Number(rate) : 1;
+  useEffect(() => {
+    try {
+      player.preservesPitch = true;
+      player.playbackRate = playbackRate;
+    } catch (_) {
+      // Released natively.
+    }
+    // A new track keeps the chosen speed.
+  }, [player, playbackRate, sourceKey]);
+
   useEffect(() => {
     player.timeUpdateEventInterval = Math.max(0.1, progressUpdateIntervalMillis / 1000);
   }, [player, progressUpdateIntervalMillis]);
@@ -369,6 +382,9 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
       onPlaybackStatusUpdate({
         isLoaded: player.status === 'readyToPlay' || duration > 0,
         isPlaying: player.playing,
+        // Waiting for data, not paused: on iPhone the player reports
+        // "not playing" for both.
+        isBuffering: player.status === 'loading',
         positionMillis: position * 1000,
         durationMillis: duration * 1000,
         isLooping: player.loop,
@@ -380,6 +396,9 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     const statusSubscription = player.addListener('statusChange', () => emitStatus());
     const timeSubscription = player.addListener('timeUpdate', (payload: any) => emitStatus(payload));
     const endSubscription = player.addListener('playToEnd', () => emitStatus(undefined, true));
+    // A pause from outside the app (lock screen, headphones, a phone call)
+    // sends no time update: report it at once.
+    const playingSubscription = player.addListener('playingChange', () => emitStatus());
     const loadSubscription = player.addListener('sourceLoad', () => {
       if (nextTrackRef.current) {
         nextTrackRef.current = false;
@@ -398,6 +417,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     emitStatus();
     return () => {
       loadSubscription.remove();
+      playingSubscription.remove();
       statusSubscription.remove();
       timeSubscription.remove();
       endSubscription.remove();
@@ -408,10 +428,16 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     playAsync: async () => { player.play(); },
     pauseAsync: async () => { player.pause(); },
     setPositionAsync: async (milliseconds: number) => {
-      const to = milliseconds / 1000;
-      seekingRef.current = null;
-      if (resumeAtRef.current !== null) resumeAtRef.current = to;
-      else player.currentTime = to;
+      const to = Math.max(0, milliseconds / 1000);
+      if (resumeAtRef.current !== null) {
+        resumeAtRef.current = to;
+        return;
+      }
+      // Until the player has moved there, late reports still carry the old
+      // spot: report the new one so the seek bar does not jump back.
+      seekingRef.current = { to, until: Date.now() + 1500 };
+      lastPositionRef.current = to;
+      player.currentTime = to;
     },
     getStatusAsync: async () => ({ isLoaded: player.status === 'readyToPlay', isPlaying: player.playing, positionMillis: player.currentTime * 1000, durationMillis: player.duration * 1000 }),
     enterFullscreen: async () => { await videoViewRef.current?.enterFullscreen?.(); },

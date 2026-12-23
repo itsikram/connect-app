@@ -107,7 +107,7 @@ screen of a phone, put the video on YouTube as *unlisted*, and paste the link.
 | Microphone | Keeps the user's voice in a call when they switch to another app or turn the screen off, and sends it in the walkie-talkie only while they hold Talk in its notification. If stopped, the other person no longer hears them. | Start a call, go to the home screen, show the notification, come back, end the call |
 | Media playback | Rings for an incoming call, plays the other person's voice in a call or the walkie-talkie, music, videos and spoken messages with the screen off. If stopped, the sound ends. | Play a song in Media Player, go to the home screen, pause from the notification |
 | Media projection | Shares the user's screen in a video call after they agree in Android's own dialog. If stopped, the other person no longer sees it. | In a video call tap share screen, accept, switch apps, stop |
-| Data sync | Downloads a video or file the user chose to save, and sends or receives the files the user chose in Connect Share, with the progress in a notification. If stopped, the download or transfer fails. | Tap download on a video in a chat, show the notification until it is done |
+| Data sync | Downloads a video or file the user chose to save, and sends or receives the files the user chose in Connect Share. A notification shows while it goes on; for downloads only once the user has left Connect, since the app shows the progress itself. If stopped, the download or transfer fails. | Tap download on a long video, go to the home screen, show the notification until it is done |
 
 ## Full-screen intent
 **Yes**, main purpose **Making and receiving calls**. The app shows who is calling over the lock screen.

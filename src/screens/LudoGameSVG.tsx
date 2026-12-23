@@ -6,7 +6,6 @@ import {
   Animated,
   Dimensions,
   Easing,
-  Image,
   ScrollView,
   Share,
   StatusBar,
@@ -27,31 +26,47 @@ import {
   BOARD_CELLS,
   CENTER_DICE_CELLS,
   COLORS,
+  DICE_FACE_CELLS,
+  DICE_PAD_CELLS,
   FINISHED_TOKEN_BAND_CELLS,
   FINISHED_TOKEN_GAP_CELLS,
-  FINISHED_TOKEN_SIZE_CELLS,
   HOME_POSITIONS,
   PLAYER_NAMES,
+  SEAT_THEME,
+  START_CELLS,
   THEME,
 } from '../lib/ludo/constants';
-import { adjustHexColor } from '../lib/ludo/colorUtils';
 import { Dice3D } from '../lib/ludo/DiceSVG';
 import { GameBoard } from '../lib/ludo/GameBoard';
 import { GameHeader } from '../lib/ludo/GameHeader';
-import { GamesPanel, PausedOverlay } from '../lib/ludo/PauseViews';
+import { GamesPanel, PausedOverlay, type LudoMode } from '../lib/ludo/PauseViews';
 import { GameEndedScreen, IncomingInviteModal, PlayerDock, WinnerModal } from '../lib/ludo/GameOverlays';
-import { cellFor, getBoardSeatIndex, getRenderPlayerOrder, getTokenOffset } from '../lib/ludo/helpers';
+import {
+  cellFor,
+  getBoardSeatIndex,
+  getPlayerIndexForBoardSeat,
+  getRenderPlayerOrder,
+  getTokenOffset,
+} from '../lib/ludo/helpers';
 import { PlayerSelectionModal } from '../lib/ludo/PlayerSelectionModal';
 import { PlayerEditorModal } from '../lib/ludo/PlayerEditorModal';
-import { useLudoAudio } from '../lib/ludo/useLudoAudio';
+import { useLudoAudio, type PlayOptions } from '../lib/ludo/useLudoAudio';
 import { useConnectionHealth } from '../lib/ludo/useConnectionHealth';
 import { useLudoRequest, useServerGame } from '../lib/ludo/useServerGame';
 import { FunFxLayer, createBurst, type FxBurst } from '../lib/ludo/FunFxLayer';
+import { LudoIcon } from '../lib/ludo/LudoIcons';
+import { NearbySheet } from '../lib/ludo/NearbySheet';
+import { SeatPanel } from '../lib/ludo/SeatPanel';
+import { TokenView, type TokenPlace } from '../lib/ludo/Token';
+import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
+import type { FeedEvent } from '../lib/ludo/stateFeed';
 import type { ConnectUser, GameSummary, LudoInvite, Player, ServerPlayer, ServerState } from '../lib/ludo/types';
 
-const CONNECT_LOGO = require('../assets/images/logo.png');
 const DICE_TUMBLE_MS = 450;
 const NOTICE_MS = 3500;
+// The dark tray the board sits in.
+const FRAME = 7;
+const PLACES = ['1st', '2nd', '3rd', '4th'];
 
 export interface LudoGameSVGProps {
   /** The game on screen (the navigation route's param); none = the Ludo menu. */
@@ -78,45 +93,43 @@ const asPlayers = (players: ServerPlayer[]) => players as unknown as Player[];
 
 // ------------------------------------------------------------- sound + fx
 
-const useSoundFx = (width: number) => {
+const useSoundFx = () => {
   const { soundsEnabled, playSound: playAudio, toggleSounds } = useLudoAudio();
   const [fxBursts, setFxBursts] = useState<FxBurst[]>([]);
   const boardShake = useRef(new Animated.Value(0)).current;
   const boardBounce = useRef(new Animated.Value(0)).current;
+  const [reduceMotion, setReduceMotion] = useState(false);
   const reduceMotionRef = useRef(false);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
         reduceMotionRef.current = Boolean(enabled);
+        setReduceMotion(Boolean(enabled));
       })
       .catch(() => {});
   }, []);
   const removeFxBurst = useCallback((id: string) => {
     setFxBursts((prev) => prev.filter((b) => b.id !== id));
   }, []);
-  const playSound = useCallback(
-    (kind: string) => {
-      const burst = createBurst(kind, Math.min(1, Math.max(0.7, width / 520)));
-      if (burst) setFxBursts((prev) => [...prev.slice(-3), burst]);
-      if (!reduceMotionRef.current) {
-        if (kind === 'capture' || kind === 'threeSixes') {
-          boardShake.setValue(0);
-          Animated.timing(boardShake, { toValue: 1, duration: 480, easing: Easing.linear, useNativeDriver: true }).start();
-        } else if (kind === 'rolledSix' || kind === 'win') {
-          boardBounce.setValue(0);
-          Animated.timing(boardBounce, {
-            toValue: 1,
-            duration: 600,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-          }).start();
-        }
-      }
-      playAudio(kind);
-    },
-    [boardShake, boardBounce, width, playAudio],
-  );
-  return { soundsEnabled, toggleSounds, playSound, fxBursts, removeFxBurst, boardShake, boardBounce, reduceMotionRef };
+  /** Sparks (and for big moments a caption) over the board. */
+  const burst = useCallback((kind: string, scale = 1, at: { x?: number; y?: number; color?: string } = {}) => {
+    const next = createBurst(kind, scale, at);
+    if (next) setFxBursts((prev) => [...prev.slice(-4), next]);
+  }, []);
+  /** A hit: the board jolts sideways. */
+  const shake = useCallback(() => {
+    if (reduceMotionRef.current) return;
+    boardShake.setValue(0);
+    Animated.timing(boardShake, { toValue: 1, duration: 420, easing: Easing.linear, useNativeDriver: true }).start();
+  }, [boardShake]);
+  /** Good news: the board gives a small bounce. */
+  const bounce = useCallback(() => {
+    if (reduceMotionRef.current) return;
+    boardBounce.setValue(0);
+    Animated.timing(boardBounce, { toValue: 1, duration: 520, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [boardBounce]);
+  const playSound = useCallback((kind: string, options?: PlayOptions) => playAudio(kind, options), [playAudio]);
+  return { soundsEnabled, toggleSounds, playSound, burst, shake, bounce, fxBursts, removeFxBurst, boardShake, boardBounce, reduceMotion };
 };
 
 // ---------------------------------------------------------------- invites
@@ -211,106 +224,6 @@ const useConnectSearch = (me: string, active: boolean) => {
   return { query, results, loading, list, onChange };
 };
 
-// ------------------------------------------------------------------ token
-
-interface TokenViewProps {
-  tokenId: string;
-  x: number;
-  y: number;
-  size: number;
-  color: string;
-  avatar?: string | null;
-  canMove: boolean;
-  zIndex: number;
-  durationMs: number;
-  pulse: Animated.Value;
-  onSelect: () => void;
-}
-
-// A token that glides (and hops) from its last square to the new one.
-const TokenView = memo(function TokenView({
-  tokenId,
-  x,
-  y,
-  size,
-  color,
-  avatar,
-  canMove,
-  zIndex,
-  durationMs,
-  pulse,
-  onSelect,
-}: TokenViewProps) {
-  const offset = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
-  const hop = useRef(new Animated.Value(0)).current;
-  const last = useRef({ x, y });
-  useEffect(() => {
-    const dx = last.current.x - x;
-    const dy = last.current.y - y;
-    last.current = { x, y };
-    if (!dx && !dy) return;
-    offset.setValue({ x: dx, y: dy });
-    hop.setValue(0);
-    Animated.parallel([
-      Animated.timing(offset, {
-        toValue: { x: 0, y: 0 },
-        duration: durationMs,
-        easing: Easing.inOut(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.sequence([
-        Animated.timing(hop, { toValue: 1, duration: durationMs * 0.45, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(hop, { toValue: 0, duration: durationMs * 0.55, easing: Easing.bounce, useNativeDriver: true }),
-      ]),
-    ]).start();
-  }, [x, y, durationMs, offset, hop]);
-
-  return (
-    <TouchableOpacity
-      testID={tokenId}
-      activeOpacity={0.85}
-      onPress={onSelect}
-      disabled={!canMove}
-      style={{ position: 'absolute', left: x, top: y, width: size, height: size, zIndex }}
-    >
-      <Animated.View
-        style={[
-          styles.token,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: color,
-            borderColor: adjustHexColor(color, -40),
-            transform: [
-              { translateX: offset.x },
-              { translateY: offset.y },
-              { translateY: hop.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 0.45] }) },
-              { scale: hop.interpolate({ inputRange: [0, 1], outputRange: [1, 1.22] }) },
-              ...(canMove ? [{ scale: pulse }] : []),
-            ],
-          },
-        ]}
-      >
-        <View style={styles.tokenInner} />
-        {avatar ? (
-          <ProfileImage
-            uri={avatar}
-            pixelSize={Math.round(size * 2)}
-            style={{
-              width: size * 0.68,
-              height: size * 0.68,
-              borderRadius: (size * 0.68) / 2,
-              borderWidth: 1.5,
-              borderColor: 'rgba(255,255,255,0.7)',
-            }}
-          />
-        ) : null}
-      </Animated.View>
-    </TouchableOpacity>
-  );
-});
-
 // =================================================================== menu
 
 interface ScreenProps extends LudoGameSVGProps {
@@ -328,8 +241,13 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   const { pendingLudoInvite, consumeLudoInvite } = useLudoGame();
   const [games, setGames] = useState<GameSummary[]>([]);
   const [showSelection, setShowSelection] = useState(false);
+  const [showNearby, setShowNearby] = useState(false);
   const [creating, setCreating] = useState(false);
-  const decidedRef = useRef(false);
+  const lanStatus = useLanStatus();
+  const lanIdentity = useMemo<LanIdentity>(
+    () => ({ profileId: me, name: myProfile?.fullName, avatar: myProfile?.profilePic, cover: myProfile?.coverPic }),
+    [me, myProfile?.fullName, myProfile?.profilePic, myProfile?.coverPic],
+  );
 
   const [playerCount, setPlayerCount] = useState(4);
   const [onlineMode, setOnlineMode] = useState(false);
@@ -346,21 +264,14 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   }, [request]);
 
   useEffect(() => {
-    if (!isConnected) return;
-    refreshGames().then((result) => {
-      // First visit with nothing to resume goes straight to a new game.
-      if (decidedRef.current) return;
-      decidedRef.current = true;
-      if (result?.ok && !(result.games || []).length && !invites.invites.length && !pendingLudoInvite) {
-        setShowSelection(true);
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (isConnected) refreshGames();
   }, [isConnected, refreshGames]);
 
   // A live invite opens its own dialog; two modals at once don't show on iOS.
   useEffect(() => {
-    if (invites.latest) setShowSelection(false);
+    if (!invites.latest) return;
+    setShowSelection(false);
+    setShowNearby(false);
   }, [invites.latest]);
 
   useEffect(() => {
@@ -502,6 +413,45 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
     await create(playerCount, seats);
   };
 
+  const pickMode = (mode: LudoMode) => {
+    fx.playSound('buttonClick');
+    if (mode === 'nearby') {
+      setShowNearby(true);
+      return;
+    }
+    setOnlineMode(mode === 'online');
+    setPlayWithComputer(mode === 'computer');
+    setShowSelection(true);
+  };
+
+  // The match this phone hosts or joined on the local network, if any.
+  const nearbyGame =
+    lanStatus.role !== 'none' && lanStatus.gameId
+      ? {
+          gameId: lanStatus.gameId,
+          code: lanStatus.code,
+          role: lanStatus.role,
+          status: lanStatus.lastState?.status || ('lobby' as const),
+          playerCount: lanStatus.lastState?.playerCount || 2,
+        }
+      : null;
+  const endNearbyGame = () => {
+    if (!nearbyGame) return;
+    const hosting = nearbyGame.role === 'host';
+    Alert.alert(
+      hosting ? 'End this nearby match?' : 'Leave this nearby match?',
+      hosting ? 'It runs on this phone, so it ends for everyone in it.' : 'A computer takes over your seat.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: hosting ? 'End match' : 'Leave',
+          style: 'destructive',
+          onPress: () => getLanSession().emit('ludo:leave', { gameId: nearbyGame.gameId }, () => {}),
+        },
+      ],
+    );
+  };
+
   const removeGame = (game: GameSummary) => {
     Alert.alert(
       game.isHost ? 'Delete this game?' : 'Leave this game?',
@@ -530,20 +480,26 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
         gameStarted={false}
         playWithComputer={false}
         gameId={null}
-        onStartGame={() => setShowSelection(true)}
+        onStartGame={() => pickMode('local')}
         onExitGame={() => onExit?.()}
+        soundsEnabled={fx.soundsEnabled}
+        onToggleSounds={fx.toggleSounds}
       />
       {notice ? (
         <Text style={styles.notice} testID="ludo-notice">
           {notice}
         </Text>
       ) : null}
-      <ScrollView contentContainerStyle={{ paddingVertical: 16 }}>
+      <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 }}>
         <GamesPanel
           games={games}
           invites={invites.invites}
           connected={isConnected}
-          onStartNew={() => setShowSelection(true)}
+          onStartNew={() => pickMode('local')}
+          onPickMode={pickMode}
+          nearbyGame={nearbyGame}
+          onResumeNearby={() => nearbyGame && onOpenGame?.(nearbyGame.gameId)}
+          onEndNearby={endNearbyGame}
           onResume={(game) => onOpenGame?.(game.gameId)}
           onRemove={removeGame}
           onRefresh={refreshGames}
@@ -557,6 +513,17 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
           <Text style={styles.closeLinkText}>Close Ludo</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <NearbySheet
+        visible={showNearby}
+        me={lanIdentity}
+        onClose={() => setShowNearby(false)}
+        onOpenGame={(id, take) => {
+          setShowNearby(false);
+          onOpenGame?.(id, take ? { acceptInvite: {} } : undefined);
+        }}
+        playSound={fx.playSound}
+      />
 
       <PlayerSelectionModal
         show={showSelection}
@@ -640,22 +607,21 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   onShowMenu,
   onExit,
 }) => {
-  const { emit, on, off, isConnected } = useSocket();
+  // The Connect server for an online game, the host's phone for a nearby one.
+  const link = useLudoLink(gameId);
+  const { emit, on, off, isConnected, nearby } = link;
   const win = Dimensions.get('window');
   const isCompact = win.width <= 768;
-  const padding = Math.min(20, Math.max(8, win.width * 0.04));
-  const chrome = isCompact ? 210 : 230;
-  const availableW = Math.max(200, win.width - padding * 2);
+  const padding = Math.min(20, Math.max(10, win.width * 0.035));
+  // Header, two rows of name plates, the hint bar and the tools.
+  const chrome = 356;
+  const availableW = Math.max(200, win.width - padding * 2 - FRAME * 2);
   const availableH = Math.max(200, win.height - chrome);
-  const BOARD_SIZE = Math.round(
-    Math.max(
-      Math.min(isCompact ? 280 : 300, availableW),
-      Math.min(isCompact ? 520 : 600, Math.min(availableW, availableH, isCompact ? 520 : 600)),
-    ),
-  );
+  const BOARD_SIZE = Math.round(Math.min(availableW, isCompact ? 520 : 600, Math.max(280, availableH)));
   const CELL_SIZE = BOARD_SIZE / BOARD_CELLS;
-  const tokenSize = Math.max(12, Math.round(CELL_SIZE * 0.88));
-  const finishedTokenSize = Math.max(9, Math.round(CELL_SIZE * FINISHED_TOKEN_SIZE_CELLS));
+  const tokenSize = Math.max(14, Math.round(CELL_SIZE));
+  const finishedTokenSize = Math.max(10, Math.round(CELL_SIZE * 0.6));
+  const fxScale = Math.min(1.1, Math.max(0.7, BOARD_SIZE / 420));
 
   const [removedReason, setRemovedReason] = useState<string | null>(null);
   const [winnerToShow, setWinnerToShow] = useState<number | null>(null);
@@ -666,7 +632,75 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const [editAvatar, setEditAvatar] = useState('');
   const [inviteCopied, setInviteCopied] = useState(false);
   const autoAcceptRef = useRef(false);
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const boardIn = useRef(new Animated.Value(0)).current;
+  const viewRef = useRef<{ state: ServerState | null }>({ state: null });
+
+  /** Where a square is, in pixels from the middle of the board. */
+  const spotOf = (seat: number, steps: number) => {
+    const view = viewRef.current.state;
+    const pos = cellFor(seat, steps, view?.playerCount || 4, view?.pathLength);
+    return { x: (pos.x + 0.5 - BOARD_CELLS / 2) * CELL_SIZE, y: (pos.y + 0.5 - BOARD_CELLS / 2) * CELL_SIZE, cell: pos };
+  };
+
+  // Each moment of play gets its sound, and the big ones an effect.
+  const onFeedEvent = (kind: FeedEvent, detail: any = {}) => {
+    const view = viewRef.current.state;
+    const seat = Number(detail.seat) || 0;
+    const tint = SEAT_THEME[getBoardSeatIndex(seat, view?.playerCount || 4)]?.light;
+    switch (kind) {
+      case 'diceRoll':
+      case 'diceLand':
+        fx.playSound(kind);
+        break;
+      case 'rolledSix':
+        fx.playSound('rolledSix');
+        fx.burst('rolledSix', fxScale);
+        fx.bounce();
+        break;
+      case 'threeSixes':
+        fx.playSound('threeSixes');
+        fx.burst('threeSixes', fxScale);
+        fx.shake();
+        break;
+      case 'pieceOut':
+        fx.playSound('pieceOut');
+        fx.burst('pieceOut', fxScale, { ...spotOf(seat, 1), color: tint });
+        break;
+      case 'pieceMove':
+        // Each step a little higher, like counting the squares out loud.
+        fx.playSound('pieceMove', { rate: 1 + Math.min(Number(detail.index) || 0, 6) * 0.045 });
+        break;
+      case 'pieceLand': {
+        const spot = spotOf(seat, Number(detail.to) || 1);
+        if (START_CELLS.some((cell) => cell.x === spot.cell.x && cell.y === spot.cell.y)) {
+          fx.playSound('safeSpot');
+          fx.burst('safeSpot', fxScale, spot);
+        }
+        break;
+      }
+      case 'pieceHome':
+        fx.playSound('pieceHome');
+        fx.burst('pieceHome', fxScale, { color: tint });
+        break;
+      case 'capture':
+        fx.playSound('capture');
+        fx.burst('capture', fxScale, spotOf(seat, Number(detail.to) || 1));
+        fx.shake();
+        break;
+      case 'win':
+        fx.playSound(view?.mode === 'local' || canControlSeat(view, me, seat) ? 'win' : 'lose');
+        fx.burst('win', fxScale);
+        fx.bounce();
+        setWinnerToShow(seat);
+        break;
+      case 'turnChange':
+        fx.playSound(view?.mode !== 'local' && canControlSeat(view, me, seat) ? 'yourTurn' : 'turnChange');
+        break;
+      default:
+        break;
+    }
+  };
 
   const { snapshot, joinInfo, actions, request } = useServerGame({
     emit,
@@ -674,14 +708,12 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
     off,
     isConnected,
     gameId,
-    onEvent: (kind, detail) => {
-      fx.playSound(kind);
-      if (kind === 'win' && detail) setWinnerToShow(detail.seat);
-    },
+    onEvent: onFeedEvent,
     onRemoved: (payload) => setRemovedReason(payload?.reason || 'removed'),
     onSeatReplaced: () => setRemovedReason('replaced'),
   });
   const { state, pieces, moving, dice } = snapshot;
+  viewRef.current.state = state;
   const animating = Boolean(moving);
 
   const players = state?.players || [];
@@ -700,6 +732,13 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const paused = Boolean(state?.paused);
   const ended = Boolean(state?.gameEnded);
   const lobby = state?.status === 'lobby';
+  // Nearby host: friends can also join by holding their phone against this one (NFC).
+  const hostTap = useHostTap({
+    active: nearby && isHost && lobby,
+    name: myProfile?.fullName,
+    status: link.status,
+    onNote: setNotice,
+  });
   const playing = state?.status === 'playing';
   const renderOrder = useMemo(() => getRenderPlayerOrder(playerCount), [playerCount]);
   const connectionHealth = useConnectionHealth(true, isConnected, emit, isMember ? gameId : null);
@@ -718,27 +757,71 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       ? new Set(state?.movable || [])
       : new Set<number>();
   const search = useConnectSearch(me, editing != null);
+  const joinedCount = players.filter((p) => p.kind !== 'open').length;
 
+  // One shared beat for everything that pulses (movable tokens, the dice ring).
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1.15, duration: 450, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1, duration: 450, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 0, duration: 520, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [pulseAnim]);
 
+  // The board settles into place when it opens.
+  const hasState = Boolean(state);
+  useEffect(() => {
+    if (!hasState) return;
+    Animated.spring(boardIn, { toValue: 1, friction: 8, tension: 70, useNativeDriver: true }).start();
+  }, [hasState, boardIn]);
+
+  // The screen stays on while a board is open.
+  useEffect(() => {
+    let keepAwake: any = null;
+    try {
+      keepAwake = require('expo-keep-awake');
+      Promise.resolve(keepAwake.activateKeepAwakeAsync?.('ludo')).catch(() => {});
+    } catch {
+      keepAwake = null;
+    }
+    return () => {
+      try {
+        Promise.resolve(keepAwake?.deactivateKeepAwake?.('ludo')).catch(() => {});
+      } catch {
+        // Not available here.
+      }
+    };
+  }, []);
+
+  // A chime when someone takes a seat in the waiting room.
+  const joinedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!lobby) {
+      joinedRef.current = null;
+      return;
+    }
+    if (joinedRef.current != null && joinedCount > joinedRef.current) fx.playSound('join');
+    joinedRef.current = joinedCount;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lobby, joinedCount]);
+
   const report = useCallback(
     (result: any) => {
-      if (result && !result.ok && result.error !== 'wrong_phase') setNotice(result.message || 'Something went wrong.');
+      if (result && !result.ok && result.error !== 'wrong_phase') {
+        fx.playSound('error');
+        setNotice(result.message || 'Something went wrong.');
+      }
       return result;
     },
-    [setNotice],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [setNotice, fx.playSound],
   );
 
-  // Opened from an invite: take the seat once the game is loaded.
+  // Opened from an invite (or by joining a nearby game): take the seat once
+  // the game is loaded.
   useEffect(() => {
     if (!acceptInvite || autoAcceptRef.current) return;
     if (joinInfo.status !== 'ready' || !state) return;
@@ -749,7 +832,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       setNotice(lobby ? 'That seat was taken.' : 'This match has already started.');
       return;
     }
-    api.post('/notification/resolve-ludo-invite', { gameId, inviterId: state.hostId }).catch(() => null);
+    if (!nearby) api.post('/notification/resolve-ludo-invite', { gameId, inviterId: state.hostId }).catch(() => null);
     actions.accept(acceptInvite.slotIndex).then(report);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acceptInvite, joinInfo.status, joinInfo.canJoin, state, isMember]);
@@ -785,9 +868,11 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       !isMember
         ? "You'll stop watching this game."
         : isHost
-          ? isOnlineGame
-            ? "You're the host — the match ends for everyone who joined. To finish it later, use Pause → Save & exit."
-            : 'This game will be deleted. To finish it later, use Pause → Save & exit.'
+          ? nearby
+            ? 'The match runs on this phone, so it ends for everyone who joined.'
+            : isOnlineGame
+              ? "You're the host — the match ends for everyone who joined. To finish it later, use Pause → Save & exit."
+              : 'This game will be deleted. To finish it later, use Pause → Save & exit.'
           : "You'll leave the match; a computer takes over your seat.",
       [
         { text: 'Stay', style: 'cancel' },
@@ -883,19 +968,26 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   // --------------------------------------------------------------- views
 
-  if (removedReason || joinInfo.status === 'not_found') {
+  // A nearby match lives on a phone; once that session is over it is gone.
+  const lostNearby = nearby && link.gone && !state;
+  if (removedReason || joinInfo.status === 'not_found' || lostNearby) {
     const text =
       removedReason === 'host_left'
         ? 'The host ended this game.'
         : removedReason === 'replaced'
           ? 'The host gave your seat to the computer.'
-          : 'This game has ended or no longer exists.';
+          : lostNearby
+            ? "This nearby game is over, or the host's phone is out of reach."
+            : 'This game has ended or no longer exists.';
     return (
       <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
         <View style={styles.centered} testID="ludo-game-gone">
+          <View style={styles.goneBadge}>
+            <LudoIcon name="dice" size={30} color={THEME.muted} />
+          </View>
           <Text style={styles.cardTitle}>Game unavailable</Text>
           <Text style={styles.cardBody}>{text}</Text>
-          <TouchableOpacity style={styles.primaryBtn} onPress={() => onShowMenu?.()} testID="ludo-back-to-menu">
+          <TouchableOpacity style={[styles.primaryBtn, { maxWidth: 280 }]} onPress={() => onShowMenu?.()} testID="ludo-back-to-menu">
             <Text style={styles.primaryBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
@@ -934,6 +1026,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   const showJoinPrompt = !isMember && joinInfo.canJoin && !acceptInvite;
   const currentSeat = players[current];
+  const pickToken = state.phase === 'move' && controlsCurrent && !animating;
   const turnHint = lobby
     ? 'Waiting…'
     : paused
@@ -944,7 +1037,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           : 'Opponent turn'
         : canTapDice
           ? 'Tap dice to roll'
-          : state.phase === 'move' && !animating
+          : pickToken
             ? 'Tap a glowing piece'
             : 'Wait…';
 
@@ -961,16 +1054,18 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   const renderToken = (seat: number, piece: number, steps: number) => {
     const player = players[seat];
-    const color = player?.color || COLORS[getBoardSeatIndex(seat, playerCount)];
-    const finished = steps >= maxSteps;
-    const size = finished ? finishedTokenSize : tokenSize;
+    const corner = getBoardSeatIndex(seat, playerCount);
+    const place: TokenPlace = steps <= 0 ? 'yard' : steps >= maxSteps ? 'done' : 'track';
+    const size = place === 'done' ? finishedTokenSize : tokenSize;
     let x: number;
     let y: number;
-    if (steps <= 0) {
-      const pos = HOME_POSITIONS[getBoardSeatIndex(seat, playerCount)][piece];
+    let crowd = 1;
+    if (place === 'yard') {
+      const pos = HOME_POSITIONS[corner][piece];
       x = pos.x * CELL_SIZE + CELL_SIZE / 2 - size / 2;
-      y = pos.y * CELL_SIZE + CELL_SIZE / 2 - size / 2;
-    } else if (finished) {
+      // A little lower, so the pin stands in the middle of its spot.
+      y = pos.y * CELL_SIZE + CELL_SIZE / 2 - size / 2 + size * 0.2;
+    } else if (place === 'done') {
       const end = cellFor(seat, maxSteps, playerCount, pathLength);
       const dirX = Math.sign(end.x - 7);
       const dirY = Math.sign(end.y - 7);
@@ -988,6 +1083,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       const offset = getTokenOffset(at >= 0 ? at : group.length, group.length, CELL_SIZE);
       x += offset.x;
       y += offset.y;
+      if (group.length > 1) crowd = 0.8;
     }
     const canMove = seat === current && myMovable.has(piece);
     const isMoving = Boolean(moving && moving.seat === seat && moving.piece === piece);
@@ -998,12 +1094,16 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         x={Math.round(x)}
         y={Math.round(y)}
         size={size}
-        color={color}
+        seat={corner}
+        place={place}
         avatar={player?.avatar}
         canMove={canMove}
-        zIndex={finished ? 60 : isMoving ? 120 : canMove ? 100 : 10}
-        durationMs={Math.min(stepMs, 160)}
+        // Tokens lower on the board stand in front of the ones above.
+        zIndex={(isMoving ? 4000 : canMove ? 2000 : 10) + Math.round(y)}
+        stepMs={stepMs}
+        scale={crowd}
         pulse={pulseAnim}
+        reduceMotion={fx.reduceMotion}
         onSelect={() => {
           if (canMove) movePiece(piece);
         }}
@@ -1014,14 +1114,77 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const offlinePeers = playing
     ? players.map((seat, index) => ({ seat, index })).filter(({ seat, index }) => index !== mySeat && seat.kind === 'human' && seat.isOffline)
     : [];
-  const diceSize = Math.round(CELL_SIZE * CENTER_DICE_CELLS);
-  const avatarSize = Math.min(56, BOARD_SIZE * 0.14);
-  const currentAvatar = String(currentSeat?.avatar || '').trim();
+  const diceHit = Math.round(CELL_SIZE * CENTER_DICE_CELLS);
+  const dicePad = Math.round(CELL_SIZE * DICE_PAD_CELLS);
+  const diceFace = Math.round(CELL_SIZE * DICE_FACE_CELLS);
   const diceOwner = dice.showing ? dice.seat : current;
-  const joinedCount = players.filter((p) => p.kind !== 'open').length;
+  const diceTheme = SEAT_THEME[getBoardSeatIndex(diceOwner, playerCount)] || SEAT_THEME[0];
   const editingSeat = editing != null ? players[editing] : null;
   const winnerPlayer = winnerToShow != null ? players[winnerToShow] : null;
-  const subtitle = state.mode === 'computer' ? 'Vs computer' : state.mode === 'local' ? 'Pass & play' : 'Online match';
+  const subtitle = nearby
+    ? `Nearby match${link.status.code ? ` · Room ${link.status.code}` : ''}`
+    : state.mode === 'computer'
+      ? 'Vs computer'
+      : state.mode === 'local'
+        ? 'Pass & play'
+        : 'Online match';
+
+  // The name plate beside each corner of the board.
+  const seatPlate = (corner: number, right: boolean) => {
+    const index = getPlayerIndexForBoardSeat(corner, playerCount);
+    const player = index == null ? null : players[index];
+    if (index == null || !player) return <View key={`plate-${corner}`} style={styles.plateGap} />;
+    const mine = canControlSeat(state, me, index);
+    const active = playing && !paused && index === current;
+    const home = (pieces[index] || []).filter((steps) => steps >= maxSteps).length;
+    const status =
+      player.kind === 'open'
+        ? player.invited
+          ? 'Invited'
+          : 'Open seat'
+        : player.rank
+          ? `Finished ${PLACES[player.rank - 1] || ''}`.trim()
+          : lobby
+            ? 'Ready'
+            : player.kind === 'human' && player.isOffline
+              ? 'Away'
+              : active
+                ? dice.rolling
+                  ? 'Rolling…'
+                  : mine
+                    ? state.phase === 'roll'
+                      ? 'Your turn'
+                      : 'Your move'
+                    : 'Playing…'
+                : player.kind === 'bot'
+                  ? 'Computer'
+                  : index === mySeat
+                    ? 'You'
+                    : player.kind === 'human'
+                      ? nearby
+                        ? 'Nearby'
+                        : 'Online'
+                      : 'Player';
+    return (
+      <SeatPanel
+        key={`plate-${corner}`}
+        seat={corner}
+        name={player.name || PLAYER_NAMES[corner]}
+        avatar={player.avatar || player.invited?.avatar}
+        status={status}
+        home={home}
+        active={active}
+        isBot={player.kind === 'bot'}
+        away={player.kind === 'open' || (player.kind === 'human' && Boolean(player.isOffline))}
+        rank={player.rank}
+        right={right}
+        reduceMotion={fx.reduceMotion}
+        onPress={() => openEditor(index)}
+      />
+    );
+  };
+
+  const outerWidth = BOARD_SIZE + FRAME * 2;
 
   return (
     <SafeAreaView style={styles.root} edges={['bottom']}>
@@ -1035,11 +1198,13 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         gameId={gameId}
         subtitle={subtitle}
         onStartGame={() => {}}
-        onResetGame={isHost && !isOnlineGame && !lobby ? restartGame : undefined}
+        onResetGame={isHost && !isOnlineGame && !lobby && !nearby ? restartGame : undefined}
         onExitGame={leaveGame}
         canPause={isMember && playing && !paused}
         pauseDisabled={busyAction}
         onPauseGame={pauseGame}
+        soundsEnabled={fx.soundsEnabled}
+        onToggleSounds={fx.toggleSounds}
       />
 
       <IncomingInviteModal
@@ -1092,6 +1257,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
       <WinnerModal
         winner={winnerPlayer && !ended ? (winnerPlayer as unknown as Player) : null}
+        seat={winnerToShow != null ? getBoardSeatIndex(winnerToShow, playerCount) : undefined}
         gameEnded={ended}
         onContinueGame={() => setWinnerToShow(null)}
         onEndGame={() => {
@@ -1102,19 +1268,19 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
       <ScrollView contentContainerStyle={[styles.stage, { paddingHorizontal: padding }]}>
         {notice ? (
-          <Text style={[styles.notice, { width: BOARD_SIZE }]} testID="ludo-notice">
+          <Text style={[styles.notice, { width: outerWidth }]} testID="ludo-notice">
             {notice}
           </Text>
         ) : null}
         {!isMember && !showJoinPrompt && (
-          <View style={[styles.peerBanner, { width: BOARD_SIZE }]}>
+          <View style={[styles.peerBanner, { width: outerWidth }]}>
             <Text style={styles.peerBannerText}>You're watching this game.</Text>
           </View>
         )}
         {offlinePeers.length > 0 && (
-          <View style={[styles.peerBanner, { width: BOARD_SIZE }]} testID="ludo-peer-offline">
-            <ActivityIndicator color="#FDD835" size="small" />
-            <Text style={styles.peerBannerText} numberOfLines={2}>
+          <View style={[styles.peerBanner, { width: outerWidth }]} testID="ludo-peer-offline">
+            <ActivityIndicator color={THEME.warn} size="small" />
+            <Text style={styles.peerBannerText} numberOfLines={3}>
               {offlinePeers.map(({ seat }) => seat.name || 'A player').join(', ')}{' '}
               {offlinePeers.length === 1 ? 'is' : 'are'} away. Their turns are skipped until they're back.
             </Text>
@@ -1132,152 +1298,215 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           </View>
         )}
 
+        <View style={[styles.plates, { width: outerWidth }]}>
+          {seatPlate(0, false)}
+          {seatPlate(1, true)}
+        </View>
+
         <Animated.View
           style={[
-            styles.boardWrap,
-            { width: BOARD_SIZE, height: BOARD_SIZE },
+            styles.frame,
+            { width: outerWidth, height: outerWidth, padding: FRAME },
             {
+              opacity: boardIn.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
               transform: [
+                { scale: boardIn.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
                 {
                   translateX: fx.boardShake.interpolate({
-                    inputRange: [0, 0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88, 1],
-                    outputRange: [0, -9, 8, -7, 6, -4, 3, -1, 0],
+                    inputRange: [0, 0.14, 0.3, 0.46, 0.62, 0.8, 1],
+                    outputRange: [0, -7, 6, -5, 3, -2, 0],
                   }),
                 },
-                {
-                  rotate: fx.boardBounce.interpolate({
-                    inputRange: [0, 0.2, 0.45, 0.7, 1],
-                    outputRange: ['0deg', '-2.2deg', '1.8deg', '-0.8deg', '0deg'],
-                  }),
-                },
-                { scale: fx.boardBounce.interpolate({ inputRange: [0, 0.25, 1], outputRange: [1, 1.035, 1] }) },
+                { scale: fx.boardBounce.interpolate({ inputRange: [0, 0.3, 1], outputRange: [1, 1.025, 1] }) },
               ],
             },
           ]}
         >
-          <GameBoard boardSize={BOARD_SIZE} cellSize={CELL_SIZE} players={players} selectedPlayerCount={playerCount} />
-          <View style={[styles.tokens, { width: BOARD_SIZE, height: BOARD_SIZE }]} pointerEvents="box-none">
-            {renderOrder.map((seat) => (pieces[seat] || []).map((steps, piece) => renderToken(seat, piece, steps)))}
-          </View>
-
-          {lobby && (
-            <View style={styles.overlay}>
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>{isHost ? 'Waiting for players…' : 'Waiting for others…'}</Text>
-                <Text style={styles.cardBody}>
-                  {isHost ? 'The match starts as soon as everyone you invited accepts.' : 'The match starts when all players have joined.'}
-                </Text>
-                <Text style={styles.seatCount}>
-                  Joined {joinedCount}/{playerCount}
-                </Text>
-                <View style={styles.seatList}>
-                  {players.map((seat, i) => {
-                    const joined = seat.kind !== 'open';
-                    return (
-                      <View key={`seat-${i}`} style={styles.seatRow}>
-                        <View style={[styles.seatDot, { backgroundColor: seat.color || THEME.accent }]} />
-                        <Text style={styles.seatName} numberOfLines={1}>
-                          {seat.name || `Seat ${i + 1}`}
-                        </Text>
-                        <Text style={[styles.seatBadge, joined ? styles.seatBadgeJoined : styles.seatBadgeWaiting]}>
-                          {seat.kind === 'bot' ? 'Computer' : joined ? 'Joined' : seat.invited ? 'Invited' : 'Open'}
-                        </Text>
-                        {isHost && seat.kind === 'open' && (
-                          <TouchableOpacity onPress={() => openEditor(i)} testID={`lobby-seat-invite-${i}`}>
-                            <Text style={styles.seatAction}>{seat.invited ? 'Change' : 'Invite'}</Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    );
-                  })}
-                </View>
-                {isHost && (
-                  <TouchableOpacity
-                    testID="waiting-replace-bot"
-                    style={[styles.primaryBtn, busyAction && { opacity: 0.6 }]}
-                    disabled={busyAction}
-                    onPress={async () => {
-                      setBusyAction(true);
-                      report(await actions.start());
-                      setBusyAction(false);
-                    }}
-                  >
-                    <Text style={styles.primaryBtnText}>{busyAction ? 'Starting game…' : 'Start with computer players'}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+          <View style={{ width: BOARD_SIZE, height: BOARD_SIZE }}>
+            <View style={styles.boardClip}>
+              <GameBoard boardSize={BOARD_SIZE} cellSize={CELL_SIZE} players={players} selectedPlayerCount={playerCount} />
             </View>
-          )}
-
-          {(connectionHealth !== 'ok' || joinInfo.status === 'error') && (
-            <View style={styles.overlay} testID="ludo-reconnecting">
-              <View style={styles.card}>
-                <ActivityIndicator color={THEME.accent} size="large" />
-                <Text style={[styles.cardTitle, { marginTop: 12 }]}>Reconnecting…</Text>
-                <Text style={styles.cardBody}>
-                  {connectionHealth === 'slow'
-                    ? 'Your connection is slow. Your moves are paused until it recovers.'
-                    : 'Connection lost. Your game is saved on the server and resumes automatically.'}
-                </Text>
-              </View>
+            <View style={[styles.tokens, { width: BOARD_SIZE, height: BOARD_SIZE }]} pointerEvents="box-none">
+              {renderOrder.map((seat) => (pieces[seat] || []).map((steps, piece) => renderToken(seat, piece, steps)))}
             </View>
-          )}
 
-          <View style={[styles.diceHit, !canTapDice && styles.diceHitLow]} pointerEvents={canTapDice ? 'auto' : 'none'}>
-            <TouchableOpacity testID="ludo-dice" onPress={roll} disabled={!canTapDice} activeOpacity={0.85}>
-              <View style={{ width: diceSize, height: diceSize, alignItems: 'center', justifyContent: 'center' }}>
-                {!dice.showing ? (
-                  !currentAvatar ? (
-                    <View
-                      style={[
-                        styles.centerAvatar,
-                        { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2, borderColor: currentSeat?.color || THEME.accent },
-                      ]}
-                    >
-                      <Image source={CONNECT_LOGO} style={{ width: avatarSize * 0.72, height: avatarSize * 0.72 }} resizeMode="contain" />
+            {lobby && (
+              <View style={styles.overlay}>
+                <View style={styles.card}>
+                  {nearby && isHost && (link.status.code || hostTap.mode) ? (
+                    <View style={styles.roomRow}>
+                      {link.status.code ? (
+                        <View style={styles.roomBadge} testID="ludo-room-code">
+                          <Text style={styles.roomLabel}>Room</Text>
+                          <Text style={styles.roomCode}>{link.status.code}</Text>
+                        </View>
+                      ) : null}
+                      {hostTap.mode === 'ready' ? (
+                        <View style={styles.tapChip} testID="ludo-room-tap">
+                          <LudoIcon name="tap" size={17} color={THEME.accent} />
+                          <Text style={styles.tapChipText}>Tap to join</Text>
+                        </View>
+                      ) : hostTap.mode ? (
+                        <TouchableOpacity
+                          style={[styles.tapChip, styles.tapChipButton, hostTap.scanning && { opacity: 0.5 }]}
+                          onPress={hostTap.mode === 'off' ? hostTap.openSettings : hostTap.invite}
+                          disabled={hostTap.scanning}
+                          testID="ludo-room-tap"
+                        >
+                          <LudoIcon name="tap" size={17} color={THEME.onAccent} />
+                          <Text style={[styles.tapChipText, { color: THEME.onAccent }]}>
+                            {hostTap.mode === 'off' ? 'Turn on NFC' : 'Invite by tap'}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
-                  ) : (
-                    <ProfileImage
-                      uri={currentAvatar}
-                      pixelSize={Math.round(avatarSize * 2)}
-                      style={{
-                        width: avatarSize,
-                        height: avatarSize,
-                        borderRadius: avatarSize / 2,
-                        borderWidth: 3,
-                        borderColor: currentSeat?.color || THEME.accent,
-                        backgroundColor: '#fff',
+                  ) : null}
+                  <Text style={styles.cardTitle}>
+                    {isHost ? 'Waiting for players…' : 'Waiting for others…'} {joinedCount}/{playerCount}
+                  </Text>
+                  <Text style={styles.cardBody}>
+                    {nearby
+                      ? isHost
+                        ? hostTap.mode === 'ready'
+                          ? 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game, or hold their phone against yours.'
+                          : 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.'
+                        : 'The host starts the match when everyone is in.'
+                      : isHost
+                        ? 'The match starts as soon as everyone you invited accepts.'
+                        : 'The match starts when all players have joined.'}
+                  </Text>
+                  <View style={styles.seatList}>
+                    {players.map((seat, i) => {
+                      const joined = seat.kind !== 'open';
+                      const canInvite = isHost && !nearby && seat.kind === 'open';
+                      const label = seat.kind === 'bot' ? 'Computer' : joined ? 'Joined' : seat.invited ? 'Invited' : 'Open';
+                      const Chip: any = canInvite ? TouchableOpacity : View;
+                      return (
+                        <Chip
+                          key={`seat-${i}`}
+                          style={[styles.seatRow, joined && styles.seatRowJoined]}
+                          {...(canInvite ? { onPress: () => openEditor(i), testID: `lobby-seat-invite-${i}` } : {})}
+                        >
+                          <View style={[styles.seatDot, { backgroundColor: SEAT_THEME[getBoardSeatIndex(i, playerCount)].base }]} />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.seatName} numberOfLines={1}>
+                              {seat.name || `Seat ${i + 1}`}
+                            </Text>
+                            <Text style={[styles.seatState, joined && { color: THEME.success }]} numberOfLines={1}>
+                              {label}
+                              {canInvite ? (seat.invited ? ' · Change' : ' · Invite') : ''}
+                            </Text>
+                          </View>
+                        </Chip>
+                      );
+                    })}
+                  </View>
+                  {isHost && (
+                    <TouchableOpacity
+                      testID="waiting-replace-bot"
+                      style={[styles.primaryBtn, busyAction && { opacity: 0.6 }]}
+                      disabled={busyAction}
+                      onPress={async () => {
+                        setBusyAction(true);
+                        report(await actions.start());
+                        setBusyAction(false);
                       }}
-                      resizeMode="cover"
-                    />
-                  )
-                ) : (
-                  <Dice3D
-                    value={dice.value || 1}
-                    size={diceSize}
-                    strokeColor={players[diceOwner]?.color || THEME.accent}
-                    rolling={dice.rolling}
-                    durationMs={DICE_TUMBLE_MS}
-                  />
-                )}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busyAction ? 'Starting game…' : joinedCount < playerCount ? 'Start with computer players' : 'Start game'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
-            </TouchableOpacity>
+            )}
+
+            {(connectionHealth !== 'ok' || joinInfo.status === 'error') && (
+              <View style={styles.overlay} testID="ludo-reconnecting">
+                <View style={styles.card}>
+                  <ActivityIndicator color={THEME.accent} size="large" />
+                  <Text style={[styles.cardTitle, { marginTop: 12 }]}>Reconnecting…</Text>
+                  <Text style={styles.cardBody}>
+                    {nearby
+                      ? "Lost the link to the host's phone. Stay on the same Wi-Fi; the match carries on when it's back."
+                      : connectionHealth === 'slow'
+                        ? 'Your connection is slow. Your moves are paused until it recovers.'
+                        : 'Connection lost. Your game is saved on the server and resumes automatically.'}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <View style={[styles.diceHit, !canTapDice && styles.diceHitLow]} pointerEvents={canTapDice ? 'auto' : 'none'}>
+              <TouchableOpacity
+                testID="ludo-dice"
+                onPress={roll}
+                disabled={!canTapDice}
+                activeOpacity={0.9}
+                accessibilityRole="button"
+                accessibilityLabel={canTapDice ? 'Roll the dice' : 'Dice'}
+              >
+                <View style={{ width: diceHit, height: diceHit, alignItems: 'center', justifyContent: 'center' }}>
+                  {canTapDice ? (
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[
+                        styles.dicePulse,
+                        {
+                          width: dicePad,
+                          height: dicePad,
+                          borderRadius: dicePad / 2,
+                          borderColor: diceTheme.light,
+                          opacity: pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.85, 0] }),
+                          transform: [{ scale: pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.28] }) }],
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  <View
+                    style={[
+                      styles.dicePad,
+                      { width: dicePad, height: dicePad, borderRadius: dicePad / 2, borderColor: diceTheme.base },
+                    ]}
+                  >
+                    <Dice3D
+                      value={dice.value || 1}
+                      size={diceFace}
+                      strokeColor={diceTheme.dark}
+                      rolling={dice.rolling}
+                      durationMs={DICE_TUMBLE_MS}
+                      ready={canTapDice}
+                      dim={!dice.showing && !canTapDice}
+                      reduceMotion={fx.reduceMotion}
+                    />
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+            <FunFxLayer bursts={fx.fxBursts} onDone={fx.removeFxBurst} reduceMotion={fx.reduceMotion} />
+            <PausedOverlay
+              pause={paused ? { profileId: state.pausedBy?.profileId, name: state.pausedBy?.name, at: state.pausedAt || undefined } : null}
+              isMine={Boolean(paused && String(state.pausedBy?.profileId) === String(me))}
+              canResume={isMember}
+              onlineMode={isOnlineGame}
+              nearby={nearby}
+              onResume={resumeGame}
+              onSaveAndExit={saveAndExit}
+            />
           </View>
-          <FunFxLayer bursts={fx.fxBursts} onDone={fx.removeFxBurst} reduceMotion={fx.reduceMotionRef.current} />
-          <PausedOverlay
-            pause={paused ? { profileId: state.pausedBy?.profileId, name: state.pausedBy?.name, at: state.pausedAt || undefined } : null}
-            isMine={Boolean(paused && String(state.pausedBy?.profileId) === String(me))}
-            canResume={isMember}
-            onlineMode={isOnlineGame}
-            onResume={resumeGame}
-            onSaveAndExit={saveAndExit}
-          />
         </Animated.View>
 
-        <View style={{ width: BOARD_SIZE, maxWidth: '100%' }}>
+        <View style={[styles.plates, { width: outerWidth }]}>
+          {seatPlate(2, false)}
+          {seatPlate(3, true)}
+        </View>
+
+        <View style={{ width: outerWidth, maxWidth: '100%' }}>
           <PlayerDock
             currentPlayer={currentSeat as unknown as Player}
+            seat={getBoardSeatIndex(current, playerCount)}
             turnHint={turnHint}
+            urgent={canTapDice || (pickToken && myMovable.size > 0)}
             renderPlayerOrder={renderOrder}
             players={asPlayers(players)}
             currentPlayerIndex={current}
@@ -1286,7 +1515,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             onOpenPlayerEditor={openEditor}
           />
         </View>
-        <View style={[styles.toolbar, { width: BOARD_SIZE }]}>
+        <View style={[styles.toolbar, { width: outerWidth }]}>
           <TouchableOpacity
             style={styles.tool}
             onPress={async () => {
@@ -1295,9 +1524,10 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             }}
             testID="ludo-reload"
           >
+            <LudoIcon name="refresh" size={14} color={THEME.muted} />
             <Text style={styles.toolText}>Reload</Text>
           </TouchableOpacity>
-          {isHost && isOnlineGame && (
+          {isHost && isOnlineGame && !nearby && (
             <TouchableOpacity
               style={styles.tool}
               testID="ludo-reinvite"
@@ -1309,16 +1539,28 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
                 }
               }}
             >
+              <LudoIcon name="share" size={14} color={THEME.muted} />
               <Text style={styles.toolText}>Re-invite</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.tool} onPress={() => onShowMenu?.()} testID="ludo-menu">
+            <LudoIcon name="game-list" size={14} color={THEME.muted} />
             <Text style={styles.toolText}>Your games</Text>
           </TouchableOpacity>
+          {connectionHealth !== 'ok' || nearby ? (
+          <View style={styles.conn}>
+            <View
+              style={[
+                styles.connDot,
+                { backgroundColor: connectionHealth === 'ok' ? THEME.success : connectionHealth === 'slow' ? THEME.warn : THEME.danger },
+              ]}
+            />
+            <Text style={styles.connText}>
+              {connectionHealth === 'ok' ? 'On Wi-Fi' : connectionHealth === 'slow' ? 'Slow…' : 'Reconnecting…'}
+            </Text>
+          </View>
+          ) : null}
         </View>
-        <Text style={styles.conn}>
-          {connectionHealth === 'ok' ? 'Connected' : connectionHealth === 'slow' ? 'Slow connection…' : 'Reconnecting…'}
-        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -1329,7 +1571,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 const LudoGameSVG: React.FC<LudoGameSVGProps> = (props) => {
   const myProfile = useSelector((state: RootState) => state.profile);
   const me = myProfile?._id ? String(myProfile._id) : '';
-  const fx = useSoundFx(Dimensions.get('window').width);
+  const fx = useSoundFx();
   const invites = useInvites(me);
   const [notice, setNoticeState] = useState('');
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1376,53 +1618,58 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: THEME.bg, paddingTop: 0 },
   bgBlobA: {
     position: 'absolute',
-    width: 280,
-    height: 280,
-    left: -80,
-    top: -60,
+    width: 320,
+    height: 320,
+    left: -110,
+    top: -90,
     backgroundColor: THEME.accent,
-    opacity: 0.07,
-    borderRadius: 140,
+    opacity: 0.08,
+    borderRadius: 160,
   },
   bgBlobB: {
     position: 'absolute',
-    width: 260,
-    height: 260,
-    right: -70,
-    top: 140,
-    backgroundColor: THEME.accent2,
-    opacity: 0.08,
-    borderRadius: 130,
+    width: 300,
+    height: 300,
+    right: -110,
+    bottom: 40,
+    backgroundColor: '#2F7DE1',
+    opacity: 0.1,
+    borderRadius: 150,
   },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 },
-  stage: { alignItems: 'center', paddingTop: 16, paddingBottom: 28, gap: 14 },
-  boardWrap: {
-    marginTop: 30,
-    borderRadius: 18,
-    overflow: 'hidden',
-    backgroundColor: '#f7f4ef',
+  goneBadge: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  stage: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingBottom: 24, gap: 10 },
+  plates: { flexDirection: 'row', justifyContent: 'space-between', maxWidth: '100%' },
+  // Same width as a name plate (SeatPanel), so a lone plate keeps its side.
+  plateGap: { width: '48.6%' },
+  // The dark tray the board sits in.
+  frame: {
+    borderRadius: 22,
+    backgroundColor: THEME.boardFrame,
+    borderWidth: 1,
+    borderColor: THEME.boardFrameEdge,
     shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 10,
+    shadowOpacity: 0.5,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 12,
   },
+  boardClip: { ...StyleSheet.absoluteFill, borderRadius: 15, overflow: 'hidden', backgroundColor: THEME.boardBase },
   tokens: { position: 'absolute', left: 0, top: 0, zIndex: 20 },
-  token: { borderWidth: 2.5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  tokenInner: {
-    position: 'absolute',
-    left: 3,
-    top: 3,
-    right: 3,
-    bottom: 3,
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.55)',
-    borderRadius: 999,
-  },
   overlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 60,
-    backgroundColor: 'rgba(6, 10, 16, 0.72)',
+    borderRadius: 15,
+    backgroundColor: 'rgba(6, 11, 18, 0.74)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 12,
@@ -1430,104 +1677,140 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: THEME.bgPanel,
+    maxHeight: '100%',
+    backgroundColor: THEME.bgElevated,
     borderWidth: 1,
     borderColor: THEME.borderStrong,
-    borderRadius: THEME.radius,
-    padding: 18,
+    borderRadius: 22,
+    padding: 14,
     alignItems: 'center',
   },
-  cardTitle: { color: THEME.text, fontWeight: '800', fontSize: 16, marginBottom: 6, textAlign: 'center' },
-  cardBody: { color: THEME.muted, fontSize: 13, textAlign: 'center', marginBottom: 12 },
+  cardTitle: { color: THEME.text, fontWeight: '800', fontSize: 16, marginBottom: 4, textAlign: 'center' },
+  cardBody: { color: THEME.muted, fontSize: 12.5, lineHeight: 17, textAlign: 'center', marginBottom: 10 },
+  roomBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 4,
+    borderRadius: 14,
+    marginBottom: 8,
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 200, 234, 0.45)',
+  },
+  roomRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 8, maxWidth: '100%' },
+  tapChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    marginBottom: 8,
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(18, 200, 234, 0.45)',
+  },
+  tapChipButton: { backgroundColor: THEME.accent, borderColor: THEME.accent },
+  tapChipText: { color: THEME.text, fontSize: 12.5, fontWeight: '800' },
+  roomLabel: { color: THEME.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
+  roomCode: { color: THEME.text, fontSize: 26, fontWeight: '900', letterSpacing: 1 },
   primaryBtn: {
     backgroundColor: THEME.accent,
-    borderRadius: 999,
-    minHeight: 42,
+    borderRadius: 16,
+    minHeight: 46,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
   },
-  primaryBtnText: { color: '#06241f', fontWeight: '800' },
+  primaryBtnText: { color: THEME.onAccent, fontWeight: '800', fontSize: 15 },
   ghostBtn: {
-    borderRadius: 999,
-    minHeight: 38,
-    paddingHorizontal: 16,
+    borderRadius: 14,
+    minHeight: 42,
+    paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: THEME.border,
+    backgroundColor: THEME.surface,
   },
   ghostBtnText: { color: THEME.text, fontWeight: '700' },
   diceHit: { ...StyleSheet.absoluteFill, zIndex: 50, alignItems: 'center', justifyContent: 'center' },
   diceHitLow: { zIndex: 5 },
-  centerAvatar: {
-    backgroundColor: '#fff',
-    borderWidth: 3,
+  dicePad: {
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderWidth: 3,
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 5,
   },
-  conn: { color: THEME.muted, fontSize: 12, marginTop: 4 },
-  seatCount: { color: THEME.text, fontWeight: '700', fontSize: 13, marginBottom: 8 },
-  seatList: { width: '100%', gap: 6, marginBottom: 14 },
+  dicePulse: { position: 'absolute', borderWidth: 3 },
+  conn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', paddingHorizontal: 4 },
+  connDot: { width: 7, height: 7, borderRadius: 3.5 },
+  connText: { color: THEME.muted, fontSize: 12 },
+  seatList: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 6, marginBottom: 10 },
   seatRow: {
+    width: '48.6%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
     borderRadius: THEME.radiusSm,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
   },
+  seatRowJoined: { borderColor: 'rgba(52, 211, 153, 0.4)' },
   seatDot: { width: 12, height: 12, borderRadius: 6 },
-  seatName: { flex: 1, color: THEME.text, fontSize: 13, fontWeight: '600' },
-  seatAction: { color: THEME.accent, fontWeight: '800', fontSize: 12 },
-  seatBadge: {
-    fontSize: 11,
-    fontWeight: '800',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  seatBadgeJoined: { color: '#06241f', backgroundColor: THEME.success },
-  seatBadgeWaiting: { color: THEME.warn, backgroundColor: 'rgba(240, 180, 41, 0.14)' },
+  seatName: { color: THEME.text, fontSize: 12.5, fontWeight: '700' },
+  seatState: { color: THEME.warn, fontSize: 11, fontWeight: '700', marginTop: 1 },
   peerBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     maxWidth: '100%',
-    backgroundColor: 'rgba(240, 180, 41, 0.12)',
-    borderColor: 'rgba(240, 180, 41, 0.45)',
+    backgroundColor: 'rgba(245, 184, 31, 0.12)',
+    borderColor: 'rgba(245, 184, 31, 0.45)',
     borderWidth: 1,
-    borderRadius: THEME.radiusSm,
+    borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   peerBannerText: { flex: 1, color: THEME.text, fontSize: 12.5, lineHeight: 17 },
-  peerBannerBtn: { backgroundColor: THEME.warn, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  peerBannerBtn: { backgroundColor: THEME.warn, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
   peerBannerBtnText: { color: '#1b1300', fontWeight: '800', fontSize: 12 },
   notice: {
     alignSelf: 'center',
     maxWidth: '100%',
     color: THEME.text,
     fontSize: 13,
+    lineHeight: 18,
     textAlign: 'center',
-    backgroundColor: 'rgba(62, 198, 255, 0.14)',
-    borderColor: 'rgba(62, 198, 255, 0.45)',
+    backgroundColor: 'rgba(18, 200, 234, 0.14)',
+    borderColor: 'rgba(18, 200, 234, 0.45)',
     borderWidth: 1,
-    borderRadius: THEME.radiusSm,
+    borderRadius: 14,
+    overflow: 'hidden',
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     marginHorizontal: 16,
     marginTop: 8,
   },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', maxWidth: '100%' },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', maxWidth: '100%' },
   tool: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: THEME.border,
     backgroundColor: THEME.surface,

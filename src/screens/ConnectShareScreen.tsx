@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Pressable,
+  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -11,7 +12,6 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSelector } from 'react-redux';
@@ -145,7 +145,7 @@ export default function ConnectShareScreen() {
   const need = share.needNetwork;
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: c.background }]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: c.background }]}>
       <StatusBar barStyle={c.isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader
         title="Connect Share"
@@ -497,11 +497,12 @@ function OnlineTab({ canSend, socketOnline, supported }: { canSend: boolean; soc
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120, gap: 16 },
+  // Same spacing as the other menu screens; the tab bar floats over the end.
+  content: { padding: 16, paddingBottom: 110, gap: 12 },
   tabs: { flexDirection: 'row', borderWidth: 1, borderRadius: 999, padding: 4 },
   tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 999, minHeight: 40 },
   tabText: { fontSize: 14.5, fontWeight: '700' },
-  section: { gap: 14 },
+  section: { gap: 12 },
   card: { borderWidth: 1, borderRadius: 18, padding: 18, alignItems: 'center', gap: 8 },
   cardTitle: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
   cardText: { fontSize: 13.5, lineHeight: 19, textAlign: 'center' },

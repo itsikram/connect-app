@@ -1,5 +1,5 @@
 import { isVideoFileUrl, screenImage, sizedImage } from '../lib/imageUrl';
-import React, { useState, useEffect, memo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, memo, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Dimensions,
   Alert,
   ScrollView,
+  Platform,
   DeviceEventEmitter,
   type TextInputInstance,
 } from 'react-native';
@@ -65,10 +66,16 @@ import {
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SCREEN_HEIGHT = Dimensions.get('window').height;
-// Cards float in from the screen sides, lined up with the header and tab bar.
-const CARD_INSET = GLASS_SIZE.tabBarSide;
-const CARD_WIDTH = SCREEN_WIDTH - CARD_INSET * 2;
+// The list around the cards keeps them off the screen sides (Home, profiles);
+// a margin here as well would add up and make posts narrower than the rest.
+const CARD_WIDTH = SCREEN_WIDTH - GLASS_SIZE.tabBarSide * 2;
+// Photo, name, caption, dividers and comment box all start on this line.
+const CARD_PADDING = 14;
+const CAPTION_LINES = 3;
 const POST_IMAGE_MAX_HEIGHT = 620;
+/** Shown height of each post photo already loaded, by its address. */
+const postImageHeights = new Map<string, number>();
+const POST_IMAGE_HEIGHTS_MAX = 600;
 const PROFILE_PIC_SIZE = Math.min(280, SCREEN_WIDTH - 24);
 // Labelled actions are easier to understand; only the narrowest phones fall back to icons.
 const SHOW_ACTION_LABELS = SCREEN_WIDTH >= 340;
@@ -256,8 +263,15 @@ interface PostProps {
 
 const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const post = data || {};
-  const myProfile = useSelector((state: any) => state.profile);
-  const myProfileId = myProfile?._id;
+  // Only the three fields a post uses. Selecting the whole profile re-rendered
+  // every post on screen on each profile update (connect, follow, settings).
+  const myProfileId = useSelector((state: any) => state.profile?._id);
+  const myFullName = useSelector((state: any) => state.profile?.fullName);
+  const myProfilePic = useSelector((state: any) => state.profile?.profilePic);
+  const myProfile = useMemo(
+    () => ({ _id: myProfileId, fullName: myFullName, profilePic: myProfilePic }),
+    [myProfileId, myFullName, myProfilePic],
+  );
   const [totalReacts, setTotalReacts] = useState<number>(
     uniqueReactCount(post.reacts),
   );
@@ -311,16 +325,25 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const [likingCommentId, setLikingCommentId] = useState<string | null>(null);
   const [showFullCaption, setShowFullCaption] = useState<boolean>(false);
   const [captionHasMore, setCaptionHasMore] = useState<boolean>(false);
-  const [captionWidth, setCaptionWidth] = useState<number>(0);
-  const captionMayOverflow =
-    captionHasMore || String(post.caption || '').trim().length > 80;
+  const captionHeights = useRef({ shown: 0, full: 0 });
+  const noteCaptionHeight = (which: 'shown' | 'full', height: number) => {
+    captionHeights.current[which] = height;
+    const { shown, full } = captionHeights.current;
+    // Opened up, both are as tall: keep the button, it now says "See less".
+    if (showFullCaption || !shown || !full) return;
+    setCaptionHasMore(full - shown > 8);
+  };
   const [showAllComments, setShowAllComments] = useState<boolean>(false);
   const [showAllGallery, setShowAllGallery] = useState<boolean>(false);
   const [imageLoadError, setImageLoadError] = useState<boolean>(false);
   const [imageLoading, setImageLoading] = useState<boolean>(true);
   const [imageRetryKey, setImageRetryKey] = useState<number>(0);
+  // A photo seen before starts at its real height: a card that scrolls back
+  // into view no longer starts square and then pushes the feed up or down.
   const [imageHeight, setImageHeight] = useState<number>(
-    Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
+    () =>
+      postImageHeights.get(String(data?.photos || '')) ??
+      Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
   );
   const [isEditAudienceModal, setIsEditAudienceModal] = useState(false);
   const [selectedAudience, setSelectedAudience] = useState<number>(
@@ -396,6 +419,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     ...(Array.isArray(post.photos) ? post.photos : [post.photos]),
     ...(Array.isArray(post.gallery) ? post.gallery : []),
   ].filter((url): url is string => isValidImageUrl(url));
+  const hasMedia = postImageUrls.length > 0;
   const gallerySize = Math.min(postImageUrls.length, 4);
   const galleryRowCount = Math.ceil(postImageUrls.length / 2);
 
@@ -812,7 +836,13 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     const height = source?.height;
     if (!width || !height) return;
     const scaled = (CARD_WIDTH / width) * height;
-    setImageHeight(Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled)));
+    const shown = Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled));
+    const key = String(post.photos || '');
+    if (key) {
+      if (postImageHeights.size >= POST_IMAGE_HEIGHTS_MAX) postImageHeights.clear();
+      postImageHeights.set(key, shown);
+    }
+    setImageHeight(shown);
   };
 
   const retryPostImage = () => {
@@ -1503,7 +1533,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       style={[
         styles.postContainer,
         // Content layer: "glass-lite" with the rim and a soft shadow.
-        glassLiteRaised(isDarkMode, GLASS_RADIUS.card),
+        glassLiteRaised(isDarkMode, GLASS_RADIUS.feedCard),
         { backgroundColor: cardBg, borderColor },
       ]}
     >
@@ -1553,6 +1583,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               style={styles.authorNameRow}
             >
               <VerifiedName
+                style={styles.authorNameWrap}
                 name={post.author?.fullName || 'Unknown User'}
                 verified={post.author?.isVerified}
                 verifiedColor={feed.postAccent}
@@ -1571,7 +1602,6 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               ) : null}
               {post.feelings ? (
                 <Text style={[styles.feelingsLabel, { color: subTextColor }]}>
-                  {' '}
                   is feeling{' '}
                   <Text style={[styles.feelingsValue, { color: textColor }]}>
                     {post.feelings}
@@ -1580,7 +1610,6 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               ) : null}
               {post.location ? (
                 <Text style={[styles.feelingsLabel, { color: subTextColor }]}>
-                  {' '}
                   at{' '}
                   <Text style={[styles.feelingsValue, { color: textColor }]}>
                     {post.location}
@@ -1853,24 +1882,14 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       </View>
       <View style={styles.body}>
         {post.caption ? (
-          <View
-            onLayout={event => setCaptionWidth(event.nativeEvent.layout.width)}
-          >
+          <View style={styles.captionBlock}>
             <TouchableOpacity onPress={openSinglePost} activeOpacity={0.85}>
               <Text
                 style={[styles.caption, { color: textColor }]}
-                numberOfLines={showFullCaption ? undefined : 2}
-                onTextLayout={event => {
-                  const lines = event.nativeEvent.lines;
-                  const lastLine = lines[lines.length - 1];
-                  if (
-                    lines.length > 2 ||
-                    (lines.length === 2 &&
-                      /(?:…|\.\.\.)$/.test(lastLine?.text?.trim() || ''))
-                  ) {
-                    setCaptionHasMore(true);
-                  }
-                }}
+                numberOfLines={showFullCaption ? undefined : CAPTION_LINES}
+                onLayout={event =>
+                  noteCaptionHeight('shown', event.nativeEvent.layout.height)
+                }
               >
                 {renderMentionBody(
                   post.caption,
@@ -1884,22 +1903,16 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                 )}
               </Text>
             </TouchableOpacity>
+            {/* The whole caption, unseen: taller than the one above = cut off. */}
             <Text
               key={`${post._id}-${post.caption}`}
               pointerEvents="none"
-              style={[
-                styles.caption,
-                styles.captionMeasure,
-                { color: textColor },
-                captionWidth > 24
-                  ? { width: captionWidth - 24, paddingHorizontal: 0 }
-                  : null,
-              ]}
-              onTextLayout={event => {
-                if (event.nativeEvent.lines.length > 2) {
-                  setCaptionHasMore(true);
-                }
-              }}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={[styles.caption, styles.captionMeasure]}
+              onLayout={event =>
+                noteCaptionHeight('full', event.nativeEvent.layout.height)
+              }
             >
               {renderMentionBody(
                 post.caption,
@@ -1912,20 +1925,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                 handleHashtagPress,
               )}
             </Text>
-            {captionMayOverflow && !showFullCaption ? (
-              <TouchableOpacity
-                onPress={() => setShowFullCaption(true)}
-                style={[styles.seeMoreInline, { backgroundColor: cardBg }]}
-              >
-                <Text style={[styles.seeMoreText, { color: accentColor }]}>
-                  See more
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-            {showFullCaption ? (
+            {captionHasMore ? (
               <TouchableOpacity
                 onPress={() => setShowFullCaption(expanded => !expanded)}
                 style={styles.seeMoreButton}
+                hitSlop={8}
+                accessibilityRole="button"
               >
                 <Text style={[styles.seeMoreText, { color: accentColor }]}>
                   {showFullCaption ? 'See less' : 'See more'}
@@ -2094,10 +2099,6 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                   setImageLoadError(true);
                 }}
                 onLoad={handlePostImageLoad}
-                onLoadStart={() => {
-                  setImageLoading(true);
-                  setImageLoadError(false);
-                }}
               />
             )}
           </TouchableOpacity>
@@ -2109,7 +2110,11 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
         ) : null}
         {totalReacts > 0 || totalComments > 0 || totalShares > 0 ? (
           <View
-            style={[styles.countsRow, { borderBottomColor: feed.postDivider }]}
+            style={[
+              styles.countsRow,
+              hasMedia ? null : styles.countsRowAfterText,
+              { borderBottomColor: feed.postDivider },
+            ]}
           >
             <TouchableOpacity
               style={styles.reactsCountLeft}
@@ -2151,9 +2156,9 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
               ) : null}
             </View>
           </View>
-        ) : (
+        ) : !hasMedia || postType === 'profilePic' ? (
           <View style={[styles.countsDivider, { backgroundColor: feed.postDivider }]} />
-        )}
+        ) : null}
         <View
           style={[styles.actionBar, { borderBottomColor: feed.postDivider }]}
         >
@@ -2242,48 +2247,56 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             </TouchableOpacity>
           ) : null}
         </View>
-        <ScrollView
-          style={styles.commentsList}
-          nestedScrollEnabled
-          showsVerticalScrollIndicator
-        >
-          {loadingComments ? (
-            <Text style={[styles.noCommentsText, { color: subTextColor }]}>
-              Loading comments…
-            </Text>
-          ) : comments.length === 0 ? null : (
-            (showAllComments
-              ? comments
-              : [
-                  ...comments.slice(0, 2),
-                  ...comments.filter(
-                    comment =>
-                      comment?._id &&
-                      newCommentIds.includes(comment._id) &&
-                      !comments
-                        .slice(0, 2)
-                        .some(visible => visible?._id === comment?._id),
-                  ),
-                ]
-            ).map(c => renderCommentThread(c))
-          )}
-          {comments.length > 2 ? (
-            <TouchableOpacity
-              onPress={() => setShowAllComments(expanded => !expanded)}
-              style={styles.moreCommentsBtn}
-            >
-              <Text style={[styles.moreCommentsText, { color: accentColor }]}>
-                {showAllComments ? 'See less comments' : 'See more comments'}
+        {/* Left out when empty: its padding would push the comment box down. */}
+        {loadingComments || comments.length > 0 ? (
+          <ScrollView
+            style={styles.commentsList}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+          >
+            {loadingComments ? (
+              <Text style={[styles.noCommentsText, { color: subTextColor }]}>
+                Loading comments…
               </Text>
-            </TouchableOpacity>
-          ) : null}
-        </ScrollView>
-        <View style={styles.commentBoxContainer}>
+            ) : comments.length === 0 ? null : (
+              (showAllComments
+                ? comments
+                : [
+                    ...comments.slice(0, 2),
+                    ...comments.filter(
+                      comment =>
+                        comment?._id &&
+                        newCommentIds.includes(comment._id) &&
+                        !comments
+                          .slice(0, 2)
+                          .some(visible => visible?._id === comment?._id),
+                    ),
+                  ]
+              ).map(c => renderCommentThread(c))
+            )}
+            {comments.length > 2 ? (
+              <TouchableOpacity
+                onPress={() => setShowAllComments(expanded => !expanded)}
+                style={styles.moreCommentsBtn}
+              >
+                <Text style={[styles.moreCommentsText, { color: accentColor }]}>
+                  {showAllComments ? 'See less comments' : 'See more comments'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </ScrollView>
+        ) : null}
+        <View
+          style={[
+            styles.commentBoxContainer,
+            comments.length > 0 ? styles.commentBoxAfterComments : null,
+          ]}
+        >
           <View style={styles.commentInputRow}>
             <UserPP
               image={myProfile?.profilePic || default_pp_src}
               isActive={false}
-              size={34}
+              size={32}
             />
             <View
               style={[
@@ -2492,16 +2505,15 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
 
 const styles = StyleSheet.create({
   postContainer: {
-    marginHorizontal: CARD_INSET,
     marginBottom: 12,
-    borderRadius: GLASS_RADIUS.card,
+    borderRadius: GLASS_RADIUS.feedCard,
     padding: 0,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'visible',
   },
   header: {
-    paddingTop: 10,
-    paddingHorizontal: 5,
+    paddingTop: 12,
+    paddingHorizontal: CARD_PADDING,
     paddingBottom: 10,
   },
   reasonRow: {
@@ -2533,23 +2545,29 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     marginRight: 10,
   },
+  // Next to the 40 pt photo: one or two lines sit centred on it, more grow down.
   headerInfo: {
     flex: 1,
     marginLeft: 10,
     minWidth: 0,
+    minHeight: 40,
+    justifyContent: 'center',
   },
   authorNameRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    columnGap: 5,
+  },
+  authorNameWrap: {
+    maxWidth: '100%',
   },
   authorName: {
     fontWeight: '600',
-    fontSize: 14.4,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 20,
   },
   officialBadge: {
-    marginLeft: 6,
     width: 16,
     height: 16,
     borderRadius: 8,
@@ -2557,7 +2575,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   feelingsLabel: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '400',
   },
   feelingsValue: {
@@ -2569,21 +2588,26 @@ const styles = StyleSheet.create({
     fontWeight: '400',
   },
   time: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 16,
   },
   timeContainer: {
     marginTop: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   audienceIcon: {
     marginTop: 1,
   },
+  // As tall as the photo, so the icons are level with its middle. The buttons
+  // are wider than their icons: pull them out until the cross ends on the line.
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
+    height: 40,
     marginLeft: 4,
+    marginRight: -9,
   },
   headerIconBtn: {
     width: 34,
@@ -2595,47 +2619,29 @@ const styles = StyleSheet.create({
   body: {
     paddingTop: 0,
   },
+  captionBlock: {
+    paddingHorizontal: CARD_PADDING,
+    paddingBottom: 10,
+  },
   caption: {
-    paddingHorizontal: 12,
-    paddingTop: 2,
-    paddingBottom: 12,
     fontSize: 15,
     lineHeight: 21.5,
   },
   captionMeasure: {
     position: 'absolute',
-    left: 0,
-    width: '100%',
+    top: 0,
+    left: CARD_PADDING,
+    right: CARD_PADDING,
     opacity: 0,
   },
   seeMoreButton: {
     alignSelf: 'flex-start',
-    marginLeft: 12,
-    marginTop: -6,
-    marginBottom: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(18, 200, 234, 0.35)',
-    backgroundColor: 'rgba(18, 200, 234, 0.10)',
-  },
-  seeMoreInline: {
-    position: 'absolute',
-    right: 0,
-    bottom: 12,
-    minWidth: 104,
-    paddingLeft: 8,
-    paddingRight: 4,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: '#182124',
+    marginTop: 2,
   },
   seeMoreText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '700',
-    letterSpacing: 0.1,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
   },
   attachmentContainer: {
     width: '100%',
@@ -2763,7 +2769,7 @@ const styles = StyleSheet.create({
     marginVertical: 0,
   },
   footer: {
-    paddingHorizontal: 12,
+    paddingHorizontal: CARD_PADDING,
     paddingBottom: 12,
     overflow: 'visible',
     position: 'relative',
@@ -2788,7 +2794,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 6,
+    paddingVertical: 4,
     borderBottomWidth: 1,
     overflow: 'visible',
     gap: 8,
@@ -3028,15 +3034,19 @@ const styles = StyleSheet.create({
   },
   countsDivider: {
     height: 1,
-    marginTop: 8,
   },
   countsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingVertical: 5,
     borderBottomWidth: 1,
-    minHeight: 40,
+    minHeight: 41,
+  },
+  // The text above already leaves room; a photo ends right at the row.
+  countsRowAfterText: {
+    paddingTop: 0,
+    minHeight: 36,
   },
   countsRight: {
     flexDirection: 'row',
@@ -3067,12 +3077,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   commentBoxContainer: {
-    paddingTop: 10,
+    paddingTop: 12,
   },
+  // Every comment already has 12 under it.
+  commentBoxAfterComments: {
+    paddingTop: 4,
+  },
+  // Same photo and gap as a comment, so the field starts where bubbles do.
   commentInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   commentInput: {
     flex: 1,
@@ -3466,7 +3481,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   commentsList: {
-    paddingVertical: 8,
+    paddingTop: 12,
     maxHeight: SCREEN_HEIGHT,
   },
   moreCommentsBtn: {
@@ -3642,19 +3657,20 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14.5,
     minHeight: 38,
-    paddingVertical: 8,
+    paddingTop: Platform.OS === 'ios' ? 10 : 8,
+    paddingBottom: 8,
     textAlignVertical: 'top',
   },
+  // As tall as one line of the field (40 less its borders), level with the mic.
   fbFieldAttachment: {
     width: 30,
-    height: 34,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },
   fbFieldSend: {
     width: 34,
-    height: 34,
-    borderRadius: 17,
+    height: 38,
     alignItems: 'center',
     justifyContent: 'center',
   },

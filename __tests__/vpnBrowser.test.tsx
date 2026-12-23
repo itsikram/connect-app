@@ -99,7 +99,7 @@ const RN: typeof import('react-native') = require('react-native');
 const emitter = RN.DeviceEventEmitter as any;
 const vpn: typeof import('../src/lib/vpnProxy') = require('../src/lib/vpnProxy');
 const { ThemeProvider: Theme } = require('../src/contexts/ThemeContext');
-const { default: Screen, isConnectionError } = require('../src/screens/VpnBrowserScreen');
+const { default: Screen, isConnectionError, isInsecurePageError } = require('../src/screens/VpnBrowserScreen');
 const { default: GlassSwitch } = require('../src/components/glass/GlassSwitch');
 
 let finishFind: (count: number) => void = () => {};
@@ -375,5 +375,26 @@ describe('isConnectionError', () => {
     ['net::ERR_UNKNOWN_URL_SCHEME', false],
   ])('%s → %s', (text, expected) => {
     expect(isConnectionError(text)).toBe(expected);
+  });
+
+  // The iPhone words an error in the phone's language; its number decides.
+  it.each([
+    ['La connexion réseau a été perdue.', -1005, 'NSURLErrorDomain', true],
+    ['An SSL error has occurred and a secure connection to the server cannot be made.', -1200, 'NSURLErrorDomain', true],
+    ['The request timed out.', -1001, 'NSURLErrorDomain', true],
+    ['Could not connect to the server.', -1004, 'NSURLErrorDomain', true],
+    ['The operation couldn’t be completed.', 310, 'kCFErrorDomainCFNetwork', true],
+    ['The Internet connection appears to be offline.', -1009, 'NSURLErrorDomain', false],
+    ['unsupported URL', -1002, 'NSURLErrorDomain', false],
+    ['Frame load interrupted', 102, 'WebKitErrorDomain', false],
+  ])('iPhone: %s (%s) → %s', (text, code, domain, expected) => {
+    expect(isConnectionError(text, code, domain)).toBe(expected);
+  });
+
+  it('knows a page without a secure version on both phones', () => {
+    expect(isInsecurePageError('net::ERR_CLEARTEXT_NOT_PERMITTED', -1)).toBe(true);
+    expect(isInsecurePageError('App Transport Security…', -1022, 'NSURLErrorDomain')).toBe(true);
+    expect(isConnectionError('App Transport Security…', -1022, 'NSURLErrorDomain')).toBe(false);
+    expect(isInsecurePageError('The network connection was lost.', -1005, 'NSURLErrorDomain')).toBe(false);
   });
 });

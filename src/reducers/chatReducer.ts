@@ -191,9 +191,32 @@ const chatSlice = createSlice({
     },
     removeConversation: (state, action: PayloadAction<{ connectId: string; currentUserId: string }>) => {
       const { connectId, currentUserId } = action.payload;
+      const before = state.chats.length;
       state.chats = state.chats.filter(chat => String(chat.person._id) !== String(connectId));
+      // A list load that began before this would bring the row back.
+      if (state.chats.length !== before && state.latestLoad) {
+        state.latestLoad = null;
+        state.loading = false;
+      }
       state.unreadMessageCount = state.chats.reduce((count, chat) => {
         return count + (Array.isArray(chat.messages) ? chat.messages : []).filter(message =>
+          !message.isSeen && String(message.receiverId) === String(currentUserId),
+        ).length;
+      }, 0);
+    },
+    // The messages are gone, the person stays in the list.
+    clearConversation: (state, action: PayloadAction<{ connectId: string; currentUserId: string }>) => {
+      const { connectId, currentUserId } = action.payload;
+      const chat = state.chats.find(c => String(c.person._id) === String(connectId));
+      if (!chat || !Array.isArray(chat.messages) || chat.messages.length === 0) return;
+      chat.messages = [];
+      // A list load that began before this would bring the messages back.
+      if (state.latestLoad) {
+        state.latestLoad = null;
+        state.loading = false;
+      }
+      state.unreadMessageCount = state.chats.reduce((count, c) => {
+        return count + (Array.isArray(c.messages) ? c.messages : []).filter(message =>
           !message.isSeen && String(message.receiverId) === String(currentUserId),
         ).length;
       }, 0);
@@ -237,5 +260,6 @@ export const {
   editChatMessage,
   applyRelationship,
   removeConversation,
+  clearConversation,
 } = chatSlice.actions;
 export default chatSlice.reducer; 

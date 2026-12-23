@@ -150,12 +150,11 @@ export const saveWatchVideoFromUrl = async (watch: {
   startWatchDownload(id, title, thumbnail);
 
   try {
-    const uri = await enqueueDownload(queueId(id), title, () => {
+    const uri = await enqueueDownload(queueId(id), () => {
       updateWatchDownload(id, { status: 'downloading' });
       return downloadVideoAndSave(url, watchFileName(id).replace(/\.mp4$/i, ''), {
         extension: 'mp4',
         exactName: true,
-        label: title,
         thumbnail,
         isCancelled: () => cancelledIds.has(id),
         onProgress: (percent) => {

@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import VoiceTextInput from '../components/VoiceTextInput';
 import MentionTextInput from '../components/MentionTextInput';
@@ -67,12 +67,19 @@ import {
   compatibleImagePickerOptions,
   normalizeImageAsset,
 } from '../utils/imageUpload';
-import { glassFill, glassHairline } from '../theme/glass';
+import { GLASS_RADIUS, GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
+import { feelingText } from '../constants/feelings';
 import { useReport } from '../components/report/useReport';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const SHOW_ACTION_LABELS = SCREEN_WIDTH > 420;
-const COMMENT_SECTION_MAX_HEIGHT = Math.min(SCREEN_HEIGHT * 0.6, 480);
+const SHOW_ACTION_LABELS = SCREEN_WIDTH >= 340;
+const CARD_SIDE = GLASS_SIZE.tabBarSide;
+const CARD_PADDING = 14;
+const CAPTION_LIMIT = 600;
+// A photo shows whole between these heights; outside them it is boxed.
+const MEDIA_MAX_HEIGHT = Math.round(Math.min(SCREEN_HEIGHT * 0.72, 680));
+const MEDIA_MIN_HEIGHT = 200;
+const GRID_GAP = 2;
 
 interface Post {
   _id: string;
@@ -333,6 +340,13 @@ const SinglePost = () => {
   const [placedReacts, setPlacedReacts] = useState<string[]>([]);
   const [commentMenuId, setCommentMenuId] = useState<string | null>(null);
   const report = useReport();
+  const insets = useSafeAreaInsets();
+  // Inside the card's 1 pt border; measured once the card is laid out.
+  const [mediaWidth, setMediaWidth] = useState(SCREEN_WIDTH - CARD_SIDE * 2 - 2);
+  const [imageRatio, setImageRatio] = useState<number | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
+  const [imageRetryKey, setImageRetryKey] = useState(0);
+  const [commentsY, setCommentsY] = useState(0);
 
   const styles = StyleSheet.create({
     container: {
@@ -372,14 +386,13 @@ const SinglePost = () => {
       backgroundColor: themeColors.gray[100],
     },
     postContainer: {
-      backgroundColor: glassFill(themeColors.surface.primary),
-      marginHorizontal: 12,
-      marginTop: 12,
-      marginBottom: 8,
-      borderRadius: 20,
+      backgroundColor: feed.postBg,
+      marginHorizontal: CARD_SIDE,
+      marginBottom: 12,
+      borderRadius: GLASS_RADIUS.feedCard,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: themeColors.border.subtle || glassHairline(themeColors),
+      borderColor: feed.postBorder,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: isDarkMode ? 0 : 0.06,
@@ -388,19 +401,23 @@ const SinglePost = () => {
     },
     authorSection: {
       flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 15,
+      alignItems: 'flex-start',
+      paddingHorizontal: CARD_PADDING,
+      paddingTop: 14,
+      paddingBottom: 10,
     },
     authorInfo: {
       flex: 1,
-      marginLeft: 12,
+      minWidth: 0,
+      minHeight: 44,
+      marginLeft: 10,
+      justifyContent: 'center',
     },
     authorName: {
       color: themeColors.text.primary,
-      fontSize: 15.5,
+      fontSize: 16,
+      lineHeight: 21,
       fontWeight: '700',
-      marginBottom: 2,
     },
     metaInline: {
       fontWeight: '400',
@@ -408,112 +425,59 @@ const SinglePost = () => {
     postTime: {
       color: themeColors.text.secondary,
       fontSize: 13,
+      lineHeight: 17,
     },
     moreButton: {
-      padding: 9,
-      borderRadius: 14,
-      backgroundColor: themeColors.gray[100],
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 4,
+      marginLeft: 4,
+      marginRight: -8,
     },
     contentSection: {
-      paddingHorizontal: 16,
-      paddingBottom: 14,
+      paddingHorizontal: CARD_PADDING,
+      paddingBottom: 12,
     },
     postContent: {
       color: themeColors.text.primary,
-      fontSize: 16.5,
-      lineHeight: 25,
-      marginBottom: 12,
+      fontSize: 16,
+      lineHeight: 24,
     },
     readMoreButton: {
-      color: themeColors.primary,
-      fontSize: 14,
-      fontWeight: '600',
-      marginTop: 4,
-    },
-    imageContainer: {
-      marginBottom: 12,
-    },
-    singleImage: {
-      width: '100%',
-      height: 300,
-      borderRadius: 12,
-    },
-    multiImageContainer: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 4,
-    },
-    multiImageItem: {
-      width: '49%',
-    },
-    multiImage: {
-      width: '100%',
-      aspectRatio: 1,
-      borderRadius: 8,
-      backgroundColor: themeColors.gray[100],
+      color: themeColors.text.secondary,
+      fontSize: 15,
+      fontWeight: '700',
     },
     videoContainer: {
       width: '100%',
     },
-    multiVideo: {
-      aspectRatio: 1,
-      borderRadius: 8,
-    },
-    imageOverlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0,0,0,0.5)',
-      borderRadius: 8,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    overlayText: {
-      color: 'white',
-      fontSize: 18,
-      fontWeight: 'bold',
-    },
-    statsSection: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      borderTopWidth: 1,
-      borderTopColor: glassHairline(themeColors),
-    },
     statsLeft: {
       flexDirection: 'row',
       alignItems: 'center',
-    },
-    reactionStats: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginRight: 16,
-    },
-    reactionEmojiSmall: {
-      fontSize: 16,
-      marginRight: 4,
+      gap: 6,
+      flex: 1,
+      minWidth: 0,
     },
     statsText: {
       color: themeColors.text.secondary,
-      fontSize: 14,
+      fontSize: 13.5,
       fontWeight: '500',
     },
     statsRight: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 16,
+      gap: 14,
     },
     actionButtons: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 10,
-      paddingVertical: 8,
-      borderTopWidth: 1,
-      borderTopColor: glassHairline(themeColors),
+      paddingHorizontal: 6,
+      paddingVertical: 5,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: feed.postDivider,
       overflow: 'visible',
       gap: 4,
     },
@@ -522,8 +486,8 @@ const SinglePost = () => {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 10,
-      paddingHorizontal: 10,
+      minHeight: 40,
+      paddingHorizontal: 8,
       borderRadius: 12,
     },
     actionButtonActive: {
@@ -531,38 +495,19 @@ const SinglePost = () => {
     },
     actionButtonText: {
       color: themeColors.text.secondary,
-      fontSize: SHOW_ACTION_LABELS ? 14.4 : 13.1,
+      fontSize: 14,
       fontWeight: '600',
-      marginLeft: 5,
+      marginLeft: 7,
     },
     actionButtonTextActive: {
       color: themeColors.primary,
     },
-    webCountsRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 11,
-      borderTopWidth: 1,
-      borderTopColor: themeColors.border.subtle || glassHairline(themeColors),
-      minHeight: 40,
-    },
-    webCountItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
     spReactPickerWrap: {
       position: 'absolute',
       bottom: '100%',
-      left: 0,
+      left: 2,
       zIndex: 40,
-      marginBottom: 4,
-    },
-    spReactDismiss: {
-      ...StyleSheet.absoluteFill,
-      zIndex: 8,
+      marginBottom: 6,
     },
     fbCommentRow: {
       flexDirection: 'row',
@@ -570,11 +515,19 @@ const SinglePost = () => {
       gap: 8,
       marginBottom: 12,
     },
+    fbBubbleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
     fbNameComment: {
+      flexShrink: 1,
       paddingVertical: 8,
       paddingHorizontal: 12,
       borderRadius: 18,
-      maxWidth: '100%',
+    },
+    fbCommentMenu: {
+      marginLeft: 2,
+      padding: 6,
     },
     fbAuthorName: {
       fontWeight: '600',
@@ -608,36 +561,25 @@ const SinglePost = () => {
       borderLeftWidth: 2,
     },
     commentsSection: {
-      flex: 1,
-      backgroundColor: glassFill(themeColors.surface.primary),
-      marginHorizontal: 12,
-      marginTop: 8,
-      marginBottom: 12,
-      borderRadius: 20,
-      paddingTop: 0,
+      backgroundColor: feed.postBg,
+      marginHorizontal: CARD_SIDE,
+      borderRadius: GLASS_RADIUS.feedCard,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: themeColors.border.subtle || glassHairline(themeColors),
-      borderTopWidth: 1,
-      borderTopColor: glassHairline(themeColors),
-    },
-    commentsScroll: {
-      flexGrow: 0,
-      overflow: 'hidden',
-    },
-    commentsScrollContent: {
-      paddingBottom: 4,
+      borderColor: feed.postBorder,
     },
     commentsHeader: {
-      paddingHorizontal: 16,
-      paddingVertical: 15,
-      borderBottomWidth: 1,
-      borderBottomColor: glassHairline(themeColors),
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: CARD_PADDING,
+      paddingTop: 14,
+      paddingBottom: 10,
     },
     commentsTitle: {
       color: themeColors.text.primary,
       fontSize: 17,
-      fontWeight: '800',
+      fontWeight: '700',
     },
     commentItem: {
       paddingHorizontal: 20,
@@ -687,19 +629,22 @@ const SinglePost = () => {
     commentInput: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderTopWidth: 1,
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: glassHairline(themeColors),
     },
     commentAttachmentPreview: {
       flexDirection: 'row',
       alignItems: 'center',
-      marginHorizontal: 14,
+      marginHorizontal: 12,
       marginBottom: 8,
       padding: 6,
-      borderRadius: 10,
-      backgroundColor: themeColors.gray[100],
+      borderRadius: 12,
+      backgroundColor: feed.inputBg,
+      borderWidth: 1,
+      borderColor: feed.postBorder,
     },
     commentAttachmentThumb: {
       width: 48,
@@ -707,10 +652,11 @@ const SinglePost = () => {
       borderRadius: 6,
     },
     commentAttachmentImage: {
-      width: 220,
-      height: 160,
-      marginTop: 8,
-      borderRadius: 10,
+      width: 200,
+      maxWidth: '100%',
+      height: 150,
+      marginTop: 6,
+      borderRadius: 14,
       backgroundColor: themeColors.gray[100],
     },
     commentAttachmentName: {
@@ -724,24 +670,32 @@ const SinglePost = () => {
     },
     inputContainer: {
       flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
-      marginLeft: 10,
-      backgroundColor: themeColors.gray[100],
-      borderRadius: 18,
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      minHeight: 40,
+      minHeight: 42,
+      paddingLeft: 14,
+      paddingRight: 2,
+      borderRadius: 21,
+      borderWidth: 1,
+      borderColor: feed.postBorder,
+      backgroundColor: feed.inputBg,
     },
     textInput: {
       flex: 1,
       color: themeColors.text.primary,
-      fontSize: 14,
-      maxHeight: 100,
+      fontSize: 15,
+      maxHeight: 110,
+      paddingTop: 10,
+      paddingBottom: 10,
     },
     sendButton: {
-      padding: 8,
-      marginLeft: 8,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: themeColors.primary,
     },
     loadingContainer: {
       flex: 1,
@@ -781,23 +735,21 @@ const SinglePost = () => {
     },
     imageModal: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.95)',
+      backgroundColor: 'rgba(0, 0, 0, 0.96)',
       justifyContent: 'center',
       alignItems: 'center',
     },
     closeButton: {
       position: 'absolute',
-      top: 50,
-      right: 20,
+      right: 16,
       zIndex: 1000,
-      backgroundColor: 'rgba(0,0,0,0.5)',
+      backgroundColor: 'rgba(255, 255, 255, 0.14)',
       borderRadius: 20,
       padding: 8,
     },
     modalImage: {
-      width: SCREEN_WIDTH * 0.95,
-      height: SCREEN_WIDTH * 0.95,
-      borderRadius: 12,
+      width: SCREEN_WIDTH,
+      height: SCREEN_HEIGHT * 0.82,
     },
     reactionsModal: {
       flex: 1,
@@ -829,29 +781,11 @@ const SinglePost = () => {
       fontSize: 28,
     },
     // Image styles matching Post component
-    attachmentContainer: {
-      marginTop: 2,
-      marginBottom: 4,
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-      gap: 8,
-    },
-    postImage: {
-      width: '100%',
-      aspectRatio: 1.05,
-      borderRadius: 0,
-      backgroundColor: themeColors.gray[100],
-      resizeMode: 'contain',
-      alignSelf: 'center',
-    },
     postProfilePic: {
-      width: 250,
-      height: 250,
-      borderRadius: 175,
+      width: 220,
+      height: 220,
+      borderRadius: 110,
       borderWidth: 2,
-      borderColor: '#eee',
-      marginVertical: 10,
     },
     // Option menu styles
     modalOverlay: {
@@ -1080,6 +1014,153 @@ const SinglePost = () => {
       fontSize: 16,
       fontWeight: '600',
     },
+    scrollContent: {
+      paddingTop: 12,
+      paddingBottom: 16,
+    },
+    authorNameRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      columnGap: 5,
+    },
+    authorNameWrap: {
+      maxWidth: '100%',
+    },
+    authorMeta: {
+      color: themeColors.text.secondary,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: '400',
+    },
+    authorMetaStrong: {
+      color: themeColors.text.primary,
+      fontWeight: '600',
+    },
+    timeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 2,
+    },
+    contentSectionTextOnly: {
+      paddingBottom: 14,
+    },
+    noCaptionGap: {
+      height: 2,
+    },
+    readMoreWrap: {
+      alignSelf: 'flex-start',
+      marginTop: 4,
+    },
+    photoBox: {
+      width: '100%',
+      overflow: 'hidden',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    photo: {
+      width: '100%',
+      height: '100%',
+    },
+    photoDim: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    },
+    photoRetry: {
+      alignItems: 'center',
+      gap: 6,
+      padding: 16,
+    },
+    photoRetryText: {
+      color: themeColors.text.secondary,
+      fontSize: 13,
+    },
+    photoGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: GRID_GAP,
+    },
+    profilePicWrap: {
+      alignItems: 'center',
+      paddingVertical: 16,
+    },
+    countsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: CARD_PADDING,
+      paddingVertical: 6,
+      minHeight: 42,
+    },
+    commentsCount: {
+      minWidth: 24,
+      height: 22,
+      paddingHorizontal: 7,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: feed.postAccentSoft,
+    },
+    commentsCountText: {
+      color: themeColors.primary,
+      fontSize: 12.5,
+      fontWeight: '700',
+    },
+    commentsList: {
+      paddingHorizontal: CARD_PADDING,
+      paddingTop: 2,
+      paddingBottom: 4,
+    },
+    commentsEmpty: {
+      alignItems: 'center',
+      paddingTop: 6,
+      paddingBottom: 22,
+      paddingHorizontal: 16,
+    },
+    commentsEmptyIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 10,
+      backgroundColor: feed.postAccentSoft,
+    },
+    commentsEmptyTitle: {
+      color: themeColors.text.primary,
+      fontSize: 15,
+      fontWeight: '700',
+    },
+    commentsEmptyText: {
+      color: themeColors.text.secondary,
+      fontSize: 13.5,
+      marginTop: 3,
+    },
+    replyBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: glassHairline(themeColors),
+      backgroundColor: glassFill(themeColors.surface.secondary),
+    },
+    replyBannerText: {
+      flex: 1,
+      marginRight: 12,
+      color: themeColors.text.secondary,
+      fontSize: 13,
+    },
+    replyBannerName: {
+      color: themeColors.text.primary,
+      fontWeight: '600',
+    },
+    inputIconButton: {
+      padding: 6,
+    },
   });
 
   const getAssetUrl = (path?: string): string => {
@@ -1123,11 +1204,40 @@ const SinglePost = () => {
     ...normalizeImageUrls(post?.gallery),
   ].filter((url): url is string => isValidImageUrl(url));
 
+  // The one photo's shape, so it shows whole instead of cropped or letterboxed.
+  const singlePhotoUri =
+    postImageUrls.length === 1 &&
+    post?.type !== 'profilePic' &&
+    !isVideoFileUrl(postImageUrls[0])
+      ? screenImage(getAssetUrl(postImageUrls[0]))
+      : '';
+  useEffect(() => {
+    setImageRatio(null);
+    setImageFailed(false);
+    if (!singlePhotoUri) return;
+    let live = true;
+    Image.getSize(
+      singlePhotoUri,
+      (width, height) => {
+        if (live && width > 0 && height > 0) setImageRatio(width / height);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [singlePhotoUri]);
+
+  useEffect(() => {
+    if (!replyingTo) return;
+    const timer = setTimeout(() => commentInputRef.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [replyingTo]);
+
   const fetchPost = useCallback(async () => {
     try {
       setError(null);
       const response = await api.get(`/post/single?postId=${postId}`);
-      console.log('posts data', response.data);
       if (response.status === 200) {
         const postData = response.data.post || response.data;
         const nextComments = normalizeComments(postData.comments);
@@ -1194,6 +1304,10 @@ const SinglePost = () => {
     return () => sub.remove();
   }, [postId]);
 
+  // Everyone's reactions but mine, as the post was loaded.
+  const othersReacts = () =>
+    (post?.reacts || []).filter(react => !sameId(react?.profile, myProfile?._id));
+
   const handleReaction = async (type: string) => {
     if (!post || !myProfile?._id) return;
 
@@ -1208,6 +1322,7 @@ const SinglePost = () => {
         setTotalReacts(prev => Math.max(0, prev - 1));
         setIsReacted(false);
         setReactType(false);
+        setPlacedReacts(uniquePlacedReacts(othersReacts()));
       } else {
         // Add or change reaction
         await api.post('/react/addReact', {
@@ -1220,11 +1335,7 @@ const SinglePost = () => {
         }
         setIsReacted(true);
         setReactType(type);
-        setPlacedReacts(prev =>
-          prev.includes(type)
-            ? prev
-            : uniquePlacedReacts([...prev.map(k => ({ type: k })), { type }]),
-        );
+        setPlacedReacts(uniquePlacedReacts([...othersReacts(), { type }]));
       }
     } catch (err) {
       console.error('Error handling reaction:', err);
@@ -1605,6 +1716,9 @@ const SinglePost = () => {
         onLongPress={() => setShowReactions(true)}
         delayLongPress={450}
         style={[styles.actionButton, isReacted && styles.actionButtonActive]}
+        accessibilityRole="button"
+        accessibilityLabel={isReacted ? `${getReactLabel(reactType)}, tap to remove` : 'Like'}
+        accessibilityHint="Long press to choose a reaction"
       >
         <CurrentReactIcon reactType={reactType} size={18} />
         {SHOW_ACTION_LABELS ? (
@@ -1631,14 +1745,6 @@ const SinglePost = () => {
     </View>
   );
 
-  const renderReactionsModal = () =>
-    showReactions ? (
-      <Pressable
-        style={styles.spReactDismiss}
-        onPress={() => setShowReactions(false)}
-      />
-    ) : null;
-
   const renderComment = (
     comment: Comment,
     isReply = false,
@@ -1661,7 +1767,7 @@ const SinglePost = () => {
           isActive={false}
         />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+          <View style={styles.fbBubbleRow}>
             <View
               style={[
                 styles.fbNameComment,
@@ -1701,18 +1807,13 @@ const SinglePost = () => {
                 </Text>
               )}
             </View>
-            {attachment ? (
-              <Image
-                source={{ uri: sizedImage(getAssetUrl(String(attachment)), 240) }}
-                style={styles.commentAttachmentImage}
-                resizeMode="cover"
-              />
-            ) : null}
             {myProfile?._id ? (
               <TouchableOpacity
                 onPress={() => setCommentMenuId(menuOpen ? null : comment._id)}
                 hitSlop={8}
-                style={{ marginLeft: 4, padding: 4 }}
+                style={styles.fbCommentMenu}
+                accessibilityRole="button"
+                accessibilityLabel="Comment options"
               >
                 <FAIcon
                   name="ellipsis-h"
@@ -1722,6 +1823,21 @@ const SinglePost = () => {
               </TouchableOpacity>
             ) : null}
           </View>
+          {/* Under the bubble, so a wide photo can't push past the card. */}
+          {attachment ? (
+            <TouchableOpacity
+              onPress={() => openImageModal(String(attachment))}
+              activeOpacity={0.9}
+              accessibilityRole="imagebutton"
+              accessibilityLabel="Open comment photo"
+            >
+              <Image
+                source={{ uri: sizedImage(getAssetUrl(String(attachment)), 240) }}
+                style={styles.commentAttachmentImage}
+                resizeMode="cover"
+              />
+            </TouchableOpacity>
+          ) : null}
           {menuOpen && !isMine ? (
             <TouchableOpacity
               onPress={() => {
@@ -1849,6 +1965,188 @@ const SinglePost = () => {
     );
   }
 
+  const isOwnPost = sameId(post.author, myProfile?._id);
+  const openAuthor = () => {
+    const authorId = String(post.author?._id || '');
+    if (authorId && !isOwnPost) {
+      navigation.navigate('ConnectProfile', { connectId: authorId });
+    }
+  };
+  const focusComposer = () => {
+    setShowReactions(false);
+    scrollViewRef.current?.scrollToEnd({ animated: true });
+    commentInputRef.current?.focus();
+  };
+  const scrollToComments = () => {
+    setShowReactions(false);
+    scrollViewRef.current?.scrollTo({
+      y: Math.max(0, commentsY - 8),
+      animated: true,
+    });
+  };
+
+  const reactSummary =
+    totalReacts <= 0
+      ? ''
+      : isReacted
+      ? totalReacts === 1
+        ? 'You'
+        : `You and ${totalReacts - 1} ${totalReacts - 1 === 1 ? 'other' : 'others'}`
+      : String(totalReacts);
+  const showCounts = totalReacts > 0 || totalComments > 0 || totalShares > 0;
+  // The three most used reactions, so the summary keeps room for its words.
+  const reactCounts: Record<string, number> = {};
+  [...othersReacts(), ...(isReacted && reactType ? [{ type: reactType }] : [])]
+    .forEach(react => {
+      if (react?.type) reactCounts[react.type] = (reactCounts[react.type] || 0) + 1;
+    });
+  const topReacts = placedReacts
+    .filter(type => reactCounts[type] || type === reactType)
+    .sort((a, b) => (reactCounts[b] || 0) - (reactCounts[a] || 0))
+    .slice(0, 3);
+  const feeling = feelingText(post.feelings);
+
+  const isProfilePicPost =
+    post.type === 'profilePic' &&
+    postImageUrls.length > 0 &&
+    !isVideoFileUrl(postImageUrls[0]);
+  // A photo shows whole at the card's width; one too tall or too wide for the
+  // screen shows whole inside a box of the nearest size, over a blurred copy.
+  const naturalHeight = imageRatio ? mediaWidth / imageRatio : mediaWidth;
+  const photoHeight = Math.round(
+    Math.max(MEDIA_MIN_HEIGHT, Math.min(MEDIA_MAX_HEIGHT, naturalHeight)),
+  );
+  const photoBoxed = !!imageRatio && Math.abs(photoHeight - naturalHeight) > 2;
+  const gridHalf = Math.floor((mediaWidth - GRID_GAP) / 2);
+
+  const replyMode = !!replyingTo;
+  const composerValue = replyMode ? replyText : commentText;
+  const composerBusy = replyMode
+    ? isPostingReply
+    : isPostingComment || isUploadingCommentAttachment;
+  const canSend = replyMode
+    ? !!replyText.trim()
+    : !!commentText.trim() || !!commentAttachment;
+
+  const renderMedia = () => {
+    if (!postImageUrls.length) return null;
+    if (isProfilePicPost) {
+      return (
+        <TouchableOpacity
+          onPress={() => openImageModal(postImageUrls[0])}
+          activeOpacity={0.9}
+          style={styles.profilePicWrap}
+          accessibilityRole="imagebutton"
+          accessibilityLabel="Open profile picture"
+        >
+          <Image
+            source={{ uri: screenImage(getAssetUrl(postImageUrls[0])) }}
+            style={[styles.postProfilePic, { borderColor: feed.postBorder }]}
+          />
+        </TouchableOpacity>
+      );
+    }
+    if (postImageUrls.length === 1 && isVideoFileUrl(postImageUrls[0])) {
+      return (
+        <View style={styles.videoContainer}>
+          <PostVideo uri={getAssetUrl(postImageUrls[0])} />
+        </View>
+      );
+    }
+    if (postImageUrls.length === 1) {
+      const uri = screenImage(getAssetUrl(postImageUrls[0]));
+      return (
+        <TouchableOpacity
+          onPress={() => openImageModal(postImageUrls[0])}
+          activeOpacity={0.95}
+          style={[
+            styles.photoBox,
+            { height: photoHeight, backgroundColor: feed.mediaBg },
+          ]}
+          accessibilityRole="imagebutton"
+          accessibilityLabel="Open photo"
+        >
+          {imageFailed ? (
+            <TouchableOpacity
+              onPress={() => {
+                setImageFailed(false);
+                setImageRetryKey(k => k + 1);
+              }}
+              style={styles.photoRetry}
+              accessibilityRole="button"
+              accessibilityLabel="Load the photo again"
+            >
+              <Icon name="refresh" size={28} color={themeColors.text.secondary} />
+              <Text style={styles.photoRetryText}>Tap to load the photo</Text>
+            </TouchableOpacity>
+          ) : (
+            <>
+              {photoBoxed ? (
+                <>
+                  <Image
+                    source={{ uri }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                    blurRadius={28}
+                  />
+                  <View style={styles.photoDim} />
+                </>
+              ) : null}
+              <Image
+                key={imageRetryKey}
+                source={{ uri }}
+                style={styles.photo}
+                resizeMode={photoBoxed ? 'contain' : 'cover'}
+                onLoad={(event: any) => {
+                  const size = event?.nativeEvent?.source;
+                  if (size?.width && size?.height && !imageRatio) {
+                    setImageRatio(size.width / size.height);
+                  }
+                }}
+                onError={() => setImageFailed(true)}
+              />
+            </>
+          )}
+        </TouchableOpacity>
+      );
+    }
+    // Several: two to a row, an odd one out goes first across the whole width.
+    const odd = postImageUrls.length % 2 === 1;
+    return (
+      <View style={[styles.photoGrid, { width: mediaWidth }]}>
+        {postImageUrls.map((imageUrl, index) => {
+          const wide = odd && index === 0;
+          const size = {
+            width: wide ? mediaWidth : gridHalf,
+            height: wide ? Math.round(mediaWidth * 0.62) : gridHalf,
+          };
+          return isVideoFileUrl(imageUrl) ? (
+            <PostVideo
+              key={`${imageUrl}-${index}`}
+              uri={getAssetUrl(imageUrl)}
+              style={[size, { backgroundColor: feed.mediaBg }]}
+            />
+          ) : (
+            <TouchableOpacity
+              key={`${imageUrl}-${index}`}
+              onPress={() => openImageModal(imageUrl)}
+              activeOpacity={0.9}
+              style={[size, { backgroundColor: feed.mediaBg }]}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={`Open photo ${index + 1} of ${postImageUrls.length}`}
+            >
+              <Image
+                source={{ uri: screenImage(getAssetUrl(imageUrl)) }}
+                style={styles.photo}
+                resizeMode="cover"
+              />
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <StatusBar
@@ -1860,7 +2158,9 @@ const SinglePost = () => {
         <ScrollView
           ref={scrollViewRef}
           style={{ flex: 1 }}
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={() => setShowReactions(false)}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -1871,220 +2171,171 @@ const SinglePost = () => {
           }
           showsVerticalScrollIndicator={false}
         >
-          {/* Post Content */}
           <View style={styles.postContainer}>
-            {/* Author Info */}
+            {/* Author: photo, name with feeling and place, time and audience */}
             <View style={styles.authorSection}>
-              <UserPP
-                image={post.author?.profilePic || ''}
-                size={44}
-                isActive={post.author?.isActive || false}
-              />
+              <TouchableOpacity
+                onPress={openAuthor}
+                disabled={isOwnPost}
+                accessibilityRole="button"
+                accessibilityLabel={`${post.author?.fullName || 'Author'}'s profile`}
+              >
+                <UserPP
+                  image={post.author?.profilePic || ''}
+                  size={44}
+                  isActive={post.author?.isActive || false}
+                />
+              </TouchableOpacity>
               <View style={styles.authorInfo}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <VerifiedName
-                    name={post.author?.fullName || 'Unknown User'}
-                    verified={post.author?.isVerified}
-                    verifiedColor={themeColors.primary}
-                    textStyle={styles.authorName}
-                  />
-                  <Text>
-                    {post.feelings ? (
-                      <Text
-                        style={{
-                          fontWeight: '400',
-                          color: themeColors.text.secondary,
-                        }}
-                      >
-                        {' '}
-                        is feeling {post.feelings}
+                <View style={styles.authorNameRow}>
+                  <TouchableOpacity
+                    onPress={openAuthor}
+                    disabled={isOwnPost}
+                    style={styles.authorNameWrap}
+                  >
+                    <VerifiedName
+                      name={post.author?.fullName || 'Unknown User'}
+                      verified={post.author?.isVerified}
+                      verifiedColor={themeColors.primary}
+                      textStyle={styles.authorName}
+                      numberOfLines={2}
+                    />
+                  </TouchableOpacity>
+                  {feeling ? (
+                    <Text style={styles.authorMeta}>
+                      is feeling{' '}
+                      <Text style={styles.authorMetaStrong}>{feeling}</Text>
+                    </Text>
+                  ) : null}
+                  {post.location ? (
+                    <Text style={styles.authorMeta}>
+                      at{' '}
+                      <Text style={styles.authorMetaStrong}>
+                        {post.location}
                       </Text>
-                    ) : null}
-                    {post.location ? (
-                      <Text
-                        style={{
-                          fontWeight: '400',
-                          color: themeColors.text.secondary,
-                        }}
-                      >
-                        {post.feelings ? ' · ' : ' '}at {post.location}
-                      </Text>
-                    ) : null}
-                  </Text>
+                    </Text>
+                  ) : null}
                 </View>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    marginTop: 2,
-                  }}
-                >
+                <View style={styles.timeRow}>
                   <Text style={styles.postTime}>
-                    {moment(post.createdAt).format('MMM DD, YYYY • hh:mm A')}
+                    {moment(post.createdAt).format('MMM D, YYYY [at] h:mm A')}
                   </Text>
+                  <Text style={styles.postTime}>·</Text>
                   <Icon
                     name={getAudienceOption(post.audience).icon}
                     size={13}
                     color={themeColors.text.secondary}
-                    style={{ marginLeft: 6 }}
                   />
                 </View>
               </View>
               <TouchableOpacity
                 onPress={postOptionClick}
                 style={styles.moreButton}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Post options"
               >
                 <Icon
-                  name="more-vert"
+                  name="more-horiz"
                   size={24}
                   color={themeColors.text.secondary}
                 />
               </TouchableOpacity>
             </View>
 
-            {/* Post Content */}
-            {post?.caption && (
-              <View style={styles.contentSection}>
+            {post?.caption ? (
+              <View
+                style={[
+                  styles.contentSection,
+                  !postImageUrls.length && styles.contentSectionTextOnly,
+                ]}
+              >
                 <Text style={styles.postContent}>
-                  {showFullContent || post.caption.length <= 200
-                    ? renderMentionBody(
-                        post.caption,
-                        profileId =>
-                          navigation.navigate('ConnectProfile', {
-                            connectId: profileId,
-                          }),
-                        styles.postContent,
-                        { color: themeColors.primary, fontWeight: '600' },
-                        handleHashtagPress,
-                      )
-                    : renderMentionBody(
-                        post.caption.substring(0, 200) + '...',
-                        profileId =>
-                          navigation.navigate('ConnectProfile', {
-                            connectId: profileId,
-                          }),
-                        styles.postContent,
-                        { color: themeColors.primary, fontWeight: '600' },
-                        handleHashtagPress,
-                      )}
+                  {renderMentionBody(
+                    showFullContent || post.caption.length <= CAPTION_LIMIT
+                      ? post.caption
+                      : post.caption.substring(0, CAPTION_LIMIT).trimEnd() + '…',
+                    profileId =>
+                      navigation.navigate('ConnectProfile', {
+                        connectId: profileId,
+                      }),
+                    styles.postContent,
+                    { color: themeColors.primary, fontWeight: '600' },
+                    handleHashtagPress,
+                  )}
                 </Text>
-                {post.caption.length > 200 && (
+                {post.caption.length > CAPTION_LIMIT ? (
                   <TouchableOpacity
                     onPress={() => setShowFullContent(!showFullContent)}
+                    hitSlop={8}
+                    style={styles.readMoreWrap}
                   >
                     <Text style={styles.readMoreButton}>
-                      {showFullContent ? 'Show less' : 'Read more'}
+                      {showFullContent ? 'Show less' : 'See more'}
                     </Text>
                   </TouchableOpacity>
-                )}
+                ) : null}
               </View>
+            ) : (
+              <View style={styles.noCaptionGap} />
             )}
 
-            {/* Photos - Display exactly like Post component */}
-            {postImageUrls.length > 0 && (
-              <View style={styles.attachmentContainer}>
-                {post.type === 'profilePic' &&
-                !isVideoFileUrl(postImageUrls[0]) ? (
-                  <TouchableOpacity
-                    onPress={() => openImageModal(postImageUrls[0])}
-                  >
-                    <Image
-                      source={{ uri: screenImage(getAssetUrl(postImageUrls[0])) }}
-                      style={styles.postProfilePic}
-                    />
-                  </TouchableOpacity>
-                ) : (
-                  <View
-                    style={
-                      postImageUrls.length > 1
-                        ? styles.multiImageContainer
-                        : isVideoFileUrl(postImageUrls[0])
-                        ? styles.videoContainer
-                        : undefined
-                    }
-                  >
-                    {postImageUrls.map((imageUrl, index) => isVideoFileUrl(imageUrl) ? (
-                      <PostVideo
-                        key={`${imageUrl}-${index}`}
-                        uri={getAssetUrl(imageUrl)}
-                        style={
-                          postImageUrls.length > 1
-                            ? [styles.multiImageItem, styles.multiVideo]
-                            : undefined
-                        }
-                      />
-                    ) : (
-                      <TouchableOpacity
-                        key={`${imageUrl}-${index}`}
-                        onPress={() => openImageModal(imageUrl)}
-                        style={
-                          postImageUrls.length > 1
-                            ? styles.multiImageItem
-                            : undefined
-                        }
-                      >
-                        <Image
-                          source={{ uri: screenImage(getAssetUrl(imageUrl)) }}
-                          style={
-                            postImageUrls.length > 1
-                              ? styles.multiImage
-                              : styles.postImage
-                          }
-                          onError={() =>
-                            console.log('Failed to load post image')
-                          }
-                        />
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Stats */}
-            <View style={styles.webCountsRow}>
-              <View style={styles.statsLeft}>
-                <PlacedReactIcons placedReacts={placedReacts} />
-                <Text style={styles.statsText}>
-                  {totalReacts > 0
-                    ? `${totalReacts} ${totalReacts === 1 ? 'reaction' : 'reactions'}`
-                    : 'Be the first to react'}
-                </Text>
-              </View>
-              <View style={styles.statsRight}>
-                <View style={styles.webCountItem}>
-                  <Text style={styles.statsText}>
-                    {post.comments ? totalComments : ''}
-                  </Text>
-                  <FAIcon
-                    name="comment"
-                    size={13}
-                    color={themeColors.text.secondary}
-                    solid={false}
-                  />
-                </View>
-                <View style={styles.webCountItem}>
-                  <Text style={styles.statsText}>
-                    {post.shares ? totalShares : ''}
-                  </Text>
-                  <FAIcon
-                    name="share"
-                    size={13}
-                    color={themeColors.text.secondary}
-                  />
-                </View>
-              </View>
+            <View
+              onLayout={event => {
+                const width = Math.round(event.nativeEvent.layout.width);
+                if (width > 0 && width !== mediaWidth) setMediaWidth(width);
+              }}
+            >
+              {renderMedia()}
             </View>
 
-            {/* Action Buttons */}
-            <View style={[styles.actionButtons, { overflow: 'visible' }]}>
+            {showCounts ? (
+              <View style={styles.countsRow}>
+                <View style={styles.statsLeft}>
+                  {totalReacts > 0 ? (
+                    <>
+                      <PlacedReactIcons placedReacts={topReacts} />
+                      <Text style={styles.statsText} numberOfLines={1}>
+                        {reactSummary}
+                      </Text>
+                    </>
+                  ) : null}
+                </View>
+                <View style={styles.statsRight}>
+                  {totalComments > 0 ? (
+                    <TouchableOpacity onPress={scrollToComments} hitSlop={6}>
+                      <Text style={styles.statsText}>
+                        {totalComments}{' '}
+                        {totalComments === 1 ? 'comment' : 'comments'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {totalShares > 0 ? (
+                    <Text style={styles.statsText}>
+                      {totalShares} {totalShares === 1 ? 'share' : 'shares'}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Under the action bar, over everything else in the card: a tap
+                outside the open reaction picker closes it. */}
+            {showReactions ? (
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setShowReactions(false)}
+                accessibilityLabel="Close reactions"
+              />
+            ) : null}
+
+            <View style={styles.actionButtons}>
               {renderReactionButton()}
               <TouchableOpacity
-                onPress={() => {
-                  scrollViewRef.current?.scrollToEnd({ animated: true });
-                  commentInputRef.current?.focus();
-                }}
+                onPress={focusComposer}
                 style={styles.actionButton}
+                accessibilityRole="button"
+                accessibilityLabel="Comment"
               >
                 <FAIcon
                   name="comment"
@@ -2096,10 +2347,12 @@ const SinglePost = () => {
                   <Text style={styles.actionButtonText}>Comment</Text>
                 ) : null}
               </TouchableOpacity>
-              {post.author?._id !== myProfile?._id ? (
+              {!isOwnPost ? (
                 <TouchableOpacity
                   onPress={handleShare}
                   style={styles.actionButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Share"
                 >
                   <FAIcon
                     name="share"
@@ -2111,205 +2364,143 @@ const SinglePost = () => {
                     <Text style={styles.actionButtonText}>Share</Text>
                   ) : null}
                 </TouchableOpacity>
-              ) : (
-                <View style={styles.actionButton} />
-              )}
+              ) : null}
             </View>
           </View>
 
-          <View style={styles.commentsSection}>
+          <View
+            style={styles.commentsSection}
+            onLayout={event => setCommentsY(event.nativeEvent.layout.y)}
+          >
             <View style={styles.commentsHeader}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'baseline',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Text style={styles.commentsTitle}>Comments</Text>
-                <Text style={styles.postTime}>
-                  {totalComments} {totalComments === 1 ? 'comment' : 'comments'}
-                </Text>
-              </View>
+              <Text style={styles.commentsTitle}>Comments</Text>
+              {totalComments > 0 ? (
+                <View style={styles.commentsCount}>
+                  <Text style={styles.commentsCountText}>{totalComments}</Text>
+                </View>
+              ) : null}
             </View>
-            <ScrollView
-              style={[
-                styles.commentsScroll,
-                { maxHeight: COMMENT_SECTION_MAX_HEIGHT },
-              ]}
-              contentContainerStyle={styles.commentsScrollContent}
-              nestedScrollEnabled
-              showsVerticalScrollIndicator
-            >
-              <View
-                style={{
-                  paddingHorizontal: 16,
-                  paddingTop: 14,
-                  paddingBottom: 4,
-                }}
-              >
-                {comments.length > 0 ? (
-                  comments.map(comment => renderComment(comment))
-                ) : (
-                  <View style={{ alignItems: 'center', paddingVertical: 18 }}>
-                    <Icon
-                      name="chat-bubble-outline"
-                      size={28}
-                      color={themeColors.text.secondary}
-                    />
-                    <Text
-                      style={{
-                        color: themeColors.text.secondary,
-                        textAlign: 'center',
-                        marginTop: 8,
-                        fontSize: 14,
-                      }}
-                    >
-                      Be the first to share your thoughts
-                    </Text>
-                  </View>
-                )}
+            {comments.length > 0 ? (
+              <View style={styles.commentsList}>
+                {comments.map(comment => renderComment(comment))}
               </View>
-            </ScrollView>
+            ) : (
+              <TouchableOpacity
+                onPress={focusComposer}
+                activeOpacity={0.7}
+                style={styles.commentsEmpty}
+                accessibilityRole="button"
+                accessibilityLabel="Write the first comment"
+              >
+                <View style={styles.commentsEmptyIcon}>
+                  <Icon
+                    name="chat-bubble-outline"
+                    size={22}
+                    color={themeColors.primary}
+                  />
+                </View>
+                <Text style={styles.commentsEmptyTitle}>No comments yet</Text>
+                <Text style={styles.commentsEmptyText}>
+                  Be the first to say something.
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </ScrollView>
 
-        {replyingTo ? (
-          <View
-            style={[
-              styles.commentInput,
-              { backgroundColor: glassFill(themeColors.surface.secondary) },
-            ]}
-          >
-            <UserPP
-              image={myProfile?.profilePic || ''}
-              size={32}
-              isActive={false}
-            />
-            <View style={[styles.inputContainer, { borderRadius: 20 }]}>
-              <MentionTextInput
-                myProfileId={myProfile?._id}
-                value={replyText}
-                onChangeText={setReplyText}
-                placeholder={`Reply to ${commentAuthorName(replyingTo)}...`}
-                placeholderTextColor={themeColors.text.secondary}
-                style={styles.textInput}
-                multiline
-                autoFocus
-              />
-              <TouchableOpacity
-                onPress={handleReply}
-                disabled={!replyText.trim() || isPostingReply}
-                style={[
-                  styles.sendButton,
-                  { opacity: replyText.trim() && !isPostingReply ? 1 : 0.5 },
-                ]}
-              >
-                {isPostingReply ? (
-                  <ActivityIndicator size="small" color={themeColors.primary} />
-                ) : (
-                  <Icon name="send" size={18} color={themeColors.primary} />
-                )}
-              </TouchableOpacity>
-            </View>
+        {replyMode ? (
+          <View style={styles.replyBanner}>
+            <Text style={styles.replyBannerText} numberOfLines={1}>
+              Replying to{' '}
+              <Text style={styles.replyBannerName}>
+                {commentAuthorName(replyingTo)}
+              </Text>
+            </Text>
             <TouchableOpacity
               onPress={() => {
                 setReplyingTo(null);
                 setReplyText('');
               }}
-              style={{ marginLeft: 8, padding: 8 }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel reply"
+            >
+              <Icon name="close" size={18} color={themeColors.text.secondary} />
+            </TouchableOpacity>
+          </View>
+        ) : commentAttachment ? (
+          <View style={styles.commentAttachmentPreview}>
+            <Image
+              source={{ uri: commentAttachment.uri }}
+              style={styles.commentAttachmentThumb}
+            />
+            <Text style={styles.commentAttachmentName} numberOfLines={1}>
+              {commentAttachment.fileName || 'Attached image'}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setCommentAttachment(null)}
+              style={styles.commentAttachmentRemove}
+              accessibilityRole="button"
+              accessibilityLabel="Remove attached image"
             >
               <Icon name="close" size={20} color={themeColors.text.secondary} />
             </TouchableOpacity>
           </View>
-        ) : (
-          <>
-            {commentAttachment ? (
-              <View style={styles.commentAttachmentPreview}>
-                <Image
-                  source={{ uri: commentAttachment.uri }}
-                  style={styles.commentAttachmentThumb}
-                />
-                <Text style={styles.commentAttachmentName} numberOfLines={1}>
-                  {commentAttachment.fileName || 'Attached image'}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => setCommentAttachment(null)}
-                  style={styles.commentAttachmentRemove}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove attached image"
-                >
-                  <Icon
-                    name="close"
-                    size={20}
-                    color={themeColors.text.secondary}
-                  />
-                </TouchableOpacity>
-              </View>
-            ) : null}
-            <View
-              style={[
-                styles.commentInput,
-                { backgroundColor: glassFill(themeColors.surface.primary) },
-              ]}
+        ) : null}
+        <View
+          style={[
+            styles.commentInput,
+            { backgroundColor: glassFill(themeColors.surface.primary) },
+          ]}
+        >
+          <UserPP
+            image={myProfile?.profilePic || ''}
+            size={32}
+            isActive={false}
+          />
+          <View style={styles.inputContainer}>
+            <MentionTextInput
+              myProfileId={myProfile?._id}
+              ref={commentInputRef}
+              value={composerValue}
+              onChangeText={replyMode ? setReplyText : setCommentText}
+              placeholder={
+                replyMode ? 'Write a reply…' : 'Write a comment…'
+              }
+              placeholderTextColor={themeColors.text.secondary}
+              style={styles.textInput}
+              multiline
+              rightAccessory={
+                replyMode ? undefined : (
+                  <TouchableOpacity
+                    onPress={handleCommentAttachment}
+                    disabled={composerBusy}
+                    style={styles.inputIconButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Attach an image"
+                  >
+                    <Icon name="image" size={20} color={themeColors.primary} />
+                  </TouchableOpacity>
+                )
+              }
+            />
+          </View>
+          {canSend || composerBusy ? (
+            <TouchableOpacity
+              onPress={replyMode ? handleReply : handleComment}
+              disabled={!canSend || composerBusy}
+              style={styles.sendButton}
+              accessibilityRole="button"
+              accessibilityLabel={replyMode ? 'Send reply' : 'Send comment'}
             >
-              <UserPP
-                image={myProfile?.profilePic || ''}
-                size={36}
-                isActive={false}
-              />
-              <View style={styles.inputContainer}>
-                <MentionTextInput
-                  myProfileId={myProfile?._id}
-                  ref={commentInputRef}
-                  value={commentText}
-                  onChangeText={setCommentText}
-                  placeholder="Write a public comment…"
-                  placeholderTextColor={themeColors.text.secondary}
-                  style={styles.textInput}
-                  multiline
-                />
-                <TouchableOpacity
-                  onPress={handleCommentAttachment}
-                  disabled={isPostingComment || isUploadingCommentAttachment}
-                  style={styles.sendButton}
-                  accessibilityRole="button"
-                  accessibilityLabel="Attach an image"
-                >
-                  <Icon name="image" size={20} color={themeColors.primary} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleComment}
-                  disabled={
-                    (!commentText.trim() && !commentAttachment) ||
-                    isPostingComment ||
-                    isUploadingCommentAttachment
-                  }
-                  style={[
-                    styles.sendButton,
-                    {
-                      opacity:
-                        (commentText.trim() || commentAttachment) &&
-                        !isPostingComment &&
-                        !isUploadingCommentAttachment
-                          ? 1
-                          : 0.5,
-                    },
-                  ]}
-                >
-                  {isPostingComment || isUploadingCommentAttachment ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={themeColors.primary}
-                    />
-                  ) : (
-                    <Icon name="send" size={20} color={themeColors.primary} />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </>
-        )}
+              {composerBusy ? (
+                <ActivityIndicator size="small" color={feed.ctaText} />
+              ) : (
+                <Icon name="send" size={18} color={feed.ctaText} />
+              )}
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </KeyboardSafeView>
 
       <Modal
@@ -2437,22 +2628,27 @@ const SinglePost = () => {
         onRequestClose={closeImageModal}
       >
         <View style={styles.imageModal}>
-          <TouchableOpacity
+          <Pressable
+            style={StyleSheet.absoluteFill}
             onPress={closeImageModal}
-            style={styles.closeButton}
-          >
-            <Icon name="close" size={24} color="white" />
-          </TouchableOpacity>
+            accessibilityLabel="Close photo"
+          />
           <Image
             source={{ uri: selectedImage }}
             style={styles.modalImage}
             resizeMode="contain"
           />
+          <TouchableOpacity
+            onPress={closeImageModal}
+            style={[styles.closeButton, { top: insets.top + 10 }]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close photo"
+          >
+            <Icon name="close" size={24} color="white" />
+          </TouchableOpacity>
         </View>
       </Modal>
-
-      {/* Reactions Modal */}
-      {renderReactionsModal()}
 
       {/* Post Options Modal */}
       <Modal visible={isPostOption} transparent animationType="slide">

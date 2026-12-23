@@ -84,12 +84,27 @@ You can do all of this from Windows in a browser.
    distribution certificates needs it). Download the `.p8` file: Apple lets you
    download it only once. Note the **Key ID** and the **Issuer ID** shown above
    the list.
-4. **Push key for Expo.** On Windows, in the app folder:
-   `npx eas-cli credentials -p ios` -> production -> Push Notifications ->
-   set up a push key (it signs in to your Apple account). Or make one at
-   developer.apple.com -> Keys -> **+** -> Apple Push Notifications service and
-   upload it at expo.dev -> project connect -> Credentials -> iOS. Without
-   it iPhones get no message or call notifications.
+4. **Push key.** One key from Apple, used in two places. Make it at
+   developer.apple.com -> Keys -> **+** -> Apple Push Notifications service
+   and download the `AuthKey_XXXXXXXXXX.p8` file (Apple lets you download it
+   only once; the X part is its **Key ID**). Keep it out of the app folder: the
+   repository is public.
+   - **Expo, for message notifications.** Upload the file at expo.dev ->
+     project connect -> Credentials -> iOS -> Push key. (Or let
+     `npx eas-cli credentials -p ios` -> production -> Push Notifications make
+     and upload a key, and download that key from Expo for the next point.)
+     Without it iPhones get no notifications at all.
+   - **The Connect server, for calls that ring.** Add three settings where
+     the server's other settings are (GoDaddy -> the Node app -> environment
+     variables), then restart it:
+     `APNS_KEY_ID` = the Key ID, `APNS_TEAM_ID` = the team ID from step 5,
+     `APNS_KEY_BASE64` = the file as one line of text, which PowerShell makes
+     with
+     `[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXXXXXXXX.p8"))`.
+     If you changed the bundle ID in step 1, also `APNS_BUNDLE_ID` = the new
+     id. With these, a call rings on the iPhone's own call screen even after
+     the app was closed (section 6). Without them iPhones only get a
+     notification for a call.
 5. **Your team ID.** developer.apple.com -> Account -> Membership details ->
    Team ID (10 characters).
 
@@ -182,9 +197,14 @@ app checks for them and does not crash:
 
 - in-app updates (TestFlight and the App Store update the app instead)
 - the phone-wide ad blocker (its tile is hidden on iPhone)
-- the VPN in the VPN Browser: on iPhone it opens as a plain browser
-- the full-screen incoming call screen and calls on the lock screen (iPhone
-  shows a normal notification; CallKit/VoIP push is not built)
+- Android's own full-screen incoming call screen. iPhone has its own instead:
+  with the push key on the server (step 3.4) a call arrives as an Apple call
+  push and rings on the iPhone's call screen, also on the lock screen and
+  after the app was closed (swiped away). Answer and Decline there work as in
+  the app. Without the key on the server a call shows a normal notification.
+  This is written and passes its tests, but nobody has tried it on a real
+  iPhone yet: do that first with two accounts (call the iPhone with the app
+  open, in the background, and closed).
 - the walkie-talkie carrying on with the app closed, and the floating call window
 - the background download service (downloads run while the app is open)
 
@@ -205,8 +225,11 @@ is stricter than Google Play, and these parts are likely to be rejected:
 - **Sign in with Apple** (guideline 4.8): an app with Google sign-in must also
   offer a login that keeps the email private; Sign in with Apple counts.
 - **VPN Browser** (5.4): VPN apps must come from an organisation account. On
-  iPhone it is a plain browser without the VPN, but its name still says VPN:
-  rename or hide the tile there (`isAvailable` in `src/screens/Menu.tsx`).
+  iPhone (iOS 17 and newer) it sends its pages through free public proxies,
+  as on Android (`modules/connect-vpn-proxy`); it does not use Apple's VPN
+  system, but its name says VPN: for the App Store, rename or hide the tile
+  (`isAvailable` in `src/screens/Menu.tsx`). Sideloaded builds are not
+  reviewed.
 - **bKash / Nagad payments**: fine for real-world services, but paid digital
   features inside the app must use Apple's in-app purchase (3.1.1).
 - A **demo account** for the reviewer, and the reporting and blocking tools

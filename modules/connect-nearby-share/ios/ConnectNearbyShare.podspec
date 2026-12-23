@@ -19,5 +19,7 @@ Pod::Spec.new do |s|
   # module does (locks, not actors).
   s.swift_version = '5.9'
   s.frameworks = 'AVFoundation', 'Network', 'QuickLook', 'UniformTypeIdentifiers'
+  # Ludo's tap to join. Weak: the code asks NFCTagReaderSession.readingAvailable first.
+  s.weak_frameworks = 'CoreNFC'
   s.source_files = '**/*.{h,m,swift}'
 end

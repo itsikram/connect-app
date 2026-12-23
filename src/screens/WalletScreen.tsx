@@ -109,7 +109,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
         contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >
-        <ScreenHeader title="My Wallet" />
+        <ScreenHeader title="My Wallet" style={{ paddingHorizontal: 0 }} />
         <Text style={[typography.body, { color: colors.text.secondary }]}>
           Your balance is read from the server and updates after approved payments.
         </Text>

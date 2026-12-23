@@ -1,5 +1,6 @@
 import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
 import React from 'react';
+import { useChunkedCount } from '../hooks/useChunkedCount';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
 
 import Modal from '../components/SystemBarsModal';import { useDispatch, useSelector } from 'react-redux'
@@ -15,6 +16,7 @@ import { hideTabBarForChat } from '../lib/chatScreenChrome'
 import ProfileImage from '../components/ProfileImage'
 import ImageWithSkeleton from '../components/ImageWithSkeleton'
 import ProfileImageWithSkeleton from '../components/ProfileImageWithSkeleton'
+import { DEFAULT_COVER_ASSET, isDefaultCoverUrl } from '../lib/profileImage'
 import ProfileSkeleton, { ProfileConnectsSkeleton, ProfileMediaSkeleton } from '../components/skeleton/ProfileSkeleton'
 import PostSkeleton from '../components/skeleton/PostSkeleton'
 import { POST_UPDATED_EVENT } from '../utils/postEvents'
@@ -28,7 +30,7 @@ import RelationshipPickerModal from '../components/RelationshipPickerModal'
 import EditConnectionModal from '../components/EditConnectionModal'
 import { GlassBackground, useGlassHeaderInset } from '../components/glass'
 import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext'
-import { glassFill, glassHairline } from '../theme/glass'
+import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass'
 
 function formatMonthYear(dateInput: any): string {
     try {
@@ -173,6 +175,8 @@ const ConnectProfile = () => {
     const followingCount = connectData?.followingCount ?? connectData?.following?.length ?? 0
 
     const [posts, setPosts] = React.useState<any[]>([])
+    // The Posts tab draws its posts a few at a time (see useChunkedCount).
+    const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts')
     const [postsLoading, setPostsLoading] = React.useState<boolean>(false)
     const [images, setImages] = React.useState<string[]>([])
     const [imagesLoading, setImagesLoading] = React.useState<boolean>(true)
@@ -268,9 +272,9 @@ const ConnectProfile = () => {
         setRefreshing(false);
     }, [fetchConnectData]);
 
-    const handlePostDeleted = (postId: string) => {
+    const handlePostDeleted = React.useCallback((postId: string) => {
         setPosts((prev: any[]) => prev.filter(post => post._id !== postId));
-    };
+    }, []);
 
     const handlePostUpdated = React.useCallback((updatedPost: any) => {
         if (!updatedPost?._id) return;
@@ -280,14 +284,14 @@ const ConnectProfile = () => {
     }, []);
 
     const renderPosts = () => (
-        <View style={{ gap: 10 }}>
+        <View>
             {postsLoading && <PostSkeleton count={2} />}
             {!postsLoading && posts.length === 0 && (
                 <View style={[styles.placeholderCard, { backgroundColor: glassFill(themeColors.surface.secondary), borderColor: glassHairline(themeColors) }]}>
                     <Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No posts yet.</Text>
                 </View>
             )}
-            {!postsLoading && posts.map((post: any) => (
+            {!postsLoading && posts.slice(0, shownPostCount).map((post: any) => (
                 <PostItem
                     key={post._id}
                     data={post}
@@ -796,10 +800,10 @@ const ConnectProfile = () => {
             
             <View style={[styles.profileHeader, { backgroundColor: glassFill(themeColors.surface.header) }]}>
                 <View style={[styles.coverContainer, { backgroundColor: themeColors.gray[200] }]}>
-                    {connectData?.coverPic ? (
-                        <ImageWithSkeleton source={{ uri: screenImage(connectData.coverPic) }} style={[styles.cover, { height: coverHeight }]} />
+                    {!isDefaultCoverUrl(connectData?.coverPic) ? (
+                        <ImageWithSkeleton source={{ uri: screenImage(connectData?.coverPic || '') }} style={[styles.cover, { height: coverHeight }]} />
                     ) : (
-                        <ImageWithSkeleton source={{ uri: config.DEFAULT_COVER_URL }} style={[styles.cover, { height: coverHeight }]} />
+                        <ImageWithSkeleton source={DEFAULT_COVER_ASSET} resizeMode="cover" style={[styles.cover, { height: coverHeight }]} />
                     )}
                 </View>
 
@@ -1131,7 +1135,8 @@ const styles = StyleSheet.create({
         borderRadius: 6,
     },
     profileContentContainer: {
-        padding: 8,
+        paddingVertical: 8,
+        paddingHorizontal: GLASS_SIZE.tabBarSide,
         gap: 0,
     },
     placeholderCard: {

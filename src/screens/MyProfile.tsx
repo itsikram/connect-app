@@ -1,5 +1,6 @@
 import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
 import React from 'react';
+import { useChunkedCount } from '../hooks/useChunkedCount';
 import {
   View,
   Text,
@@ -37,6 +38,7 @@ import ImageCropModal from '../components/ImageCropModal';
 import ProfileImage from '../components/ProfileImage';
 import ImageWithSkeleton from '../components/ImageWithSkeleton';
 import ProfileImageWithSkeleton from '../components/ProfileImageWithSkeleton';
+import { DEFAULT_COVER_ASSET, isDefaultCoverUrl } from '../lib/profileImage';
 import VerifiedName from '../components/VerifiedName';
 import ProfileSkeleton, {
   ProfileConnectsSkeleton,
@@ -46,9 +48,8 @@ import PostSkeleton from '../components/skeleton/PostSkeleton';
 import CreateStoryModal from '../components/story/CreateStoryModal';
 import { POST_UPDATED_EVENT } from '../utils/postEvents';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
-import config from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
-import { glassFill, glassHairline } from '../theme/glass';
+import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
 
 function formatMonthYear(dateInput: any): string {
@@ -188,6 +189,8 @@ const MyProfile = () => {
     : 0;
 
   const [posts, setPosts] = React.useState<any[]>([]);
+  // The Posts tab draws its posts a few at a time (see useChunkedCount).
+  const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts');
   const [postsLoading, setPostsLoading] = React.useState<boolean>(true);
   const [images, setImages] = React.useState<string[]>([]);
   const [imagesLoading, setImagesLoading] = React.useState<boolean>(true);
@@ -328,9 +331,9 @@ const MyProfile = () => {
     setRefreshing(false);
   }, [fetchProfileData]);
 
-  const handlePostDeleted = (postId: string) => {
+  const handlePostDeleted = React.useCallback((postId: string) => {
     setPosts((prev: any[]) => prev.filter(post => post._id !== postId));
-  };
+  }, []);
 
   const handlePostUpdated = React.useCallback((updatedPost: any) => {
     if (!updatedPost?._id) return;
@@ -516,7 +519,7 @@ const MyProfile = () => {
   };
 
   const renderPosts = () => (
-    <View style={{ gap: 10 }}>
+    <View>
       {postsLoading && <PostSkeleton count={2} />}
       {!postsLoading && posts.length === 0 && (
         <View
@@ -539,7 +542,7 @@ const MyProfile = () => {
         </View>
       )}
       {!postsLoading &&
-        posts.map((p: any) => (
+        posts.slice(0, shownPostCount).map((p: any) => (
           <PostItem
             key={p._id}
             data={p}
@@ -1133,14 +1136,15 @@ const MyProfile = () => {
             { backgroundColor: themeColors.gray[200] },
           ]}
         >
-          {myProfile?.coverPic ? (
+          {!isDefaultCoverUrl(myProfile?.coverPic) ? (
             <ImageWithSkeleton
-              source={{ uri: screenImage(myProfile.coverPic) }}
+              source={{ uri: screenImage(myProfile?.coverPic || '') }}
               style={[styles.cover, { height: coverHeight }]}
             />
           ) : (
             <ImageWithSkeleton
-              source={{ uri: config.DEFAULT_COVER_URL }}
+              source={DEFAULT_COVER_ASSET}
+              resizeMode="cover"
               style={[styles.cover, { height: coverHeight }]}
             />
           )}
@@ -1228,6 +1232,9 @@ const MyProfile = () => {
                   pixelSize={400}
                   style={styles.avatar}
                 />
+              ) : myProfile?._id ? (
+                // No photo yet: the default avatar, not an empty circle.
+                <ProfileImage uri={null} style={styles.avatar} />
               ) : (
                 <View
                   style={[
@@ -1778,7 +1785,8 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   profileContentContainer: {
-    padding: 8,
+    paddingVertical: 8,
+    paddingHorizontal: GLASS_SIZE.tabBarSide,
     gap: 0,
   },
   placeholderCard: {

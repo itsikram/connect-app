@@ -122,7 +122,7 @@ const TILES: AppSearchItem[] = [
   tile('camera', WEB.camera, 'Take photos and videos', 'filter ক্যামেরা', home('Camera')),
   tile('gallery', APP.gallery, 'Photos and videos on this phone', 'album গ্যালারি ছবি', home('Gallery')),
   tile('youtube', WEB.youtube, 'Watch and download', 'mp3 mp4 save ইউটিউব', menu('YouTube')),
-  tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু', menu('LudoGame', { gameId: null })),
+  tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones', menu('LudoGame', { gameId: null })),
   tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা', undefined, { action: 'chess' }),
   tile('cricbuzz', APP.cricbuzz, 'Live scores', 'match ক্রিকেট খেলা', menu('Cricbuzz')),
   tile('notes', WEB.notes, 'Quickly write down ideas', 'note নোট', menu('Notes')),
@@ -315,6 +315,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can see your posts', 'Who can see your posts', 'post visibility audience public private hide everyone only me stories videos'],
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
+  ['privacy', 'People nearby', 'People nearby', 'nearby near around close discover meet new popup কাছাকাছি আশেপাশে', { after: true }],
   ['privacy', 'Call recording requests', 'Call recording requests', 'record recording call consent allow decline ask রেকর্ড কল', { after: true }],
 
   ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent videos watch'],
@@ -379,6 +380,7 @@ export const APP_SEARCH_ITEMS: AppSearchItem[] = [
 const LEFT_OUT_OF_PLAY = new Set([
   'screen:device-videos',
   'setting:privacy:Share my location',
+  'setting:privacy:People nearby',
   'setting:permissions:Location',
   'setting:permissions:Photos and videos',
   'setting:permissions:Show over other apps',

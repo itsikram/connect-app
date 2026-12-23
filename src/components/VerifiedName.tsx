@@ -20,7 +20,7 @@ const VerifiedName = ({
   numberOfLines,
 }: VerifiedNameProps) => (
   <View style={[styles.row, style]}>
-    <Text style={textStyle} numberOfLines={numberOfLines}>
+    <Text style={[styles.name, textStyle]} numberOfLines={numberOfLines}>
       {name}
     </Text>
     {verified ? (
@@ -42,8 +42,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: 0,
   },
+  // A long name wraps or is cut instead of running over what is next to it.
+  name: {
+    flexShrink: 1,
+  },
   icon: {
-    marginLeft: 6,
+    marginLeft: 5,
   },
 });
 

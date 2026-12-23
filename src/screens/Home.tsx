@@ -37,7 +37,10 @@ import { GlassBackground, useGlassHeaderInset } from '../components/glass';
 import { HOME_SCROLL_TOP_EVENT } from '../components/FacebookHeader';
 import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { POST_UPDATED_EVENT, mergeUpdatedPost } from '../utils/postEvents';
-import { glassHairline } from '../theme/glass';
+import { GLASS_SIZE, glassHairline } from '../theme/glass';
+
+/** Returning to Home sooner than this keeps the feed already shown. */
+const FOCUS_REFRESH_AFTER_MS = 60 * 1000;
 
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
@@ -155,6 +158,11 @@ const Home = () => {
   useEffect(() => flushSeen, [flushSeen]);
 
   const uniquePosts = useMemo(() => dedupePosts(posts), [posts]);
+  // When the feed was last loaded from the server, and how much of it is
+  // shown: coming back to Home soon after keeps what is there (see below).
+  const lastFeedRefreshAtRef = useRef(0);
+  const postCountRef = useRef(0);
+  postCountRef.current = uniquePosts.length;
 
   // `fresh` asks the server for a new ranking now (pull to refresh).
   const refreshFeed = useCallback(async (fresh = false) => {
@@ -186,6 +194,7 @@ const Home = () => {
             );
 
         setPosts(dedupePosts(latestPosts));
+        lastFeedRefreshAtRef.current = Date.now();
         await CacheManager.setCachedPosts(latestPosts);
         setPage(1);
         feedVisitRef.current = nfRes.data.visit || null;
@@ -271,9 +280,19 @@ const Home = () => {
   useEffect(() => {
     if (!isFocused) return;
 
-    setHasMore(true);
-    setPage(0);
-    refreshFeed();
+    // Coming back from a post, a profile or another tab within a minute keeps
+    // the feed as it is. Loading page 1 again on every return threw away the
+    // pages already loaded, redrew every post and made the list jump. Pull to
+    // refresh and the "new posts" pill still load it at once.
+    const keepFeed =
+      hasFocusedOnceRef.current &&
+      postCountRef.current > 0 &&
+      Date.now() - lastFeedRefreshAtRef.current < FOCUS_REFRESH_AFTER_MS;
+    if (!keepFeed) {
+      setHasMore(true);
+      setPage(0);
+      refreshFeed();
+    }
     if (hasFocusedOnceRef.current) {
       setStoriesRefreshKey(key => key + 1);
     }
@@ -489,12 +508,11 @@ const Home = () => {
 
   const listFooterComponent = useMemo(
     () =>
-      loadingMore && uniquePosts.length > 0 ? (
-        <PostSkeleton count={1} />
-      ) : hasMore && uniquePosts.length > 0 ? (
-        <PostSkeleton count={1} />
-      ) : null,
-    [loadingMore, hasMore, uniquePosts.length],
+      // Only while the next page is loading. Shown whenever there was more to
+      // load, its shimmer (about twenty animated bones) ran for the whole
+      // session, also under the chat and the other tabs.
+      loadingMore && uniquePosts.length > 0 ? <PostSkeleton count={1} /> : null,
+    [loadingMore, uniquePosts.length],
   );
 
   if (debugMode) {
@@ -562,7 +580,8 @@ const Home = () => {
           flexGrow: 1,
           paddingTop: headerInset,
           paddingBottom: 100,
-          paddingHorizontal: 10,
+          // The one side margin of the feed: header, tab bar and cards line up.
+          paddingHorizontal: GLASS_SIZE.tabBarSide,
         }}
         initialNumToRender={INITIAL_POSTS_TO_RENDER}
         maxToRenderPerBatch={MAX_BATCH_SIZE}

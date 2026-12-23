@@ -1,6 +1,6 @@
 {
   "platforms": ["apple"],
   "apple": {
-    "modules": ["ConnectNearbyShareModule"]
+    "modules": ["ConnectNearbyShareModule", "ConnectLudoLanModule"]
   }
 }

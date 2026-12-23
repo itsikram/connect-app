@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
 import { persistRingtonePreference } from '../lib/ringtoneAssets';
@@ -37,6 +37,11 @@ interface SettingsData {
   timelinePostVisibility?: string;
   /** 'ask' (the default) or 'decline': call recording requests (server-side). */
   callRecordingRequests?: string;
+  /**
+   * People nearby. The server answers 'on', 'off' or 'ask' (never chosen);
+   * a switch just flipped here is true / false until the next load.
+   */
+  nearbyPeople?: 'on' | 'off' | 'ask' | boolean;
   
   // Notification Settings
   connectRequestReceived?: boolean;
@@ -166,7 +171,11 @@ interface SettingsProviderProps {
 }
 
 export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) => {
-  const profile = useSelector((state: RootState) => state.profile);
+  // Only the id is used here. Selecting the whole profile re-rendered this
+  // provider, and with it every screen that reads a setting, on each profile
+  // update.
+  const profileId = useSelector((state: RootState) => (state as any).profile?._id);
+  const profile = useMemo(() => ({ _id: profileId as string | undefined }), [profileId]);
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(false);
   // Per setting being saved: the value that is really saved, to go back to.
@@ -412,14 +421,17 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
     }
   }, [profile?._id]);
 
-  const value: SettingsContextType = {
+  // The four functions read only `settings`, the profile id and refs, so one
+  // value per change of those is enough.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const value: SettingsContextType = useMemo(() => ({
     settings,
     loading,
     updateSetting,
     updateSettings,
     loadSettings,
     resetSettings,
-  };
+  }), [settings, loading, profileId]);
 
   return (
     <SettingsContext.Provider value={value}>

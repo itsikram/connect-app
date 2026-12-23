@@ -6,6 +6,7 @@ import { pushAPI } from './api';
 import { callNotificationService } from './callNotificationService';
 import { emitIncomingCallFromPush, emitRejectCallFromPush } from './callEvents';
 import { getNativeOrExpoPushToken, PUSH_TOKEN_STORAGE_KEY } from './pushToken';
+import { registerVoipToken, unregisterVoipToken, watchVoipTokenChanges } from './iosVoipPush';
 import config from './config';
 import { isAndroidExpoGo, isExpoGo } from './expoGo';
 import {
@@ -151,11 +152,41 @@ export async function getOrCreateFcmToken(): Promise<string | null> {
   }
 }
 
+/**
+ * iPhone builds with Apple push: the server also gets this phone's address for
+ * call pushes, which ring after the app was closed (iosVoipPush.ts). Those
+ * need no notification permission, so this runs with or without a push token.
+ */
+async function registerCallPushes(pushToken: string | null): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  try {
+    const authToken = await AsyncStorage.getItem('authToken');
+    if (!authToken) return;
+    const registered = await registerVoipToken(
+      (token) => pushAPI.registerToken(token, authToken),
+      (token) => pushAPI.unregisterToken(token, authToken),
+      pushToken,
+    );
+    if (registered) {
+      watchVoipTokenChanges(() => {
+        registerTokenWithServer().catch(() => {});
+      });
+    }
+  } catch (e: any) {
+    console.warn('⚠️ Failed to register for call pushes:', e?.message || String(e || ''));
+  }
+}
+
 export async function registerTokenWithServer(): Promise<string | null> {
   if (isAndroidExpoGo()) {
     return null;
   }
+  const token = await registerPushTokenWithServer();
+  await registerCallPushes(token);
+  return token;
+}
 
+async function registerPushTokenWithServer(): Promise<string | null> {
   try {
     const ok = await requestPushPermission();
     if (!ok) {
@@ -205,6 +236,9 @@ export async function unregisterTokenWithServer(): Promise<void> {
     const authToken = await AsyncStorage.getItem('authToken');
     if (token && authToken) {
       await pushAPI.unregisterToken(token, authToken);
+    }
+    if (authToken && Platform.OS === 'ios') {
+      await unregisterVoipToken((voipToken) => pushAPI.unregisterToken(voipToken, authToken));
     }
     clearNativeCallPushConfig();
   } catch (e) {}

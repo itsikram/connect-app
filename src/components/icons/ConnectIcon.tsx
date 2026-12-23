@@ -29,6 +29,25 @@ type GlyphProps = {
   [prop: string]: any;
 };
 
+const sameFlat = (a: any, b: any) => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every(key => a[key] === b[key]);
+};
+
+/**
+ * The icon's style arrives as a new flattened object on every render of its
+ * parent, so the default comparison never held and each of the drawings (an
+ * Svg with up to three paths) was built again with it. Compared by value.
+ */
+function sameGlyph(before: GlyphProps, after: GlyphProps) {
+  const { style: styleBefore, ...restBefore } = before;
+  const { style: styleAfter, ...restAfter } = after;
+  return sameFlat(restBefore, restAfter) && sameFlat(styleBefore, styleAfter);
+}
+
 export const ConnectGlyphView = React.memo(
   ({ icon, size, color, tint = TINT, ...rest }: GlyphProps) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" {...rest}>
@@ -56,6 +75,7 @@ export const ConnectGlyphView = React.memo(
       {icon.f ? <Path d={icon.f} fill={color} /> : null}
     </Svg>
   ),
+  sameGlyph,
 );
 
 export type IconProps = {

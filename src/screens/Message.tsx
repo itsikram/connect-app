@@ -10,6 +10,9 @@ import {
   RefreshControl,
   Alert,
   Keyboard,
+  Platform,
+  ToastAndroid,
+  Vibration,
   type TextInputInstance,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -21,6 +24,14 @@ import UserPP from '../components/UserPP';
 import VoiceTextInput from '../components/VoiceTextInput';
 import AIAgentModal from '../components/AIAgentModal';
 import RequestActions from '../components/RequestActions';
+import ChatRowMenu, { type ChatRowMenuTarget } from '../components/ChatRowMenu';
+import {
+  CHAT_ROW_ACTIONS,
+  chatRowError,
+  listHasId,
+  runChatRowAction,
+  type ChatRowAction,
+} from '../lib/chatRowActions';
 import { contactTime, requestText } from '../lib/requestContacts';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -200,6 +211,9 @@ const clearChatListFromStorage = async (userId: string) => {
 
 export { clearChatListFromStorage };
 
+/** One empty list for all renders, so memos that depend on it hold. */
+const EMPTY_IDS: string[] = [];
+
 const ConversationRow = React.memo(
   ({
     person,
@@ -209,8 +223,11 @@ const ConversationRow = React.memo(
     showDivider,
     myId,
     colors,
-    onPress,
+    item,
+    onOpen,
+    onMenu,
     request,
+    blocked,
   }: {
     person: any;
     last?: any;
@@ -221,8 +238,18 @@ const ConversationRow = React.memo(
     showDivider: boolean;
     myId?: string;
     colors: any;
-    onPress: () => void;
+    /** The row's chat. Passed back to the handlers, so the list can hand
+     *  every row the same two functions and the memo holds. */
+    item: any;
+    onOpen: (person: any) => void;
+    /** Opens the row's menu: clear, delete, block. */
+    onMenu?: (item: any) => void;
+    /** I have blocked this person. */
+    blocked?: boolean;
   }) => {
+    const onPress = useCallback(() => onOpen(person), [onOpen, person]);
+    const openMenu = useCallback(() => onMenu?.(item), [onMenu, item]);
+    const onLongPress = onMenu ? openMenu : undefined;
     const asking = requestText({ request, messages: last ? [last] : [] });
     const preview = asking
       ? { text: asking, kind: 'text' as PreviewKind }
@@ -239,11 +266,22 @@ const ConversationRow = React.memo(
     return (
       <Pressable
         onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={350}
         android_ripple={{ color: colors.border.muted }}
         accessibilityRole="button"
+        accessibilityHint={
+          onLongPress ? 'Hold for clear, delete and block' : undefined
+        }
+        accessibilityActions={
+          onLongPress ? [{ name: 'longpress', label: 'More options' }] : undefined
+        }
+        onAccessibilityAction={event => {
+          if (event.nativeEvent.actionName === 'longpress') onLongPress?.();
+        }}
         accessibilityLabel={`${person?.fullName || 'User'}${
-          isOnline ? ', online' : ''
-        }. ${isOutgoing ? 'You: ' : ''}${preview.text}. ${getShortTimeAgo(
+          blocked ? ', blocked' : ''
+        }${isOnline ? ', online' : ''}. ${isOutgoing ? 'You: ' : ''}${preview.text}. ${getShortTimeAgo(
           time,
         )}${isUnread ? `. ${unreadCount} unread` : ''}`}
         style={({ pressed }) => [
@@ -277,6 +315,15 @@ const ConversationRow = React.memo(
             >
               {person?.fullName || 'User'}
             </Text>
+            {blocked ? (
+              <Icon
+                name="block"
+                size={14}
+                color={colors.text.tertiary}
+                style={styles.blockedMark}
+                accessibilityLabel="Blocked"
+              />
+            ) : null}
             {time ? (
               <Text
                 style={[
@@ -371,7 +418,8 @@ const Message = React.memo(() => {
   );
   const activeConnects = Array.isArray(activeConnectsValue)
     ? activeConnectsValue
-    : [];
+    : EMPTY_IDS;
+  const onlineIds = useMemo(() => new Set<string>(activeConnects), [activeConnects]);
   const {
     chats: rawChatList,
     loading: chatLoading,
@@ -472,14 +520,25 @@ const Message = React.memo(() => {
     }
   }, [chatList?.length, profileData?._id]);
 
+  // Who is in the list, as one string: the list itself is a new array after
+  // every message, and asking the server about each contact again on each of
+  // those (one round trip per contact) made the list and the open chat
+  // re-render once per answer.
+  const contactIdsKey = useMemo(
+    () =>
+      (chatList || [])
+        .map(contact => contact?.person?._id)
+        .filter(Boolean)
+        .join(','),
+    [chatList],
+  );
+
   useEffect(() => {
-    if (!isConnected || !chatList || chatList.length === 0 || !profileData?._id)
-      return;
-    chatList.forEach(contact => {
-      if (!contact?.person?._id) return;
-      checkUserActive(contact.person._id, profileData._id);
+    if (!isConnected || !contactIdsKey || !profileData?._id) return;
+    contactIdsKey.split(',').forEach(id => {
+      checkUserActive(id, profileData._id);
     });
-  }, [isConnected, chatList, profileData?._id, checkUserActive]);
+  }, [isConnected, contactIdsKey, profileData?._id, checkUserActive]);
 
   const sortedChatList = useMemo(() => {
     const list = [...(chatList || [])].filter(item => item?.person?._id);
@@ -620,6 +679,63 @@ const Message = React.memo(() => {
     ]);
   }, [openAiAgentWithVoice]);
 
+  const blockedUsers = (profileData as any)?.blockedUsers;
+
+  // The menu of one row: clear the conversation, delete the chat, block.
+  const [rowMenu, setRowMenu] = React.useState<ChatRowMenuTarget | null>(null);
+  const [rowBusy, setRowBusy] = React.useState<ChatRowAction | null>(null);
+  const [rowError, setRowError] = React.useState<string | null>(null);
+
+  const openRowMenu = useCallback((item: any) => {
+    if (!item?.person?._id) return;
+    Keyboard.dismiss();
+    Vibration.vibrate(8);
+    setRowError(null);
+    setRowMenu({
+      person: item.person,
+      hasMessages: Array.isArray(item.messages) && item.messages.length > 0,
+    });
+  }, []);
+
+  const closeRowMenu = useCallback(() => {
+    setRowMenu(null);
+    setRowError(null);
+  }, []);
+
+  const runRowAction = useCallback(
+    async (kind: ChatRowAction) => {
+      const person = rowMenu?.person;
+      const myId = profileData?._id;
+      if (!person?._id || !myId || rowBusy) return;
+      setRowBusy(kind);
+      setRowError(null);
+      try {
+        await runChatRowAction({
+          kind,
+          personId: String(person._id),
+          myId: String(myId),
+          blockedUsers,
+          dispatch,
+        });
+        setRowMenu(null);
+        if (Platform.OS === 'android') {
+          ToastAndroid.show(
+            CHAT_ROW_ACTIONS[kind].done(person.fullName || 'This person'),
+            ToastAndroid.SHORT,
+          );
+        }
+      } catch (error) {
+        console.error(`Message list: "${kind}" failed:`, error);
+        // Shown in the menu, which stays open (an alert cannot be put over
+        // an open modal on iOS).
+        setRowError(chatRowError(error, kind));
+      } finally {
+        setRowBusy(null);
+      }
+    },
+    [blockedUsers, dispatch, profileData?._id, rowBusy, rowMenu?.person],
+  );
+
   const renderMessageItem = useCallback(
     ({ item, index }: { item: any; index: number }) => {
       const last = item?.messages?.[0];
@@ -629,19 +745,24 @@ const Message = React.memo(() => {
           person={item?.person}
           last={last}
           unreadCount={unread}
-          isOnline={activeConnects.includes(item?.person?._id)}
+          isOnline={onlineIds.has(item?.person?._id)}
           showDivider={index !== filteredChatList.length - 1}
           myId={profileData?._id}
           colors={themeColors}
-          onPress={() => openChat(item?.person)}
+          item={item}
+          onOpen={openChat}
+          onMenu={openRowMenu}
           request={item?.request}
+          blocked={listHasId(blockedUsers, item?.person?._id)}
         />
       );
     },
     [
-      activeConnects,
+      onlineIds,
       filteredChatList.length,
+      blockedUsers,
       openChat,
+      openRowMenu,
       profileData?._id,
       themeColors,
     ],
@@ -1029,7 +1150,9 @@ const Message = React.memo(() => {
         contentContainerStyle={styles.listContent}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
-        extraData={`${activeConnects.length}-${unreadMessageCount}-${normalizedQuery}`}
+        extraData={`${activeConnects.length}-${unreadMessageCount}-${normalizedQuery}-${
+          Array.isArray(blockedUsers) ? blockedUsers.length : 0
+        }`}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         removeClippedSubviews
@@ -1045,6 +1168,14 @@ const Message = React.memo(() => {
             tintColor={themeColors.primary}
           />
         }
+      />
+      <ChatRowMenu
+        target={rowMenu}
+        blocked={listHasId(blockedUsers, rowMenu?.person?._id)}
+        busy={rowBusy}
+        error={rowError}
+        onAction={runRowAction}
+        onClose={closeRowMenu}
       />
       <AIAgentModal
         visible={aiAgentVisible}
@@ -1194,6 +1325,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     letterSpacing: -0.2,
+  },
+  blockedMark: {
+    // conversationTop's gap spaces it from the name and the time.
+    marginLeft: -4,
   },
   conversationTime: {
     fontSize: 12,

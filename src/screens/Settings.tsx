@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    marginHorizontal: 12,
+    paddingHorizontal: 12,
     marginVertical: 8,
   },
   scroll: {

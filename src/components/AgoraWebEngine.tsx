@@ -81,7 +81,12 @@ export type AgoraWebEngineHandle = {
 // Loading the WebView and the Agora SDK takes a second or more; doing it
 // while nobody is calling (shortly after the app opens) means an incoming or
 // outgoing call connects straight away instead of waiting for it.
-const PREWARM_DELAY_MS = 3000;
+// Not in the first seconds, though: both engines (two web pages, each loading
+// the SDK) used to start 3 s after sign-in, in the middle of the first scroll
+// of the feed. The audio one waits a little, the video one longer; a call
+// that comes sooner creates its engine at that moment, as before.
+const PREWARM_AUDIO_DELAY_MS = 8000;
+const PREWARM_VIDEO_DELAY_MS = 20000;
 
 type Props = {
   visible: boolean;
@@ -127,9 +132,12 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
 
   useEffect(() => {
     if (!prewarm) return undefined;
-    const timer = setTimeout(() => setKeptAlive(true), PREWARM_DELAY_MS);
+    const timer = setTimeout(
+      () => setKeptAlive(true),
+      isAudio ? PREWARM_AUDIO_DELAY_MS : PREWARM_VIDEO_DELAY_MS,
+    );
     return () => clearTimeout(timer);
-  }, [prewarm]);
+  }, [prewarm, isAudio]);
 
   // The OS killed the page (memory pressure, or the app sat in the
   // background). The Agora session died with it: load a fresh page; its

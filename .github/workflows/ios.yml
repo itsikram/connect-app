@@ -14,6 +14,12 @@ name: iOS sideload IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac to build on (xcode-27 Macs are scarce; a job that gets none in 15 minutes is dropped)
+        default: xcode-27
+        type: choice
+        options: [xcode-27, macos-26]
   push:
     branches: ['ios/sideload']
     tags: ['v*.*.*']
@@ -43,7 +49,9 @@ env:
 jobs:
   ipa:
     # Expo SDK 58 is built against Xcode 27 (same Mac as the iOS build check).
-    runs-on: xcode-27
+    # By hand it can also run on macos-26 (Xcode 26.6, which the build check
+    # proves too) when no Xcode 27 Mac is free.
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -82,7 +90,7 @@ jobs:
           ent=ios/Connect/Connect.entitlements
           if [ -f "$ent" ]; then
             plutil -p "$ent"
-            if grep -qE 'aps-environment|associated-domains|applesignin' "$ent"; then
+            if grep -qE 'aps-environment|associated-domains|applesignin|nfc\.readersession' "$ent"; then
               echo "::error::$ent still asks for something a free Apple ID cannot sign"
               exit 1
             fi
@@ -138,14 +146,17 @@ jobs:
           modes=$(/usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$app/Info.plist")
           grep -qx '[[:space:]]*audio' <<< "$modes" ||
             { echo "::error::UIBackgroundModes has no audio: the app cannot stay connected in the background"; exit 1; }
-          for module in ConnectKeepAliveModule ConnectCallKitModule ConnectShareInboxModule; do
+          for module in ConnectKeepAliveModule ConnectCallKitModule ConnectShareInboxModule ConnectVpnProxyModule ConnectVpnWebViewStores; do
             grep -aq "$module" "$app/Connect" || grep -raq "$module" "$app/Frameworks" || { echo "::error::$module is not in the app"; exit 1; }
           done
           # The app switches all of it on from extra.sideload (app.config.js).
           cfg=$(find "$app" -path '*EXConstants.bundle/app.config' -print -quit)
           { test -n "$cfg" && grep -q '"sideload":true' "$cfg"; } ||
             { echo "::error::the app's config has no sideload: true (${cfg:-no app.config found})"; exit 1; }
-          echo "Background running and the iPhone call screen are built in."
+          # VPN Browser: its page gets the proxy through this line (plugins/withVpnWebViewStore.js).
+          grep -q 'NSClassFromString(@"ConnectVpnWebViewStores")' node_modules/react-native-webview/apple/RNCWebViewImpl.m ||
+            { echo "::error::react-native-webview was not prepared for the VPN Browser"; exit 1; }
+          echo "Background running, the iPhone call screen and the VPN Browser are built in."
           mkdir -p build/ipa/Payload
           cp -R "$app" build/ipa/Payload/
           # Placeholder (ad-hoc) signatures. CODE_SIGNING_ALLOWED=NO leaves the

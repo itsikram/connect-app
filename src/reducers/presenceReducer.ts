@@ -21,8 +21,10 @@ const presenceSlice = createSlice({
       }
     },
     setConnectOffline: (state, action: PayloadAction<string>) => {
-      const id = action.payload;
-      state.activeConnects = state.activeConnects.filter(fid => fid !== id);
+      // Leave the list alone when the person was not in it: a new array here
+      // re-renders the message list and the open chat for every offline contact.
+      const index = state.activeConnects.indexOf(action.payload);
+      if (index !== -1) state.activeConnects.splice(index, 1);
     },
     setConnectLastSeen: (state, action: PayloadAction<{ profileId: string; lastLogin?: string }>) => {
       const { profileId, lastLogin } = action.payload;
@@ -45,16 +47,26 @@ const presenceSlice = createSlice({
     ) => {
       const statuses = action.payload || {};
       const online = new Set(state.activeConnects);
+      const before = online.size;
+      let changed = false;
       Object.keys(statuses).forEach((id) => {
         const status = statuses[id] || {};
-        if (status.isActive) online.add(id);
-        else online.delete(id);
+        if (status.isActive) {
+          if (!online.has(id)) changed = true;
+          online.add(id);
+        } else if (online.delete(id)) {
+          changed = true;
+        }
         if (status.lastSeen) {
           const date = new Date(status.lastSeen as any);
-          if (!Number.isNaN(date.getTime())) state.lastSeen[id] = date.toISOString();
+          if (!Number.isNaN(date.getTime())) {
+            const iso = date.toISOString();
+            if (state.lastSeen[id] !== iso) state.lastSeen[id] = iso;
+          }
         }
       });
-      state.activeConnects = Array.from(online);
+      // Same people online as before: keep the same array, so nothing re-renders.
+      if (changed || online.size !== before) state.activeConnects = Array.from(online);
     },
     clearPresence: (state) => {
       state.activeConnects = [];

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState, ReactNode } from 'react';
 import Toast, { ToastType } from '../components/Toast';
 
 interface ToastContextType {
@@ -29,50 +29,29 @@ export const ToastProvider: React.FC<ToastProviderProps> = ({ children }) => {
     duration: 3000,
   });
 
-  const showToast = (message: string, type: ToastType = 'info', duration: number = 3000) => {
-    setToastConfig({
-      visible: true,
-      message,
-      type,
-      duration,
-    });
-  };
+  // The functions only call the state setter, so one set serves the provider's
+  // whole life. A new value per toast would re-render every post and video
+  // that can show a toast, each time one appears or goes.
+  const value = useMemo<ToastContextType>(() => {
+    const showToast = (message: string, type: ToastType = 'info', duration: number = 3000) => {
+      setToastConfig({ visible: true, message, type, duration });
+    };
+    return {
+      showToast,
+      showSuccess: (message, duration = 3000) => showToast(message, 'success', duration),
+      showError: (message, duration = 4000) => showToast(message, 'error', duration),
+      showWarning: (message, duration = 3500) => showToast(message, 'warning', duration),
+      showInfo: (message, duration = 3000) => showToast(message, 'info', duration),
+      hideToast: () => setToastConfig(prev => ({ ...prev, visible: false })),
+    };
+  }, []);
 
-  const showSuccess = (message: string, duration: number = 3000) => {
-    showToast(message, 'success', duration);
-  };
-
-  const showError = (message: string, duration: number = 4000) => {
-    showToast(message, 'error', duration);
-  };
-
-  const showWarning = (message: string, duration: number = 3500) => {
-    showToast(message, 'warning', duration);
-  };
-
-  const showInfo = (message: string, duration: number = 3000) => {
-    showToast(message, 'info', duration);
-  };
-
-  const hideToast = () => {
+  const handleToastHide = useCallback(() => {
     setToastConfig(prev => ({ ...prev, visible: false }));
-  };
-
-  const handleToastHide = () => {
-    setToastConfig(prev => ({ ...prev, visible: false }));
-  };
+  }, []);
 
   return (
-    <ToastContext.Provider
-      value={{
-        showToast,
-        showSuccess,
-        showError,
-        showWarning,
-        showInfo,
-        hideToast,
-      }}
-    >
+    <ToastContext.Provider value={value}>
       {children}
       <Toast
         visible={toastConfig.visible}

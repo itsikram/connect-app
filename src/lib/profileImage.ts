@@ -2,7 +2,17 @@ import { ImageURISource, Platform } from 'react-native';
 import config from './config';
 import { imageAtWidth } from './imageUrl';
 
+// Shown when someone has no profile photo or no cover photo. Both are built
+// into the app, so they appear at once and without a connection.
 export const DEFAULT_PROFILE_ASSET = require('../assets/images/default-profile-pic.png');
+export const DEFAULT_COVER_ASSET = require('../assets/images/default-cover.jpg');
+
+// Some accounts have a default picture's address saved as if it were their
+// own photo; the picture built into the app is used for those too.
+export const isDefaultProfileUrl = (url?: string | null) =>
+  !url || /\/default-profile/i.test(url);
+export const isDefaultCoverUrl = (url?: string | null) =>
+  !url || /\/default-cover/i.test(url);
 
 export const isGoogleHostedImage = (url?: string | null) =>
   typeof url === 'string' && /googleusercontent\.com|ggpht\.com/i.test(url);
@@ -38,6 +48,7 @@ export const getProfileImageSource = (
   url?: string | null,
   size?: number,
 ): ImageURISource | undefined => {
+  if (isDefaultProfileUrl(url)) return undefined;
   const uri = sanitizeProfileImageUrl(url, size);
   if (!uri) return undefined;
 

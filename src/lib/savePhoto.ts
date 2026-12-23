@@ -30,7 +30,7 @@ export const photoFileName = (url: string, type?: string) => {
  * Saves a photo from a chat in the phone's gallery, after the downloads that
  * were asked for before it. Throws when it could not.
  */
-export const savePhoto = (url: string): Promise<void> => enqueueDownload(url, 'Photo', () => save(url));
+export const savePhoto = (url: string): Promise<void> => enqueueDownload(url, () => save(url));
 
 async function save(url: string): Promise<void> {
   const folder = `${FileSystem.cacheDirectory}save-photo-${Date.now()}/`;
