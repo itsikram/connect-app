@@ -15,6 +15,7 @@ import { hideTabBarForChat } from '../lib/chatScreenChrome'
 import ProfileImage from '../components/ProfileImage'
 import ImageWithSkeleton from '../components/ImageWithSkeleton'
 import ProfileImageWithSkeleton from '../components/ProfileImageWithSkeleton'
+import { DEFAULT_COVER_ASSET, isDefaultCoverUrl } from '../lib/profileImage'
 import ProfileSkeleton, { ProfileConnectsSkeleton, ProfileMediaSkeleton } from '../components/skeleton/ProfileSkeleton'
 import PostSkeleton from '../components/skeleton/PostSkeleton'
 import { POST_UPDATED_EVENT } from '../utils/postEvents'
@@ -796,10 +797,10 @@ const ConnectProfile = () => {
             
             <View style={[styles.profileHeader, { backgroundColor: glassFill(themeColors.surface.header) }]}>
                 <View style={[styles.coverContainer, { backgroundColor: themeColors.gray[200] }]}>
-                    {connectData?.coverPic ? (
-                        <ImageWithSkeleton source={{ uri: screenImage(connectData.coverPic) }} style={[styles.cover, { height: coverHeight }]} />
+                    {!isDefaultCoverUrl(connectData?.coverPic) ? (
+                        <ImageWithSkeleton source={{ uri: screenImage(connectData?.coverPic || '') }} style={[styles.cover, { height: coverHeight }]} />
                     ) : (
-                        <ImageWithSkeleton source={{ uri: config.DEFAULT_COVER_URL }} style={[styles.cover, { height: coverHeight }]} />
+                        <ImageWithSkeleton source={DEFAULT_COVER_ASSET} resizeMode="cover" style={[styles.cover, { height: coverHeight }]} />
                     )}
                 </View>
 
