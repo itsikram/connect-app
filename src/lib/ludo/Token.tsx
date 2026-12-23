@@ -1,0 +1,241 @@
+import React, { memo, useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet, TouchableOpacity, View } from 'react-native';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
+import ProfileImage from '../../components/ProfileImage';
+import { SEAT_THEME } from './constants';
+
+/** Where a token stands: waiting in its yard, on the track, or finished in the centre. */
+export type TokenPlace = 'yard' | 'track' | 'done';
+
+// The pin is drawn on a 100 x 130 grid with its tip at the bottom centre.
+const PIN_RATIO = 1.3;
+const PIN_PATH = 'M50 126 C 50 126 12 84 12 47 A 38 38 0 1 1 88 47 C 88 84 50 126 50 126 Z';
+
+/** One token: a glossy map-pin in the player's colour. */
+export const TokenArt = memo(function TokenArt({
+  seat,
+  width,
+  plain = false,
+}: {
+  seat: number;
+  width: number;
+  /** Leave the middle empty (a photo goes on top). */
+  plain?: boolean;
+}) {
+  const theme = SEAT_THEME[seat] || SEAT_THEME[0];
+  const id = `ludoPin${seat}`;
+  return (
+    <Svg width={width} height={width * PIN_RATIO} viewBox="0 0 100 130">
+      <Defs>
+        <LinearGradient id={id} x1="0.15" y1="0" x2="0.85" y2="1">
+          <Stop offset="0" stopColor={theme.light} />
+          <Stop offset="0.5" stopColor={theme.base} />
+          <Stop offset="1" stopColor={theme.dark} />
+        </LinearGradient>
+      </Defs>
+      <Path d={PIN_PATH} fill={`url(#${id})`} stroke="#FFFFFF" strokeWidth={6} strokeLinejoin="round" />
+      <Circle cx={50} cy={47} r={22} fill="#FFFFFF" />
+      {plain ? null : <Circle cx={50} cy={47} r={12.5} fill={theme.dark} />}
+      <Ellipse cx={34} cy={24} rx={13} ry={6.5} fill="rgba(255,255,255,0.5)" transform="rotate(-32 34 24)" />
+    </Svg>
+  );
+});
+
+interface TokenViewProps {
+  tokenId: string;
+  /** Top-left corner of the token's square on the board, in pixels. */
+  x: number;
+  y: number;
+  /** Side of that square (about one board cell). */
+  size: number;
+  /** Board corner, which decides the colour. */
+  seat: number;
+  place: TokenPlace;
+  avatar?: string | null;
+  canMove: boolean;
+  zIndex: number;
+  stepMs: number;
+  /** Smaller when several tokens share a square. */
+  scale?: number;
+  /** Shared 0..1 loop that makes movable tokens breathe together. */
+  pulse: Animated.Value;
+  reduceMotion?: boolean;
+  onSelect: () => void;
+}
+
+/**
+ * A token on the board. It hops from square to square, leaps out of its yard,
+ * spins back when captured, and bobs over a pulsing ring while it can move.
+ */
+export const TokenView = memo(function TokenView({
+  tokenId,
+  x,
+  y,
+  size,
+  seat,
+  place,
+  avatar,
+  canMove,
+  zIndex,
+  stepMs,
+  scale = 1,
+  pulse,
+  reduceMotion = false,
+  onSelect,
+}: TokenViewProps) {
+  const offset = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const hop = useRef(new Animated.Value(0)).current; // a step: small arc
+  const leap = useRef(new Animated.Value(0)).current; // leaving or returning to the yard: big arc
+  const spin = useRef(new Animated.Value(0)).current; // captured: tumbles home
+  const squash = useRef(new Animated.Value(0)).current; // landing
+  const last = useRef({ x, y, place });
+
+  useEffect(() => {
+    const previous = last.current;
+    const dx = previous.x - x;
+    const dy = previous.y - y;
+    last.current = { x, y, place };
+    if (!dx && !dy) return;
+    const captured = place === 'yard' && previous.place === 'track';
+    const leaving = place === 'track' && previous.place === 'yard';
+    const finishing = place === 'done' && previous.place !== 'done';
+    const duration = captured ? 520 : leaving ? 300 : finishing ? 380 : Math.max(90, Math.min(stepMs, 170));
+    offset.setValue({ x: dx, y: dy });
+    hop.setValue(0);
+    leap.setValue(0);
+    spin.setValue(0);
+    squash.setValue(0);
+    const glide = Animated.timing(offset, {
+      toValue: { x: 0, y: 0 },
+      duration,
+      easing: captured ? Easing.inOut(Easing.cubic) : Easing.inOut(Easing.quad),
+      useNativeDriver: true,
+    });
+    if (reduceMotion) {
+      glide.start();
+      return;
+    }
+    const arc = captured || leaving ? leap : hop;
+    const moves: Animated.CompositeAnimation[] = [
+      glide,
+      Animated.sequence([
+        Animated.timing(arc, { toValue: 1, duration: duration * 0.48, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(arc, { toValue: 0, duration: duration * 0.52, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      ]),
+    ];
+    if (captured) {
+      moves.push(Animated.timing(spin, { toValue: 1, duration, easing: Easing.out(Easing.quad), useNativeDriver: true }));
+    }
+    Animated.parallel(moves).start(({ finished }) => {
+      if (!finished) return;
+      squash.setValue(1);
+      Animated.spring(squash, { toValue: 0, friction: 4, tension: 240, useNativeDriver: true }).start();
+    });
+  }, [x, y, place, stepMs, reduceMotion, offset, hop, leap, spin, squash]);
+
+  const done = place === 'done';
+  // Taller than its square, so the head stands over the square above.
+  const pinW = size * (done ? 0.86 : 0.95) * scale;
+  const pinH = pinW * PIN_RATIO;
+  // The tip stands a little below the middle of the square.
+  const baseY = size * (done ? 0.95 : 0.9);
+  const pinLeft = (size - pinW) / 2;
+  const pinTop = baseY - pinH;
+  const ring = size * 1.02;
+  const face = pinW * 0.4;
+
+  return (
+    <TouchableOpacity
+      testID={tokenId}
+      activeOpacity={0.8}
+      onPress={onSelect}
+      disabled={!canMove}
+      hitSlop={canMove ? { top: size * 0.35, bottom: size * 0.2, left: size * 0.2, right: size * 0.2 } : undefined}
+      accessibilityLabel={canMove ? 'Move this token' : undefined}
+      style={{ position: 'absolute', left: x, top: y, width: size, height: size, zIndex }}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { transform: [{ translateX: offset.x }, { translateY: offset.y }] }]}
+      >
+        {canMove ? (
+          <Animated.View
+            style={[
+              styles.ring,
+              {
+                width: ring,
+                height: ring,
+                borderRadius: ring / 2,
+                left: (size - ring) / 2,
+                top: baseY - ring * 0.62,
+                borderColor: '#FFFFFF',
+                backgroundColor: (SEAT_THEME[seat] || SEAT_THEME[0]).light,
+                opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.75, 0.2] }),
+                transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.72, 1.18] }) }],
+              },
+            ]}
+          />
+        ) : null}
+        {done ? null : (
+          <Animated.View
+            style={[
+              styles.shadow,
+              {
+                width: pinW * 0.62,
+                height: pinW * 0.24,
+                left: (size - pinW * 0.62) / 2,
+                top: baseY - pinW * 0.14,
+                transform: [
+                  { scale: hop.interpolate({ inputRange: [0, 1], outputRange: [1, 0.7] }) },
+                  { scale: leap.interpolate({ inputRange: [0, 1], outputRange: [1, 0.45] }) },
+                ],
+              },
+            ]}
+          />
+        )}
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: pinLeft,
+            top: pinTop,
+            width: pinW,
+            height: pinH,
+            transform: [
+              { translateY: hop.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 0.42] }) },
+              { translateY: leap.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 1.15] }) },
+              ...(canMove && !reduceMotion
+                ? [{ translateY: pulse.interpolate({ inputRange: [0, 1], outputRange: [0, -size * 0.13] }) }]
+                : []),
+              { translateY: squash.interpolate({ inputRange: [0, 1], outputRange: [0, pinH * 0.07] }) },
+              { rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-360deg'] }) },
+              { scaleX: squash.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) },
+              { scaleY: squash.interpolate({ inputRange: [0, 1], outputRange: [1, 0.86] }) },
+            ],
+          }}
+        >
+          <TokenArt seat={seat} width={pinW} plain={Boolean(avatar)} />
+          {avatar ? (
+            <View
+              style={{
+                position: 'absolute',
+                left: (pinW - face) / 2,
+                top: pinH * (47 / 130) - face / 2,
+                width: face,
+                height: face,
+                borderRadius: face / 2,
+                overflow: 'hidden',
+              }}
+            >
+              <ProfileImage uri={avatar} pixelSize={Math.round(face * 3)} style={{ width: face, height: face, borderRadius: face / 2 }} />
+            </View>
+          ) : null}
+        </Animated.View>
+      </Animated.View>
+    </TouchableOpacity>
+  );
+});
+
+const styles = StyleSheet.create({
+  ring: { position: 'absolute', borderWidth: 2 },
+  shadow: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(10, 16, 28, 0.32)' },
+});

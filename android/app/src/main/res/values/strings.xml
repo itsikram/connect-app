@@ -2,4 +2,5 @@
     <string name="default_notification_channel_id">messages_chat_peek_v3</string>
     <string name="app_name">Connect</string>
     <string name="connect_share_nfc">Connect Share: tap phones to send files</string>
+    <string name="connect_ludo_nfc">Ludo: tap phones to join a nearby game</string>
 </resources>

@@ -295,7 +295,7 @@ const styles = StyleSheet.create({
     color: THEME.accent2,
     fontSize: 11,
     fontWeight: '700',
-    backgroundColor: 'rgba(62, 198, 255, 0.12)',
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -313,9 +313,9 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   accentBtn: {
-    backgroundColor: 'rgba(62, 198, 255, 0.15)',
+    backgroundColor: 'rgba(18, 200, 234, 0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(62, 198, 255, 0.35)',
+    borderColor: 'rgba(18, 200, 234, 0.35)',
     borderRadius: 999,
     minHeight: 42,
     alignItems: 'center',
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: THEME.accent,
   },
-  primarySmText: { color: '#06241f', fontWeight: '700', fontSize: 12 },
+  primarySmText: { color: THEME.onAccent, fontWeight: '700', fontSize: 12 },
   primaryBtn: {
     backgroundColor: THEME.accent,
     borderRadius: 999,
@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: { color: '#06241f', fontWeight: '800' },
+  primaryBtnText: { color: THEME.onAccent, fontWeight: '800' },
   copied: { color: THEME.success, fontWeight: '700', marginTop: 8, textAlign: 'center' },
   actions: {
     flexDirection: 'row',
@@ -423,5 +423,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { color: '#06241f', fontWeight: '800' },
+  saveBtnText: { color: THEME.onAccent, fontWeight: '800' },
 });

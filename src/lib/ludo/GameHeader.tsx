@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { THEME } from './constants';
+import { SEAT_THEME, THEME } from './constants';
+import { LudoIcon, type LudoIconName } from './LudoIcons';
 
 interface GameHeaderProps {
   gameStarted: boolean;
@@ -13,89 +14,85 @@ interface GameHeaderProps {
   pauseDisabled?: boolean;
   onPauseGame?: () => void;
   subtitle?: string;
+  soundsEnabled?: boolean;
+  onToggleSounds?: () => void;
 }
 
+const IconButton: React.FC<{
+  icon: LudoIconName;
+  label: string;
+  onPress: () => void;
+  testID?: string;
+  disabled?: boolean;
+  tone?: 'plain' | 'danger' | 'on';
+}> = ({ icon, label, onPress, testID, disabled, tone = 'plain' }) => (
+  <TouchableOpacity
+    style={[styles.iconBtn, tone === 'danger' && styles.iconBtnDanger, tone === 'on' && styles.iconBtnOn, disabled && { opacity: 0.45 }]}
+    onPress={onPress}
+    disabled={disabled}
+    testID={testID}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+  >
+    <LudoIcon name={icon} size={19} color={tone === 'danger' ? '#FFB3B8' : tone === 'on' ? THEME.accent : THEME.text} />
+  </TouchableOpacity>
+);
+
+/** Top bar of the Ludo menu and of a board: what you are playing and the main controls. */
 export const GameHeader: React.FC<GameHeaderProps> = ({
   gameStarted,
   playWithComputer,
   gameId,
-  onStartGame,
   onResetGame,
   onExitGame,
   canPause,
   pauseDisabled,
   onPauseGame,
   subtitle: subtitleOverride,
+  soundsEnabled,
+  onToggleSounds,
 }) => {
-  const showExit = Boolean(gameId) || gameStarted;
-  const subtitle = subtitleOverride || (gameStarted
-    ? gameId
-      ? 'Online match'
-      : playWithComputer
-      ? 'Vs computer'
-      : 'Local match'
-    : 'Ready to play');
+  const inGame = Boolean(gameId) || gameStarted;
+  const subtitle =
+    subtitleOverride ||
+    (gameStarted ? (gameId ? 'Online match' : playWithComputer ? 'Vs computer' : 'Local match') : 'Classic board game');
 
   return (
-    <View style={[styles.header, { paddingTop: 10 }]}>
+    <View style={styles.header}>
+      {!inGame ? (
+        <IconButton icon="back" label="Close Ludo" onPress={onExitGame} testID="ludo-header-back" />
+      ) : null}
       <View style={styles.brand}>
         <View style={styles.mark}>
-          <View style={styles.markGrid}>
-            <View style={[styles.markCell, { backgroundColor: '#E53935' }]} />
-            <View style={[styles.markCell, { backgroundColor: '#43A047' }]} />
-            <View style={[styles.markCell, { backgroundColor: '#1E88E5' }]} />
-            <View style={[styles.markCell, { backgroundColor: '#FDD835' }]} />
-          </View>
+          {SEAT_THEME.map((seat) => (
+            <View key={seat.name} style={[styles.markCell, { backgroundColor: seat.base }]} />
+          ))}
         </View>
         <View style={{ flexShrink: 1 }}>
           <Text style={styles.title} numberOfLines={1}>
-            Ludo Classic
+            Ludo
           </Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
         </View>
       </View>
       <View style={styles.actions}>
-        {!gameStarted ? (
-          <TouchableOpacity
-            style={[styles.btn, styles.btnPrimary]}
-            onPress={onStartGame}
-            testID="ludo-header-start"
-          >
-            <Text style={styles.btnPrimaryText}>Start</Text>
-          </TouchableOpacity>
-        ) : (
-          <>
-            {canPause && onPauseGame ? (
-              <TouchableOpacity
-                style={[styles.btn, styles.btnGhost, pauseDisabled && { opacity: 0.5 }]}
-                onPress={onPauseGame}
-                disabled={pauseDisabled}
-                testID="ludo-pause"
-                accessibilityLabel="Pause and save this game"
-              >
-                <Text style={styles.btnGhostText}>⏸ Pause</Text>
-              </TouchableOpacity>
-            ) : null}
-            {onResetGame ? (
-              <TouchableOpacity
-                style={[styles.btn, styles.btnDanger]}
-                onPress={onResetGame}
-                testID="ludo-restart"
-              >
-                <Text style={styles.btnDangerText}>Restart</Text>
-              </TouchableOpacity>
-            ) : null}
-          </>
-        )}
-        {showExit && (
-          <TouchableOpacity
-            style={[styles.btn, styles.btnGhost]}
-            onPress={onExitGame}
-            testID="ludo-leave"
-          >
-            <Text style={styles.btnGhostText}>Leave</Text>
-          </TouchableOpacity>
-        )}
+        {onToggleSounds ? (
+          <IconButton
+            icon={soundsEnabled ? 'soundOn' : 'soundOff'}
+            label={soundsEnabled ? 'Turn sound off' : 'Turn sound on'}
+            onPress={onToggleSounds}
+            tone={soundsEnabled ? 'on' : 'plain'}
+            testID="ludo-sound"
+          />
+        ) : null}
+        {inGame && canPause && onPauseGame ? (
+          <IconButton icon="pause" label="Pause this game" onPress={onPauseGame} disabled={pauseDisabled} testID="ludo-pause" />
+        ) : null}
+        {inGame && onResetGame ? <IconButton icon="restart" label="Restart" onPress={onResetGame} testID="ludo-restart" /> : null}
+        {inGame ? <IconButton icon="exit" label="Leave this game" onPress={onExitGame} tone="danger" testID="ludo-leave" /> : null}
       </View>
     </View>
   );
@@ -106,90 +103,41 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    backgroundColor: 'rgba(12, 18, 25, 0.88)',
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.border,
-  },
-  brand: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 10,
-    flex: 1,
-    minWidth: 0,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
+    backgroundColor: 'rgba(10, 17, 28, 0.9)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: THEME.borderStrong,
   },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
   mark: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: THEME.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  markGrid: {
-    width: 16,
-    height: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 2,
+    alignContent: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    padding: 6,
   },
-  markCell: {
-    width: 7,
-    height: 7,
-    borderRadius: 2,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: THEME.text,
-    letterSpacing: -0.3,
-  },
-  subtitle: {
-    fontSize: 11,
-    color: THEME.muted,
-    marginTop: 1,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  btn: {
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
+  markCell: { width: 10, height: 10, borderRadius: 3.5 },
+  title: { fontSize: 19, fontWeight: '800', color: THEME.text, letterSpacing: -0.3 },
+  subtitle: { fontSize: 11.5, color: THEME.muted, marginTop: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  btnPrimary: {
-    backgroundColor: THEME.accent,
-  },
-  btnPrimaryText: {
-    color: '#06241f',
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  btnGhost: {
     backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.border,
   },
-  btnGhostText: {
-    color: THEME.text,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  btnDanger: {
-    backgroundColor: 'rgba(232, 93, 93, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(232, 93, 93, 0.4)',
-  },
-  btnDangerText: {
-    color: '#ffc9c9',
-    fontWeight: '700',
-    fontSize: 13,
-  },
+  iconBtnOn: { borderColor: 'rgba(18, 200, 234, 0.45)', backgroundColor: 'rgba(18, 200, 234, 0.1)' },
+  iconBtnDanger: { borderColor: 'rgba(240, 97, 109, 0.4)', backgroundColor: 'rgba(240, 97, 109, 0.14)' },
 });
