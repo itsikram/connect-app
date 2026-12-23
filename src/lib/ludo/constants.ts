@@ -72,12 +72,22 @@ export const PATHS: Record<number, PathPoint[]> = {
   ],
 };
 
-export const HOME_POSITIONS: PathPoint[][] = [
-  [{ x: 2, y: 2 }, { x: 3, y: 2 }, { x: 2, y: 3 }, { x: 3, y: 3 }],
-  [{ x: 11, y: 2 }, { x: 12, y: 2 }, { x: 11, y: 3 }, { x: 12, y: 3 }],
-  [{ x: 2, y: 11 }, { x: 3, y: 11 }, { x: 2, y: 12 }, { x: 3, y: 12 }],
-  [{ x: 11, y: 11 }, { x: 12, y: 11 }, { x: 11, y: 12 }, { x: 12, y: 12 }],
+// Where the four tokens wait in each yard, as the top-left corner of a
+// one-cell box (so the token's centre is half a cell further). Spread out so
+// each token stands on its own spot of the yard's tray.
+const yardSpots = (x0: number, y0: number): PathPoint[] => [
+  { x: x0 + 1.55, y: y0 + 1.55 },
+  { x: x0 + 3.45, y: y0 + 1.55 },
+  { x: x0 + 1.55, y: y0 + 3.45 },
+  { x: x0 + 3.45, y: y0 + 3.45 },
 ];
+export const YARD_ORIGINS: PathPoint[] = [
+  { x: 0, y: 0 },
+  { x: 9, y: 0 },
+  { x: 0, y: 9 },
+  { x: 9, y: 9 },
+];
+export const HOME_POSITIONS: PathPoint[][] = YARD_ORIGINS.map((origin) => yardSpots(origin.x, origin.y));
 
 export const STEP_DURATION_MS = 90;
 export const DICE_ROLL_ANIMATION_MS = 950;
@@ -89,6 +99,9 @@ export const DICE_MIN_VISIBLE_MS = 2000;
 // so each colour's triangle keeps an outer band where finished tokens are
 // shown (in cells, measured from the board centre).
 export const CENTER_DICE_CELLS = 2.1;
+// The die itself and the round pad it sits on.
+export const DICE_FACE_CELLS = 1.42;
+export const DICE_PAD_CELLS = 2.06;
 export const FINISHED_TOKEN_BAND_CELLS = 1.28;
 export const FINISHED_TOKEN_SIZE_CELLS = 0.4;
 export const FINISHED_TOKEN_GAP_CELLS = 0.5;
@@ -99,20 +112,49 @@ export const SIX_LIMIT_TRANSITION_DELAY_MS = 500;
 export const BOARD_CELLS = 15;
 
 export const THEME = {
-  bg: '#0c1219',
-  bgElevated: '#15202b',
-  bgPanel: 'rgba(18, 28, 40, 0.92)',
+  bg: '#0A111C',
+  bgElevated: '#121C2B',
+  bgPanel: 'rgba(17, 27, 42, 0.94)',
   surface: 'rgba(255, 255, 255, 0.06)',
   surfaceHover: 'rgba(255, 255, 255, 0.1)',
-  border: 'rgba(255, 255, 255, 0.12)',
-  borderStrong: 'rgba(255, 255, 255, 0.2)',
-  text: '#f4f7fb',
-  muted: '#9aabbc',
-  accent: '#2ec4b6',
-  accent2: '#3ec6ff',
-  warn: '#f0b429',
-  danger: '#e85d5d',
-  success: '#3ecf8e',
-  radius: 16,
-  radiusSm: 10,
+  border: 'rgba(255, 255, 255, 0.1)',
+  borderStrong: 'rgba(255, 255, 255, 0.18)',
+  text: '#F3F7FC',
+  muted: '#93A4B8',
+  // Connect's brand cyan; dark text goes on top of it.
+  accent: '#12C8EA',
+  accent2: '#58D8F0',
+  onAccent: '#04222B',
+  warn: '#F5B81F',
+  danger: '#F0616D',
+  success: '#34D399',
+  radius: 20,
+  radiusSm: 12,
+  // The board itself: warm ivory tiles in a dark tray.
+  boardFace: '#FFFFFF',
+  boardBase: '#EDE4D3',
+  boardLine: '#DDD2BD',
+  boardFrame: '#172438',
+  boardFrameEdge: '#2A4060',
 } as const;
+
+/**
+ * The four board colours with the shades the board, tokens and panels are
+ * drawn in, by board corner: 0 red (top left), 1 green (top right), 2 blue
+ * (bottom left), 3 yellow (bottom right).
+ */
+export const SEAT_THEME = [
+  { name: 'Red', base: '#E5484D', light: '#FF8A8E', dark: '#B4232A', deep: '#7A1218', soft: '#FDE3E4', ink: '#FFFFFF' },
+  { name: 'Green', base: '#2FA84F', light: '#72DB8C', dark: '#1E7A38', deep: '#115226', soft: '#DDF5E3', ink: '#FFFFFF' },
+  { name: 'Blue', base: '#2F7DE1', light: '#7CB6FF', dark: '#1C56A8', deep: '#123A75', soft: '#DCEBFF', ink: '#FFFFFF' },
+  { name: 'Yellow', base: '#F5B81F', light: '#FFDD6E', dark: '#C98A00', deep: '#8A5E00', soft: '#FFF3CC', ink: '#3B2A00' },
+] as const;
+export type SeatTheme = (typeof SEAT_THEME)[number];
+
+/** Start squares (the only safe squares on the shared track), by board corner. */
+export const START_CELLS: PathPoint[] = [
+  { x: 1, y: 6 },
+  { x: 8, y: 1 },
+  { x: 6, y: 13 },
+  { x: 13, y: 8 },
+];

@@ -2,7 +2,9 @@
 // positions that hop square by square when a piece moves, a dice that tumbles
 // and lands, and sound/effect events. The server's state is the truth; this
 // only paces how it appears. The web app has a copy of this file
-// (web/src/pages/ludo/utils/stateFeed.js); keep them in step.
+// (web/src/pages/ludo/utils/stateFeed.js); keep the pacing in step. The app
+// reports a few more moments (the dice landing, a token landing or reaching
+// home) for its sounds and effects.
 import type { ServerAction, ServerState } from './types';
 
 const LOCAL_TUMBLE_MS = 450; // own roll: at least this long before landing
@@ -30,10 +32,13 @@ export interface FeedSnapshot {
 
 export type FeedEvent =
   | 'diceRoll'
+  | 'diceLand'
   | 'rolledSix'
   | 'threeSixes'
   | 'pieceOut'
   | 'pieceMove'
+  | 'pieceLand'
+  | 'pieceHome'
   | 'capture'
   | 'win'
   | 'turnChange';
@@ -99,8 +104,9 @@ export const createStateFeed = ({
     dice.value = value;
     dice.seat = seat;
     dice.heldUntil = now() + DICE_HOLD_MS;
-    if (forfeit) emit('threeSixes');
-    else if (value === 6) emit('rolledSix');
+    emit('diceLand', { value, seat });
+    if (forfeit) emit('threeSixes', { seat });
+    else if (value === 6) emit('rolledSix', { seat });
     later(diceTimers, DICE_HOLD_MS + 20, changed);
     changed();
   };
@@ -117,7 +123,7 @@ export const createStateFeed = ({
     dice.rolling = true;
     dice.since = now();
     dice.seat = seat;
-    emit('diceRoll');
+    emit('diceRoll', { seat });
     later(diceTimers, REMOTE_TUMBLE_MS, () => landDice(value, seat, action.forfeit));
     changed();
   };
@@ -145,7 +151,7 @@ export const createStateFeed = ({
       later(moveTimers, index * stepMs, () => {
         pieces = clonePieces(pieces);
         pieces[seat][piece] = square;
-        emit(from <= 0 && index === 0 ? 'pieceOut' : 'pieceMove');
+        emit(from <= 0 && index === 0 ? 'pieceOut' : 'pieceMove', { seat, piece, square, index, steps: path.length });
         changed();
       });
     });
@@ -156,8 +162,10 @@ export const createStateFeed = ({
         captures.forEach((hit) => {
           if (pieces[hit.seat]) pieces[hit.seat][hit.piece] = 0;
         });
-        emit('capture', { captures });
+        emit('capture', { captures, seat, piece, to });
       }
+      if (action.finished) emit('pieceHome', { seat, piece });
+      else if (!captures.length) emit('pieceLand', { seat, piece, to });
       if (action.won) emit('win', { seat });
       moving = null;
       later(moveTimers, captures.length ? 120 : 0, () => {
@@ -207,7 +215,7 @@ export const createStateFeed = ({
         !action!.again &&
         Number(action!.seat) !== Number(previous!.currentPlayer)
       ) {
-        emit('turnChange');
+        emit('turnChange', { seat: Number(action!.seat) });
       }
     }
     if (dice.pendingLocal && (next.phase !== 'roll' || next.paused)) {
@@ -225,7 +233,7 @@ export const createStateFeed = ({
     dice.pendingLocal = true;
     dice.since = now();
     dice.seat = seat;
-    emit('diceRoll');
+    emit('diceRoll', { seat, own: true });
     later(diceTimers, ROLL_REQUEST_TIMEOUT_MS, () => {
       if (dice.pendingLocal) {
         dice.rolling = false;

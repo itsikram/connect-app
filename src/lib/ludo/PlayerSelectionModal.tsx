@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
   },
   choiceActive: {
     borderColor: THEME.accent,
-    backgroundColor: 'rgba(46, 196, 182, 0.12)',
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
   },
   check: { position: 'absolute', top: 6, right: 8 },
   dots: { flexDirection: 'row', gap: 4, marginBottom: 6 },
@@ -406,7 +406,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   smallBtnPrimary: { backgroundColor: THEME.accent },
-  smallBtnPrimaryText: { color: '#06241f', fontWeight: '700', fontSize: 12 },
+  smallBtnPrimaryText: { color: THEME.onAccent, fontWeight: '700', fontSize: 12 },
   smallBtnGhost: {
     backgroundColor: THEME.surface,
     borderWidth: 1,
@@ -445,7 +445,7 @@ const styles = StyleSheet.create({
     color: THEME.accent2,
     fontSize: 11,
     fontWeight: '700',
-    backgroundColor: 'rgba(62, 198, 255, 0.12)',
+    backgroundColor: 'rgba(18, 200, 234, 0.12)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -458,5 +458,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  confirmText: { color: '#06241f', fontWeight: '800', fontSize: 15 },
+  confirmText: { color: THEME.onAccent, fontWeight: '800', fontSize: 15 },
 });
