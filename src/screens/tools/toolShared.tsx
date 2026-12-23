@@ -31,7 +31,12 @@ export const ToolHeader = ({
         <Icon name="arrow-back" size={18} color={colors.text.primary} />
         <Text style={[styles.backText, { color: colors.text.primary }]}>Back</Text>
       </TouchableOpacity>
-      <Text style={[styles.heading, { color: colors.text.primary }]} numberOfLines={1}>
+      <Text
+        style={[styles.heading, { color: colors.text.primary }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+      >
         {title}
       </Text>
       <View style={styles.spacer} />
@@ -93,7 +98,7 @@ export function useStoredList<T>(name: string): [T[], (next: T[] | ((current: T[
 }
 
 export const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 18 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
   backButton: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   backText: { fontSize: 14, fontWeight: '500' },
   heading: { fontSize: 28, fontWeight: '700', flexShrink: 1 },
