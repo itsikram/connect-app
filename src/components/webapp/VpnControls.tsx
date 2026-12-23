@@ -17,9 +17,10 @@ import { countryName, flagOf, VpnLocation, VpnState } from '../../lib/vpnProxy';
 
 export const VPN_COLOR = '#0E9F6E';
 
-const UNSUPPORTED_TEXT =
-  Platform.OS === 'ios'
-    ? 'VPN is not available on iPhone yet'
+// iPhones can send a web view through a proxy since iOS 17.
+const unsupportedText = () =>
+  Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) < 17
+    ? 'VPN needs iOS 17 or newer'
     : 'VPN needs a newer version of the app';
 
 type BarProps = {
@@ -41,7 +42,7 @@ export function VpnBar({ vpn, enabled, onPress }: BarProps) {
   let label = 'VPN is off';
   let action: string | null = 'Turn on';
   if (unsupported) {
-    label = UNSUPPORTED_TEXT;
+    label = unsupportedText();
     action = null;
   } else if (connected) {
     icon = 'lock';
@@ -123,7 +124,8 @@ export function VpnCover({ vpn, onRetry, onAnyLocation, onWithoutVpn }: CoverPro
 }
 
 type PageErrorProps = {
-  description: string;
+  /** The site has no secure (https) version, which is all the app opens. */
+  insecure: boolean;
   vpnOn: boolean;
   /** Another server is being looked for; the page reloads when it is there. */
   finding: boolean;
@@ -132,14 +134,13 @@ type PageErrorProps = {
 };
 
 export function VpnPageError({
-  description,
+  insecure,
   vpnOn,
   finding,
   onRetry,
   onNextServer,
 }: PageErrorProps) {
   const { colors } = useTheme();
-  const insecure = /CLEARTEXT/i.test(description);
   if (finding && !insecure) {
     return (
       <View

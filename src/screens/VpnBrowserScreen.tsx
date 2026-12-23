@@ -48,11 +48,34 @@ const HIDE_WEBRTC = `
   });
   true;`;
 
-/** Errors another server may fix, unlike a blocked http:// address. */
-export function isConnectionError(description: string): boolean {
+// iPhone: the words of an error follow the phone's language, its number does
+// not. Timed out, cannot find or reach the host, connection lost, bad answer,
+// and the secure-connection and certificate failures (-1200 to -1206).
+const IOS_CONNECTION_ERRORS = new Set([
+  -1001, -1003, -1004, -1005, -1011, -1017, -1200, -1201, -1202, -1203, -1204, -1205, -1206,
+]);
+
+/**
+ * Errors another server may fix, unlike a blocked http:// address. `code` and
+ * `domain` are the error's number and family, which the iPhone reports.
+ */
+export function isConnectionError(description: string, code?: number, domain?: string): boolean {
   if (/CLEARTEXT|BLOCKED_BY|UNKNOWN_URL_SCHEME|ABORTED/i.test(description)) return false;
+  if (domain === 'NSURLErrorDomain') return IOS_CONNECTION_ERRORS.has(Number(code));
+  // Proxy and tunnel failures.
+  if (domain === 'kCFErrorDomainCFNetwork') return true;
   return /ERR_(PROXY|TUNNEL|CONNECTION|TIMED_OUT|EMPTY_RESPONSE|SSL|CERT|HTTP2|NETWORK)|^SSL error/i.test(
     description,
+  );
+}
+
+/**
+ * A page without a secure (https) version: the app only opens secure pages.
+ * Android names it in the error's words, the iPhone by number (-1022).
+ */
+export function isInsecurePageError(description: string, code?: number, domain?: string): boolean {
+  return (
+    /CLEARTEXT/i.test(description) || (domain === 'NSURLErrorDomain' && Number(code) === -1022)
   );
 }
 
@@ -171,22 +194,28 @@ const VpnBrowserScreen = () => {
         )
       }
       webViewProps={{
+        // iPhone: a private store of its own, which gets the proxy before the
+        // first load (modules/connect-vpn-proxy, VpnWebViews.swift). The
+        // page is always closed while the VPN turns on or off, so a page
+        // never changes store.
+        ...(Platform.OS === 'ios' && vpnOn ? { incognito: true, sharedCookiesEnabled: false } : null),
         // A page could otherwise ask for the real position.
         geolocationEnabled: !vpnOn,
         injectedJavaScriptBeforeContentLoaded: vpnOn ? HIDE_WEBRTC : undefined,
         onError: ({ nativeEvent }) => {
-          const { url, description } = nativeEvent;
-          pageFailed.current = isConnectionError(description);
-          if (!vpnOn || !isConnectionError(description) || retriedUrls.current.has(url)) return;
+          const { url, description, code, domain } = nativeEvent;
+          const connection = isConnectionError(description, code, domain);
+          pageFailed.current = connection;
+          if (!vpnOn || !connection || retriedUrls.current.has(url)) return;
           retriedUrls.current.add(url);
           changeServer(true);
         },
         onLoadStart: () => {
           pageFailed.current = false;
         },
-        renderError: (_domain, _code, description) => (
+        renderError: (domain, code, description) => (
           <VpnPageError
-            description={description}
+            insecure={isInsecurePageError(description, code, domain)}
             vpnOn={vpnOn}
             finding={vpnOn && vpn.status === 'finding'}
             onRetry={() => reloadRef.current?.()}
