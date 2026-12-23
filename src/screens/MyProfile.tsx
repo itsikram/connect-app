@@ -37,6 +37,7 @@ import ImageCropModal from '../components/ImageCropModal';
 import ProfileImage from '../components/ProfileImage';
 import ImageWithSkeleton from '../components/ImageWithSkeleton';
 import ProfileImageWithSkeleton from '../components/ProfileImageWithSkeleton';
+import { DEFAULT_COVER_ASSET, isDefaultCoverUrl } from '../lib/profileImage';
 import VerifiedName from '../components/VerifiedName';
 import ProfileSkeleton, {
   ProfileConnectsSkeleton,
@@ -46,7 +47,6 @@ import PostSkeleton from '../components/skeleton/PostSkeleton';
 import CreateStoryModal from '../components/story/CreateStoryModal';
 import { POST_UPDATED_EVENT } from '../utils/postEvents';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
-import config from '../lib/config';
 import { useToast } from '../contexts/ToastContext';
 import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
@@ -1133,14 +1133,15 @@ const MyProfile = () => {
             { backgroundColor: themeColors.gray[200] },
           ]}
         >
-          {myProfile?.coverPic ? (
+          {!isDefaultCoverUrl(myProfile?.coverPic) ? (
             <ImageWithSkeleton
-              source={{ uri: screenImage(myProfile.coverPic) }}
+              source={{ uri: screenImage(myProfile?.coverPic || '') }}
               style={[styles.cover, { height: coverHeight }]}
             />
           ) : (
             <ImageWithSkeleton
-              source={{ uri: config.DEFAULT_COVER_URL }}
+              source={DEFAULT_COVER_ASSET}
+              resizeMode="cover"
               style={[styles.cover, { height: coverHeight }]}
             />
           )}
@@ -1228,6 +1229,9 @@ const MyProfile = () => {
                   pixelSize={400}
                   style={styles.avatar}
                 />
+              ) : myProfile?._id ? (
+                // No photo yet: the default avatar, not an empty circle.
+                <ProfileImage uri={null} style={styles.avatar} />
               ) : (
                 <View
                   style={[
