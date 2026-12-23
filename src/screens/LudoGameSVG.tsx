@@ -1280,7 +1280,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         {offlinePeers.length > 0 && (
           <View style={[styles.peerBanner, { width: outerWidth }]} testID="ludo-peer-offline">
             <ActivityIndicator color={THEME.warn} size="small" />
-            <Text style={styles.peerBannerText} numberOfLines={2}>
+            <Text style={styles.peerBannerText} numberOfLines={3}>
               {offlinePeers.map(({ seat }) => seat.name || 'A player').join(', ')}{' '}
               {offlinePeers.length === 1 ? 'is' : 'are'} away. Their turns are skipped until they're back.
             </Text>
