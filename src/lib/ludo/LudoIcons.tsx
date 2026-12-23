@@ -26,7 +26,7 @@ export type LudoIconName =
   | 'check'
   | 'exit'
   | 'share'
-  | 'games'
+  | 'game-list'
   | 'phone'
   | 'edit'
   | 'dice'
@@ -134,7 +134,7 @@ const ICONS: Record<LudoIconName, Draw> = {
   check: line('M5 12.5l4.5 4.5L19 7.5'),
   exit: line('M10 4.5H6.5A1.5 1.5 0 005 6v12a1.5 1.5 0 001.5 1.5H10M14.5 8l4 4-4 4M18.5 12H9.5'),
   share: line('M12 15V4.5M8 8l4-4 4 4M5 13v5a1.5 1.5 0 001.5 1.5h11A1.5 1.5 0 0019 18v-5'),
-  games: (color, width) => (
+  'game-list': (color, width) => (
     <>
       <Path d="M9 7h10.5M9 12h10.5M9 17h10.5" stroke={color} strokeWidth={width} strokeLinecap="round" />
       <Circle cx="5" cy="7" r="1.3" fill={color} />

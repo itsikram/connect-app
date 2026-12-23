@@ -1544,7 +1544,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             </TouchableOpacity>
           )}
           <TouchableOpacity style={styles.tool} onPress={() => onShowMenu?.()} testID="ludo-menu">
-            <LudoIcon name="games" size={14} color={THEME.muted} />
+            <LudoIcon name="game-list" size={14} color={THEME.muted} />
             <Text style={styles.toolText}>Your games</Text>
           </TouchableOpacity>
           {connectionHealth !== 'ok' || nearby ? (
