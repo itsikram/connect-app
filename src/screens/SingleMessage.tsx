@@ -6599,6 +6599,8 @@ const SingleMessage = () => {
         backgroundColor: chatTheme.colors.headerBg,
       }}
     >
+      {/* The chat is dark in both app themes, so the clock and icons stay white. */}
+      {isFocused ? <StatusBar barStyle="light-content" /> : null}
       {/* The wallpaper runs behind the glass header and the message box. */}
             {wallpaper.type === 'image' ? (
               <ImageBackground
@@ -6662,7 +6664,9 @@ const SingleMessage = () => {
           left: 0,
           right: 0,
           zIndex: 80,
-          backgroundColor: withAlpha(chatTheme.colors.headerBg, 0.78),
+          // Nearly solid: nothing blurs what is behind, so a see-through
+          // header let the messages show through the name and the clock.
+          backgroundColor: withAlpha(chatTheme.colors.headerBg, 0.96),
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: 'rgba(255,255,255,0.12)',
         }}

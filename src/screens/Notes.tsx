@@ -19,6 +19,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import { glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
+import { TAB_BAR_HEIGHT } from '../components/tabBarLayout';
 
 type Note = {
   _id: string;
@@ -431,7 +432,8 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 18,
-    bottom: 28,
+    // Clear of the floating tab bar.
+    bottom: TAB_BAR_HEIGHT + 16,
     width: 56,
     height: 56,
     borderRadius: 28,

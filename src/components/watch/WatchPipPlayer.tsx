@@ -6,6 +6,7 @@ import {
   StyleSheet,
   PanResponder,
   useWindowDimensions,
+  Platform,
   AppState,
   AppStateStatus,
 } from 'react-native';
@@ -38,6 +39,8 @@ import { setRepeatPlaylist, useRepeatPlaylist } from '../../lib/playerRepeat';
 import { PlayerArtwork } from '../PlayerModeViews';
 import { Thumbnail } from '../Thumbnail';
 import { useNowPlaying } from '../../lib/mediaCover';
+import { useRealSafeAreaInsets } from '../SystemBarsModal';
+import { tabBarInset } from '../tabBarLayout';
 
 const EDGE_PAD = 8;
 const CLOSE_LONG_PRESS_MS = 500;
@@ -127,7 +130,12 @@ const WatchPipPlayer = () => {
   const closePip = pipContext?.closePip ?? noopClosePip;
   const updatePip = pipContext?.updatePip ?? noopUpdatePip;
   const insets = useSafeAreaInsets();
-  const { width: winW, height: winH } = useWindowDimensions();
+  const { width: winW, height: windowHeight } = useWindowDimensions();
+  // On Android the app shell keeps the navigation bar clear (App.tsx), so the
+  // area this player can sit in is that much shorter than the window.
+  const realInsets = useRealSafeAreaInsets();
+  const navBarSpace = Platform.OS === 'android' ? realInsets.bottom : 0;
+  const winH = windowHeight - navBarSpace;
   const videoRef = useRef<any | null>(null);
   const [paused, setPaused] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -227,7 +235,8 @@ const WatchPipPlayer = () => {
     setPos((prev) => {
       const next = clampPos(
         prev?.x ?? winW - playerWidth - 12,
-        prev?.y ?? winH - playerHeight - Math.max(insets.bottom, 12) - 64,
+        // Starts just above the floating tab bar, not on top of it.
+        prev?.y ?? winH - playerHeight - tabBarInset(insets.bottom) - 8,
         playerWidth,
         playerHeight,
         winW,
