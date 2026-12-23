@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import { ModernNotification } from '../components/modern';
 
@@ -47,8 +47,12 @@ export const ModernToastProvider: React.FC<ModernToastProviderProps> = ({ childr
     setToasts(prev => prev.filter(toast => toast.id !== id));
   }, []);
 
+  // One value for the provider's whole life: a new object per toast would
+  // re-render every post and video that can show a toast.
+  const value = useMemo(() => ({ showToast, hideToast }), [showToast, hideToast]);
+
   return (
-    <ModernToastContext.Provider value={{ showToast, hideToast }}>
+    <ModernToastContext.Provider value={value}>
       {children}
       <View style={styles.container} pointerEvents="box-none">
         {toasts.map((toast) => (

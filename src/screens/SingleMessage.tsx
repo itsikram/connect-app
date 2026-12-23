@@ -254,6 +254,18 @@ const reactionProfileId = (reaction: MessageReaction) =>
   );
 
 const MESSAGES_PER_PAGE = 20;
+
+/**
+ * Draws its child (the message list) again only when `version` changes.
+ * The chat screen renders on every keystroke and on every tick of the
+ * recording clock; none of that changes a message bubble, and redrawing a
+ * hundred of them per keystroke is what made typing lag.
+ */
+const ChatListGate = React.memo(
+  ({ children }: { version: number; children: () => React.ReactElement }) =>
+    children(),
+  (before, after) => before.version === after.version,
+);
 // Keep in step with the server limit (utils/messageEdit.js in connect-server).
 const MAX_EDIT_LENGTH = 10000;
 
@@ -619,12 +631,22 @@ const SingleMessage = () => {
   const connect: any =
     route && route.params && route.params.connect ? route.params.connect : null;
   const myProfile = useSelector((state: RootState) => state.profile);
-  const activeConnects = useSelector(
-    (state: RootState) => state.presence.activeConnects,
-  );
-  const lastSeenMap = useSelector(
-    (state: RootState) => (state as any).presence?.lastSeen || {},
-  );
+  // Only this person's status: selecting the whole online list re-rendered
+  // the chat whenever anyone else came or went.
+  const connectIdForPresence = connect?._id ? String(connect._id) : '';
+  const isConnectOnline = useSelector((state: RootState) => {
+    const online = (state as any).presence?.activeConnects;
+    return (
+      !!connectIdForPresence &&
+      Array.isArray(online) &&
+      online.includes(connectIdForPresence)
+    );
+  });
+  const connectLastSeenIso = useSelector((state: RootState) =>
+    connectIdForPresence
+      ? ((state as any).presence?.lastSeen || {})[connectIdForPresence]
+      : undefined,
+  ) as string | undefined;
   const [room, setRoom] = useState('');
   const {
     connect: socketConnect,
@@ -662,20 +684,6 @@ const SingleMessage = () => {
   useEffect(() => {
     chatThemeRef.current = chatTheme;
   }, [chatTheme]);
-  const isConnectOnline = React.useMemo(() => {
-    try {
-      return !!connect?._id && activeConnects.includes(connect._id);
-    } catch (_) {
-      return false;
-    }
-  }, [activeConnects, connect?._id]);
-  const connectLastSeenIso = React.useMemo(() => {
-    try {
-      return connect?._id ? lastSeenMap[connect._id] : undefined;
-    } catch (_) {
-      return undefined;
-    }
-  }, [lastSeenMap, connect?._id]);
 
   // Ensure status bar sits above header when this screen is focused
   useFocusEffect(
@@ -1870,6 +1878,43 @@ const SingleMessage = () => {
       Array.isArray(messages) ? messages.filter(Boolean).slice().reverse() : [],
     [messages],
   );
+
+  // A render caused only by typing, by the recording clock or by the friend's
+  // typing changes nothing in the message list. The version goes up on every
+  // other render, and ChatListGate draws the list again only when it does.
+  // `listSettle` forces one full render shortly after the fast changes stop,
+  // so nothing a bubble shows can stay out of date for longer than that.
+  const [, setListSettle] = useState(0);
+  const fastKey = `${inputText}|${recordSecs}|${recordTime}|${recordMeter}|${isTyping}|${typingMessage}`;
+  const chatListVersionRef = useRef(0);
+  const lastFastKeyRef = useRef(fastKey);
+  const lastListDataRef = useRef(listData);
+  if (
+    fastKey === lastFastKeyRef.current ||
+    listData !== lastListDataRef.current
+  ) {
+    chatListVersionRef.current += 1;
+  }
+  lastFastKeyRef.current = fastKey;
+  lastListDataRef.current = listData;
+  const firstFastKeyRef = useRef(true);
+  const settleDeadlineRef = useRef(0);
+  useEffect(() => {
+    if (firstFastKeyRef.current) {
+      firstFastKeyRef.current = false;
+      return;
+    }
+    // Shortly after the last fast change, and at the latest 1.2 s after the
+    // first one, so a long recording cannot hold the list back either.
+    const now = Date.now();
+    if (!settleDeadlineRef.current) settleDeadlineRef.current = now + 1200;
+    const wait = Math.max(0, Math.min(350, settleDeadlineRef.current - now));
+    const timer = setTimeout(() => {
+      settleDeadlineRef.current = 0;
+      setListSettle(n => n + 1);
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [fastKey]);
 
   useEffect(() => {
     hasMoreMessagesRef.current = hasMoreMessages;
@@ -4285,7 +4330,7 @@ const SingleMessage = () => {
     messageType?: 'text' | 'audio';
     duration?: number;
   }) => {
-    const messageContent = (overrides?.message ?? inputText).trim();
+    const messageContent = (overrides?.message ?? inputTextRef.current ?? inputText).trim();
     const attachment =
       overrides?.attachment !== undefined
         ? overrides.attachment
@@ -7181,6 +7226,8 @@ const SingleMessage = () => {
                 onDismiss={dismissCatchUp}
               />
             ) : null}
+            <ChatListGate version={chatListVersionRef.current}>
+              {() => (
             <FlatList
               ref={flatListRef}
               data={listData}
@@ -7252,11 +7299,13 @@ const SingleMessage = () => {
                 });
               }}
               inverted
-              initialNumToRender={MESSAGES_PER_PAGE}
-              maxToRenderPerBatch={MESSAGES_PER_PAGE}
-              windowSize={12}
+              initialNumToRender={14}
+              maxToRenderPerBatch={10}
+              windowSize={9}
               removeClippedSubviews={false}
             />
+              )}
+            </ChatListGate>
             {renderTypingIndicator()}
           </View>
         )}

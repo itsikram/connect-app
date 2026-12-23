@@ -61,7 +61,6 @@ import { Provider as PaperProvider } from 'react-native-paper';
 import Home from './src/screens/Home';
 import Message from './src/screens/Message';
 import Menu from './src/screens/Menu';
-import LudoGameScreen from './src/screens/LudoGameScreen';
 import YouTubeScreen from './src/screens/YouTubeScreen';
 import FitnessOnboarding from './src/screens/FitnessOnboarding';
 import FitnessDashboard from './src/screens/FitnessDashboard';
@@ -86,20 +85,6 @@ import {
   RecoverySos,
 } from './src/screens/RecoveryScreens';
 import Settings from './src/screens/Settings';
-import AboutScreen from './src/screens/AboutScreen';
-import EmotionDetectorScreen from './src/screens/EmotionDetectorScreen';
-import HeartRateScreen from './src/screens/HeartRateScreen';
-import WalkieTalkieScreen from './src/screens/WalkieTalkieScreen';
-import ConnectShareScreen from './src/screens/ConnectShareScreen';
-import CallRecordingsScreen from './src/screens/CallRecordingsScreen';
-import BloodPressureScreen from './src/screens/BloodPressureScreen';
-import AdBlockerScreen from './src/screens/AdBlockerScreen';
-import Tasks from './src/screens/Tasks';
-import Notes from './src/screens/Notes';
-import FocusTimer from './src/screens/tools/FocusTimer';
-import Flashcards from './src/screens/tools/Flashcards';
-import CalendarScreen from './src/screens/tools/CalendarScreen';
-import Habits from './src/screens/tools/Habits';
 import MyProfile from './src/screens/MyProfile';
 import Connects from './src/screens/Connects';
 // Redux Provider and store
@@ -155,8 +140,6 @@ import { FeatureFlagProvider } from './src/contexts/FeatureFlagContext';
 import PaymentInstructionsScreen from './src/screens/PaymentInstructionsScreen';
 import PaymentSubmissionScreen from './src/screens/PaymentSubmissionScreen';
 import PaymentPendingConfirmationScreen from './src/screens/PaymentPendingConfirmationScreen';
-import WalletScreen from './src/screens/WalletScreen';
-import SubscriptionScreen from './src/screens/SubscriptionScreen';
 import WatchPipPlayer from './src/components/watch/WatchPipPlayer';
 import TopNavigationProgress, {
   TopNavigationProgressRef,
@@ -171,7 +154,6 @@ import { startIosCallPushes } from './src/lib/iosCallScreen';
 import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
 
-import * as Speech from 'expo-speech';
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
 import {
@@ -407,31 +389,35 @@ const SafeScreen = React.memo(
   },
 );
 
+// The screens below with `getComponent` are loaded when first opened. They
+// used to be imported at the top of this file, so all of them (Ludo, Wallet,
+// the health screens and the tools: tens of thousands of lines) were run before the
+// first frame of every start.
 function MenuStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MenuHome" component={Menu} />
-      <Stack.Screen name="LudoGame" component={LudoGameScreen} />
+      <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
       <Stack.Screen name="ConnectProfile" component={ConnectProfile} />
       <Stack.Screen name="SingleWatch" component={SingleWatch} />
       <Stack.Screen name="Settings" component={Settings} />
-      <Stack.Screen name="About" component={AboutScreen} />
-      <Stack.Screen name="EmotionDetector" component={EmotionDetectorScreen} />
-      <Stack.Screen name="HeartRate" component={HeartRateScreen} />
-      <Stack.Screen name="WalkieTalkie" component={WalkieTalkieScreen} />
-      <Stack.Screen name="ConnectShare" component={ConnectShareScreen} />
-      <Stack.Screen name="CallRecordings" component={CallRecordingsScreen} />
-      <Stack.Screen name="BloodPressure" component={BloodPressureScreen} />
-      <Stack.Screen name="AdBlocker" component={AdBlockerScreen} />
-      <Stack.Screen name="Tasks" component={Tasks} />
-      <Stack.Screen name="Notes" component={Notes} />
-      <Stack.Screen name="FocusTimer" component={FocusTimer} />
-      <Stack.Screen name="Flashcards" component={Flashcards} />
-      <Stack.Screen name="MyCalendar" component={CalendarScreen} />
-      <Stack.Screen name="Habits" component={Habits} />
+      <Stack.Screen name="About" getComponent={() => require('./src/screens/AboutScreen').default} />
+      <Stack.Screen name="EmotionDetector" getComponent={() => require('./src/screens/EmotionDetectorScreen').default} />
+      <Stack.Screen name="HeartRate" getComponent={() => require('./src/screens/HeartRateScreen').default} />
+      <Stack.Screen name="WalkieTalkie" getComponent={() => require('./src/screens/WalkieTalkieScreen').default} />
+      <Stack.Screen name="ConnectShare" getComponent={() => require('./src/screens/ConnectShareScreen').default} />
+      <Stack.Screen name="CallRecordings" getComponent={() => require('./src/screens/CallRecordingsScreen').default} />
+      <Stack.Screen name="BloodPressure" getComponent={() => require('./src/screens/BloodPressureScreen').default} />
+      <Stack.Screen name="AdBlocker" getComponent={() => require('./src/screens/AdBlockerScreen').default} />
+      <Stack.Screen name="Tasks" getComponent={() => require('./src/screens/Tasks').default} />
+      <Stack.Screen name="Notes" getComponent={() => require('./src/screens/Notes').default} />
+      <Stack.Screen name="FocusTimer" getComponent={() => require('./src/screens/tools/FocusTimer').default} />
+      <Stack.Screen name="Flashcards" getComponent={() => require('./src/screens/tools/Flashcards').default} />
+      <Stack.Screen name="MyCalendar" getComponent={() => require('./src/screens/tools/CalendarScreen').default} />
+      <Stack.Screen name="Habits" getComponent={() => require('./src/screens/tools/Habits').default} />
       <Stack.Screen name="FitnessOnboarding" component={FitnessOnboarding} />
       <Stack.Screen name="FitnessDashboard" component={FitnessDashboard} />
       <Stack.Screen name="FitnessMeal" component={FitnessMeal} />
@@ -470,8 +456,8 @@ function MenuStack() {
         name="PaymentPendingConfirmation"
         component={PaymentPendingConfirmationScreen}
       />
-      <Stack.Screen name="Wallet" component={WalletScreen} />
-      <Stack.Screen name="Subscriptions" component={SubscriptionScreen} />
+      <Stack.Screen name="Wallet" getComponent={() => require('./src/screens/WalletScreen').default} />
+      <Stack.Screen name="Subscriptions" getComponent={() => require('./src/screens/SubscriptionScreen').default} />
       <Stack.Screen name="VideoLibrary">
         {props => <SafeScreen {...props} screenName="VideoLibrary" />}
       </Stack.Screen>
@@ -897,12 +883,16 @@ async function requestLocationPermission() {
 // Component to handle profile data fetching
 function AppContent() {
   const { connect, isConnected, emit, on, off } = useSocket();
-  const myProfile = useSelector((state: RootState) => state.profile);
+  // Only the id is used here. With the whole profile selected, every profile
+  // update re-rendered the navigator, each tab's header and the call hosts.
+  const myProfileId = useSelector(
+    (state: RootState) => (state as any).profile?._id,
+  ) as string | undefined;
+  const myProfile = React.useMemo(() => ({ _id: myProfileId as any }), [myProfileId]);
   const { showMessageToast, showNotificationToast } = useUserToast();
   const { showInfo } = useToast();
   const navigation = useNavigation();
   const themeContext = React.useContext(ThemeContext);
-  const [screen, setScreen] = React.useState<string>('');
   const [activeIncomingCall, setActiveIncomingCall] = React.useState<{
     callerId: string;
     channelName: string;
@@ -953,15 +943,6 @@ function AppContent() {
 
   React.useEffect(() => {
     ensureSpeakMessageListener();
-    const initializeTts = async () => {
-      try {
-        const voices = await Speech.getAvailableVoicesAsync();
-        console.log('Available TTS voices:', voices.length);
-      } catch (error) {
-        console.error('❌ Error initializing TTS systems:', error);
-      }
-    };
-    initializeTts();
   }, []);
 
   React.useEffect(() => {
@@ -970,8 +951,8 @@ function AppContent() {
       const currentRoute =
         navigation.getState()?.routes[navigation.getState()?.index || 0];
       const screenName = currentRoute?.name || '';
-      console.log('🧭 Navigation state changed to:', screenName);
-      setScreen(screenName);
+      // A ref, not state: nothing shown depends on it, and state here
+      // re-rendered the whole app on every tab change.
       currentScreenRef.current = screenName;
     });
 
@@ -1574,14 +1555,22 @@ function AppContentInner({
   // Always call hooks unconditionally; the hook internally no-ops without a valid id
   useProfileData(user?.profile || null);
 
-  const deepestRoute = useNavigationState(state =>
-    state ? getDeepestRouteName(state) : '',
-  );
-  const isAuthScreen = AUTH_SCREENS.has(deepestRoute);
-  const isEditPostScreen = deepestRoute === 'EditPost';
+  // The kind of screen on top, not its name: this component (the tab
+  // navigator, the tab bar and every tab's header) then renders again only
+  // when the kind changes, not on every push and pop.
+  const routeKind = useNavigationState(state => {
+    const name = state ? getDeepestRouteName(state) : '';
+    if (AUTH_SCREENS.has(name)) return 'auth';
+    if (name === 'EditPost') return 'editPost';
+    if (CHAT_SCREENS.has(name)) return 'chat';
+    if (name === 'MessageList') return 'inbox';
+    return 'other';
+  });
+  const isAuthScreen = routeKind === 'auth';
+  const isEditPostScreen = routeKind === 'editPost';
   const chatScreenActive = useChatScreenChrome();
-  const isChatThread = CHAT_SCREENS.has(deepestRoute) || chatScreenActive;
-  const isMessageInbox = deepestRoute === 'MessageList';
+  const isChatThread = routeKind === 'chat' || chatScreenActive;
+  const isMessageInbox = routeKind === 'inbox';
   const isChatPage = isChatThread || isMessageInbox;
   // Never pad the app shell at the bottom — the tab bar and chat composer
   // handle that themselves. Inbox keeps top inset for the status bar only.
@@ -1612,16 +1601,16 @@ function AppContentInner({
       ? ([...appSafeAreaEdges, 'bottom'] as const)
       : ([] as const);
 
-  const openAIAgent = () => {
+  const openAIAgent = React.useCallback(() => {
     setPendingAiVoiceLanguage(null);
     setAiRestoreRequest(request => request + 1);
     setAiAgentVisible(true);
-  };
-  const openAIAgentVoice = () => {
+  }, []);
+  const openAIAgentVoice = React.useCallback(() => {
     setPendingAiVoiceLanguage('auto');
     setAiVoiceStartRequest(request => request + 1);
     setAiAgentVisible(true);
-  };
+  }, []);
 
   return (
     <ThemeContext.Consumer>

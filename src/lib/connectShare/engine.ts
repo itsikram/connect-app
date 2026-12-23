@@ -212,7 +212,14 @@ export function startConnectShare(me: Person | null) {
   detach.push(() => socketEvents.forEach(([event, fn]) => socketService.off(event, fn)));
   detach.push(onNativeEvent(onNative));
   detach.push(NetInfo.addEventListener(() => onNetworkChange()));
-  timers.push(setInterval(() => set({ socketOnline: socketService.isSocketConnected() }), 2500));
+  timers.push(
+    setInterval(() => {
+      // Only when it changed: set() always tells every listener, and the
+      // host at the app's root then rendered again every 2.5 s all session.
+      const socketOnline = socketService.isSocketConnected();
+      if (socketOnline !== state.socketOnline) set({ socketOnline });
+    }, 2500),
+  );
 
   AsyncStorage.getItem(historyKey(me.profileId))
     .then((raw) => {

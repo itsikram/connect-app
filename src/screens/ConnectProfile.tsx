@@ -1,5 +1,6 @@
 import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
 import React from 'react';
+import { useChunkedCount } from '../hooks/useChunkedCount';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
 
 import Modal from '../components/SystemBarsModal';import { useDispatch, useSelector } from 'react-redux'
@@ -174,6 +175,8 @@ const ConnectProfile = () => {
     const followingCount = connectData?.followingCount ?? connectData?.following?.length ?? 0
 
     const [posts, setPosts] = React.useState<any[]>([])
+    // The Posts tab draws its posts a few at a time (see useChunkedCount).
+    const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts')
     const [postsLoading, setPostsLoading] = React.useState<boolean>(false)
     const [images, setImages] = React.useState<string[]>([])
     const [imagesLoading, setImagesLoading] = React.useState<boolean>(true)
@@ -269,9 +272,9 @@ const ConnectProfile = () => {
         setRefreshing(false);
     }, [fetchConnectData]);
 
-    const handlePostDeleted = (postId: string) => {
+    const handlePostDeleted = React.useCallback((postId: string) => {
         setPosts((prev: any[]) => prev.filter(post => post._id !== postId));
-    };
+    }, []);
 
     const handlePostUpdated = React.useCallback((updatedPost: any) => {
         if (!updatedPost?._id) return;
@@ -288,7 +291,7 @@ const ConnectProfile = () => {
                     <Text style={[styles.placeholderText, { color: themeColors.text.primary }]}>No posts yet.</Text>
                 </View>
             )}
-            {!postsLoading && posts.map((post: any) => (
+            {!postsLoading && posts.slice(0, shownPostCount).map((post: any) => (
                 <PostItem
                     key={post._id}
                     data={post}

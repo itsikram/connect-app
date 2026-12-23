@@ -325,15 +325,17 @@ export function glassRimShadow(
 
 /**
  * Tinted, no-blur "glass-lite" for repeated content (posts, list groups):
- * the lite fill, hairline outline and the rim. Android skips the blurred
- * inner glow, which would cost on every row while scrolling.
+ * the lite fill, hairline outline and the two rim edges. No blurred inner
+ * glow on any platform: on iPhone every box-shadow is its own masked layer
+ * (React Native's RCTBoxShadow), drawn again for each card on each scroll
+ * frame, and the glow was the largest of them.
  */
 export function glassLite(
   isDarkMode: boolean,
   radius: number = GLASS_RADIUS.card,
 ): ViewStyle {
   const palette = glassPalette(isDarkMode);
-  const rim = glassRimShadow(isDarkMode, { glow: !isAndroid });
+  const rim = glassRimShadow(isDarkMode, { glow: false });
   return {
     backgroundColor: palette.fallback.listCell,
     borderRadius: radius,
@@ -347,6 +349,9 @@ export function glassLite(
  * glassLite plus a soft shadow. iOS and web join the drop shadow to the rim
  * (a view has one boxShadow); Android uses a low elevation on the opaque
  * lite fill, which is cheaper than a blurred box-shadow in long lists.
+ * Repeated cards get only the wide, soft layer of the two-layer shadow:
+ * one masked layer less per card on iPhone, and the tight 1 px layer is
+ * hidden by the hairline outline anyway.
  */
 export function glassLiteRaised(
   isDarkMode: boolean,
@@ -356,9 +361,11 @@ export function glassLiteRaised(
   if (isAndroid) return { ...lite, elevation: 2, shadowColor: GLASS.dark.shadow };
   const palette = glassPalette(isDarkMode);
   const rim = (lite as { boxShadow?: string }).boxShadow;
+  // The first layer ends at its colour's closing bracket.
+  const drop = palette.boxShadowLow.slice(0, palette.boxShadowLow.indexOf(')') + 1);
   return {
     ...lite,
-    boxShadow: rim ? `${palette.boxShadowLow}, ${rim}` : palette.boxShadowLow,
+    boxShadow: rim ? `${drop}, ${rim}` : drop,
   } as ViewStyle;
 }
 

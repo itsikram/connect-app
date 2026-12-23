@@ -1,5 +1,5 @@
 import { isVideoFileUrl, screenImage, sizedImage } from '../lib/imageUrl';
-import React, { useState, useEffect, memo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, memo, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -73,6 +73,9 @@ const CARD_WIDTH = SCREEN_WIDTH - GLASS_SIZE.tabBarSide * 2;
 const CARD_PADDING = 14;
 const CAPTION_LINES = 3;
 const POST_IMAGE_MAX_HEIGHT = 620;
+/** Shown height of each post photo already loaded, by its address. */
+const postImageHeights = new Map<string, number>();
+const POST_IMAGE_HEIGHTS_MAX = 600;
 const PROFILE_PIC_SIZE = Math.min(280, SCREEN_WIDTH - 24);
 // Labelled actions are easier to understand; only the narrowest phones fall back to icons.
 const SHOW_ACTION_LABELS = SCREEN_WIDTH >= 340;
@@ -260,8 +263,15 @@ interface PostProps {
 
 const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const post = data || {};
-  const myProfile = useSelector((state: any) => state.profile);
-  const myProfileId = myProfile?._id;
+  // Only the three fields a post uses. Selecting the whole profile re-rendered
+  // every post on screen on each profile update (connect, follow, settings).
+  const myProfileId = useSelector((state: any) => state.profile?._id);
+  const myFullName = useSelector((state: any) => state.profile?.fullName);
+  const myProfilePic = useSelector((state: any) => state.profile?.profilePic);
+  const myProfile = useMemo(
+    () => ({ _id: myProfileId, fullName: myFullName, profilePic: myProfilePic }),
+    [myProfileId, myFullName, myProfilePic],
+  );
   const [totalReacts, setTotalReacts] = useState<number>(
     uniqueReactCount(post.reacts),
   );
@@ -328,8 +338,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const [imageLoadError, setImageLoadError] = useState<boolean>(false);
   const [imageLoading, setImageLoading] = useState<boolean>(true);
   const [imageRetryKey, setImageRetryKey] = useState<number>(0);
+  // A photo seen before starts at its real height: a card that scrolls back
+  // into view no longer starts square and then pushes the feed up or down.
   const [imageHeight, setImageHeight] = useState<number>(
-    Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
+    () =>
+      postImageHeights.get(String(data?.photos || '')) ??
+      Math.min(POST_IMAGE_MAX_HEIGHT, CARD_WIDTH),
   );
   const [isEditAudienceModal, setIsEditAudienceModal] = useState(false);
   const [selectedAudience, setSelectedAudience] = useState<number>(
@@ -822,7 +836,13 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
     const height = source?.height;
     if (!width || !height) return;
     const scaled = (CARD_WIDTH / width) * height;
-    setImageHeight(Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled)));
+    const shown = Math.min(POST_IMAGE_MAX_HEIGHT, Math.max(180, scaled));
+    const key = String(post.photos || '');
+    if (key) {
+      if (postImageHeights.size >= POST_IMAGE_HEIGHTS_MAX) postImageHeights.clear();
+      postImageHeights.set(key, shown);
+    }
+    setImageHeight(shown);
   };
 
   const retryPostImage = () => {
@@ -2079,10 +2099,6 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
                   setImageLoadError(true);
                 }}
                 onLoad={handlePostImageLoad}
-                onLoadStart={() => {
-                  setImageLoading(true);
-                  setImageLoadError(false);
-                }}
               />
             )}
           </TouchableOpacity>

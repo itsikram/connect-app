@@ -211,6 +211,9 @@ const clearChatListFromStorage = async (userId: string) => {
 
 export { clearChatListFromStorage };
 
+/** One empty list for all renders, so memos that depend on it hold. */
+const EMPTY_IDS: string[] = [];
+
 const ConversationRow = React.memo(
   ({
     person,
@@ -220,8 +223,9 @@ const ConversationRow = React.memo(
     showDivider,
     myId,
     colors,
-    onPress,
-    onLongPress,
+    item,
+    onOpen,
+    onMenu,
     request,
     blocked,
   }: {
@@ -234,12 +238,18 @@ const ConversationRow = React.memo(
     showDivider: boolean;
     myId?: string;
     colors: any;
-    onPress: () => void;
+    /** The row's chat. Passed back to the handlers, so the list can hand
+     *  every row the same two functions and the memo holds. */
+    item: any;
+    onOpen: (person: any) => void;
     /** Opens the row's menu: clear, delete, block. */
-    onLongPress?: () => void;
+    onMenu?: (item: any) => void;
     /** I have blocked this person. */
     blocked?: boolean;
   }) => {
+    const onPress = useCallback(() => onOpen(person), [onOpen, person]);
+    const openMenu = useCallback(() => onMenu?.(item), [onMenu, item]);
+    const onLongPress = onMenu ? openMenu : undefined;
     const asking = requestText({ request, messages: last ? [last] : [] });
     const preview = asking
       ? { text: asking, kind: 'text' as PreviewKind }
@@ -408,7 +418,8 @@ const Message = React.memo(() => {
   );
   const activeConnects = Array.isArray(activeConnectsValue)
     ? activeConnectsValue
-    : [];
+    : EMPTY_IDS;
+  const onlineIds = useMemo(() => new Set<string>(activeConnects), [activeConnects]);
   const {
     chats: rawChatList,
     loading: chatLoading,
@@ -509,14 +520,25 @@ const Message = React.memo(() => {
     }
   }, [chatList?.length, profileData?._id]);
 
+  // Who is in the list, as one string: the list itself is a new array after
+  // every message, and asking the server about each contact again on each of
+  // those (one round trip per contact) made the list and the open chat
+  // re-render once per answer.
+  const contactIdsKey = useMemo(
+    () =>
+      (chatList || [])
+        .map(contact => contact?.person?._id)
+        .filter(Boolean)
+        .join(','),
+    [chatList],
+  );
+
   useEffect(() => {
-    if (!isConnected || !chatList || chatList.length === 0 || !profileData?._id)
-      return;
-    chatList.forEach(contact => {
-      if (!contact?.person?._id) return;
-      checkUserActive(contact.person._id, profileData._id);
+    if (!isConnected || !contactIdsKey || !profileData?._id) return;
+    contactIdsKey.split(',').forEach(id => {
+      checkUserActive(id, profileData._id);
     });
-  }, [isConnected, chatList, profileData?._id, checkUserActive]);
+  }, [isConnected, contactIdsKey, profileData?._id, checkUserActive]);
 
   const sortedChatList = useMemo(() => {
     const list = [...(chatList || [])].filter(item => item?.person?._id);
@@ -723,19 +745,20 @@ const Message = React.memo(() => {
           person={item?.person}
           last={last}
           unreadCount={unread}
-          isOnline={activeConnects.includes(item?.person?._id)}
+          isOnline={onlineIds.has(item?.person?._id)}
           showDivider={index !== filteredChatList.length - 1}
           myId={profileData?._id}
           colors={themeColors}
-          onPress={() => openChat(item?.person)}
-          onLongPress={() => openRowMenu(item)}
+          item={item}
+          onOpen={openChat}
+          onMenu={openRowMenu}
           request={item?.request}
           blocked={listHasId(blockedUsers, item?.person?._id)}
         />
       );
     },
     [
-      activeConnects,
+      onlineIds,
       filteredChatList.length,
       blockedUsers,
       openChat,
