@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    marginHorizontal: 12,
+    paddingHorizontal: 12,
     marginTop: 10,
     marginBottom: 8,
   },

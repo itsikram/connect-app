@@ -44,7 +44,7 @@ const SubscriptionScreen = ({ navigation }: { navigation: any }) => {
     <GlassBackground>
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
-        <ScreenHeader title="Connect+ subscriptions" />
+        <ScreenHeader title="Connect+ subscriptions" style={{ paddingHorizontal: 0 }} />
         <Text style={[typography.body, { color: colors.text.secondary }]}>Choose a plan, send the exact amount by bKash or Nagad, and submit the TrxID for admin review.</Text>
         {loading ? <ActivityIndicator color={colors.primary} /> : Object.entries(tiers).map(([tier, plan]) => (
           <ModernCard key={tier} margin="none">
