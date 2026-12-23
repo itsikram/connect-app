@@ -47,8 +47,9 @@ function nativeStyleAfter(states: State[]) {
       if (!tree) tree = create(engine(state));
       else tree.update(engine(state));
     });
-    // The page is loaded a few seconds after the app opens.
-    act(() => { jest.advanceTimersByTime(5000); });
+    // The page is loaded some seconds after the app opens (8 s for the audio
+    // engine, 20 s for the video one), so the first scroll is not disturbed.
+    act(() => { jest.advanceTimersByTime(21000); });
     const { style } = (tree.toJSON() as any).props;
     const change = (before ? payload.diff({ style: before }, { style }, attributes) : payload.create({ style }, attributes)) || {};
     native = { ...native, ...change };
