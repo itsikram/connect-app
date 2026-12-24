@@ -26,6 +26,8 @@ import { UPLOAD_TIMEOUT_MS } from '../lib/chatUpload';
 
 // Making a Watch thumbnail reads the video on the server first.
 const PUBLISH_TIMEOUT_MS = 90000;
+// Same limit as the server's video upload (100 MB).
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 
 type CreatePostProps = {
   onPostCreated?: (post: any) => void;
@@ -376,7 +378,15 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
       if (!result.canceled && result.assets && result.assets[0]) {
         const assets = result.assets;
         const asset = mediaType === 'image' ? normalizeImageAsset(assets[0]) : assets[0];
+        // The server takes videos up to 100 MB. Say so now, not after a long upload.
+        if (mediaType === 'video' && typeof assets[0].fileSize === 'number' && assets[0].fileSize > MAX_VIDEO_BYTES) {
+          const tooBig = 'This video is too big. Please choose one under 100 MB.';
+          setSubmitError(tooBig);
+          showToast({ type: 'error', title: 'Video too big', message: tooBig });
+          return;
+        }
         if (asset.uri) {
+          setSubmitError('');
           setPostData((prev) => ({
             ...prev,
             urls: mediaType === 'image' && prev.type === 'image'
@@ -415,7 +425,10 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
   };
 
   const handlePostSubmit = useCallback(async () => {
-    if (!postData.caption && !postData.urls) return;
+    if (!postData.caption.trim() && !postData.urls && !postData.feelings && !postData.location.trim()) {
+      setSubmitError('Write something or add a photo or video first.');
+      return;
+    }
     setIsUploading(true);
     setSubmitError('');
     const controller = new AbortController();
