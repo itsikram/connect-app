@@ -6,6 +6,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { getMessageSoundFileFor } from './connectSounds';
+import { MESSAGE_CATEGORY } from './messageReply';
 
 type IncomingMessage = {
   myId: string;
@@ -64,6 +65,9 @@ export async function presentIosMessageNotification({
       body: previewOf(message),
       sound: sound === 'none' ? undefined : sound,
       threadIdentifier: `chat_${senderId}`,
+      // Gives it the Reply button. Not on a secure message, which is answered
+      // in the app, behind the lock.
+      ...(secure ? {} : { categoryIdentifier: MESSAGE_CATEGORY }),
       data: {
         type: 'chat',
         senderId,

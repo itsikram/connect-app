@@ -21,6 +21,7 @@ import { isAndroidExpoGo, isExpoGo } from '../lib/expoGo';
 import { chatParamsFromNotification, isChatNotification } from '../lib/activeChat';
 import { isForOtherAccount } from '../lib/accountVault';
 import { requestAccountOpen, takePendingOpen } from '../lib/accountOpen';
+import { configureMessageReplyCategory, isMessageReply, sendMessageReply } from '../lib/messageReply';
 
 interface UseNotificationsProps {
   navigate: (screen: string, params?: any) => void;
@@ -116,6 +117,7 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
         await initializeNotifications();
         await configureNotificationsChannel();
         await configureIncomingCallChannels();
+        await configureMessageReplyCategory();
 
         try {
           const tokenResult = await getNotificationToken();
@@ -130,6 +132,11 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
           const data = response.notification.request.content.data || {};
           if ((data as any).type === 'incoming_call') {
             handleIncomingCallNotificationAction(data, expoActionId(response)).catch(() => {});
+            return;
+          }
+          // Reply typed on the notification: sent from here, the chat stays closed.
+          if (isMessageReply(response)) {
+            sendMessageReply(response).catch(() => {});
             return;
           }
           openChatFromNotification(response);
@@ -222,6 +229,10 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
           if (receivedAt && Date.now() - receivedAt < STALE_NOTIFICATION_MS) {
             await handleIncomingCallNotificationAction(lastData, lastResponse.actionIdentifier);
           }
+        } else if (isMessageReply(lastResponse)) {
+          // The app was started in the background for a reply typed on a
+          // notification: send it, and open nothing.
+          await sendMessageReply(lastResponse).catch(() => {});
         } else if (lastResponse) {
           // Chat / missed-call tap that launched the app from a killed state:
           // the response listener above was not registered yet, so it was lost

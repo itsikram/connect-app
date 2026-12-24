@@ -28,7 +28,14 @@ class ConnectPresentationDelegate(context: Context) : ExpoPresentationDelegate(c
       ?.remoteMessage?.data ?: return built
     return AccountStore.label(
       context,
-      ConversationNotifications.restyle(context, built, data),
+      // Expo posts it under its identifier as the tag, with this id.
+      ConversationNotifications.restyle(
+        context,
+        built,
+        data,
+        notification.notificationRequest.identifier,
+        getNotifyId(notification.notificationRequest)
+      ),
       data["accountId"]
     )
   }

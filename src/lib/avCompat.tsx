@@ -1,4 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect } from 'react';
+import { Platform } from 'react-native';
 import {
   AudioQuality,
   RecordingPresets,
@@ -226,6 +227,45 @@ export const useOneAudibleVideo = (player: any) => {
   }, [player]);
 };
 
+// iPhone: the lock screen and Control Centre show one player, and their play
+// button starts that one. Every player that had asked for them was a candidate,
+// also the paused ones kept ready next to the one playing (the next video in
+// the Videos list, a tile on a profile under the open video), and the phone
+// only moved to another player when it saw that one start. A player that began
+// before it was known there was missed, so the wrong video was shown and
+// started. So one player at a time asks for them: the one playing with sound.
+let lockScreenPlayer: any = null;
+
+const giveLockScreenTo = (player: any) => {
+  if (lockScreenPlayer === player) return;
+  const previous = lockScreenPlayer;
+  lockScreenPlayer = player;
+  if (previous) {
+    try {
+      previous.showNowPlayingNotification = false;
+    } catch (_) {
+      // Released natively: the phone has dropped it already.
+    }
+  }
+  try {
+    player.showNowPlayingNotification = true;
+  } catch (_) {
+    lockScreenPlayer = null;
+  }
+};
+
+const takeLockScreenFrom = (player: any) => {
+  if (lockScreenPlayer !== player) return;
+  lockScreenPlayer = null;
+  try {
+    player.showNowPlayingNotification = false;
+  } catch (_) {
+    // Released natively.
+  }
+};
+
+const ownsLockScreenOneAtATime = () => Platform.OS === 'ios';
+
 export const ResizeMode = { CONTAIN: 'contain', COVER: 'cover', STRETCH: 'fill' } as const;
 export const supportsNativeVideoBackgroundPlayback = true;
 
@@ -313,11 +353,17 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     if (shouldPlayRef.current) player.play();
   }, [player, restartCount]);
 
+  const mayOwnLockScreen = ownsLockScreenOneAtATime() && Boolean(showNowPlayingNotification) && !isExpoGo();
+
   useEffect(() => {
     player.loop = Boolean(isLooping);
     player.muted = Boolean(isMuted);
     if (shouldPlay) {
-      if (!player.muted) pauseOtherAudibleVideos(player);
+      if (!player.muted) {
+        pauseOtherAudibleVideos(player);
+        // Before it starts, so the lock screen never shows the last video.
+        if (mayOwnLockScreen) giveLockScreenTo(player);
+      }
       player.play();
     } else {
       player.pause();
@@ -327,6 +373,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     isLooping,
     isMuted,
     shouldPlay,
+    mayOwnLockScreen,
   ]);
 
   useOneAudibleVideo(player);
@@ -336,6 +383,34 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     // client does not include the playback service binder.
     if (isExpoGo()) return undefined;
 
+    if (ownsLockScreenOneAtATime()) {
+      try {
+        player.staysActiveInBackground = staysActiveInBackground;
+      } catch (_) {
+        // Released natively.
+      }
+      if (!mayOwnLockScreen) {
+        takeLockScreenFrom(player);
+        return undefined;
+      }
+      // Also covers playback started from the native controls or the lock
+      // screen, and a playing player being unmuted.
+      const claim = () => {
+        try {
+          if (player.playing && !player.muted) giveLockScreenTo(player);
+        } catch (_) {
+          // Released natively.
+        }
+      };
+      const playingSubscription = player.addListener('playingChange', claim);
+      const mutedSubscription = player.addListener('mutedChange', claim);
+      claim();
+      return () => {
+        playingSubscription.remove();
+        mutedSubscription.remove();
+      };
+    }
+
     // Configure the playback service after the native player is attached to the
     // React context; configuring it during player construction can bind too early.
     const timer = setTimeout(() => {
@@ -343,7 +418,10 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
       player.showNowPlayingNotification = showNowPlayingNotification;
     }, 250);
     return () => clearTimeout(timer);
-  }, [player, staysActiveInBackground, showNowPlayingNotification]);
+  }, [player, staysActiveInBackground, showNowPlayingNotification, mayOwnLockScreen]);
+
+  // Gone from the screen: the lock screen is free for the next one that plays.
+  useEffect(() => () => takeLockScreenFrom(player), [player]);
 
   useEffect(() => {
     player.keepScreenOnWhilePlaying = keepScreenOn;
@@ -353,12 +431,20 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   useEffect(() => {
     try {
       player.preservesPitch = true;
-      player.playbackRate = playbackRate;
+      // On iPhone a speed is also "play": giving one to a paused player starts
+      // it. Every video got its speed as it was loaded, so the next video in
+      // the Videos list, kept ready and paused, began to play by itself and
+      // stopped the one on the screen. A paused player gets its speed when it
+      // is played, and no player is sent the speed it already has.
+      if (Platform.OS === 'ios' && !shouldPlay && !player.playing) return;
+      if (Math.abs((Number(player.playbackRate) || 1) - playbackRate) > 0.001) {
+        player.playbackRate = playbackRate;
+      }
     } catch (_) {
       // Released natively.
     }
     // A new track keeps the chosen speed.
-  }, [player, playbackRate, sourceKey]);
+  }, [player, playbackRate, sourceKey, shouldPlay]);
 
   useEffect(() => {
     player.timeUpdateEventInterval = Math.max(0.1, progressUpdateIntervalMillis / 1000);
@@ -442,7 +528,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     getStatusAsync: async () => ({ isLoaded: player.status === 'readyToPlay', isPlaying: player.playing, positionMillis: player.currentTime * 1000, durationMillis: player.duration * 1000 }),
     enterFullscreen: async () => { await videoViewRef.current?.enterFullscreen?.(); },
     exitFullscreen: async () => { await videoViewRef.current?.exitFullscreen?.(); },
-  }), []);
+  }), [player]);
 
   return <VideoView ref={videoViewRef} {...viewProps} player={player} fullscreenOptions={{ enable: true, orientation: 'landscape' }} nativeControls={Boolean(useNativeControls)} contentFit={resizeMode || 'contain'} />;
 });
