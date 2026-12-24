@@ -521,6 +521,9 @@ const SingleWatch = () => {
                     }}
                     resizeMode={ResizeMode.CONTAIN}
                     shouldPlay={focused && !paused}
+                    // Another page is in front: it cannot be started from the
+                    // notification centre, and it leaves it.
+                    holdPaused={!focused}
                     isLooping
                     isMuted={false}
                     useNativeControls={true}
