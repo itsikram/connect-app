@@ -96,6 +96,7 @@ class NearbyShareModule(private val reactContext: ReactApplicationContext) :
     beacon.stop()
     receiver.stop()
     Transfers.list().forEach { it.abort() }
+    TransferService.setBusy(false)
     if (ShareEvents.sink != null) ShareEvents.sink = null
     super.invalidate()
   }
@@ -303,6 +304,10 @@ class NearbyShareModule(private val reactContext: ReactApplicationContext) :
     }
     if (transfer.direction == "receive" && transfer.via == "lan") receiver.cancel(tid) else transfer.abort()
   }
+
+  /** A share is waiting for the other phone: keep going off the screen. */
+  @ReactMethod
+  fun setBusy(busy: Boolean) = TransferService.setBusy(busy)
 
   @ReactMethod
   fun getTransfers(promise: Promise) =

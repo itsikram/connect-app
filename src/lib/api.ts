@@ -6,6 +6,7 @@ import axios, {
 } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DeviceEventEmitter } from 'react-native';
+import { holdBackground, isBackgroundHeld } from './backgroundWork';
 import config, { API_ENDPOINTS } from './config';
 import {
   canFailover,
@@ -149,6 +150,34 @@ if (__DEV__) {
   console.log('API Timeout:', config.API_TIMEOUT);
 }
 
+// An upload must not stop when the person leaves the app: a photo, a video or
+// a voice message keeps the app working off the screen until it is up. The
+// request that follows it (the post itself, after its photos) starts within
+// UPLOAD_LINGER_MS and is kept until it is answered. Only an upload holds on
+// for that extra time: the app's routine requests must not keep each other
+// going for ever.
+const UPLOAD_LINGER_MS = 8000;
+const UPLOAD_HOLD_MAX_MS = 30 * 60 * 1000;
+
+const holdForUpload = (config: any) => {
+  const method = String(config.method || 'get').toLowerCase();
+  const upload = config.data instanceof FormData;
+  const follows = method !== 'get' && isBackgroundHeld('upload');
+  if (!upload && !follows) return;
+  config._releaseBackground?.();
+  config._releaseBackground = holdBackground('upload', {
+    lingerMs: upload ? UPLOAD_LINGER_MS : 0,
+    maxMs: UPLOAD_HOLD_MAX_MS,
+  });
+};
+
+const releaseUpload = (config: any) => {
+  const release = config?._releaseBackground;
+  if (!release) return;
+  config._releaseBackground = undefined;
+  release();
+};
+
 // Request interceptor to add auth token (optimized with caching)
 api.interceptors.request.use(
   async (config: any) => {
@@ -185,6 +214,8 @@ api.interceptors.request.use(
     } catch (error) {
       console.error('❌ Error getting auth token:', error);
     }
+    // Last: nothing after this can fail and leave the hold behind.
+    holdForUpload(config);
     return config;
   },
   (error: AxiosError) => {
@@ -195,9 +226,11 @@ api.interceptors.request.use(
 // Response interceptor for error handling
 api.interceptors.response.use(
   (response: AxiosResponse) => {
+    releaseUpload(response.config);
     return response;
   },
   async (error: AxiosError) => {
+    releaseUpload(error.config);
     const originalRequest = error.config as AuthRequestConfig;
 
     // Failover: when this server is down, retry at once on the next one.

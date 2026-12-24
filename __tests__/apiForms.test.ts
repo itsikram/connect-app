@@ -8,6 +8,9 @@ jest.mock('../src/lib/serverUrl', () => ({
   canFailover: () => false, failoverFrom: () => false, getServerList: () => [], resolveApiBaseUrl: async () => 'https://x/api',
 }));
 
+// Uploads keep the app working off the screen (backgroundWork.test.ts); not looked at here.
+jest.mock('../src/lib/backgroundWork', () => ({ holdBackground: () => () => {}, isBackgroundHeld: () => false }));
+
 import api from '../src/lib/api';
 
 const typeOf = async (data: any, config = {}) => {
