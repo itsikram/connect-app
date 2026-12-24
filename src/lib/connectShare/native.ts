@@ -137,6 +137,10 @@ export const native = {
   receiveLive: (options: Record<string, unknown>) =>
     mod ? mod.receiveLive(options) : Promise.resolve<EndStatus>('failed'),
   cancel: (tid: string) => mod?.cancel(tid),
+  /** Android: a share waits for the other phone, keep the share service up. */
+  setBusy: (busy: boolean) => {
+    if (Platform.OS === 'android') (mod as (Module & { setBusy?: (busy: boolean) => void }) | null)?.setBusy?.(busy);
+  },
   async transfers(): Promise<any[]> {
     if (!mod) return [];
     return parse<any[]>(await mod.getTransfers(), []);

@@ -217,13 +217,24 @@ enum Transfers {
 /**
  * Asks iOS for a little more time while files are going in or out and the
  * app is sent to the background (iOS gives about 30 seconds, not more).
+ * The same for the app's other work: downloads, uploads and a share that
+ * waits for the other phone (src/lib/backgroundWork.ts).
  */
 enum KeepRunning {
   private static var task: UIBackgroundTaskIdentifier = .invalid
+  /// Set from JavaScript. Touched on the main queue only.
+  private static var appWork = false
+
+  static func setAppWork(_ active: Bool) {
+    DispatchQueue.main.async {
+      KeepRunning.appWork = active
+      KeepRunning.update()
+    }
+  }
 
   static func update() {
     DispatchQueue.main.async {
-      if Transfers.isEmpty {
+      if Transfers.isEmpty && !KeepRunning.appWork {
         KeepRunning.finish()
       } else if KeepRunning.task == .invalid {
         KeepRunning.task = UIApplication.shared.beginBackgroundTask(withName: "Connect Share") {

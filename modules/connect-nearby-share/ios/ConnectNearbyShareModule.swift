@@ -47,6 +47,7 @@ public class ConnectNearbyShareModule: Module {
       ShareEvents.sink = nil
       self.receiver.stop()
       Transfers.list().forEach { $0.abort() }
+      KeepRunning.setAppWork(false)
     }
 
     // ------------------------------------------------------------ about us
@@ -165,6 +166,11 @@ public class ConnectNearbyShareModule: Module {
       } else {
         transfer.abort()
       }
+    }
+
+    // Downloads, uploads or a waiting share: ask iOS for time off the screen.
+    Function("setBackgroundWork") { (active: Bool) in
+      KeepRunning.setAppWork(active)
     }
 
     AsyncFunction("getTransfers") { () -> String in

@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { Platform, Vibration } from 'react-native';
 import socketService from '../../services/socketService';
+import { holdBackground } from '../backgroundWork';
 import config from '../config';
 import { resolveApiBaseUrl } from '../serverUrl';
 import { cleanOutbox } from './outbox';
@@ -1066,6 +1067,59 @@ subscribeShare(() => {
   } else if (!state.needNetwork && needTimer) {
     clearInterval(needTimer);
     needTimer = null;
+  }
+});
+
+// ---------------------------------------------------------- off the screen
+
+/** The server gives up after 90 s without a word; so do we, a little later. */
+const LIVE_SILENCE_MS = 150000;
+let backgroundHold: (() => void) | null = null;
+let silenceTimer: ReturnType<typeof setInterval> | null = null;
+const liveSeen = new Map<string, { mark: string; at: number }>();
+
+/**
+ * A live share that only the server can end (waiting for an answer, or for
+ * the other phone to have everything) and that has heard nothing for too
+ * long: the word was lost, so it ends here instead of waiting for ever.
+ */
+function endSilentLive() {
+  const now = Date.now();
+  const open = new Set<string>();
+  for (const transfer of state.transfers) {
+    if (transfer.via !== 'live' || (transfer.status !== 'waiting' && transfer.status !== 'delivering')) continue;
+    open.add(transfer.tid);
+    const mark = `${transfer.status}:${transfer.bytes}`;
+    const seen = liveSeen.get(transfer.tid);
+    if (!seen || seen.mark !== mark) {
+      liveSeen.set(transfer.tid, { mark, at: now });
+      continue;
+    }
+    if (now - seen.at < LIVE_SILENCE_MS) continue;
+    emit('share:cancel', { tid: transfer.tid });
+    finish(transfer.tid, transfer.status === 'waiting' ? 'expired' : 'failed', { error: 'offline' });
+  }
+  Array.from(liveSeen.keys()).forEach((tid) => {
+    if (!open.has(tid)) liveSeen.delete(tid);
+  });
+}
+
+// While a share is not finished the app keeps working off the screen: the
+// answer of the other person, and the server's word that all has arrived,
+// come in through this code, also when another app is open.
+subscribeShare(() => {
+  const busy = state.transfers.some((t) => !isFinished(t.status));
+  if (busy && !backgroundHold) {
+    backgroundHold = holdBackground('share');
+    native.setBusy?.(true);
+    silenceTimer = setInterval(endSilentLive, 15000);
+  } else if (!busy && backgroundHold) {
+    backgroundHold();
+    backgroundHold = null;
+    native.setBusy?.(false);
+    if (silenceTimer) clearInterval(silenceTimer);
+    silenceTimer = null;
+    liveSeen.clear();
   }
 });
 

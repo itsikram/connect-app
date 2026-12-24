@@ -41,7 +41,8 @@ jest.mock('expo-notifications', () => ({
 jest.mock('../src/lib/config', () => ({ __esModule: true, default: { SOCKET_BASE_URL: 'http://srv' } }));
 
 import { AppState, NativeModules, Platform } from 'react-native';
-import { downloadsHeadlessTask, whenDownloadsIdle } from '../src/lib/downloadQueue';
+import { backgroundWorkHeadlessTask as downloadsHeadlessTask } from '../src/lib/backgroundWork';
+import { whenDownloadsIdle } from '../src/lib/downloadQueue';
 import { cancelWatchVideoDownload, saveWatchVideoFromUrl } from '../src/lib/saveWatchVideo';
 import { createStallGuard } from '../src/lib/ytDownload';
 import {
