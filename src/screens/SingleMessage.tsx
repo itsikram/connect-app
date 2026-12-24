@@ -78,6 +78,7 @@ import useComposerLiveTranscribe, {
 // Audio recording functionality uses the local SDK 57 compatibility adapter.
 import { useTheme } from '../contexts/ThemeContext';
 import SmartReplies from '../components/SmartReplies';
+import ChatWallpaperFill from '../components/ChatWallpaperFill';
 import {
   ChatBubblesSkeleton,
   ChatComposerSkeleton,
@@ -6615,16 +6616,7 @@ const SingleMessage = () => {
                 resizeMode="cover"
               />
             ) : (
-              <LinearGradient
-                colors={wallpaper.value as [string, string, ...string[]]}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                }}
-              />
+              <ChatWallpaperFill wallpaper={wallpaper} />
             )}
             {chatAppearance.showBackgroundOverlay !== false ? (
               <View

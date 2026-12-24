@@ -13,6 +13,7 @@ import {
 import GlassSwitch from './glass/GlassSwitch';
 import Modal from './SystemBarsModal';
 import { LinearGradient } from 'expo-linear-gradient';
+import ChatWallpaperFill from './ChatWallpaperFill';
 import * as ImagePicker from 'expo-image-picker';
 import api from '../lib/api';
 import UserPP from './UserPP';
@@ -199,10 +200,7 @@ const ChatSettingsModal = ({
                   resizeMode="cover"
                 />
               ) : (
-                <LinearGradient
-                  colors={wallpaper.value as [string, string, ...string[]]}
-                  style={StyleSheet.absoluteFill}
-                />
+                <ChatWallpaperFill wallpaper={wallpaper} />
               )}
               {settings.showBackgroundOverlay !== false ? (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]} />
