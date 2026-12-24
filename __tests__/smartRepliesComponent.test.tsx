@@ -65,4 +65,47 @@ describe('SmartReplies', () => {
     });
     expect(tree.toJSON()).toBeNull();
   });
+
+  it('has no button of its own when the screen keeps it in the + row, and answers its request', async () => {
+    mockFetch.mockResolvedValue(['Yes, see you']);
+    const props = { messages: fromThem, myId: 'me', colors, onPick: jest.fn(), showTrigger: false };
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SmartReplies {...props} requestKey={0} />);
+    });
+    expect(tree.toJSON()).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+    await act(async () => {
+      tree.update(<SmartReplies {...props} requestKey={1} />);
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(byTestId(tree, 'smart-reply-chip')).toHaveLength(1);
+    // The same request again (a re-render) does not ask twice.
+    await act(async () => {
+      tree.update(<SmartReplies {...props} requestKey={1} />);
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    // Closing the suggestions leaves no button behind.
+    await act(async () => {
+      tree.root.findAll(node => node.props.accessibilityLabel === 'Hide suggestions' && !!node.props.onPress, { deep: false })[0].props.onPress();
+    });
+    expect(tree.toJSON()).toBeNull();
+  });
+
+  it('does not ask when there is nothing of theirs to answer', async () => {
+    const mine = [{ _id: '2', senderId: 'me', message: 'hi', messageType: 'text' }];
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <SmartReplies messages={mine} myId="me" colors={colors} onPick={jest.fn()} showTrigger={false} requestKey={0} />,
+      );
+    });
+    await act(async () => {
+      tree.update(
+        <SmartReplies messages={mine} myId="me" colors={colors} onPick={jest.fn()} showTrigger={false} requestKey={1} />,
+      );
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(tree.toJSON()).toBeNull();
+  });
 });
