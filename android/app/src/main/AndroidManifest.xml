@@ -266,6 +266,12 @@
         android:exported="false"
         android:foregroundServiceType="mediaPlayback|microphone" />
 
+      <!-- "Reply" on a chat notification: sends the typed text as a message
+           while the app stays closed. -->
+      <receiver
+        android:name="com.connect.app.MessageReplyReceiver"
+        android:exported="false" />
+
       <receiver
         android:name="com.connect.app.CallActionReceiver"
         android:exported="false">

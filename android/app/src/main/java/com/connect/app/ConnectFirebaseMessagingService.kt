@@ -240,6 +240,10 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       MessageSoundChannels.soundUri(this, channelId)?.let { builder.setSound(it) }
     }
 
-    manager.notify(notificationId, builder.build())
+    // A chat message becomes a conversation, with Reply, like the ones Expo draws.
+    manager.notify(
+      notificationId,
+      ConversationNotifications.restyle(this, builder.build(), data, null, notificationId)
+    )
   }
 }
