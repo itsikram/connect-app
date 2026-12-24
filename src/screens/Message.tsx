@@ -33,6 +33,13 @@ import {
   type ChatRowAction,
 } from '../lib/chatRowActions';
 import { contactTime, requestText } from '../lib/requestContacts';
+import {
+  PEOPLE_ROW_LIMIT,
+  lastSeenMs,
+  recentlyActiveConnects,
+  shortAgo,
+  spokenAgo,
+} from '../lib/recentlyActive';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { hideTabBarForChat } from '../lib/chatScreenChrome';
@@ -420,6 +427,18 @@ const Message = React.memo(() => {
     ? activeConnectsValue
     : EMPTY_IDS;
   const onlineIds = useMemo(() => new Set<string>(activeConnects), [activeConnects]);
+  const lastSeenMap = useSelector(
+    (state: RootState) => state.presence.lastSeen,
+  );
+  // The "5m" marks in the people row count up while the screen stays open.
+  const [minuteTick, setMinuteTick] = React.useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      setMinuteTick(tick => tick + 1);
+      const timer = setInterval(() => setMinuteTick(tick => tick + 1), 60000);
+      return () => clearInterval(timer);
+    }, []),
+  );
   const {
     chats: rawChatList,
     loading: chatLoading,
@@ -459,6 +478,18 @@ const Message = React.memo(() => {
         activeConnects.includes(connect?._id),
       ),
     [sortedConnects, activeConnects],
+  );
+
+  // After the people who are online: the connects who were online last.
+  const recentConnects = useMemo(
+    () =>
+      recentlyActiveConnects(
+        sortedConnects,
+        onlineIds,
+        lastSeenMap,
+        Math.max(0, PEOPLE_ROW_LIMIT - onlineConnects.length),
+      ),
+    [sortedConnects, onlineIds, lastSeenMap, onlineConnects.length],
   );
 
   const openChat = useCallback(
@@ -573,15 +604,25 @@ const Message = React.memo(() => {
         )
         .slice(0, 20);
     }
-    if (onlineConnects.length > 0) return onlineConnects;
+    if (onlineConnects.length > 0 || recentConnects.length > 0) {
+      return [...onlineConnects, ...recentConnects];
+    }
     if (!sortedChatList.length) return (sortedConnects || []).slice(0, 16);
     return [];
-  }, [normalizedQuery, sortedConnects, onlineConnects, sortedChatList.length]);
+  }, [
+    normalizedQuery,
+    sortedConnects,
+    onlineConnects,
+    recentConnects,
+    sortedChatList.length,
+  ]);
 
   const peopleStripTitle = normalizedQuery
     ? 'People'
     : onlineConnects.length > 0
     ? 'Active now'
+    : recentConnects.length > 0
+    ? 'Recently active'
     : 'Connects';
 
   const headerSubtitle = useMemo(() => {
@@ -802,10 +843,10 @@ const Message = React.memo(() => {
                       { color: themeColors.text.secondary },
                     ]}
                   >
-                    {peopleStrip.length}
+                    {onlineConnects.length}
                   </Text>
                 </View>
-              ) : (
+              ) : peopleStripTitle === 'Recently active' ? null : (
                 <Text
                   style={[
                     styles.sectionCount,
@@ -828,6 +869,12 @@ const Message = React.memo(() => {
                   connect?.id ??
                   `${connect?.fullName || 'connect'}-${index}`;
                 const isOnline = activeConnects.includes(connect?._id);
+                // Not online: a small mark says how long ago they were.
+                const seenAt =
+                  isOnline || normalizedQuery
+                    ? 0
+                    : lastSeenMs(connect, lastSeenMap);
+                const seenMark = seenAt ? shortAgo(seenAt) : '';
                 return (
                   <Pressable
                     key={connectKey}
@@ -839,13 +886,42 @@ const Message = React.memo(() => {
                     accessibilityRole="button"
                     accessibilityLabel={`Message ${
                       connect.fullName || 'connect'
-                    }${isOnline ? ', online' : ''}`}
+                    }${
+                      isOnline
+                        ? ', online'
+                        : seenAt
+                        ? `, ${spokenAgo(seenAt)}`
+                        : ''
+                    }`}
                   >
-                    <UserPP
-                      image={connect.profilePic}
-                      isActive={isOnline}
-                      size={58}
-                    />
+                    <View>
+                      <UserPP
+                        image={connect.profilePic}
+                        isActive={isOnline}
+                        size={58}
+                      />
+                      {seenMark ? (
+                        <View
+                          style={[
+                            styles.seenMark,
+                            {
+                              backgroundColor: themeColors.surface.primary,
+                              borderColor: themeColors.background.primary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.seenMarkText,
+                              { color: themeColors.status.success },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {seenMark}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
                     <Text
                       style={[
                         styles.personName,
@@ -884,7 +960,12 @@ const Message = React.memo(() => {
       themeColors.text.primary,
       themeColors.text.secondary,
       themeColors.status.success,
+      themeColors.surface.primary,
+      themeColors.background.primary,
       activeConnects,
+      onlineConnects.length,
+      lastSeenMap,
+      minuteTick,
       openChat,
       normalizedQuery,
       filteredChatList.length,
@@ -1292,6 +1373,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: 72,
     marginRight: 4,
+  },
+  seenMark: {
+    position: 'absolute',
+    right: -4,
+    bottom: -2,
+    minWidth: 26,
+    paddingHorizontal: 5,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seenMarkText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   personName: {
     marginTop: 6,
