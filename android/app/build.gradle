@@ -67,8 +67,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // GitHub release builds use this number; EAS replaces it with its own. Raise it for
         // every release: phones refuse a build whose number is below the installed one.
-        versionCode 306
-        versionName "2.4.31"
+        versionCode 307
+        versionName "2.4.32"
         multiDexEnabled true
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
         ndk {

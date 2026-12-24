@@ -7,8 +7,9 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.common.LifecycleState
 
 /**
- * Lets the download queue (src/lib/downloadQueue.ts) run DownloadService, and
- * tells that service when Connect comes to the screen or leaves it.
+ * Lets src/lib/backgroundWork.ts run DownloadService while downloads, uploads
+ * or Connect Share have work, and tells that service when Connect comes to
+ * the screen or leaves it.
  */
 class DownloadModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
@@ -26,6 +27,10 @@ class DownloadModule(private val reactContext: ReactApplicationContext) :
 
   @ReactMethod
   fun stop() = DownloadService.stop()
+
+  @ReactMethod
+  fun setKinds(downloads: Boolean, uploads: Boolean, sharing: Boolean) =
+    DownloadService.setKinds(downloads, uploads, sharing)
 
   override fun onHostResume() = DownloadService.setAppOnScreen(true)
 

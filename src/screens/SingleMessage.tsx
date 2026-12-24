@@ -78,6 +78,8 @@ import useComposerLiveTranscribe, {
 // Audio recording functionality uses the local SDK 57 compatibility adapter.
 import { useTheme } from '../contexts/ThemeContext';
 import SmartReplies from '../components/SmartReplies';
+import ChatWallpaperFill from '../components/ChatWallpaperFill';
+import { canSuggestReplies } from '../services/smartReplyService';
 import {
   ChatBubblesSkeleton,
   ChatComposerSkeleton,
@@ -4499,6 +4501,17 @@ const SingleMessage = () => {
     setIsComposerMultiline(height > oneLine + COMPOSER_LINE_HEIGHT * 0.5);
   };
 
+  // "Suggest replies" lives in the + row; each press asks SmartReplies anew.
+  const [smartReplyRequestKey, setSmartReplyRequestKey] = useState(0);
+  const canSuggestReply = useMemo(
+    () =>
+      canSuggestReplies(
+        messages.length ? messages[messages.length - 1] : null,
+        myProfile?._id,
+      ),
+    [messages, myProfile?._id],
+  );
+
   // emitTypingForTextRef always points at the latest handleInputChange.
   const handleSmartReplyPick = useCallback((reply: string) => {
     emitTypingForTextRef.current(reply);
@@ -6615,16 +6628,7 @@ const SingleMessage = () => {
                 resizeMode="cover"
               />
             ) : (
-              <LinearGradient
-                colors={wallpaper.value as [string, string, ...string[]]}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                }}
-              />
+              <ChatWallpaperFill wallpaper={wallpaper} />
             )}
             {chatAppearance.showBackgroundOverlay !== false ? (
               <View
@@ -9456,6 +9460,8 @@ const SingleMessage = () => {
                 colors={chatTheme.colors}
                 onPick={handleSmartReplyPick}
                 hidden={inputText.trim().length > 0 || !!editingMessage}
+                showTrigger={false}
+                requestKey={smartReplyRequestKey}
               />
               {replyingTo ? (
                 <View
@@ -9818,6 +9824,11 @@ const SingleMessage = () => {
                 <TouchableOpacity
                   onPress={toggleAttachTray}
                   disabled={isUploading}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showAttachTray ? 'Close more options' : 'More options to send'
+                  }
+                  testID="composer-attach"
                   style={[
                     composerIconBtn(showAttachTray),
                     { marginRight: 8, marginBottom: composerMultiline ? 2 : 0 },
@@ -10196,6 +10207,22 @@ const SingleMessage = () => {
                     }}
                   >
                     {[
+                      // Only when there is something of theirs to answer.
+                      ...(canSuggestReply &&
+                      !inputText.trim() &&
+                      !editingMessage
+                        ? [
+                            {
+                              key: 'suggest',
+                              label: 'Suggest',
+                              icon: 'auto-awesome',
+                              onPress: () => {
+                                setShowAttachTray(false);
+                                setSmartReplyRequestKey(key => key + 1);
+                              },
+                            },
+                          ]
+                        : []),
                       {
                         key: 'photo',
                         label: 'Photo',
@@ -10240,6 +10267,11 @@ const SingleMessage = () => {
                         key={item.key}
                         onPress={item.onPress}
                         style={{ alignItems: 'center', width: 60 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          item.key === 'suggest' ? 'Suggest replies' : item.label
+                        }
+                        testID={`attach-${item.key}`}
                       >
                         <View
                           style={{
@@ -10262,7 +10294,11 @@ const SingleMessage = () => {
                             <Icon
                               name={item.icon as string}
                               size={22}
-                              color={chatTheme.colors.meta}
+                              color={
+                                item.key === 'suggest'
+                                  ? chatTheme.colors.accent
+                                  : chatTheme.colors.meta
+                              }
                             />
                           )}
                         </View>

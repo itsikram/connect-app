@@ -1,48 +1,43 @@
 // Every download in the app (YouTube, Facebook, Watch, music player) goes
 // through this queue: one runs, the others wait for their turn.
 //
-// On Android a service (DownloadService.kt) runs while there is work, so
-// downloads go on when the app is off the screen. Downloads show in the app
-// only: nothing here puts a notification on the phone.
-import { AppState, NativeModules, Platform } from 'react-native';
+// While there is work the queue holds backgroundWork.ts, so downloads go on
+// when the app is off the screen. Downloads show in the app only: nothing
+// here puts a notification on the phone.
+import { holdBackground } from './backgroundWork';
 
 export const DOWNLOAD_CANCELLED = 'Download cancelled';
 /** Shown when other downloads are before the new one. */
 export const QUEUED_MESSAGE = 'Added to the queue. It starts when the download before it is done.';
 
-type NativeDownloads = {
-  start: () => void;
-  stop: () => void;
-};
-
 type Entry = {
   id: string;
   begin: () => Promise<void>;
   drop: () => void;
+  /** Lets go of the background for this download. */
+  release: () => void;
 };
 
 const waiting: Entry[] = [];
 let running: Entry | null = null;
 let idleWaiters: Array<() => void> = [];
 
-const service = (): NativeDownloads | null =>
-  Platform.OS === 'android' ? (NativeModules.ConnectDownloads as NativeDownloads) || null : null;
-
 const next = () => {
   if (running) return;
   running = waiting.shift() || null;
   if (!running) {
-    service()?.stop();
     const waiters = idleWaiters;
     idleWaiters = [];
     waiters.forEach(done => done());
     return;
   }
+  const entry = running;
   const done = () => {
     running = null;
+    entry.release();
     next();
   };
-  running.begin().then(done, done);
+  entry.begin().then(done, done);
 };
 
 /**
@@ -62,9 +57,8 @@ export const enqueueDownload = <T>(id: string, run: () => Promise<T>): Promise<T
         }
       },
       drop: () => reject(new Error(DOWNLOAD_CANCELLED)),
+      release: holdBackground('download'),
     });
-    // Asked every time: Android may have refused or ended it earlier.
-    service()?.start();
     next();
   });
 
@@ -74,6 +68,7 @@ export const cancelWaitingDownload = (id: string): boolean => {
   if (index < 0) return false;
   const [entry] = waiting.splice(index, 1);
   entry.drop();
+  entry.release();
   return true;
 };
 
@@ -83,16 +78,3 @@ export const whenDownloadsIdle = (): Promise<void> =>
   running || waiting.length > 0
     ? new Promise(resolve => idleWaiters.push(resolve))
     : Promise.resolve();
-
-// Android ends the service of an app that is long off the screen. Back on the
-// screen with work left, it is started again for the next time the app leaves.
-AppState.addEventListener('change', state => {
-  if (state === 'active' && (running || waiting.length > 0)) service()?.start();
-});
-
-/** Lasts as long as the queue has work: while it runs, timers work off the screen. */
-export const downloadsHeadlessTask = async () => {
-  await whenDownloadsIdle();
-  // The queue may have been done before the service was up.
-  if (!running) service()?.stop();
-};

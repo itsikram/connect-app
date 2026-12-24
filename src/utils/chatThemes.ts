@@ -267,7 +267,10 @@ export const DEFAULT_CONNECT_CHAT_SETTINGS: ConnectChatSettings = {
   wallpaperSource: 'global',
   customBackground: null,
   actionEmoji: DEFAULT_ACTION_EMOJI,
-  showBackgroundOverlay: false,
+  // On unless the person turned it off (what normalizeConnectChatSettings
+  // gives a chat with nothing saved), so the wallpaper does not start bright
+  // and then dim once the saved look has loaded.
+  showBackgroundOverlay: true,
   ringtone: null,
   notificationSound: null,
 };
@@ -278,7 +281,7 @@ export const CHAT_THEMES: ChatTheme[] = [
     name: 'Classic Cyan',
     description: 'The original Connect look',
     isDark: true,
-    preview: { sent: '#12c8ea', recv: '#3a4148', wallpaper: '#0b1a21' },
+    preview: { sent: '#12c8ea', recv: '#3a4148', wallpaper: '#1b3f4e' },
     colors: {
       accent: '#12c8ea',
       accentStrong: '#58d8f0',
@@ -290,9 +293,14 @@ export const CHAT_THEMES: ChatTheme[] = [
       recvText: '#ffffff',
       overlay: 'rgba(4, 10, 16, 0.42)',
       meta: 'rgba(255, 255, 255, 0.62)',
-      headerBg: '#0c1820',
-      footerBg: '#0c1820',
-      wallpaper: ['#071018', '#0c1820', '#08141c'],
+      // The teal of the default wallpaper as the chat shows it (dimmed by
+      // `overlay`): the top of it for the header, the bottom for the message
+      // box, so the three read as one surface.
+      headerBg: '#1b3f4e',
+      footerBg: '#173543',
+      // Under the default wallpaper picture (assets/images/chat-wallpaper.jpg)
+      // and the same colours as its slope, before dimming.
+      wallpaper: ['#337189', '#2c647a', '#255668'],
     },
   },
   {
@@ -468,7 +476,9 @@ export const normalizeConnectChatSettings = (
 
 export type ResolvedWallpaper =
   | { type: 'image'; value: string; isDark: boolean | null }
-  | { type: 'gradient'; value: string[]; isDark: boolean | null };
+  | { type: 'gradient'; value: string[]; isDark: boolean | null }
+  /** The built-in doodle wallpaper; `value` is the gradient under it. */
+  | { type: 'default'; value: string[]; isDark: boolean | null };
 
 export const resolveChatWallpaper = (
   connectSettings: Partial<ConnectChatSettings> | Record<string, any>,
@@ -485,8 +495,10 @@ export const resolveChatWallpaper = (
     return { type: 'image', value: globalBackground, isDark: null };
   }
 
+  // No picture of their own: the default look gets the doodle wallpaper,
+  // the other themes their own gradient.
   return {
-    type: 'gradient',
+    type: theme.id === DEFAULT_CHAT_THEME_ID ? 'default' : 'gradient',
     value: theme.colors.wallpaper,
     isDark: theme.isDark,
   };

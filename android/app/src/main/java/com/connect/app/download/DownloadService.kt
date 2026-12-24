@@ -6,32 +6,44 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.annotation.SuppressLint
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.connect.app.MainActivity
 import com.connect.app.R
+import com.connect.app.nearby.TransferService
 import com.facebook.react.HeadlessJsTaskService
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 
 /**
- * Runs while the download queue (src/lib/downloadQueue.ts) has work.
+ * Runs while the app has work that must go on off the screen: downloads,
+ * uploads and Connect Share (src/lib/backgroundWork.ts).
  *
  * The headless task it starts keeps JavaScript timers running, which React
  * Native otherwise stops as soon as the app leaves the screen: without it
- * nobody would ask the server how far a download is, or start the next one.
+ * nobody would ask the server how far a download is, start the next one, or
+ * send the post once its photos are up.
  *
- * Downloads show in the app only, so while Connect is on the screen this is a
+ * The work shows in the app only, so while Connect is on the screen this is a
  * plain service without a notification. Android ends such a service about a
  * minute after the app leaves the screen, and allows one that goes on only
  * with a notification. So it becomes a foreground service, with one still
  * line, when the app leaves the screen, and drops that again when the app is
- * back. Android 12 and later show the line only after ten seconds.
+ * back. Android 12 and later show the line only after ten seconds. Connect
+ * Share has a notification of its own (TransferService): while that one is
+ * up, sharing alone adds no second line.
+ *
+ * Off the screen it also keeps the processor and the Wi-Fi awake, which a
+ * foreground service alone does not: with the screen dark the phone would
+ * sleep in the middle of a file.
  *
  * All state is touched on the main thread only.
  */
@@ -39,6 +51,8 @@ class DownloadService : HeadlessJsTaskService() {
   private var lastStartId = 0
   private var inForeground = false
   private var outOfTime = false
+  private var wakeLock: PowerManager.WakeLock? = null
+  private var wifiLock: WifiManager.WifiLock? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     lastStartId = startId
@@ -51,7 +65,7 @@ class DownloadService : HeadlessJsTaskService() {
       startTask(HeadlessJsTaskConfig(TASK, Arguments.createMap(), 0, true))
     }
     // The app left the screen while this was on its way.
-    if (!appOnScreen) keepGoingOffScreen()
+    refresh()
     // The queue lives in memory, so there is nothing to come back for.
     return START_NOT_STICKY
   }
@@ -63,19 +77,75 @@ class DownloadService : HeadlessJsTaskService() {
   override fun onTimeout(startId: Int, fgsType: Int) {
     Log.w(TAG, "Out of background time")
     outOfTime = true
+    releaseLocks()
     backOnScreen()
   }
 
   override fun onDestroy() {
     if (current === this) current = null
+    releaseLocks()
     super.onDestroy()
   }
 
   private fun finish() {
     if (current === this) current = null
+    releaseLocks()
     backOnScreen()
     // With the last start's id: one that is still on its way keeps it alive.
     stopSelf(lastStartId)
+  }
+
+  /** Brings the service in line with where the app is and what it is doing. */
+  private fun refresh() {
+    if (appOnScreen) {
+      releaseLocks()
+      backOnScreen()
+      return
+    }
+    holdLocks()
+    if (!needsLine()) backOnScreen()
+    else if (inForeground) showLine()
+    else keepGoingOffScreen()
+  }
+
+  /** The words changed while the line is up. */
+  private fun showLine() {
+    try {
+      getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(this))
+    } catch (error: Exception) {
+      Log.w(TAG, "Could not update the line", error)
+    }
+  }
+
+  @SuppressLint("WakelockTimeout")
+  private fun holdLocks() {
+    if (outOfTime) return
+    try {
+      if (wakeLock == null) {
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Connect:work").apply {
+          setReferenceCounted(false)
+          acquire()
+        }
+      }
+      if (wifiLock == null) {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Connect:work").apply {
+          setReferenceCounted(false)
+          acquire()
+        }
+      }
+    } catch (error: Exception) {
+      Log.w(TAG, "Could not keep the phone awake", error)
+    }
+  }
+
+  private fun releaseLocks() {
+    try { wakeLock?.release() } catch (_: Exception) {}
+    try { wifiLock?.release() } catch (_: Exception) {}
+    wakeLock = null
+    wifiLock = null
   }
 
   private fun keepGoingOffScreen() {
@@ -110,6 +180,20 @@ class DownloadService : HeadlessJsTaskService() {
     private val main = Handler(Looper.getMainLooper())
     private var current: DownloadService? = null
     private var appOnScreen = true
+    private var downloads = true
+    private var uploads = false
+    private var sharing = false
+
+    /** Sharing alone needs no line while Connect Share shows its own. */
+    private fun needsLine() = downloads || uploads || !TransferService.isRunning
+
+    private fun title() = when {
+      downloads && uploads -> "Downloads and uploads are still going"
+      uploads -> "Uploads are still going"
+      downloads -> "Downloads are still going"
+      sharing -> "Connect Share is still going"
+      else -> "Connect is still working"
+    }
 
     /** Right away when called on the main thread: leaving the screen must not wait in a queue. */
     private fun onMain(work: () -> Unit) {
@@ -136,9 +220,26 @@ class DownloadService : HeadlessJsTaskService() {
     fun setAppOnScreen(onScreen: Boolean) {
       onMain {
         appOnScreen = onScreen
-        val service = current ?: return@onMain
-        if (onScreen) service.backOnScreen() else service.keepGoingOffScreen()
+        current?.refresh()
       }
+    }
+
+    /** What the work is, for the words of the line. */
+    fun setKinds(downloads: Boolean, uploads: Boolean, sharing: Boolean) {
+      main.post {
+        this.downloads = downloads
+        this.uploads = uploads
+        this.sharing = sharing
+        current?.refresh()
+      }
+    }
+
+    /**
+     * Connect Share's own notification came or is about to go. Called on the
+     * main thread before it goes, while Android still lets this one step in.
+     */
+    fun shareLineChanged() {
+      onMain { current?.refresh() }
     }
 
     /** One still line: no name, no percent, nothing on the lock screen. */
@@ -152,7 +253,7 @@ class DownloadService : HeadlessJsTaskService() {
       )
       return NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("Downloads are still going")
+        .setContentTitle(title())
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setPriority(NotificationCompat.PRIORITY_LOW)
         .setVisibility(NotificationCompat.VISIBILITY_SECRET)
@@ -168,8 +269,8 @@ class DownloadService : HeadlessJsTaskService() {
       val manager = context.getSystemService(NotificationManager::class.java)
       // Asked every time: an app that had the older wording gets the new one.
       manager.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, "Downloads in the background", NotificationManager.IMPORTANCE_LOW).apply {
-          description = "One line while downloads go on after you leave Connect. Android needs it to let them finish."
+        NotificationChannel(CHANNEL_ID, "Downloads and uploads in the background", NotificationManager.IMPORTANCE_LOW).apply {
+          description = "One line while downloads, uploads or shared files go on after you leave Connect. Android needs it to let them finish."
           setSound(null, null)
           enableVibration(false)
           setShowBadge(false)

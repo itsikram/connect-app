@@ -31,16 +31,32 @@ interface SmartRepliesProps {
   onPick: (reply: string) => void;
   /** Hide while the user is typing, editing, or the composer is otherwise busy. */
   hidden?: boolean;
+  /**
+   * false: no "Suggest replies" button of its own. The screen has the button
+   * somewhere else (the chat's + row) and asks by changing `requestKey`.
+   */
+  showTrigger?: boolean;
+  /** Each new value (above 0) asks for suggestions, as a tap on the button does. */
+  requestKey?: number;
 }
 
 type Status = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 
 /**
  * "Suggest replies" control shown above the composer when the newest message
- * came from the other person. It calls the AI only when tapped, then shows
- * 2-3 reply chips. Results reset whenever a newer message arrives.
+ * came from the other person. It calls the AI only when asked (its own button,
+ * or the screen's through `requestKey`), then shows 2-3 reply chips. Results
+ * reset whenever a newer message arrives.
  */
-const SmartReplies = ({ messages, myId, colors, onPick, hidden }: SmartRepliesProps) => {
+const SmartReplies = ({
+  messages,
+  myId,
+  colors,
+  onPick,
+  hidden,
+  showTrigger = true,
+  requestKey = 0,
+}: SmartRepliesProps) => {
   const latest = messages.length ? messages[messages.length - 1] : null;
   const latestKey = latest
     ? `${latest._id || ''}|${latest.message || ''}`
@@ -92,6 +108,14 @@ const SmartReplies = ({ messages, myId, colors, onPick, hidden }: SmartRepliesPr
     }
   }, [myId]);
 
+  // The screen's own button was pressed.
+  const askedKeyRef = useRef(requestKey);
+  useEffect(() => {
+    if (requestKey === askedKeyRef.current) return;
+    askedKeyRef.current = requestKey;
+    if (requestKey > 0 && eligible) requestReplies();
+  }, [requestKey, eligible, requestReplies]);
+
   const close = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -107,6 +131,7 @@ const SmartReplies = ({ messages, myId, colors, onPick, hidden }: SmartRepliesPr
   ];
 
   if (status === 'idle') {
+    if (!showTrigger) return null;
     return (
       <View style={styles.row}>
         <TouchableOpacity

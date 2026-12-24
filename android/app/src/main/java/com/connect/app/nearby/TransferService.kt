@@ -19,11 +19,18 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.connect.app.MainActivity
 import com.connect.app.R
+import com.connect.app.download.DownloadService
 
 /**
  * Foreground service while Connect Share is sending or receiving, so the
  * transfer goes on with the screen off or another app open. It also keeps
  * the Wi-Fi at full speed and the CPU awake for that time.
+ *
+ * It also runs while the app says it is busy with a share that moves no
+ * bytes yet or any more (setBusy): waiting for the other person to accept,
+ * or for their phone to say it has everything. Android refuses to start a
+ * foreground service once the app is off the screen, so it has to be up
+ * before the person leaves, not when the answer comes.
  */
 class TransferService : Service() {
   private var wifiLock: WifiManager.WifiLock? = null
@@ -38,13 +45,23 @@ class TransferService : Service() {
     }
     running = this
     holdLocks()
-    if (Transfers.isEmpty) stopSelf()
+    DownloadService.shareLineChanged()
+    if (idle) leave()
     return START_NOT_STICKY
   }
 
   override fun onTimeout(startId: Int, fgsType: Int) {
     Log.w(TAG, "Out of background time")
     Transfers.list().forEach { it.abort() }
+    // Not started again today: Android would refuse it.
+    busy = false
+    leave()
+  }
+
+  /** Stops, letting the app's other background line step in first. */
+  private fun leave() {
+    if (running === this) running = null
+    DownloadService.shareLineChanged()
     stopSelf()
   }
 
@@ -97,6 +114,19 @@ class TransferService : Service() {
     private const val NOTIFICATION_ID = 47317
     @Volatile private var running: TransferService? = null
     @Volatile private var starting = false
+    /** The app waits for the other phone: see the class comment. */
+    @Volatile private var busy = false
+
+    private val idle: Boolean get() = Transfers.isEmpty && !busy
+
+    val isRunning: Boolean get() = running != null
+
+    fun setBusy(value: Boolean) {
+      if (busy == value) return
+      busy = value
+      update()
+    }
+
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var lastUpdate = 0L
 
@@ -104,13 +134,12 @@ class TransferService : Service() {
     fun update() {
       val context = Transfers.appContext ?: return
       val now = System.currentTimeMillis()
-      val empty = Transfers.isEmpty
-      if (!empty && running != null && now - lastUpdate < 1000) return
+      if (!idle && running != null && now - lastUpdate < 1000) return
       lastUpdate = now
       main.post {
         val service = running
-        if (Transfers.isEmpty) {
-          service?.stopSelf()
+        if (idle) {
+          service?.leave()
           starting = false
           return@post
         }
@@ -152,6 +181,19 @@ class TransferService : Service() {
       val bytes = list.sumOf { it.bytes }
       val percent = if (total > 0) ((bytes * 100) / total).toInt().coerceIn(0, 100) else 0
       val one = list.singleOrNull()
+      if (list.isEmpty()) {
+        return NotificationCompat.Builder(context, CHANNEL)
+          .setSmallIcon(R.drawable.ic_notification)
+          .setContentTitle("Connect Share")
+          .setContentText("Waiting for the other phone")
+          .setOnlyAlertOnce(true)
+          .setOngoing(true)
+          .setSilent(true)
+          .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+          .setProgress(0, 0, true)
+          .setContentIntent(openApp(context))
+          .build()
+      }
       val title = when {
         one != null && one.direction == "send" -> "Sending to ${one.peerName}"
         one != null -> "Receiving from ${one.peerName}"
@@ -161,11 +203,6 @@ class TransferService : Service() {
       }
       val files = list.sumOf { it.files.size }
       val text = "$files file${if (files == 1) "" else "s"} · $percent%"
-      val open = PendingIntent.getActivity(
-        context, 47317,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-      )
       return NotificationCompat.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
@@ -175,8 +212,14 @@ class TransferService : Service() {
         .setSilent(true)
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setProgress(100, percent, total <= 0)
-        .setContentIntent(open)
+        .setContentIntent(openApp(context))
         .build()
     }
+
+    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+      context, 47317,
+      Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
   }
 }

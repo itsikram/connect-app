@@ -90,7 +90,7 @@ jobs:
           chmod +x gradlew
           # Skia's C++ first, on its own: three compilers at 2-3 GB each. When they ran
           # at the same moment as the code shrinker (5 GB) the 16 GB runner ran out of
-          # memory and was lost after 54 minutes with no log (2.4.31, twice).
+          # memory and was lost after 54 minutes with no log (Play bundle 2.4.31, twice).
           ./gradlew :shopify_react-native-skia:externalNativeBuildRelease --no-daemon 2>&1 | tee ../gradle-skia.log || {
             echo "::error title=Skia native build::$(grep -E 'What went wrong|FAILURE|error:|> ' ../gradle-skia.log | tail -c 3000 | tr '\n' ' ')"
             exit 1
