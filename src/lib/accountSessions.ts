@@ -150,6 +150,19 @@ export const endAccountNotifications = async (account: Pick<Account, 'token'>) =
   }
 };
 
+/**
+ * Sends a message as an account that is not in use: the reply typed on a
+ * notification that was for that account. Fails when it could not be sent.
+ */
+export const sendMessageFor = async (
+  data: any,
+  message: { receiverId: string; message: string; messageType: string; tempId: string },
+) => {
+  const account = findAccountByProfile(String(data?.accountId || ''));
+  if (!account || account.expired) throw new Error('This account is no longer signed in here');
+  await request(account.token, 'post', 'message/send', message);
+};
+
 /** Declines a call for an account that is not in use, as that account. */
 export const declineCallFor = async (data: any) => {
   const account = findAccountByProfile(String(data?.accountId || ''));

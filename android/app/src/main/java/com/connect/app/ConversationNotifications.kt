@@ -2,6 +2,7 @@ package com.connect.app
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -26,8 +28,18 @@ object ConversationNotifications {
   private val CHAT_TYPES = setOf("chat", "message", "new_message")
   private const val MAX_MESSAGES = 6
 
-  /** [notification] restyled as a conversation with the sender in [data], or unchanged. */
-  fun restyle(context: Context, notification: Notification, data: Map<String, String>): Notification {
+  /**
+   * [notification] restyled as a conversation with the sender in [data], or
+   * unchanged. [tag] and [id] are what it will be posted under: its Reply
+   * button needs them to draw the answer into it.
+   */
+  fun restyle(
+    context: Context,
+    notification: Notification,
+    data: Map<String, String>,
+    tag: String?,
+    id: Int
+  ): Notification {
     if (data["type"] !in CHAT_TYPES) return notification
     val senderId = data["senderId"]?.takeIf { it.isNotBlank() } ?: return notification
     val name = (data["senderName"]?.takeIf { it.isNotBlank() } ?: data["title"])
@@ -66,6 +78,8 @@ object ConversationNotifications {
         .setShortcutInfo(shortcut)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .apply {
+          replyAction(context, data, senderId, name.toString(), tag, id, NotificationCompat.getChannelId(notification))
+            ?.let { addAction(it) }
           // The photo is now on the person; don't repeat it on the right.
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setLargeIcon(null as Bitmap?)
         }
@@ -76,6 +90,97 @@ object ConversationNotifications {
       Log.w(TAG, "Showing the plain chat notification instead", e)
       notification
     }
+  }
+
+  /** "Reply", with a field to type in; null when it could not be sent from here. */
+  private fun replyAction(
+    context: Context,
+    data: Map<String, String>,
+    senderId: String,
+    name: String,
+    tag: String?,
+    id: Int,
+    channelId: String?
+  ): NotificationCompat.Action? {
+    // A secure message shows neither who wrote it in full nor what it says
+    // (the server sends no senderName for it): it is answered in the app,
+    // behind the lock.
+    if (data["senderName"].isNullOrBlank() && !data["connectName"].isNullOrBlank()) return null
+    val accountId = data["accountId"]
+    if (AccountStore.apiBaseUrl(context).isBlank() || AccountStore.tokenFor(context, accountId).isBlank()) {
+      return null
+    }
+
+    val intent = Intent(context, MessageReplyReceiver::class.java)
+      .setAction(MessageReplyReceiver.ACTION_REPLY)
+      .putExtra(MessageReplyReceiver.EXTRA_TAG, tag)
+      .putExtra(MessageReplyReceiver.EXTRA_ID, id)
+      .putExtra(MessageReplyReceiver.EXTRA_TO_ID, senderId)
+      .putExtra(MessageReplyReceiver.EXTRA_TO_NAME, name)
+      .putExtra(MessageReplyReceiver.EXTRA_ACCOUNT_ID, accountId)
+      .putExtra(MessageReplyReceiver.EXTRA_CHANNEL_ID, channelId)
+    // The system writes the typed text into the intent, so it must be mutable.
+    val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+    val pending = PendingIntent.getBroadcast(
+      context,
+      "$tag:$id".hashCode(),
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or mutable
+    )
+    val input = RemoteInput.Builder(MessageReplyReceiver.KEY_TEXT).setLabel("Message").build()
+    return NotificationCompat.Action.Builder(R.drawable.ic_notification, "Reply", pending)
+      .addRemoteInput(input)
+      .setAllowGeneratedReplies(true)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+  }
+
+  /**
+   * After Reply: the notification again, with what was typed under the
+   * friend's messages, or with "Not sent" before it. Android shows a reply as
+   * being sent until its notification is posted again. [text] null: nothing
+   * was typed.
+   */
+  fun showReply(context: Context, tag: String?, id: Int, text: String?, sent: Boolean, reply: Intent) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val shown = manager.activeNotifications.firstOrNull { it.id == id && it.tag == tag }
+    if (shown == null) {
+      // Swiped away meanwhile: only a failure still has to be told.
+      if (text != null && !sent) showNotSent(context, manager, text, reply)
+      return
+    }
+    val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(shown.notification)
+    val builder = NotificationCompat.Builder(context, shown.notification)
+      // Same notification, drawn again: no second sound.
+      .setOnlyAlertOnce(true)
+    if (style != null && text != null) {
+      // No person: the message is the phone owner's own ("You").
+      style.addMessage(if (sent) text else "Not sent: $text", System.currentTimeMillis(), null as Person?)
+      builder.setStyle(style)
+    }
+    manager.notify(tag, id, builder.build())
+    if (style == null && text != null && !sent) showNotSent(context, manager, text, reply)
+  }
+
+  private fun showNotSent(context: Context, manager: NotificationManager, text: String, reply: Intent) {
+    val channelId = reply.getStringExtra(MessageReplyReceiver.EXTRA_CHANNEL_ID) ?: return
+    val name = reply.getStringExtra(MessageReplyReceiver.EXTRA_TO_NAME).orEmpty()
+    val open = PendingIntent.getActivity(
+      context,
+      0,
+      Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val notification = NotificationCompat.Builder(context, channelId)
+      .setSmallIcon(R.drawable.ic_notification)
+      .setContentTitle(if (name.isBlank()) "Reply not sent" else "Reply to $name not sent")
+      .setContentText(text)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+      .setAutoCancel(true)
+      .setContentIntent(open)
+      .build()
+    manager.notify("reply-not-sent", reply.getIntExtra(MessageReplyReceiver.EXTRA_ID, 0), notification)
   }
 
   private fun publishShortcut(

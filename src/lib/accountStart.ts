@@ -9,6 +9,7 @@ import { isAndroidExpoGo } from './expoGo';
 import { isForOtherAccount } from './accountVault';
 import { declineCallFor } from './accountSessions';
 import { peekPendingOpen, savePendingOpen } from './accountOpen';
+import { REPLY_ACTION } from './messageReply';
 
 const STALE_CALL_MS = 90 * 1000;
 
@@ -24,6 +25,9 @@ const fromTappedNotification = async (): Promise<string | null> => {
   const response = await Notifications.getLastNotificationResponseAsync();
   const data = response?.notification?.request?.content?.data;
   if (!isForOtherAccount(data)) return null;
+  // A reply typed on the notification: useNotifications sends it as that
+  // account; the account in use stays as it is.
+  if (response.actionIdentifier === REPLY_ACTION) return null;
   // Dealt with here; useNotifications.ts must not open it a second time.
   await Notifications.clearLastNotificationResponseAsync().catch(() => {});
   const accountId = String(data.accountId);
