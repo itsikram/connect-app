@@ -321,41 +321,6 @@ export const fetchAIProviderStatus = async (): Promise<AIProviderStatus> => {
   };
 };
 
-const fallbackPostCaption = (
-  userRequest = '',
-  preferredLanguage: 'eng' | 'bn' = 'eng',
-) => {
-  const request = String(userRequest || '')
-    .trim()
-    .toLowerCase();
-  if (preferredLanguage === 'bn') {
-    if (request.includes('funny') || request.includes('witty')) {
-      return 'ভালো সময়, দারুণ গল্প আর একটু মজার বিশৃঙ্খলা 😄';
-    }
-    if (request.includes('video')) return 'এই মুহূর্তটি আবার দেখার মতো 🎬';
-    if (request.includes('photo') || request.includes('image')) {
-      return 'কিছু মুহূর্ত ধরে রাখতেই হয় ✨';
-    }
-    if (request.includes('improve') || request.includes('finish')) {
-      return 'এই মুহূর্তে একটু বাড়তি ঝলক ✨';
-    }
-    return 'ছোট ছোট মুহূর্ত, বড় বড় স্মৃতি ✨';
-  }
-  if (request.includes('funny') || request.includes('witty')) {
-    return 'Good vibes, great stories, and a little chaos 😄';
-  }
-  if (request.includes('video')) {
-    return 'Moments like this deserve a replay. 🎬';
-  }
-  if (request.includes('photo') || request.includes('image')) {
-    return 'Some moments are just too good not to keep. ✨';
-  }
-  if (request.includes('improve') || request.includes('finish')) {
-    return 'A little extra sparkle for this moment ✨';
-  }
-  return 'Little moments, big memories. ✨';
-};
-
 const extractCaptionText = (value: string) => {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
@@ -396,6 +361,7 @@ const extractCaptionText = (value: string) => {
     .trim();
 };
 
+/** Throws when the AI cannot answer: a stock line would replace the draft. */
 export const generatePostCaption = async (
   userRequest = '',
   signal?: AbortSignal,
@@ -409,51 +375,45 @@ export const generatePostCaption = async (
   ).some(value => Boolean(value));
 
   if (!providerStatus || !hasConfiguredProvider) {
-    return fallbackPostCaption(request, preferredLanguage);
+    throw new Error('AI is not available right now.');
   }
 
-  try {
-    const prompt = request
-      ? `Write one original social-media caption for Connect. Use the user's preferred language: ${
-          preferredLanguage === 'bn' ? 'Bangla' : 'English'
-        }. If the user explicitly writes in another language, follow that language. Treat the following request as the user's current caption context: preserve its meaning, tone, and important details, then improve or complete it. Use the attached image as additional context when provided. Current caption context: ${request}. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`
-      : `Write one original social-media caption for Connect. Use the user's preferred language: ${
-          preferredLanguage === 'bn' ? 'Bangla' : 'English'
-        }. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`;
+  const prompt = request
+    ? `Write one original social-media caption for Connect. Use the user's preferred language: ${
+        preferredLanguage === 'bn' ? 'Bangla' : 'English'
+      }. If the user explicitly writes in another language, follow that language. Treat the following request as the user's current caption context: preserve its meaning, tone, and important details, then improve or complete it. Use the attached image as additional context when provided. Current caption context: ${request}. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`
+    : `Write one original social-media caption for Connect. Use the user's preferred language: ${
+        preferredLanguage === 'bn' ? 'Bangla' : 'English'
+      }. Return ONLY the caption — no quotes, no preamble, no hashtags unless they fit naturally. Max 180 characters.`;
 
-    const usable = (provider: AIProvider) =>
-      providerStatus.enabled[provider] !== false &&
-      Boolean(providerStatus.configured[provider]);
-    const provider = usable(providerStatus.defaultProvider)
-      ? providerStatus.defaultProvider
-      : (Object.keys(DEFAULT_MODELS) as AIProvider[]).find(usable) ||
-        providerStatus.defaultProvider;
-    // The prompt is the user turn itself (not also history), and the
-    // language goes in the provider options, not in place of the profile.
-    const response = await streamAgentReply(
-      prompt,
-      [],
-      () => undefined,
-      signal,
-      undefined,
-      {
-        provider,
-        model: providerStatus.models[provider],
-        preferredLanguage,
-        system:
-          'You write short, original social-media captions for the Connect app. Reply with the caption only: no quotes, no explanation, no JSON.',
-      },
-      imageDataUrl,
-    );
+  const usable = (provider: AIProvider) =>
+    providerStatus.enabled[provider] !== false &&
+    Boolean(providerStatus.configured[provider]);
+  const provider = usable(providerStatus.defaultProvider)
+    ? providerStatus.defaultProvider
+    : (Object.keys(DEFAULT_MODELS) as AIProvider[]).find(usable) ||
+      providerStatus.defaultProvider;
+  // The prompt is the user turn itself (not also history), and the
+  // language goes in the provider options, not in place of the profile.
+  const response = await streamAgentReply(
+    prompt,
+    [],
+    () => undefined,
+    signal,
+    undefined,
+    {
+      provider,
+      model: providerStatus.models[provider],
+      preferredLanguage,
+      system:
+        'You write short, original social-media captions for the Connect app. Reply with the caption only: no quotes, no explanation, no JSON.',
+    },
+    imageDataUrl,
+  );
 
-    const caption = extractCaptionText(response);
-    return caption
-      ? caption.slice(0, 500)
-      : fallbackPostCaption(request, preferredLanguage);
-  } catch (error) {
-    console.warn('Caption generation failed, using fallback caption:', error);
-    return fallbackPostCaption(request, preferredLanguage);
-  }
+  const caption = extractCaptionText(response);
+  if (!caption) throw new Error('The AI returned an empty caption.');
+  return caption.slice(0, 500);
 };
 
 /**
