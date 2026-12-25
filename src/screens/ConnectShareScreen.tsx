@@ -17,6 +17,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import { connectAPI } from '../lib/api';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import ScreenHeader from '../components/ScreenHeader';
 import GlassIconButton from '../components/glass/GlassIconButton';
 import useConnectShare from '../hooks/useConnectShare';
@@ -76,6 +77,7 @@ const BACKGROUND_GRACE_MS = 3 * 60 * 1000;
  * over the local network. Online: to a connect anywhere, through the server.
  */
 export default function ConnectShareScreen() {
+  const tabBarScroll = useTabBarScroll();
   const c = useShareColors();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -156,7 +158,7 @@ export default function ConnectShareScreen() {
           </GlassIconButton>
         }
       />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Tabs tab={tab} onChange={setTab} />
         <FileTray files={files} onPick={pickFiles} onRemove={removeFile} onClear={clearSelection} />
         {tab === 'nearby' ? (

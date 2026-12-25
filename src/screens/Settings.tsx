@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import ScreenHeader from '../components/ScreenHeader';
@@ -51,6 +52,7 @@ const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
  * The header search also asks for one setting in it: see settingsFocus.tsx.
  */
 const Settings = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const headerInset = useGlassHeaderInset();
   const navigation = useNavigation<any>();
@@ -93,6 +95,7 @@ const Settings = () => {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
+            {...tabBarScroll}
             {...scrollProps}
           >
             <View ref={contentRef} collapsable={false}>

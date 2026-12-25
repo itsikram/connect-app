@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as Notifications from 'expo-notifications';
 import Svg, { Circle } from 'react-native-svg';
+import { useTabBarScroll } from '../../contexts/HeaderVisibilityContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import api from '../../lib/api';
 import { ToolHeader, openComposer } from './toolShared';
@@ -32,6 +33,7 @@ const formatTime = (ms: number) => {
 };
 
 const FocusTimer = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors } = useTheme();
   const [sessionType, setSessionType] = useState<SessionType>('focus');
@@ -175,7 +177,7 @@ const FocusTimer = () => {
   return (
     <GlassBackground>
     <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView {...tabBarScroll} contentContainerStyle={styles.content}>
         <ToolHeader title="Focus Timer" onBack={() => navigation.goBack()} />
 
         <View style={styles.center}>

@@ -17,6 +17,7 @@ import { useCameraPermissions } from 'expo-camera';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { HEART_RATE_HTML } from '../lib/heartRateHtml';
@@ -106,6 +107,7 @@ const MODES: { id: HeartRateMode; icon: string; label: string; hint: string }[] 
 ];
 
 const HeartRateScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const isFocused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
@@ -385,7 +387,7 @@ const HeartRateScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Heart rate" />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[styles.intro, { color: colors.text.secondary }]}>
           Measure your pulse with the camera. It runs on this phone only; nothing is uploaded.
         </Text>

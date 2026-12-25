@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, PermissionsAndroid, Platform, StatusBar, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { listDownloads, toFileUri } from '../lib/downloads';
 
@@ -46,6 +47,7 @@ function formatDuration(seconds?: number) {
 }
 
 const VideoLibraryScreen = ({ navigation }: any) => {
+  const tabBarScroll = useTabBarScroll();
   const { colors: themeColors } = useTheme();
   const [assets, setAssets] = useState<VideoAsset[]>([]);
   const [endCursor, setEndCursor] = useState<string | null>(null);
@@ -198,6 +200,7 @@ const VideoLibraryScreen = ({ navigation }: any) => {
         </View>
       ) : (
         <FlatList
+          {...tabBarScroll}
           contentContainerStyle={{ padding: GUTTER }}
           numColumns={NUM_COLUMNS}
           keyExtractor={(item) => item.id}

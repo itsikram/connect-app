@@ -3,12 +3,14 @@ import { View, Text, StyleSheet, FlatList, Image, TouchableOpacity, Dimensions, 
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { Video, ResizeMode } from '../lib/avCompat';
 import { deleteMedia, listMedia, MediaItem } from '../lib/mediaLibrary';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { BelowGlassHeader } from '../components/glass';
 
 const { width } = Dimensions.get('window');
 const ITEM_SIZE = (width - 8 * 4) / 3;
 
 const GalleryScreen = ({ navigation }: any) => {
+  const tabBarScroll = useTabBarScroll();
   const [items, setItems] = useState<MediaItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -77,6 +79,7 @@ const GalleryScreen = ({ navigation }: any) => {
       </View>
 
       <FlatList
+        {...tabBarScroll}
         data={items}
         keyExtractor={(i) => i.path}
         numColumns={3}

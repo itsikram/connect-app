@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import VoiceTextInput from '../components/VoiceTextInput';
@@ -48,6 +49,7 @@ const saveCachedTasks = async (cacheKey: string, nextTasks: Task[]) => {
 };
 
 const Tasks = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
   const profileId = useSelector((state: RootState) => state.profile?._id);
@@ -231,6 +233,7 @@ const Tasks = () => {
     >
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          {...tabBarScroll}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

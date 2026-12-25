@@ -21,6 +21,7 @@ import Modal from '../components/SystemBarsModal';
 import { useSelector } from 'react-redux';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { RootState } from '../store';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import api, { connectAPI, userAPI } from '../lib/api';
 import PostItem from '../components/Post';
@@ -169,6 +170,7 @@ const ProfileVideoCard = ({
 type TabKey = 'Posts' | 'About' | 'Connects' | 'Images' | 'Videos';
 
 const MyProfile = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const route = useRoute<any>();
   const { colors: themeColors } = useTheme();
@@ -1110,6 +1112,7 @@ const MyProfile = () => {
   return (
     <GlassBackground>
     <ScrollView
+      {...tabBarScroll}
       style={[
         styles.container,
         { backgroundColor: 'transparent' },
