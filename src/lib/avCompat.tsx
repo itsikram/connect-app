@@ -26,9 +26,14 @@ const toLegacyStatus = (status: any) => ({
   shouldPlay: Boolean(status?.playing),
 });
 
+/** What a closed sound answers, as expo-av did. */
+const UNLOADED = { isLoaded: false, isPlaying: false, isLooping: false, isMuted: false, shouldPlay: false, positionMillis: 0, durationMillis: 0 } as any;
+
 class LegacySound {
   private player: any;
   private subscription: { remove: () => void } | null = null;
+  private onStatus: ((status: any) => void) | null = null;
+  private closed = false;
 
   constructor(source: any = null) {
     this.player = createAudioPlayer(source);
@@ -48,12 +53,17 @@ class LegacySound {
   }
 
   async loadAsync(source: any, initialStatus: any = {}) {
-    this.player.replace(source);
+    if (this.closed) {
+      this.player = createAudioPlayer(source);
+      this.closed = false;
+      this.setOnPlaybackStatusUpdate(this.onStatus);
+    } else this.player.replace(source);
     this.applyStatus(initialStatus);
     return this.getStatusAsync();
   }
 
   applyStatus(status: any = {}) {
+    if (this.closed) return;
     if (typeof status.isLooping === 'boolean') this.player.loop = status.isLooping;
     if (typeof status.isMuted === 'boolean') this.player.muted = status.isMuted;
     if (typeof status.volume === 'number') this.player.volume = status.volume;
@@ -65,7 +75,13 @@ class LegacySound {
   }
 
   async getStatusAsync() {
-    return toLegacyStatus(this.player.currentStatus);
+    return this.closed ? UNLOADED : toLegacyStatus(this.player.currentStatus);
+  }
+
+  /** Does something with the player. A closed sound has none: nothing happens. */
+  private async use(work: (player: any) => void) {
+    if (!this.closed) work(this.player);
+    return this.getStatusAsync();
   }
 
   async waitUntilLoaded(timeoutMs = 15000) {
@@ -99,18 +115,49 @@ class LegacySound {
     });
   }
 
-  async playAsync() { this.player.play(); return this.getStatusAsync(); }
-  async pauseAsync() { this.player.pause(); return this.getStatusAsync(); }
-  async replayAsync() { await this.player.seekTo(0); this.player.play(); return this.getStatusAsync(); }
-  async stopAsync() { this.player.pause(); this.player.currentTime = 0; return this.getStatusAsync(); }
-  async unloadAsync() { this.player.remove(); }
-  async setPositionAsync(positionMillis: number) { await this.player.seekTo(positionMillis / 1000); return this.getStatusAsync(); }
-  async setIsLoopingAsync(value: boolean) { this.player.loop = value; return this.getStatusAsync(); }
-  async setIsMutedAsync(value: boolean) { this.player.muted = value; return this.getStatusAsync(); }
-  async setVolumeAsync(value: number) { this.player.volume = value; return this.getStatusAsync(); }
-  async setRateAsync(value: number) { this.player.playbackRate = value; return this.getStatusAsync(); }
+  async playAsync() { return this.use((player) => player.play()); }
+  async pauseAsync() { return this.use((player) => player.pause()); }
+  async replayAsync() {
+    if (!this.closed) await this.player.seekTo(0);
+    return this.playAsync();
+  }
+  async stopAsync() {
+    return this.use((player) => {
+      player.pause();
+      player.currentTime = 0;
+    });
+  }
+  async setPositionAsync(positionMillis: number) {
+    if (!this.closed) await this.player.seekTo(positionMillis / 1000);
+    return this.getStatusAsync();
+  }
+  async setIsLoopingAsync(value: boolean) { return this.use((player) => { player.loop = value; }); }
+  async setIsMutedAsync(value: boolean) { return this.use((player) => { player.muted = value; }); }
+  async setVolumeAsync(value: number) { return this.use((player) => { player.volume = value; }); }
+  async setRateAsync(value: number) { return this.use((player) => { player.playbackRate = value; }); }
+
+  async unloadAsync() {
+    if (this.closed) return;
+    this.closed = true;
+    this.subscription?.remove();
+    this.subscription = null;
+    const player = this.player;
+    player.remove();
+    // remove() only takes the player off a list. Until it is released it keeps
+    // one of the about 40 sound channels Android gives an app. Not right now:
+    // this may be running inside one of the player's own events.
+    setTimeout(() => {
+      try {
+        player.release?.();
+      } catch {
+        // Gone already.
+      }
+    }, 0);
+  }
 
   setOnPlaybackStatusUpdate(callback: ((status: any) => void) | null) {
+    this.onStatus = callback;
+    if (this.closed) return;
     this.subscription?.remove();
     this.subscription = callback
       ? this.player.addListener('playbackStatusUpdate', (status: any) => callback(toLegacyStatus(status)))

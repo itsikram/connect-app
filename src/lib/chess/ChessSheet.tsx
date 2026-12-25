@@ -79,7 +79,8 @@ const styles = StyleSheet.create({
     borderColor: C.line2,
     backgroundColor: C.raised,
   },
-  sheet: { maxWidth: 560, maxHeight: '90%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0, paddingTop: 10, paddingBottom: 24 },
+  // One down: on some screens a hairline of the page showed under it.
+  sheet: { maxWidth: 560, maxHeight: '90%', marginBottom: -1, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0, paddingTop: 10, paddingBottom: 24 },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.line2, marginBottom: 12 },
   close: {
     position: 'absolute',
