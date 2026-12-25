@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import GlassSwitch from '../components/glass/GlassSwitch';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { adBlock, adBlockSupported, AdBlockLog, AdBlockStatus, useAdBlock } from '../lib/adBlock';
@@ -43,6 +44,7 @@ function updatedText(at: number): string {
  * included, and shows where that maker keeps its own ad switches.
  */
 const AdBlockerScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const [status, setStatus] = useAdBlock();
   const [busy, setBusy] = useState(false);
@@ -367,7 +369,7 @@ const AdBlockerScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background.primary }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Ad blocker" />
-      <ScrollView contentContainerStyle={styles.content}>{body()}</ScrollView>
+      <ScrollView {...tabBarScroll} contentContainerStyle={styles.content}>{body()}</ScrollView>
     </SafeAreaView>
   );
 };

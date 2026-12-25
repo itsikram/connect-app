@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, StyleSheet, FlatList, Text, TouchableOpacity, Alert, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import { listDownloads, deleteDownload, DownloadItem } from '../lib/downloads';
@@ -52,6 +53,7 @@ const getPreviousItemThumbnail = (item: any) => {
 };
 
 const DownloadsScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors: themeColors } = useTheme();
   const navigation = useNavigation();
   const [files, setFiles] = useState<DownloadItem[]>([]);
@@ -370,6 +372,7 @@ const DownloadsScreen = () => {
         </Text>
       </View>
       <FlatList
+        {...tabBarScroll}
         data={files}
         keyExtractor={(item) => item.path}
         renderItem={renderItem}

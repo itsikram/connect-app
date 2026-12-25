@@ -13,6 +13,7 @@ import {
 import { glassAlert } from '../components/glass/GlassAlert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useChessGame } from '../contexts/ChessGameContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
@@ -157,6 +158,7 @@ const columnsFor = (width: number) => {
 const TILE_GAP = 10;
 
 const Menu = () => {
+  const tabBarScroll = useTabBarScroll();
   const { user } = useContext(AuthContext);
   const { others, unreadElsewhere } = useAccounts();
   const handleLogout = useAskLogout();
@@ -582,6 +584,7 @@ const Menu = () => {
     <SafeAreaView style={styles.safe} edges={[]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
+        {...tabBarScroll}
         style={styles.container}
         scrollEnabled={!isDragging}
         showsVerticalScrollIndicator={false}

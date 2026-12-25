@@ -46,6 +46,7 @@ import { RootState } from '../store';
 import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useGlassHeaderInset } from '../components/glass';
 import { useReport } from '../components/report/useReport';
 import { FeedMenuSheet, FeedSheets, usePostFeed } from '../components/post/PostFeedControls';
@@ -394,6 +395,10 @@ const VideoItemBase = ({
               ]}
               resizeMode={ResizeMode.CONTAIN}
               shouldPlay={shouldPlayVideo}
+              // Not the video in front (the page was left, or this is the next
+              // one, kept ready): it cannot be started, and it leaves the
+              // notification centre.
+              holdPaused={!isActive}
               isLooping
               isMuted={!!currentPip?.muted}
               useNativeControls={true}
@@ -744,6 +749,7 @@ const VideoItem = React.memo(VideoItemBase);
 export { VideoItem };
 
 const Videos = () => {
+  const tabBarScroll = useTabBarScroll({ paged: true });
   const t = useWatchTokens();
   const headerInset = useGlassHeaderInset();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -777,8 +783,9 @@ const Videos = () => {
       playing: true,
       source: 'watch',
     });
-    // ensure in-feed playback stops
-    setActiveIndex(-1);
+    // In-feed playback stops by itself: no item is active while the pop-out
+    // is open. The list keeps its place, so the video in front can play again
+    // once the pop-out is closed.
     // navigate back to Home tab so pip floats above app like media players
     navigation.navigate('Home');
   };
@@ -869,12 +876,10 @@ const Videos = () => {
     }, []),
   );
 
-  // If the Videos screen loses focus and PiP is not open, ensure no video remains active
-  useEffect(() => {
-    if (!isScreenFocused && !isPipActive) {
-      setActiveIndex(-1);
-    }
-  }, [isScreenFocused, isPipActive]);
+  // Leaving the screen makes every item inactive (see renderVideo), which
+  // pauses and holds its video. The list keeps its place: forgetting it here
+  // left the video in front without an active item on coming back, so it
+  // stayed paused until the next swipe.
 
   const onEndReached = () => {
     if (!loadingMore && hasMore) {
@@ -970,6 +975,7 @@ const Videos = () => {
     >
       <StatusBar barStyle={t.statusBar} />
       <FlatList
+        {...tabBarScroll}
         style={{ flex: 1 }}
         data={videos}
         keyExtractor={videoKey}

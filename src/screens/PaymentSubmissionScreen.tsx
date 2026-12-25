@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard, ModernInput } from '../components/modern';
@@ -18,6 +19,7 @@ import api from '../lib/api';
 import GlassBackground from '../components/glass/GlassBackground';
 
 const PaymentSubmissionScreen = ({ navigation, route }: { navigation: any; route: any }) => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, typography, spacing, isDarkMode } = useTheme();
   const enabled = useFeatureFlag('manualPaymentEnabled');
   const params = route.params || {};
@@ -78,7 +80,7 @@ const PaymentSubmissionScreen = ({ navigation, route }: { navigation: any; route
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
+        <ScrollView {...tabBarScroll} contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
           <Text style={[typography.h3, { color: colors.text.primary }]}>
             Submit payment / পেমেন্ট জমা দিন
           </Text>

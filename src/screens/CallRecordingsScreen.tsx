@@ -15,6 +15,7 @@ import { File, Paths } from 'expo-file-system';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import type { RootState } from '../store';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useModernToast } from '../contexts/ModernToastContext';
 import ScreenHeader from '../components/ScreenHeader';
@@ -75,6 +76,7 @@ const RecordingPlayer: React.FC<{ meta: CallRecordingMeta }> = ({ meta }) => {
  * phone's gallery or delete. Nothing here is uploaded unless sent to a chat.
  */
 const CallRecordingsScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const { showToast } = useModernToast();
   const myId = useSelector((state: RootState) => String((state.profile as any)?._id || ''));
@@ -240,6 +242,7 @@ const CallRecordingsScreen = () => {
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Call recordings" />
       <FlatList
+        {...tabBarScroll}
         data={items}
         keyExtractor={item => item.id}
         renderItem={renderItem}

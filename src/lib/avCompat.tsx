@@ -195,6 +195,9 @@ export const Audio = {
 // pop-out), so the same clip could play twice with a slight offset and sound
 // echoey. Whenever an unmuted player starts, pause every other unmuted one.
 const activeVideoPlayers = new Set<any>();
+// Players that may not play at all right now (see `holdPaused`). One of them
+// starting is stopped at once, and must not silence the video in front first.
+const heldVideoPlayers = new WeakSet<any>();
 
 const pauseOtherAudibleVideos = (current: any) => {
   activeVideoPlayers.forEach((other) => {
@@ -215,6 +218,7 @@ export const useOneAudibleVideo = (player: any) => {
     // Also covers playback started from native controls or fullscreen, and a
     // playing player being unmuted.
     const onAudible = () => {
+      if (heldVideoPlayers.has(player)) return;
       if (player.playing && !player.muted) pauseOtherAudibleVideos(player);
     };
     const playingSubscription = player.addListener('playingChange', onAudible);
@@ -294,6 +298,10 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     nowPlaying,
     // Playback speed; the pitch stays the same.
     rate,
+    // This video is not the one in front (its page was left, or it is the next
+    // one in a list, kept ready): nothing may start it, and it has no place on
+    // the lock screen or in the notification centre.
+    holdPaused = false,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
@@ -353,7 +361,8 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     if (shouldPlayRef.current) player.play();
   }, [player, restartCount]);
 
-  const mayOwnLockScreen = ownsLockScreenOneAtATime() && Boolean(showNowPlayingNotification) && !isExpoGo();
+  const mayOwnLockScreen =
+    ownsLockScreenOneAtATime() && Boolean(showNowPlayingNotification) && !holdPaused && !isExpoGo();
 
   useEffect(() => {
     player.loop = Boolean(isLooping);
@@ -377,6 +386,28 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   ]);
 
   useOneAudibleVideo(player);
+
+  // Pausing a video when its page is left was not enough: it stayed in the
+  // notification centre, and the play button there (or anything else outside
+  // this screen) could start it again, with the page that pauses it not
+  // looking. While it is held, a start from anywhere is answered with a pause.
+  useEffect(() => {
+    if (!holdPaused) return undefined;
+    const stop = (event?: { isPlaying?: boolean }) => {
+      try {
+        if (event?.isPlaying ?? player.playing) player.pause();
+      } catch (_) {
+        // Released natively.
+      }
+    };
+    heldVideoPlayers.add(player);
+    const subscription = player.addListener('playingChange', stop);
+    stop();
+    return () => {
+      subscription.remove();
+      heldVideoPlayers.delete(player);
+    };
+  }, [player, holdPaused]);
 
   useEffect(() => {
     // Expo Go cannot apply this app's expo-video config plugin, so its shared

@@ -15,6 +15,7 @@ import VoiceTextInput from './VoiceTextInput';
 import MentionTextInput from './MentionTextInput';
 import { generatePostCaption, helpMeWritePost } from '../services/aiAgentService';
 import { WRITE_MODES } from '../services/postWriter';
+import { CAPTION_FAILED, captionPhotos } from '../services/photoCaption';
 import { useSettings } from '../contexts/SettingsContext';
 import {
   compatibleImagePickerOptions,
@@ -53,14 +54,12 @@ type PostData = {
   gallery: string[];
   type: 'image' | 'video' | null;
   uploadAsWatch: boolean;
-  imageDataUrl?: string;
   mediaMimeType?: string;
   mediaFileName?: string;
   imageAssets?: Array<{
     uri: string;
     fileName?: string;
     mimeType?: string;
-    base64?: string;
   }>;
   location: string;
   feelings: string;
@@ -81,7 +80,6 @@ const EMPTY_POST: PostData = {
   gallery: [],
   type: null,
   uploadAsWatch: false,
-  imageDataUrl: undefined,
   mediaMimeType: undefined,
   mediaFileName: undefined,
   imageAssets: undefined,
@@ -122,6 +120,9 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
   const [writingMode, setWritingMode] = useState<string | null>(null);
   const [captionBeforeRewrite, setCaptionBeforeRewrite] = useState<string | null>(null);
   const writeAbortRef = useRef<AbortController | null>(null);
+  const captionAbortRef = useRef<AbortController | null>(null);
+  // Shown under the caption: a toast would be hidden behind the composer.
+  const [writeError, setWriteError] = useState('');
   const latestCaptionRef = useRef('');
   const isRewriting = writingMode !== null;
   // uploadProgress is a number between 0 and 1 while uploading, null otherwise
@@ -167,6 +168,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
 
   const handleCaptionChange = (text: string) => {
     setCaptionBeforeRewrite(null);
+    setWriteError('');
     setPostData((prev) => ({ ...prev, caption: text }));
   };
   latestCaptionRef.current = postData.caption;
@@ -174,32 +176,45 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
   const resetHelpMeWrite = useCallback(() => {
     writeAbortRef.current?.abort();
     writeAbortRef.current = null;
+    captionAbortRef.current?.abort();
+    captionAbortRef.current = null;
+    setIsWritingCaption(false);
     setShowWriteModes(false);
     setWritingMode(null);
     setCaptionBeforeRewrite(null);
+    setWriteError('');
   }, []);
+
+  // A caption still being written would describe the photos from before.
+  const photosChanged = () => {
+    const writing = captionAbortRef.current;
+    captionAbortRef.current = null;
+    writing?.abort();
+    setIsWritingCaption(false);
+    setWriteError(writing ? 'Your photos changed. Ask AI for a caption again.' : '');
+  };
 
   // Every way the composer closes (cancel or a successful post) starts the
   // next draft clean and cancels a rewrite still in flight.
   useEffect(() => {
     if (!isModalVisible) resetHelpMeWrite();
   }, [isModalVisible, resetHelpMeWrite]);
-  useEffect(() => () => writeAbortRef.current?.abort(), []);
+  useEffect(() => () => {
+    writeAbortRef.current?.abort();
+    captionAbortRef.current?.abort();
+  }, []);
 
   const handleHelpMeWrite = useCallback(async (modeId: string) => {
     if (isRewriting || isWritingCaption) return;
     const draft = postData.caption;
     if (!draft.trim()) {
-      showToast({
-        type: 'info',
-        title: 'Write a few words first',
-        message: 'Then pick a style and AI will polish your draft.',
-      });
+      setWriteError('Write a few words first, then pick a style.');
       return;
     }
     const controller = new AbortController();
     writeAbortRef.current = controller;
     setWritingMode(modeId);
+    setWriteError('');
     try {
       const rewritten = await helpMeWritePost(
         draft,
@@ -210,11 +225,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
       if (controller.signal.aborted) return;
       // Never overwrite words typed (or dictated) while AI was working.
       if (latestCaptionRef.current !== draft) {
-        showToast({
-          type: 'info',
-          title: 'Draft kept',
-          message: 'Your draft changed while AI was writing. Try again.',
-        });
+        setWriteError('Your draft changed while AI was writing. Try again.');
         return;
       }
       if (rewritten !== draft) {
@@ -225,18 +236,14 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
     } catch (error: any) {
       if (controller.signal.aborted) return;
       console.warn('Help me write failed:', error);
-      showToast({
-        type: 'error',
-        title: 'Could not rewrite',
-        message: error?.message || 'AI could not rewrite your post right now.',
-      });
+      setWriteError(error?.message || 'AI could not rewrite your post right now.');
     } finally {
       if (writeAbortRef.current === controller) {
         writeAbortRef.current = null;
         setWritingMode(null);
       }
     }
-  }, [isRewriting, isWritingCaption, postData.caption, settings.language, showToast]);
+  }, [isRewriting, isWritingCaption, postData.caption, settings.language]);
 
   const undoHelpMeWrite = () => {
     if (captionBeforeRewrite === null) return;
@@ -249,6 +256,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
   const handleAudienceChange = (value: number) => setPostData((prev) => ({ ...prev, audience: value }));
 
   const removeSelectedImage = (index: number) => {
+    photosChanged();
     setPostData((prev) => {
       const remaining = (prev.imageAssets || []).filter((_, assetIndex) => assetIndex !== index);
       return {
@@ -261,41 +269,62 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
     });
   };
 
-  const handleWriteCaption = useCallback(async () => {
+  const photos = postData.type === 'image'
+    ? postData.imageAssets?.length
+      ? postData.imageAssets
+      : postData.urls
+        ? [{ uri: postData.urls, fileName: postData.mediaFileName, mimeType: postData.mediaMimeType }]
+        : []
+    : [];
+
+  const handleWriteCaption = async () => {
     if (isWritingCaption || isUploading || isRewriting) return;
-
+    const draft = postData.caption;
+    const language = settings.language === 'bn' ? 'bn' : 'eng';
+    const controller = new AbortController();
+    captionAbortRef.current = controller;
     setIsWritingCaption(true);
+    setWriteError('');
     try {
-      const currentCaption = postData.caption.trim();
-      const hint = currentCaption
-        ? `Improve this current caption while preserving its meaning, tone, and key details. Use the attached image as additional context when available. Current caption draft: "${currentCaption}"`
-        : postData.type === 'image'
-          ? 'Write a warm caption for the attached photo.'
-          : postData.type === 'video'
-            ? 'Write a short caption for a video I just uploaded.'
-            : 'Write a short natural caption for Connect.';
-
-        const caption = await generatePostCaption(
-          hint,
-          undefined,
-          postData.type === 'image' ? postData.imageDataUrl : undefined,
-          settings.language === 'bn' ? 'bn' : 'eng',
-        );
-      if (caption) {
-        setCaptionBeforeRewrite(null);
-        setPostData((prev) => ({ ...prev, caption }));
+      const caption = photos.length
+        ? await captionPhotos({
+            photos,
+            draft,
+            language,
+            feeling: postData.feelings,
+            location: postData.location,
+            signal: controller.signal,
+          })
+        : await generatePostCaption(
+            draft.trim()
+              ? `Improve this current caption while preserving its meaning, tone, and key details. Current caption draft: "${draft.trim()}"`
+              : postData.type === 'video'
+                ? 'Write a short caption for a video I just uploaded.'
+                : 'Write a short natural caption for Connect.',
+            controller.signal,
+            undefined,
+            language,
+          ).catch((error) => {
+            console.warn('Caption generation failed:', error);
+            throw new Error(CAPTION_FAILED);
+          });
+      if (controller.signal.aborted) return;
+      // Never overwrite words typed (or dictated) while AI was working.
+      if (latestCaptionRef.current !== draft) {
+        setWriteError('Your draft changed while AI was writing. Try again.');
+        return;
       }
-    } catch (error) {
-      console.warn('Caption generation failed:', error);
-      showToast({
-        type: 'error',
-        title: 'Caption not ready',
-        message: 'We could not generate a caption right now, so the draft stayed as-is.',
-      });
+      setCaptionBeforeRewrite(draft.trim() && caption !== draft ? draft : null);
+      setPostData((prev) => ({ ...prev, caption }));
+    } catch (error: any) {
+      if (!controller.signal.aborted) setWriteError(error?.message || CAPTION_FAILED);
     } finally {
-      setIsWritingCaption(false);
+      if (captionAbortRef.current === controller) {
+        captionAbortRef.current = null;
+        setIsWritingCaption(false);
+      }
     }
-  }, [isRewriting, isUploading, isWritingCaption, postData.caption, postData.imageDataUrl, postData.type, settings.language, showToast]);
+  };
   const openFeelingsPicker = () => setIsFeelingsPickerVisible(true);
   const closeFeelingsPicker = () => setIsFeelingsPickerVisible(false);
   const openAudiencePicker = () => setIsAudiencePickerVisible(true);
@@ -370,7 +399,6 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
           : ImagePicker.MediaTypeOptions.Videos,
         ...(mediaType === 'image' ? compatibleImagePickerOptions : {}),
         quality: 0.7,
-        base64: mediaType === 'image',
         allowsEditing: mediaType === 'video',
         allowsMultipleSelection: mediaType === 'image',
       });
@@ -387,6 +415,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
         }
         if (asset.uri) {
           setSubmitError('');
+          photosChanged();
           setPostData((prev) => ({
             ...prev,
             urls: mediaType === 'image' && prev.type === 'image'
@@ -395,10 +424,6 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
             gallery: [],
             type: mediaType,
             uploadAsWatch: mediaType === 'video' ? prev.uploadAsWatch : false,
-            imageDataUrl:
-              mediaType === 'image' && asset.base64
-                ? `data:image/jpeg;base64,${asset.base64}`
-                : undefined,
             mediaMimeType: asset.mimeType || (mediaType === 'image' ? 'image/jpeg' : 'video/mp4'),
             mediaFileName: asset.fileName || `upload.${mediaType === 'image' ? 'jpg' : 'mp4'}`,
             imageAssets: mediaType === 'image'
@@ -407,7 +432,6 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
                   ...assets.map((selectedAsset) => ({
                   ...normalizeImageAsset(selectedAsset),
                   uri: selectedAsset.uri,
-                  base64: selectedAsset.base64,
                   })),
                 ]
               : undefined,
@@ -743,15 +767,35 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
                   hitSlop={8}
                   style={{ paddingHorizontal: 8 }}
                 >
-                  <Icon
-                    name="auto-awesome"
-                    size={20}
-                    color={isWritingCaption ? themeColors.gray[400] : themeColors.primary}
-                  />
+                  {isWritingCaption ? (
+                    <ActivityIndicator size="small" color={themeColors.primary} />
+                  ) : (
+                    <Icon name="auto-awesome" size={20} color={themeColors.primary} />
+                  )}
                 </TouchableOpacity>
               }
             />
+            <View style={styles.writeAssist}>
             <View style={styles.writeAssistRow}>
+              {photos.length > 0 && (
+                <TouchableOpacity
+                  onPress={handleWriteCaption}
+                  disabled={isWritingCaption || isUploading || isRewriting}
+                  accessibilityRole="button"
+                  accessibilityLabel={photos.length > 1 ? 'Write a caption from your photos' : 'Write a caption from your photo'}
+                  accessibilityState={{ busy: isWritingCaption }}
+                  style={[styles.writeChip, { borderColor: themeColors.primary, backgroundColor: `${themeColors.primary}22` }]}
+                >
+                  {isWritingCaption ? (
+                    <ActivityIndicator size="small" color={themeColors.primary} />
+                  ) : (
+                    <Icon name="auto-awesome" size={18} color={themeColors.primary} />
+                  )}
+                  <Text style={[styles.writeChipText, { color: inputText }]}>
+                    {isWritingCaption ? 'Writing…' : 'AI caption'}
+                  </Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 onPress={() => setShowWriteModes((open) => !open)}
                 disabled={isRewriting || isWritingCaption}
@@ -815,9 +859,20 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
             )}
             {showWriteModes && !postData.caption.trim() && (
               <Text style={[styles.writeHint, { color: themeColors.text.secondary }]}>
-                Write a few words first, then pick a style.
+                {photos.length
+                  ? 'Write a few words or tap AI caption first, then pick a style.'
+                  : 'Write a few words first, then pick a style.'}
               </Text>
             )}
+            {writeError ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.writeHint, { color: themeColors.status?.error || '#DC2626' }]}
+              >
+                {writeError}
+              </Text>
+            ) : null}
+            </View>
             {postData.type === 'image' && postData.urls && (
               <View style={styles.attachmentGalleryPreview}>
                 {(postData.imageAssets?.length
@@ -866,7 +921,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
               </TouchableOpacity>
             )}
             {postData.urls && postData.type === 'video' && (
-              <View style={{ marginVertical: 8 }}>
+              <View style={{ marginBottom: 12 }}>
                 {isUploading ? (
                   <>
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
@@ -923,7 +978,7 @@ const CreatePost = ({ onPostCreated, seedCaption, seedNonce, shared, onClosed }:
                 variant="glass"
                 size="small"
                 icon={<Icon name="photo-camera" size={18} color={themeColors.primary} />}
-                style={{ flex: 1, marginRight: 8 }}
+                style={{ flex: 1 }}
                 disabled={isUploading || postData.type === 'video'}
               />
               <ModernButton
@@ -1292,15 +1347,20 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 14,
   },
+  // Everything that helps with the caption, close to the caption and clearly
+  // apart from the photo and video buttons.
+  writeAssist: {
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 16,
+  },
   writeAssistRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 8,
   },
   writeModesRow: {
     gap: 8,
-    paddingVertical: 8,
   },
   writeChip: {
     flexDirection: 'row',
@@ -1317,7 +1377,6 @@ const styles = StyleSheet.create({
   },
   writeHint: {
     fontSize: 12,
-    marginTop: 2,
   },
   captionActionRow: {
     flexDirection: 'row',
@@ -1361,7 +1420,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F7FAFB',
     padding: 16,
     fontSize: 16,
-    marginBottom: 16,
     textAlignVertical: 'top',
   },
   attachmentPreview: {

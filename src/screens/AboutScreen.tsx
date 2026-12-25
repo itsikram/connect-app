@@ -16,6 +16,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import moment from 'moment';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import {
@@ -142,6 +143,7 @@ const Section = ({
 };
 
 const AboutScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const { showSuccess } = useToast();
   const update = useAppUpdateState();
@@ -296,7 +298,7 @@ const AboutScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="About Connect" style={styles.header} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View
           style={[
             styles.panel,

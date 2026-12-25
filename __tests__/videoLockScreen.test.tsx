@@ -136,7 +136,7 @@ jest.mock('expo-video', () => {
 
 import { Video } from '../src/lib/avCompat';
 
-type Shown = { uri: string; play?: boolean; muted?: boolean; rate?: number; key?: string };
+type Shown = { uri: string; play?: boolean; muted?: boolean; rate?: number; key?: string; hold?: boolean };
 
 let tree: any;
 const show = (videos: Shown[]) =>
@@ -150,6 +150,7 @@ const show = (videos: Shown[]) =>
             shouldPlay={video.play}
             isMuted={video.muted}
             rate={video.rate}
+            holdPaused={video.hold}
             isLooping
           />
         ))}
@@ -308,6 +309,102 @@ describe('on iPhone', () => {
   });
 });
 
+// The Videos page holds every video that is not the one in front: the next one
+// kept ready, and all of them once the page is left.
+describe('on iPhone, after the Videos page is left', () => {
+  const watching = [
+    { uri: 'one', play: true, hold: false },
+    { uri: 'two', play: false, hold: true },
+  ];
+  const left = [
+    { uri: 'one', play: false, hold: true },
+    { uri: 'two', play: false, hold: true },
+  ];
+
+  it('leaves nothing in the notification centre to play', async () => {
+    await show(watching);
+    await later();
+    expect(onLockScreen()).toBe('one');
+
+    await show(left);
+    await later();
+    expect(playing()).toEqual([]);
+    expect(onLockScreen()).toBe(null);
+    expect(mockLockScreen.players.size).toBe(0);
+    await act(async () => {
+      mockLockScreen.pressPlay();
+    });
+    expect(playing()).toEqual([]);
+  });
+
+  it('pauses a video again that something starts', async () => {
+    await show(watching);
+    await later();
+    await show(left);
+    await later();
+    // The one that was playing, and the next one.
+    for (const uri of ['one', 'two']) {
+      await act(async () => {
+        player(uri).play();
+      });
+      expect(playing()).toEqual([]);
+      expect(onLockScreen()).toBe(null);
+    }
+  });
+
+  it('keeps the next video paused while the one in front plays', async () => {
+    await show(watching);
+    await later();
+    await act(async () => {
+      player('two').play();
+    });
+    expect(playing()).toEqual(['one']);
+    expect(onLockScreen()).toBe('one');
+  });
+
+  it('plays the video in front again on coming back, and shows that one', async () => {
+    await show(watching);
+    await later();
+    await show(left);
+    await later();
+    await show(watching);
+    await later();
+    expect(playing()).toEqual(['one']);
+    expect(onLockScreen()).toBe('one');
+
+    // Swiped to the next one: it is free to play, the first one is held.
+    await show([
+      { uri: 'one', play: false, hold: true },
+      { uri: 'two', play: true, hold: false },
+    ]);
+    await later();
+    expect(playing()).toEqual(['two']);
+    expect(onLockScreen()).toBe('two');
+    await act(async () => {
+      player('one').play();
+    });
+    expect(playing()).toEqual(['two']);
+    expect(onLockScreen()).toBe('two');
+  });
+
+  it('still lets a video paused by hand be played from the lock screen', async () => {
+    // Paused with the button on the page: it is still the one in front.
+    await show([{ uri: 'one', play: false, hold: false }]);
+    await act(async () => {
+      player('one').play();
+    });
+    await show([{ uri: 'one', play: false, hold: false }]);
+    await act(async () => {
+      player('one').pause();
+    });
+    expect(onLockScreen()).toBe('one');
+    await act(async () => {
+      mockLockScreen.pressPlay();
+    });
+    expect(playing()).toEqual(['one']);
+  });
+});
+
 describe('on Android', () => {
   beforeEach(() => setPhone('android'));
 
@@ -319,6 +416,16 @@ describe('on Android', () => {
     expect(player('two').notification).toBe(true);
     expect(player('one').staysActiveInBackground).toBe(true);
     expect(playing()).toEqual(['one']);
+  });
+
+  it('pauses a held video again that the notification starts, and keeps its notification set up', async () => {
+    await show([{ uri: 'one', play: false, hold: true }]);
+    await later();
+    expect(player('one').notification).toBe(true);
+    await act(async () => {
+      player('one').play();
+    });
+    expect(playing()).toEqual([]);
   });
 
   it('sends a paused player its speed, which does not start it there', async () => {
