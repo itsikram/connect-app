@@ -12,7 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import GamePage from '../components/GamePage';
 import { useSelector } from 'react-redux';
 import { useLudoGame } from '../contexts/LudoGameContext';
 import { useSocket } from '../contexts/SocketContext';
@@ -435,7 +435,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   };
 
   return (
-    <SafeAreaView style={styles.root} edges={['bottom']}>
+    <GamePage style={styles.root}>
       <StatusBar barStyle="light-content" />
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
@@ -550,7 +550,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
           </View>
         </View>
       )}
-    </SafeAreaView>
+    </GamePage>
   );
 };
 
@@ -945,7 +945,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             ? "This nearby game is over, or the host's phone is out of reach."
             : 'This game has ended or no longer exists.';
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <GamePage style={styles.root}>
         <View style={styles.centered} testID="ludo-game-gone">
           <View style={styles.goneBadge}>
             <LudoIcon name="dice" size={30} color={THEME.muted} />
@@ -956,7 +956,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <Text style={styles.primaryBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
@@ -966,16 +966,16 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       id: getBoardSeatIndex(w.seat ?? w.id, playerCount),
     }));
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <GamePage style={styles.root}>
         <StatusBar barStyle="light-content" />
         <GameEndedScreen winners={standings as unknown as Player[]} onResetGame={() => onShowMenu?.()} />
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
   if (!state) {
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <GamePage style={styles.root}>
         <View style={styles.centered}>
           <ActivityIndicator color={THEME.accent} size="large" />
           <Text style={styles.cardBody}>
@@ -985,7 +985,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <Text style={styles.ghostBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
@@ -1156,7 +1156,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const rowWidth = Math.max(outerWidth, Math.min(340, room.width - padding * 2));
 
   return (
-    <SafeAreaView style={styles.root} edges={['bottom']}>
+    <GamePage style={styles.root}>
       <StatusBar barStyle="light-content" />
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
@@ -1534,7 +1534,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           </Text>
         ) : null}
       </View>
-    </SafeAreaView>
+    </GamePage>
   );
 };
 
@@ -1561,11 +1561,11 @@ const LudoGameSVG: React.FC<LudoGameSVGProps> = (props) => {
 
   if (!me) {
     return (
-      <SafeAreaView style={styles.root}>
+      <GamePage style={styles.root}>
         <View style={styles.centered}>
           <Text style={styles.cardTitle}>Sign in to play Ludo.</Text>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
   const shared = { ...props, me, myProfile, fx, invites, notice, setNotice };

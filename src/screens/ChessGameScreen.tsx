@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBar, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import GamePage from '../components/GamePage';
 import { useFocusEffect, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useSelector } from 'react-redux';
 import { useReduceMotion } from '../components/glass/motion';
@@ -77,7 +77,7 @@ const ChessGameScreen = () => {
 
   const shared: ChessScreenProps = { me, myProfile, sound, invites, notice, setNotice, reduceMotion, focused, onOpenGame, onShowMenu, onExit, onShareWin };
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <GamePage style={styles.root}>
       <StatusBar barStyle="light-content" />
       {!me ? (
         <View style={styles.message}>
@@ -88,7 +88,7 @@ const ChessGameScreen = () => {
       ) : (
         <ChessMenu {...shared} />
       )}
-    </SafeAreaView>
+    </GamePage>
   );
 };
 
