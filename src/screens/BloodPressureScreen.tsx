@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import {
@@ -84,6 +85,7 @@ const formatWhen = (at: number) => {
 };
 
 const BloodPressureScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const [readings, setReadings] = useState<BloodPressureReading[]>([]);
   const readingsRef = useRef<BloodPressureReading[]>([]);
@@ -297,6 +299,7 @@ const BloodPressureScreen = () => {
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Blood pressure" />
       <ScrollView
+        {...tabBarScroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}

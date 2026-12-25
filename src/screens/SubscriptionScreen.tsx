@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard } from '../components/modern';
@@ -11,6 +12,7 @@ import GlassBackground from '../components/glass/GlassBackground';
 type Tier = { priceBDT: number; durationDays: number; enabled: boolean };
 
 const SubscriptionScreen = ({ navigation }: { navigation: any }) => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, typography, spacing } = useTheme();
   const enabled = useFeatureFlag('subscriptionEnabled');
   const manualPaymentsEnabled = useFeatureFlag('manualPaymentEnabled');
@@ -43,7 +45,7 @@ const SubscriptionScreen = ({ navigation }: { navigation: any }) => {
   return (
     <GlassBackground>
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
-      <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
+      <ScrollView {...tabBarScroll} contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
         <ScreenHeader title="Connect+ subscriptions" style={{ paddingHorizontal: 0 }} />
         <Text style={[typography.body, { color: colors.text.secondary }]}>Choose a plan, send the exact amount by bKash or Nagad, and submit the TrxID for admin review.</Text>
         {loading ? <ActivityIndicator color={colors.primary} /> : Object.entries(tiers).map(([tier, plan]) => (

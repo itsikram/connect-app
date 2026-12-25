@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, Touchable
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useTabBarScroll } from '../../contexts/HeaderVisibilityContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, useStoredList } from './toolShared';
@@ -25,6 +26,7 @@ const sortByTime = (a: CalendarEvent, b: CalendarEvent) => {
 };
 
 const CalendarScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors, isDarkMode } = useTheme();
   const [events, setEvents] = useStoredList<CalendarEvent>('calendarApp');
@@ -73,7 +75,7 @@ const CalendarScreen = () => {
     <GlassBackground>
     <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader title="Calendar" onBack={() => navigation.goBack()} />
 
           <View style={styles.monthNav}>

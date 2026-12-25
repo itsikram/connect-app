@@ -14,6 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { connectAPI } from '../lib/api';
 import { openWalkieTalkie } from '../lib/walkie';
@@ -41,6 +42,7 @@ const nameOf = (person: Person) =>
  * mounted once in App.tsx.
  */
 const WalkieTalkieScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors, isDarkMode } = useTheme();
   const myId = useSelector((state: RootState) => (state.profile as any)?._id as string | undefined);
@@ -124,6 +126,7 @@ const WalkieTalkieScreen = () => {
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Walkie-talkie" />
       <FlatList
+        {...tabBarScroll}
         data={failed ? [] : shown}
         keyExtractor={(person) => String(person._id)}
         contentContainerStyle={styles.content}

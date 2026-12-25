@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useFocusEffect } from '@react-navigation/native';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { ModernCard } from '../components/modern';
@@ -22,6 +23,7 @@ type Wallet = {
 };
 
 const WalletScreen = ({ navigation }: { navigation: any }) => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, typography, spacing, isDarkMode } = useTheme();
   const enabled = useFeatureFlag('walletEnabled');
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -106,6 +108,7 @@ const WalletScreen = ({ navigation }: { navigation: any }) => {
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScrollView
+        {...tabBarScroll}
         contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >

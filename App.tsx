@@ -132,7 +132,7 @@ import { GlassAlertHost, withGlassBlur } from './src/components/glass';
 import { getHeaderPage } from './src/components/header/headerPages';
 import AIAgentModal from './src/components/AIAgentModal';
 import { type AgentSpeechLanguage } from './src/services/agentSpeechService';
-import { HeaderVisibilityProvider } from './src/contexts/HeaderVisibilityContext';
+import { HeaderVisibilityProvider, useHeaderVisibility } from './src/contexts/HeaderVisibilityContext';
 import { CallMinimizeProvider } from './src/contexts/CallMinimizeContext';
 import MinimizedCallBar from './src/components/MinimizedCallBar';
 import { WatchPipProvider } from './src/contexts/WatchPipContext';
@@ -551,6 +551,11 @@ function TabBarWithLudoCheck(props: any) {
   // The shell lifts everything above the Android keyboard; keep the tab bar
   // out of that space so it doesn't ride on top of the keyboard.
   const androidKeyboardOpen = useAndroidKeyboardHeight() > 0;
+
+  // Scrolling down slides the bars away; another page starts with them back.
+  const { show: showBars } = useHeaderVisibility();
+  const routeIdentity = getActiveRouteIdentity(props.state);
+  React.useEffect(() => showBars(), [routeIdentity, showBars]);
 
   React.useEffect(() => {
     let mounted = true;

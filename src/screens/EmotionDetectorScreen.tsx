@@ -16,6 +16,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useCameraPermissions } from 'expo-camera';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { EXPRESSION_LAB_HTML } from '../lib/expressionLabHtml';
@@ -135,6 +136,7 @@ const MoodBar = ({ label, value, active }: { label: string; value: number; activ
 };
 
 const EmotionDetectorScreen = () => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, isDarkMode } = useTheme();
   const isFocused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
@@ -446,7 +448,7 @@ const EmotionDetectorScreen = () => {
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       <ScreenHeader title="Emotion detector" />
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView {...tabBarScroll} ref={scrollRef} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={[styles.intro, { color: colors.text.secondary }]}>
           See your mood live. It all runs on this phone; your camera picture is never sent or saved.
         </Text>

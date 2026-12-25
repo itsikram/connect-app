@@ -12,9 +12,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
 import { ConnectGlyphView } from './icons/ConnectIcon';
 import { CONNECT_ICONS, FA_NAMES } from './icons/connectIcons';
+import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
 import { useGlassSpring } from './glass/motion';
+import { useRealSafeAreaInsets } from './SystemBarsModal';
 import { GLASS_SIZE, glassPalette, glassRimShadow } from '../theme/glass';
 import { tabBarBottomOffset } from './tabBarLayout';
 
@@ -42,6 +44,8 @@ interface ProfessionalTabBarProps {
 // Android and older iOS the solid glass fallback with its rim and sheen.
 const CAPSULE_HEIGHT = GLASS_SIZE.tabBar;
 const CAPSULE_PAD = 5;
+// Room above the capsule that its shadow reaches.
+const SHADOW_REACH = 24;
 const ICON_SIZE = 24;
 const PALETTE = {
   dark: {
@@ -77,6 +81,15 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   const palette = isDarkMode ? PALETTE.dark : PALETTE.light;
   const glass = glassPalette(isDarkMode);
   const insets = useSafeAreaInsets();
+  const { tabBarHidden } = useHeaderVisibility();
+  // Off the screen, shadow included. On Android the shell ends above the
+  // system navigation bar, so the bar has to clear that strip as well.
+  const systemBar = Math.max(0, useRealSafeAreaInsets().bottom - insets.bottom);
+  const hideBy = tabBarBottomOffset(insets.bottom) + CAPSULE_HEIGHT + SHADOW_REACH + systemBar;
+  const slide = React.useMemo(
+    () => tabBarHidden.interpolate({ inputRange: [0, 1], outputRange: [0, hideBy] }),
+    [tabBarHidden, hideBy],
+  );
   const [width, setWidth] = React.useState(0);
   const count = Math.max(tabs.length, 1);
   const tabWidth = width > 0 ? (width - CAPSULE_PAD * 2) / count : 0;
@@ -184,9 +197,12 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   const lensRim = glassRimShadow(isDarkMode);
 
   return (
-    <View
+    <Animated.View
       pointerEvents="box-none"
-      style={[styles.wrap, { bottom: tabBarBottomOffset(insets.bottom) }]}
+      style={[
+        styles.wrap,
+        { bottom: tabBarBottomOffset(insets.bottom), transform: [{ translateY: slide }] },
+      ]}
     >
       <GlassSurface
         variant="bar"
@@ -217,7 +233,7 @@ const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
           {tabs.map((tab, index) => renderTab(tab, index))}
         </View>
       </GlassSurface>
-    </View>
+    </Animated.View>
   );
 };
 

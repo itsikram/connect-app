@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
 import { glassFill, glassHairline } from '../theme/glass';
@@ -45,6 +46,7 @@ const formatDate = (value?: string) => {
 };
 
 const Notes = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors: themeColors } = useTheme();
   const { width } = useWindowDimensions();
@@ -271,6 +273,7 @@ const Notes = () => {
               </View>
             ) : (
               <FlatList
+                {...tabBarScroll}
                 data={filteredNotes}
                 renderItem={renderNote}
                 keyExtractor={item => item._id}
@@ -324,6 +327,7 @@ const Notes = () => {
                   </View>
                 </View>
                 <FlatList
+                  {...tabBarScroll}
                   data={[selectedNote]}
                   keyExtractor={item => item._id}
                   contentContainerStyle={styles.editorContent}

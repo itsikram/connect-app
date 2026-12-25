@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { ModernButton, ModernCard } from '../components/modern';
@@ -38,6 +39,7 @@ const PaymentInstructionsScreen = ({
   navigation: any;
   route: PaymentInstructionsRoute;
 }) => {
+  const tabBarScroll = useTabBarScroll();
   const { colors, typography, spacing, isDarkMode } = useTheme();
   const enabled = useFeatureFlag('manualPaymentEnabled');
   const params = route.params || {};
@@ -101,7 +103,7 @@ const PaymentInstructionsScreen = ({
     <GlassBackground>
     <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <ScrollView contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
+      <ScrollView {...tabBarScroll} contentContainerStyle={[styles.content, { padding: spacing.md, paddingBottom: 100 }]}>
         <Text style={[typography.h3, { color: colors.text.primary }]}>
           Pay to Connect
         </Text>

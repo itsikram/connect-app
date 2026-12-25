@@ -43,6 +43,7 @@ import {
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { hideTabBarForChat } from '../lib/chatScreenChrome';
+import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSocket } from '../contexts/SocketContext';
 import {
@@ -408,6 +409,7 @@ const ConversationRow = React.memo(
 ConversationRow.displayName = 'ConversationRow';
 
 const Message = React.memo(() => {
+  const tabBarScroll = useTabBarScroll();
   const dispatch = useDispatch<AppDispatch>();
   const { colors: themeColors } = useTheme();
   const profileData = useSelector((state: RootState) => state.profile);
@@ -1222,6 +1224,7 @@ const Message = React.memo(() => {
       </View>
 
       <FlatList
+        {...tabBarScroll}
         data={filteredChatList}
         renderItem={renderMessageItem}
         keyExtractor={keyExtractor}

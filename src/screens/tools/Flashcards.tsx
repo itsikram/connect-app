@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import { useTabBarScroll } from '../../contexts/HeaderVisibilityContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import VoiceTextInput from '../../components/VoiceTextInput';
@@ -15,6 +16,7 @@ type Deck = { id: number; name: string; cards: Card[]; createdAt: string };
 const ACCENT = '#057A97';
 
 const Flashcards = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors } = useTheme();
   const [decks, setDecks] = useStoredList<Deck>('flashcardsApp');
@@ -101,7 +103,7 @@ const Flashcards = () => {
     <GlassBackground>
     <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader
             title="Flashcards"
             onBack={() => navigation.goBack()}

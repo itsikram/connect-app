@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, To
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
+import { useTabBarScroll } from '../../contexts/HeaderVisibilityContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { ToolHeader, openComposer, useStoredList } from './toolShared';
@@ -49,6 +50,7 @@ const completionRate = (records: Record<string, boolean>) => {
 };
 
 const Habits = () => {
+  const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
   const { colors } = useTheme();
   const [habits, setHabits] = useStoredList<Habit>('habitsApp');
@@ -91,7 +93,7 @@ const Habits = () => {
     <GlassBackground>
     <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: 'transparent' }]}>
       <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView {...tabBarScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <ToolHeader
             title="Habits"
             onBack={() => navigation.goBack()}
