@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useChessGame } from '../../contexts/ChessGameContext';
 import { CravingResult, SubstanceKey, ToolKey, newClientId, recoveryApi } from '../../services/recoveryApi';
 import { OFFLINE_HELPLINES, OFFLINE_TRIGGERS, TOOL_ICONS } from './content';
 import { hasPersonalOrder, orderTools } from './helpers';
@@ -37,7 +36,6 @@ export const RecoverySos = ({ navigation, route }: Props) => {
   const { lang, s, f, num, money } = useRecoveryI18n();
   const { content } = useRecoveryContent(lang);
   const dashboard = useCachedDashboard();
-  const { setChessGameActive } = useChessGame();
   const initialTool: ToolKey | undefined = route?.params?.tool;
 
   const [phase, setPhase] = useState<Phase>(initialTool ? 'tool' : 'rate');
@@ -117,8 +115,7 @@ export const RecoverySos = ({ navigation, route }: Props) => {
     toolsUsed.current.add('distract');
     await log('unsure');
     navigation.popToTop();
-    if (game === 'ludo') navigation.navigate('LudoGame', { gameId: null });
-    else setChessGameActive(true);
+    navigation.navigate(game === 'ludo' ? 'LudoGame' : 'ChessGame', { gameId: null });
   };
 
   const renderTool = () => {

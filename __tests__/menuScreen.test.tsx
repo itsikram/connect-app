@@ -146,6 +146,12 @@ test('search finds tools by other names and opens the best match', async () => {
   expect(texts()).toContain('Messages');
 });
 
+test('Chess opens its own screen, like Ludo', async () => {
+  await open();
+  await tap('Chess');
+  expect(mockNavigate).toHaveBeenCalledWith('ChessGame', { gameId: null });
+});
+
 test('Recent shows the last four opened tiles, never Recovery', async () => {
   await open();
   for (const label of ['Notes', 'Ludo', 'Recovery', 'Tasks', 'Maps', 'Notes', 'Gmail']) await tap(label);

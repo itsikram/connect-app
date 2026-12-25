@@ -7,7 +7,7 @@ const SLOW_AFTER_MS = 3500;
 const OFFLINE_GRACE_MS = 800;
 
 /**
- * Tracks whether the online Ludo connection is usable. "offline" once the
+ * Tracks whether an online game's connection is usable (Ludo and chess). "offline" once the
  * socket has been down for a moment, "slow" when a ludo:ping round trip takes
  * longer than SLOW_AFTER_MS, otherwise "ok". With a gameId the ping is also
  * the heartbeat that keeps this player's seat marked as present on the server.
@@ -17,6 +17,7 @@ export const useConnectionHealth = (
   isConnected: boolean,
   emit: (event: string, data: any, ack?: (...args: any[]) => void) => void,
   gameId: string | null = null,
+  pingEvent = 'ludo:ping',
 ): ConnectionHealth => {
   const [health, setHealth] = useState<ConnectionHealth>('ok');
   const pendingSinceRef = useRef<number | null>(null);
@@ -40,7 +41,7 @@ export const useConnectionHealth = (
       if (pendingSinceRef.current != null) return;
       const sentAt = Date.now();
       pendingSinceRef.current = sentAt;
-      emit('ludo:ping', gameId ? { gameId } : {}, () => {
+      emit(pingEvent, gameId ? { gameId } : {}, () => {
         serverAnswersPingRef.current = true;
         if (disposed || pendingSinceRef.current !== sentAt) return;
         pendingSinceRef.current = null;
@@ -62,7 +63,7 @@ export const useConnectionHealth = (
       clearInterval(watch);
       clearInterval(pinger);
     };
-  }, [active, isConnected, emit, gameId]);
+  }, [active, isConnected, emit, gameId, pingEvent]);
 
   return health;
 };

@@ -14,7 +14,7 @@ import moment from 'moment';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { APP_HEADER_HEIGHT } from '../../contexts/HeaderVisibilityContext';
-import type { LudoInvite } from '../../lib/ludo/types';
+import type { GameInvite } from '../../lib/ludo/types';
 import { GLASS_RADIUS, glassElevation, glassPalette, glassShadow, withAlpha } from '../../theme/glass';
 import GlassSurface from '../glass/GlassSurface';
 import { useSheetSpring } from '../glass/motion';
@@ -23,18 +23,20 @@ import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { ReactIcon } from '../post/ReactIcons';
 import { getNotificationInfo } from './notificationInfo';
 
+const gameName = (invite: GameInvite) => (invite.game === 'chess' ? 'chess' : 'Ludo');
+
 type Props = {
   visible: boolean;
   notifications: any[];
-  ludoInvites: LudoInvite[];
+  gameInvites: GameInvite[];
   onClose: () => void;
   onOpen: (notification: any) => void;
   /** The "more" button and a long press: mark read / delete. */
   onMore: (notification: any) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
-  onAcceptInvite: (invite: LudoInvite) => void;
-  onRejectInvite: (invite: LudoInvite) => void;
+  onAcceptInvite: (invite: GameInvite) => void;
+  onRejectInvite: (invite: GameInvite) => void;
 };
 
 /**
@@ -45,7 +47,7 @@ type Props = {
 export default function NotificationPanel({
   visible,
   notifications,
-  ludoInvites,
+  gameInvites,
   onClose,
   onOpen,
   onMore,
@@ -65,24 +67,24 @@ export default function NotificationPanel({
   const shown = unreadOnly ? notifications.filter(item => !item.isSeen) : notifications;
   const faint = withAlpha(colors.text.primary, 0.06);
 
-  const renderInvite = (invite: LudoInvite) => (
+  const renderInvite = (invite: GameInvite) => (
     <View
       key={invite.inviteId || `${invite.gameId}-${invite.by || invite.from}`}
       style={[styles.row, { backgroundColor: withAlpha(colors.primary, 0.08) }]}
     >
       <View style={[styles.avatar, styles.center, { backgroundColor: withAlpha(colors.primary, 0.16) }]}>
-        <Icon name="casino" size={22} color={colors.primary} />
+        <Icon name={invite.game === 'chess' ? 'extension' : 'casino'} size={22} color={colors.primary} />
       </View>
       <View style={styles.rowBody}>
         <Text style={[styles.rowText, styles.rowTextUnread, { color: colors.text.primary }]}>
-          {invite.name || 'A connect'} invited you to play Ludo
+          {invite.name || 'A connect'} invited you to play {gameName(invite)}
         </Text>
         <View style={styles.inviteActions}>
           <TouchableOpacity
             onPress={() => onAcceptInvite(invite)}
             style={[styles.inviteButton, { backgroundColor: colors.primary }]}
             accessibilityRole="button"
-            accessibilityLabel="Accept Ludo invitation"
+            accessibilityLabel={`Accept ${gameName(invite)} invitation`}
           >
             <Text style={[styles.inviteButtonText, { color: isDarkMode ? '#04222B' : '#FFFFFF' }]}>
               Accept
@@ -92,7 +94,7 @@ export default function NotificationPanel({
             onPress={() => onRejectInvite(invite)}
             style={[styles.inviteButton, { backgroundColor: faint }]}
             accessibilityRole="button"
-            accessibilityLabel="Reject Ludo invitation"
+            accessibilityLabel={`Reject ${gameName(invite)} invitation`}
           >
             <Text style={[styles.inviteButtonText, { color: colors.text.primary }]}>Reject</Text>
           </TouchableOpacity>
@@ -242,9 +244,9 @@ export default function NotificationPanel({
             data={shown}
             keyExtractor={(item: any, index) => String(item._id || index)}
             renderItem={renderItem}
-            ListHeaderComponent={ludoInvites.length ? <>{ludoInvites.map(renderInvite)}</> : null}
+            ListHeaderComponent={gameInvites.length ? <>{gameInvites.map(renderInvite)}</> : null}
             ListEmptyComponent={
-              ludoInvites.length ? null : (
+              gameInvites.length ? null : (
                 <View style={styles.empty}>
                   <Icon name="notifications-none" size={44} color={colors.text.tertiary} />
                   <Text style={[styles.emptyTitle, { color: colors.text.primary }]}>

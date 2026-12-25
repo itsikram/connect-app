@@ -32,6 +32,7 @@ export type AgentActionName =
   | 'CREATE_AUTO_REPLY_RULE'
   | 'OPEN_LUDO'
   | 'INVITE_LUDO_PLAYER'
+  | 'INVITE_CHESS_PLAYER'
   | 'CREATE_NOTE'
   | 'CREATE_EVENT'
   | 'CREATE_HABIT'
@@ -340,6 +341,13 @@ const ACTIONS: readonly [
     false,
     'userName | userId',
   ],
+  [
+    'INVITE_CHESS_PLAYER',
+    'Invite chess player',
+    true,
+    false,
+    'userName | userId',
+  ],
   ['navigate_home', 'Open Home'],
   ['navigate_connects', 'Open Connects'],
   ['navigate_videos', 'Open Videos'],
@@ -478,6 +486,9 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   INVITE_LUDO: 'INVITE_LUDO_PLAYER',
   INVITE_LUDO_FRIEND: 'INVITE_LUDO_PLAYER',
   INVITE_FRIEND_TO_LUDO: 'INVITE_LUDO_PLAYER',
+  INVITE_CHESS: 'INVITE_CHESS_PLAYER',
+  INVITE_CHESS_FRIEND: 'INVITE_CHESS_PLAYER',
+  INVITE_FRIEND_TO_CHESS: 'INVITE_CHESS_PLAYER',
   ADD_NOTE: 'CREATE_NOTE',
   NEW_NOTE: 'CREATE_NOTE',
   WRITE_NOTE: 'CREATE_NOTE',
@@ -725,6 +736,10 @@ export type MobileAgentActionAdapter = {
     userName?: string,
   ) => void | Promise<void>;
   startChess?: () => void | Promise<void>;
+  inviteChessPlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
   startVoiceInput?: () => void | Promise<void>;
   stopVoiceInput?: () => void | Promise<void>;
   speakText?: (text: string) => void | Promise<void>;
@@ -1012,6 +1027,7 @@ const CONTACT_ACTIONS = new Set<AgentActionName>([
   'START_AUDIO_CALL',
   'START_VIDEO_CALL',
   'INVITE_LUDO_PLAYER',
+  'INVITE_CHESS_PLAYER',
   'FOLLOW_USER',
   'UNFOLLOW_USER',
   'BLOCK_USER',
@@ -1062,6 +1078,10 @@ const getActionSuccessMessage = (
       return target
         ? `Ludo invitation sent to ${target}.`
         : 'Ludo invitation sent.';
+    case 'INVITE_CHESS_PLAYER':
+      return target
+        ? `Chess invitation sent to ${target}.`
+        : 'Chess invitation sent.';
     case 'SEND_MESSAGE':
       return target
         ? `Message sent to ${target}: "${String(
@@ -1341,6 +1361,10 @@ export async function executeAgentActions(
         if (!adapter.inviteLudoPlayer)
           throw new Error('Ludo invitations are unavailable.');
         await adapter.inviteLudoPlayer(resolvedUserId, resolvedUserName);
+      } else if (action.action === 'INVITE_CHESS_PLAYER') {
+        if (!adapter.inviteChessPlayer)
+          throw new Error('Chess invitations are unavailable.');
+        await adapter.inviteChessPlayer(resolvedUserId, resolvedUserName);
       } else if (action.action === 'END_CALL') {
         if (!adapter.endCall) throw new Error('Call controls are unavailable.');
         await adapter.endCall(

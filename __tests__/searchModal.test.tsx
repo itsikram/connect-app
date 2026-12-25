@@ -26,8 +26,6 @@ jest.mock('../src/contexts/ThemeContext', () => {
   const { themes } = jest.requireActual('../src/theme/colors');
   return { useTheme: () => ({ colors: themes.dark, isDarkMode: true }) };
 });
-const mockChess = jest.fn();
-jest.mock('../src/contexts/ChessGameContext', () => ({ useChessGame: () => ({ setChessGameActive: mockChess }) }));
 const mockFlags: Record<string, boolean> = {};
 jest.mock('../src/contexts/FeatureFlagContext', () => ({ useFeatureFlag: (name: string) => Boolean(mockFlags[name]) }));
 const mockLogout = jest.fn();
@@ -141,10 +139,7 @@ it.each([
   ['ai agent', 'AI Agent', () => expect(props.onOpenAIAgent).toHaveBeenCalled()],
   ['ask by voice', 'Ask by voice', () => expect(props.onOpenAIVoice).toHaveBeenCalled()],
   ['switch account', 'Switch account', () => expect(mockSwitcher).toHaveBeenCalled()],
-  ['chess', 'Chess', () => {
-    expect(mockChess).toHaveBeenCalledWith(true);
-    expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen: 'MenuHome' });
-  }],
+  ['chess', 'Chess', () => expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen: 'ChessGame', initial: false, params: { gameId: null } })],
 ])('“%s” does it', async (query, label, check) => {
   await open();
   await type(query);

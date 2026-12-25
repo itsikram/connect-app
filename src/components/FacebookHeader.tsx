@@ -24,7 +24,7 @@ import {
 } from '../contexts/HeaderVisibilityContext';
 import { RootState } from '../store';
 import api from '../lib/api';
-import type { LudoInvite } from '../lib/ludo/types';
+import type { GameInvite } from '../lib/ludo/types';
 import { GLASS_SIZE, glassPalette, withAlpha } from '../theme/glass';
 import { useGlassBlurTarget } from './glass/GlassBlurTarget';
 import GlassSurface from './glass/GlassSurface';
@@ -127,7 +127,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const myProfile = useSelector((state: RootState) => state.profile);
   const { isConnected, emit, on, off } = useSocket();
   const [notifications, setNotifications] = React.useState<any[]>([]);
-  const [ludoInvites, setLudoInvites] = React.useState<LudoInvite[]>([]);
+  const [gameInvites, setGameInvites] = React.useState<GameInvite[]>([]);
   // Every tab keeps its own header mounted; only the visible logo animates.
   const [focused, setFocused] = React.useState(false);
   const [notifOpen, setNotifOpen] = React.useState(false);
@@ -219,7 +219,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const shouldCountNotification = (notification: any) =>
     !isMessageNotification(notification);
 
-  const notificationToLudoInvite = React.useCallback((notification: any): LudoInvite | null => {
+  const notificationToInvite = React.useCallback((notification: any): GameInvite | null => {
     const type = String(notification?.type || notification?.data?.type || '').toLowerCase();
     const data = notification?.data || notification?.meta || {};
     const gameId = data.gameId || notification?.gameId;
@@ -229,8 +229,10 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       notification?.fromUserId ||
       notification?.senderId ||
       notification?.userId;
-    if (type !== 'ludo_invite' || !gameId || !inviterId) return null;
+    const game = type === 'ludo_invite' ? 'ludo' : type === 'chess_invite' ? 'chess' : null;
+    if (!game || !gameId || !inviterId) return null;
     return {
+      game,
       gameId: String(gameId),
       by: String(inviterId),
       from: String(inviterId),
@@ -242,50 +244,53 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     };
   }, []);
 
-  const resolveLudoInviteNotification = React.useCallback(
-    async (invite: LudoInvite) => {
+  const resolveInviteNotification = React.useCallback(
+    async (invite: GameInvite) => {
       if (!invite.gameId) return;
       try {
-        await api.post('/notification/resolve-ludo-invite', {
+        await api.post(`/notification/resolve-${invite.game || 'ludo'}-invite`, {
           gameId: invite.gameId,
           inviterId: invite.by || invite.from,
         });
       } catch (error) {
-        console.warn('Unable to resolve Ludo invite notification:', error);
+        console.warn('Unable to resolve game invite notification:', error);
       }
     },
     [],
   );
 
-  const acceptLudoInvite = React.useCallback(
-    (invite: LudoInvite) => {
+  const acceptInvite = React.useCallback(
+    (invite: GameInvite) => {
       if (!invite.gameId) return;
-      setLudoInvites((prev) =>
+      setGameInvites((prev) =>
         prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
       );
-      // Each game has its own Ludo screen; it takes the seat on arrival.
+      // Each game has its own screen; it takes the seat on arrival.
       (navigation as any).navigate('Menu', {
-        screen: 'LudoGame',
-        params: { gameId: invite.gameId, acceptInvite: { slotIndex: invite.slotIndex } },
+        screen: invite.game === 'chess' ? 'ChessGame' : 'LudoGame',
+        params: {
+          gameId: invite.gameId,
+          acceptInvite: invite.game === 'chess' ? true : { slotIndex: invite.slotIndex },
+        },
       });
-      void resolveLudoInviteNotification(invite);
+      void resolveInviteNotification(invite);
     },
-    [navigation, resolveLudoInviteNotification],
+    [navigation, resolveInviteNotification],
   );
 
-  const rejectLudoInvite = React.useCallback(
-    (invite: LudoInvite) => {
+  const rejectInvite = React.useCallback(
+    (invite: GameInvite) => {
       if (!invite.gameId) return;
-      setLudoInvites((prev) =>
+      setGameInvites((prev) =>
         prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
       );
-      emit('ludo:invites:dismiss', {
+      emit(`${invite.game || 'ludo'}:invites:dismiss`, {
         gameId: invite.gameId,
         by: invite.by || invite.from,
       });
-      void resolveLudoInviteNotification(invite);
+      void resolveInviteNotification(invite);
     },
-    [emit, resolveLudoInviteNotification],
+    [emit, resolveInviteNotification],
   );
 
   const OBJECT_ID = /([a-f0-9]{24})/i;
@@ -371,15 +376,12 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       if (type === 'message') {
         closeNotifications();
         nav.navigate('Message', { screen: 'MessageList' });
-      } else if (type === 'ludo_invite') {
+      } else if (type === 'ludo_invite' || type === 'chess_invite') {
         closeNotifications();
         nav.navigate('Menu', {
-          screen: 'LudoGame',
+          screen: type === 'chess_invite' ? 'ChessGame' : 'LudoGame',
           params: { gameId: data.gameId || notification.gameId || null },
         });
-      } else if (type === 'chess_invite') {
-        closeNotifications();
-        nav.navigate('Menu', { screen: 'MenuHome' });
       } else if (postId && type !== 'storyComment' && type !== 'storyReact') {
         closeNotifications();
         nav.navigate('Home', { screen: 'SinglePost', params: { postId } });
@@ -409,14 +411,14 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
         style: 'destructive',
         onPress: () => {
           setNotifications([]);
-          ludoInvites.forEach((invite) => {
-            emit('ludo:invites:dismiss', {
+          gameInvites.forEach((invite) => {
+            emit(`${invite.game || 'ludo'}:invites:dismiss`, {
               gameId: invite.gameId,
               by: invite.by || invite.from,
             });
-            void resolveLudoInviteNotification(invite);
+            void resolveInviteNotification(invite);
           });
-          setLudoInvites([]);
+          setGameInvites([]);
           setUnreadCount(0);
           if (myProfile?._id) {
             api
@@ -448,28 +450,33 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     if (!myProfile?._id || !isConnected) return;
     emit('fetchNotifications', myProfile._id);
     emit('ludo:invites:get', {});
+    emit('chess:invites:get', {});
 
-    const handleLudoInvite = (invite: LudoInvite) => {
+    const onInvite = (game: 'ludo' | 'chess') => (invite: GameInvite) => {
       if (!invite?.gameId) return;
-      setLudoInvites((prev) => {
-        const withoutExisting = prev.filter(
-          (item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId,
-        );
-        return [invite, ...withoutExisting];
-      });
+      setGameInvites((prev) => [
+        { ...invite, game },
+        ...prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
+      ]);
     };
-    const handleLudoInvites = (data: { invites?: LudoInvite[] }) => {
-      setLudoInvites(Array.isArray(data?.invites) ? data.invites : []);
+    // The server's list of one game; the other game's invitations stay.
+    const onInvites = (game: 'ludo' | 'chess') => (data: { invites?: GameInvite[] }) => {
+      const list = (Array.isArray(data?.invites) ? data.invites : []).map((invite) => ({ ...invite, game }));
+      setGameInvites((prev) => [...list, ...prev.filter((item) => (item.game || 'ludo') !== game)]);
     };
+    const handleLudoInvite = onInvite('ludo');
+    const handleLudoInvites = onInvites('ludo');
+    const handleChessInvite = onInvite('chess');
+    const handleChessInvites = onInvites('chess');
 
     const handleOld = (data: any[]) => {
       // Copy first: every mounted header gets this same array from the socket.
       const reversedData = Array.isArray(data) ? [...data].reverse() : [];
       setNotifications(reversedData);
-      setLudoInvites(
+      setGameInvites(
         reversedData
-          .map(notificationToLudoInvite)
-          .filter((invite): invite is LudoInvite => Boolean(invite)),
+          .map(notificationToInvite)
+          .filter((invite): invite is GameInvite => Boolean(invite)),
       );
       const unread = reversedData.filter(
         n => shouldCountNotification(n) && !n.isSeen,
@@ -478,11 +485,11 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     };
     const handleNew = (data: any) => {
       setNotifications(prev => [data, ...prev]);
-      const ludoInvite = notificationToLudoInvite(data);
-      if (ludoInvite) {
-        setLudoInvites((prev) => [
-          ludoInvite,
-          ...prev.filter((item) => item.gameId !== ludoInvite.gameId),
+      const gameInvite = notificationToInvite(data);
+      if (gameInvite) {
+        setGameInvites((prev) => [
+          gameInvite,
+          ...prev.filter((item) => item.gameId !== gameInvite.gameId),
         ]);
       }
       if (shouldCountNotification(data)) {
@@ -507,15 +514,19 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     on('newNotification', handleNew);
     on('ludo:invite', handleLudoInvite);
     on('ludo:invites', handleLudoInvites);
+    on('chess:invite', handleChessInvite);
+    on('chess:invites', handleChessInvites);
     return () => {
       off('oldNotifications', handleOld);
       off('newNotification', handleNew);
       off('ludo:invite', handleLudoInvite);
       off('ludo:invites', handleLudoInvites);
+      off('chess:invite', handleChessInvite);
+      off('chess:invites', handleChessInvites);
     };
-  }, [myProfile?._id, isConnected, emit, on, off, notificationToLudoInvite]);
+  }, [myProfile?._id, isConnected, emit, on, off, notificationToInvite]);
 
-  const badgeCount = unreadCount + ludoInvites.length;
+  const badgeCount = unreadCount + gameInvites.length;
   const palette = glassPalette(isDarkMode);
   const pageColor = themeColors.background.primary;
   // One look for every floating piece; Android 12+ blurs the screen behind.
@@ -659,7 +670,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       <NotificationPanel
         visible={notifOpen}
         notifications={notifications}
-        ludoInvites={ludoInvites}
+        gameInvites={gameInvites}
         onClose={closeNotifications}
         onOpen={handleNotificationPress}
         onMore={showNotificationOptions}
@@ -667,9 +678,9 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
         onClearAll={clearAllNotifications}
         onAcceptInvite={invite => {
           closeNotifications();
-          acceptLudoInvite(invite);
+          acceptInvite(invite);
         }}
-        onRejectInvite={rejectLudoInvite}
+        onRejectInvite={rejectInvite}
       />
       <SearchModal
         visible={searchOpen}

@@ -346,6 +346,10 @@ const getActionSpeechText = (action: AgentActionIntent) => {
       return target
         ? `Inviting ${target} to Ludo`
         : 'Inviting the player to Ludo';
+    case 'INVITE_CHESS_PLAYER':
+      return target
+        ? `Inviting ${target} to chess`
+        : 'Inviting the player to chess';
     case 'OPEN_LUDO':
     case 'start_ludo':
       return 'Starting Ludo';
@@ -456,7 +460,7 @@ const AIAgentModal: React.FC<Props> = ({
     [profile, user?.profile],
   );
   const { requestLudoInvite } = useLudoGame();
-  const { setChessGameActive } = useChessGame();
+  const { requestChessInvite } = useChessGame();
   const {
     sendMessage: socketSendMessage,
     endAudioCall,
@@ -553,6 +557,20 @@ const AIAgentModal: React.FC<Props> = ({
       });
     },
     [minimizeForAction, requestLudoInvite],
+  );
+  const openChess = React.useCallback(async () => {
+    await minimizeForAction();
+    navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
+  }, [minimizeForAction]);
+  const inviteChessPlayer = React.useCallback(
+    async (userId: string, userName?: string) => {
+      if (!userId) throw new Error('I could not resolve the chess player.');
+      await minimizeForAction();
+      // The chess menu creates the game and sends the invite.
+      requestChessInvite({ id: userId, name: userName });
+      navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
+    },
+    [minimizeForAction, requestChessInvite],
   );
   const voiceStartKeyRef = React.useRef<string | null>(null);
   const voiceStartInFlightRef = React.useRef(false);
@@ -1796,10 +1814,8 @@ const AIAgentModal: React.FC<Props> = ({
       endCall: callAdapter.endCall,
       changeSetting: callAdapter.changeSetting,
       setRelationship: callAdapter.setRelationship,
-      startChess: async () => {
-        await minimizeForAction();
-        setChessGameActive(true);
-      },
+      startChess: openChess,
+      inviteChessPlayer,
       startVoiceInput: async () => {
         if (isVoiceBusy())
           throw new Error(
@@ -2798,7 +2814,8 @@ const AIAgentModal: React.FC<Props> = ({
         : item.choiceAction === 'SEND_MESSAGE' ||
           item.choiceAction === 'OPEN_CHAT'
         ? 'chat'
-        : item.choiceAction === 'INVITE_LUDO_PLAYER'
+        : item.choiceAction === 'INVITE_LUDO_PLAYER' ||
+          item.choiceAction === 'INVITE_CHESS_PLAYER'
         ? 'sports-esports'
         : 'arrow-forward';
     return (

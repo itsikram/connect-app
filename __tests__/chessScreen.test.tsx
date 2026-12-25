@@ -1,0 +1,170 @@
+/**
+ * The real chess screen against the real game server (../server), both in this
+ * process: the computer, another person, and two people on one phone.
+ */
+const { phone, startServer, connect } = require('./helpers/chessPhone');
+
+const PORT = 4930 + Number(process.env.JEST_WORKER_ID || 0);
+const ME = { _id: 'a'.repeat(24), fullName: 'Ada Player', profilePic: '', coverPic: '' };
+const FRIEND = 'b'.repeat(24);
+
+jest.setTimeout(60000);
+
+let server: any;
+let friend: any;
+
+beforeAll(() => {
+  (['error', 'log', 'warn', 'debug'] as const).forEach((level) => jest.spyOn(console, level).mockImplementation(() => {}));
+  server = startServer(PORT);
+});
+beforeEach(async () => {
+  friend = await connect(PORT, FRIEND);
+});
+afterEach(async () => {
+  await phone.close();
+  friend.close();
+});
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+const front = () => phone.routes[phone.routes.length - 1];
+const start = async (mode: string, before?: () => Promise<void>) => {
+  await phone.press(`chess-mode-${mode}`);
+  await before?.();
+  await phone.press('chess-start');
+  await phone.until(() => front().params?.gameId, 'a game to open');
+  return front().params.gameId as string;
+};
+
+test('against the computer: it answers, a move is taken back, the game is saved, found again and deleted', async () => {
+  await phone.open(PORT, ME);
+  const gameId = await start('computer', async () => {
+    await phone.press('chess-level-easy');
+    await phone.press('chess-color-w');
+  });
+  await phone.play('e2', 'e4');
+  expect(phone.label('e4')).toBe('e4, white pawn');
+  await phone.until(() => phone.get('chess-move-2'), "the computer's answer");
+
+  await phone.press('chess-tool-undo');
+  await phone.until(() => !phone.get('chess-move-1') && phone.label('e2') === 'e2, white pawn', 'both moves taken back');
+
+  await phone.play('d2', 'd4');
+  await phone.until(() => phone.get('chess-move-2'), 'a second answer');
+  // Looking back at the start, and returning to now.
+  await phone.press('chess-move-1');
+  expect(phone.label('d4')).toBe('d4, white pawn');
+  await phone.press('chess-now');
+
+  await phone.press('chess-pause');
+  await phone.until(() => phone.get('chess-paused'), 'a paused game');
+  await phone.press('chess-save-exit');
+  await phone.until(() => phone.get(`chess-game-${gameId}`), 'the game among Your games');
+  expect(phone.text()).toContain('Computer · Easy');
+
+  await phone.press(`chess-game-${gameId}`);
+  await phone.press('chess-resume');
+  await phone.until(() => !phone.get('chess-paused'), 'the game going on');
+  await phone.press('chess-back');
+  await phone.press(`chess-remove-${gameId}`);
+  await phone.press('chess-remove-yes');
+  await phone.until(() => !phone.get(`chess-game-${gameId}`), 'an empty list');
+});
+
+test('two people on one phone: checkmate, the result, sharing it and playing again', async () => {
+  await phone.open(PORT, ME);
+  await start('local', async () => {
+    await phone.press('chess-color-w');
+  });
+  await phone.play('f2', 'f3');
+  await phone.play('e7', 'e5');
+  await phone.play('g2', 'g4');
+  await phone.play('d8', 'h4');
+  await phone.until(() => phone.get('chess-result'), 'the result');
+  expect(phone.text()).toContain('Player 2 wins!');
+  await phone.press('chess-share-win');
+  expect(phone.left).toEqual(['Home', { screen: 'HomeMain', params: { composerCaption: 'Player 2 just won a chess game on Connect!' } }]);
+
+  await phone.press('chess-tool-result');
+  await phone.press('chess-rematch');
+  await phone.until(() => !phone.get('chess-result') && !phone.get('chess-move-1'), 'a new game');
+  expect(phone.text()).toContain('Game 2');
+});
+
+test('online: invite a connect, they join, a draw offer each way, and the computer steps in when they leave', async () => {
+  phone.mock.people = [{ _id: FRIEND, fullName: 'Bo Friend' }];
+  await phone.open(PORT, ME);
+  const invited = new Promise<any>((resolve) => friend.once('chess:invite', resolve));
+  const gameId = await start('online', async () => {
+    await phone.press('chess-color-w');
+    await phone.press(`chess-person-${FRIEND}`);
+  });
+  expect(await invited).toMatchObject({ gameId, from: ME._id });
+  await phone.until(() => phone.get('chess-lobby'), 'the waiting room');
+
+  await friend.ask('chess:join', { gameId });
+  expect((await friend.ask('chess:accept', { gameId, connect: { name: 'Bo Friend' } })).ok).toBe(true);
+  await phone.play('e2', 'e4');
+  await phone.until(() => friend.states[gameId]?.ply === 1, 'the move on the other phone');
+  expect((await friend.ask('chess:move', { gameId, ply: 1, from: 'e7', to: 'e5' })).ok).toBe(true);
+  await phone.until(() => phone.label('e5') === 'e5, black pawn', 'their move here');
+
+  await phone.press('chess-tool-draw');
+  await phone.until(() => phone.get('chess-asked'), 'the offer waiting');
+  await friend.ask('chess:answer', { gameId, what: 'draw', yes: false });
+  await phone.until(() => phone.text().includes('They want to play on.'), 'their answer');
+
+  await friend.ask('chess:draw', { gameId });
+  await phone.press('chess-offer-no');
+  await phone.until(() => !friend.states[gameId]?.drawOffer, 'our answer there');
+
+  friend.emit('chess:board:closed', { gameId });
+  await phone.until(() => phone.get('chess-peer-away'), 'the away banner', 25000);
+  await phone.press('chess-use-computer');
+  await phone.play('g1', 'f3');
+  await phone.until(() => phone.get('chess-move-4'), 'the computer in their place', 15000);
+});
+
+test('an invitation: shown on the menu, accepted, and lost by giving up', async () => {
+  await phone.open(PORT, ME);
+  const created = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: ME._id }, color: 'w', host: { name: 'Bo Friend' } });
+  await phone.until(() => phone.get(`chess-invite-${created.gameId}`), 'the invitation');
+  await phone.press('chess-invite-accept');
+  await phone.until(() => friend.states[created.gameId]?.status === 'playing', 'a running game');
+  expect(phone.mock.posts).toContainEqual({ url: '/notification/resolve-chess-invite', body: { gameId: created.gameId, inviterId: FRIEND } });
+  // Black sits at the bottom for the one who plays it.
+  const { left, top } = Object.assign({}, ...[phone.get('chess-square-h8').props.style].flat());
+  expect([left, top]).toEqual([0, expect.any(Number)]);
+  await friend.ask('chess:move', { gameId: created.gameId, ply: 0, from: 'e2', to: 'e4' });
+  await phone.play('e7', 'e5');
+
+  await phone.press('chess-tool-resign');
+  await phone.press('chess-ask-yes');
+  await phone.until(() => phone.get('chess-result'), 'the result');
+  expect(phone.text()).toContain('You lost');
+  await friend.ask('chess:rematch', { gameId: created.gameId });
+  await phone.until(() => phone.text().includes('Accept rematch'), 'their wish for a rematch');
+  await phone.press('chess-rematch');
+  await phone.until(() => phone.text().includes('Game 2'), 'the second game');
+});
+
+test('invited from the assistant, a live invitation during a game, and a game that is gone', async () => {
+  phone.mock.pendingInvite = { id: FRIEND, name: 'Bo' };
+  await phone.open(PORT, ME);
+  await phone.until(() => front().params?.gameId, 'the game started for the assistant');
+  const mine = front().params.gameId;
+  await phone.until(() => phone.get('chess-lobby'), 'the waiting room');
+  expect((await friend.ask('chess:invites:get')).ok).not.toBe(false);
+
+  const theirs = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: ME._id }, color: 'b', host: { name: 'Bo Friend' } });
+  await phone.until(() => phone.get('chess-live-invite'), 'the invitation over the game');
+  await phone.press('chess-live-accept');
+  await phone.until(() => front().params.gameId === theirs.gameId, 'their game instead');
+  await phone.until(() => friend.states[theirs.gameId]?.status === 'playing', 'a running game');
+  expect(mine).not.toBe(theirs.gameId);
+
+  await phone.close();
+  await phone.open(PORT, ME, { gameId: 'no-such-game' });
+  await phone.until(() => phone.get('chess-gone'), 'the message');
+  await phone.press('chess-to-menu');
+  await phone.until(() => phone.get('chess-your-games'), 'the menu');
+});

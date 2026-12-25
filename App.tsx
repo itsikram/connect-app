@@ -390,7 +390,7 @@ const SafeScreen = React.memo(
 );
 
 // The screens below with `getComponent` are loaded when first opened. They
-// used to be imported at the top of this file, so all of them (Ludo, Wallet,
+// used to be imported at the top of this file, so all of them (Ludo, chess, Wallet,
 // the health screens and the tools: tens of thousands of lines) were run before the
 // first frame of every start.
 function MenuStack() {
@@ -398,6 +398,7 @@ function MenuStack() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MenuHome" component={Menu} />
       <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
+      <Stack.Screen name="ChessGame" getComponent={() => require('./src/screens/ChessGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
@@ -646,6 +647,7 @@ function TabBarWithLudoCheck(props: any) {
     chatScreenActive ||
     AUTH_SCREENS.has(routeName) ||
     routeName === 'LudoGame' ||
+    routeName === 'ChessGame' ||
     CHAT_SCREENS.has(routeName) ||
     routeName === 'SinglePost' ||
     routeName === 'SingleVideo' ||

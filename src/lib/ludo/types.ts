@@ -40,6 +40,9 @@ export interface ConnectUser {
   profileCover?: string;
 }
 
+/** An invitation in the header's bell: to Ludo, or to chess. */
+export type GameInvite = LudoInvite & { game?: 'ludo' | 'chess' };
+
 export interface LudoInvite {
   gameId: string;
   from?: string;

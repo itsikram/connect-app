@@ -1,5 +1,7 @@
-// Ludo on the local network: one phone hosts the match (lan/gameHost.ts), the
-// others on the same Wi-Fi or hotspot join it. No internet is needed.
+// A game on the local network: one phone hosts the match, the others on the
+// same Wi-Fi or hotspot join it. No internet is needed. Ludo's rules for the
+// hosting phone are in ./gameHost.ts; chess uses the same session with its own
+// (src/lib/chess/lan.ts). What differs between games is in `LanGame`.
 //
 // The session gives the board the same three calls the online game uses
 // (emit with an answer, on, off), so the screen does not care whether the
@@ -11,9 +13,8 @@
 //   guest -> host  {t:'req', id, pid, event, payload}       same events as online
 //   host  -> guest {t:'res', id, result}
 //   host  -> guest {t:'ev', event, payload}                 ludo:state and friends
-import { createLanGameHost, isLanGameId, type HostResult, type LanGameHost, type Timings } from './gameHost';
+import { createLanGameHost, isLanGameId, type HostResult, type Timings } from './gameHost';
 import type { LanEvent, LanNative } from './native';
-import type { ServerState } from '../types';
 
 export const LAN_PORT = 53330;
 export const LAN_APP = 'connect-ludo';
@@ -26,6 +27,55 @@ const REQUEST_STALE_MS = 9000; // an unanswered request this old means the link 
 const IDLE_CONNECTION_MS = 60000; // a guest that said nothing for this long is dropped
 const PORT_RETRIES = 4; // tries to get LAN_PORT back before hosting on another port
 const PORT_RETRY_MS = 200;
+
+/** The hosting phone's side of a game: the same actions the server's game host answers. */
+export interface LanHost {
+  handle(action: string, profileId: string, payload?: any, ctx?: any): HostResult;
+  describe(gameId: string, profileId: string): any;
+  shutdown(reason?: string): void;
+}
+
+export interface LanHostOptions {
+  emit: (target: string, event: string, payload: any) => void;
+  now: () => number;
+  timings?: Partial<Timings>;
+  pathLength?: number;
+}
+
+/** What the session needs to know about the game it carries. */
+export interface LanGame {
+  /** Name on the wire: a phone looking for one game never sees another's rooms. */
+  app: string;
+  /** Events are `<prefix>:state`, the players of a game `<prefix>_<gameId>`. */
+  prefix: string;
+  /** As people know it. */
+  title: string;
+  isGameId: (gameId?: string | null) => boolean;
+  createHost: (options: LanHostOptions) => LanHost;
+  /** Events that open the board (its player gets every state from then on), and the host's action for each. */
+  opens: Record<string, string>;
+  /** Events that are plain actions of the host. */
+  actions: Record<string, string>;
+}
+
+/**
+ * A phone hosts or joins one match at a time, whichever game it is, and all
+ * games share one port and one native module. Whoever starts a match takes
+ * the turn; the session that had it ends its own first.
+ */
+export const createLanTurn = () => {
+  let holder: { release: () => void } | null = null;
+  return {
+    take(next: { release: () => void }) {
+      const before = holder;
+      holder = next;
+      if (before && before !== next) before.release();
+    },
+    /** False while another game's session is using the phone's network side. */
+    has: (one: { release: () => void }) => !holder || holder === one,
+  };
+};
+export type LanTurn = ReturnType<typeof createLanTurn>;
 
 export type LanAddress = { ip: string; prefix: number; hotspot?: boolean };
 
@@ -59,7 +109,8 @@ export interface LanStatus {
   code: string | null;
   hostIp: string | null;
   port: number;
-  lastState: ServerState | null;
+  /** The newest `<prefix>:state` of the match. */
+  lastState: any;
 }
 
 type Ack = (result: any) => void;
@@ -125,41 +176,64 @@ export const neighbourIps = (own: LanAddress[]) => {
   return out;
 };
 
-const OPEN_BOARD: Record<string, string> = {
-  'ludo:join': 'join',
-  'ludo:accept': 'accept',
-  'ludo:state:get': 'state',
-  'ludo:players:get': 'state',
-};
-const SIMPLE: Record<string, string> = {
-  'ludo:invites:dismiss': 'decline',
-  'ludo:decline': 'decline',
-  'ludo:start': 'start',
-  'ludo:roll': 'roll',
-  'ludo:move': 'move',
-  'ludo:pause': 'pause',
-  'ludo:resume': 'resume',
-  'ludo:replace:bot': 'replaceBot',
-  'ludo:seat:update': 'updateSeat',
+export const LUDO_LAN: LanGame = {
+  app: LAN_APP,
+  prefix: 'ludo',
+  title: 'Ludo',
+  isGameId: isLanGameId,
+  createHost: (options) => createLanGameHost(options),
+  opens: { join: 'join', accept: 'accept', 'state:get': 'state', 'players:get': 'state' },
+  actions: {
+    'invites:dismiss': 'decline',
+    decline: 'decline',
+    start: 'start',
+    roll: 'roll',
+    move: 'move',
+    pause: 'pause',
+    resume: 'resume',
+    'replace:bot': 'replaceBot',
+    'seat:update': 'updateSeat',
+  },
 };
 
 export interface LanSessionOptions {
   native: LanNative;
   /** This phone's addresses on Wi-Fi or its own hotspot. */
   addresses: () => Promise<LanAddress[]>;
+  game?: LanGame;
+  /** Shared by the sessions of every game on this phone. */
+  turn?: LanTurn;
   timings?: Partial<Timings>;
   pathLength?: number;
   now?: () => number;
 }
 
-export const createLanSession = ({ native, addresses, timings, pathLength, now = () => Date.now() }: LanSessionOptions) => {
+export const createLanSession = ({
+  native,
+  addresses,
+  game = LUDO_LAN,
+  turn = createLanTurn(),
+  timings,
+  pathLength,
+  now = () => Date.now(),
+}: LanSessionOptions) => {
+  const named = (event: string) => `${game.prefix}:${event}`;
+  const STATE = named('state');
+  const REMOVED = named('game:removed');
+  const self = {
+    release: () => {
+      leave();
+      if (closeTimer) closeListenerNow();
+    },
+  };
+
   let role: LanStatus['role'] = 'none';
   let gameId: string | null = null;
   let connected = false;
   let code: string | null = null;
   let hostIp: string | null = null;
   let port = 0;
-  let lastState: ServerState | null = null;
+  let lastState: any = null;
   let identity: LanIdentity | null = null;
 
   const listeners = new Map<string, Set<Listener>>();
@@ -186,7 +260,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
   };
 
   const deliver = (event: string, payload: any) => {
-    if (event === 'ludo:state' && payload?.gameId === gameId) lastState = payload;
+    if (event === STATE && payload?.gameId === gameId) lastState = payload;
     const set = listeners.get(event);
     if (!set) return;
     [...set].forEach((fn) => {
@@ -198,7 +272,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
 
   // ------------------------------------------------------------------ host
 
-  let host: LanGameHost | null = null;
+  let host: LanHost | null = null;
   // Guests' connections: who they say they are and the games they follow.
   const conns = new Map<string, { ip: string; pid: string; rooms: Set<string>; seen: number }>();
   const localRooms = new Set<string>();
@@ -210,13 +284,13 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
 
   // gameHost -> players: a game's room or one player's own channel.
   const route = (target: string, event: string, payload: any) => {
-    if (target.startsWith('ludo_')) {
-      const id = target.slice(5);
+    if (target.startsWith(`${game.prefix}_`)) {
+      const id = target.slice(game.prefix.length + 1);
       conns.forEach((info, conn) => {
         if (info.rooms.has(id)) sendTo(conn, { t: 'ev', event, payload });
       });
       if (localRooms.has(id)) defer(() => deliver(event, payload));
-      if (event === 'ludo:state' && id === gameId) {
+      if (event === STATE && id === gameId) {
         lastState = payload;
         defer(changed);
       }
@@ -242,43 +316,44 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
   ): HostResult | { serverTs: number } => {
     if (!host) return { ok: false, error: 'not_found', message: 'This game no longer exists.' };
     const id = str(payload?.gameId);
+    const name = event.startsWith(`${game.prefix}:`) ? event.slice(game.prefix.length + 1) : '';
     const ctx = { socketId: connKey };
     const call = (action: string) => host!.handle(action, pid, { ...(payload || {}), gameId: id }, ctx);
 
-    if (event === 'ludo:ping') {
+    if (name === 'ping') {
       if (pid && id) {
         rooms.add(id);
         host.handle('presence', pid, { gameId: id }, ctx);
       }
       return { serverTs: now() };
     }
-    if (event === 'ludo:games:get') return host.handle('games', pid, {}, ctx);
+    if (name === 'games:get') return host.handle('games', pid, {}, ctx);
     if (!pid) return { ok: false, error: 'auth', message: 'Sign in to play.' };
-    if (event === 'ludo:invite' || event === 'ludo:reinvite') {
-      return { ok: false, error: 'unsupported', message: 'Players nearby join from Ludo on their own phone.' };
+    if (name === 'invite' || name === 'reinvite') {
+      return { ok: false, error: 'unsupported', message: `Players nearby join from ${game.title} on their own phone.` };
     }
     if (!id) return { ok: false, error: 'bad_request' };
 
-    if (OPEN_BOARD[event]) {
+    if (game.opens[name]) {
       rooms.add(id);
-      const result = call(OPEN_BOARD[event]);
+      const result = call(game.opens[name]);
       if (!result.ok) {
         if (result.error === 'not_found') {
           rooms.delete(id);
-          emitToCaller('ludo:game:removed', { gameId: id, reason: 'not_found', serverTs: now() });
+          emitToCaller(REMOVED, { gameId: id, reason: 'not_found', serverTs: now() });
         }
       } else if (result.state) {
-        emitToCaller('ludo:state', result.state);
+        emitToCaller(STATE, result.state);
       }
       return result;
     }
-    if (SIMPLE[event]) return call(SIMPLE[event]);
-    if (event === 'ludo:leave') {
+    if (game.actions[name]) return call(game.actions[name]);
+    if (name === 'leave') {
       const result = call('leave');
       rooms.delete(id);
       return result;
     }
-    if (event === 'ludo:board:closed') {
+    if (name === 'board:closed') {
       rooms.delete(id);
       return host.handle('away', pid, { gameId: id }, ctx);
     }
@@ -291,8 +366,8 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     if (!info || !message) return;
     info.seen = now();
     if (message.t === 'hello') {
-      const room = host && gameId && message.app === LAN_APP ? host.describe(gameId, str(message.pid)) : null;
-      sendTo(conn, { t: 'room', app: LAN_APP, v: LAN_VERSION, room: room && room.status !== 'ended' ? room : null });
+      const room = host && gameId && message.app === game.app ? host.describe(gameId, str(message.pid)) : null;
+      sendTo(conn, { t: 'room', app: game.app, v: LAN_VERSION, room: room && room.status !== 'ended' ? room : null });
       return;
     }
     if (message.t !== 'req') return;
@@ -300,7 +375,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     if (!info.pid) info.pid = str(message.pid);
     const event = str(message.event);
     const result =
-      event === 'ludo:create'
+      event === named('create')
         ? { ok: false, error: 'host_only', message: 'Only the host starts the game.' }
         : dispatch(conn, info.pid, event, message.payload, info.rooms, (ev, payload) =>
             sendTo(conn, { t: 'ev', event: ev, payload }),
@@ -408,9 +483,9 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     if (message.t === 'ev') {
       const event = str(message.event);
       deliver(event, message.payload);
-      if (event === 'ludo:state' && message.payload?.gameId === gameId) changed();
+      if (event === STATE && message.payload?.gameId === gameId) changed();
       // The host closed the game: nothing left to come back to.
-      if (event === 'ludo:game:removed' && message.payload?.gameId === gameId) leave({ tellHost: false });
+      if (event === REMOVED && message.payload?.gameId === gameId) leave({ tellHost: false });
     }
   };
 
@@ -430,6 +505,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
   const listen = () => {
     if (unsubscribe) return;
     unsubscribe = native.onEvent((event: LanEvent) => {
+      if (!turn.has(self)) return;
       if (event.type === 'open') {
         if (role === 'host') conns.set(event.conn, { ip: event.ip, pid: '', rooms: new Set(), seen: now() });
         else native.close(event.conn);
@@ -454,7 +530,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     if (role === 'guest') {
       if (tellHost && guestConn && gameId && identity) {
         native
-          .send(guestConn, JSON.stringify({ t: 'req', id: 0, pid: identity.profileId, event: 'ludo:board:closed', payload: { gameId } }))
+          .send(guestConn, JSON.stringify({ t: 'req', id: 0, pid: identity.profileId, event: named('board:closed'), payload: { gameId } }))
           .catch(() => false);
       }
       stopGuest();
@@ -469,14 +545,16 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     changed();
   };
 
-  /** Host a new match on this phone. Seats not listed stay open for nearby players. */
-  const hostGame = async (
-    me: LanIdentity,
-    { playerCount, seats = [] }: { playerCount: number; seats?: { kind: 'bot' | 'local' | 'open'; name?: string }[] },
-  ): Promise<{ ok: boolean; gameId?: string; message?: string }> => {
+  /**
+   * Host a new match on this phone. `setup` is what the game's `create` takes:
+   * `{ playerCount, seats }` for Ludo, where seats not listed stay open for
+   * nearby players.
+   */
+  const hostGame = async (me: LanIdentity, setup: Record<string, any>): Promise<{ ok: boolean; gameId?: string; message?: string }> => {
     if (!native.supported) return { ok: false, message: 'Playing nearby needs the Connect app on a phone.' };
     leave();
     if (closeTimer) closeListenerNow();
+    turn.take(self);
     listen();
     const open = async () => {
       try {
@@ -499,11 +577,11 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
     role = 'host';
     port = bound;
     connected = true;
-    host = createLanGameHost({ emit: route, timings, pathLength, now });
+    host = game.createHost({ emit: route, timings, pathLength, now });
     const result = host.handle(
       'create',
       me.profileId,
-      { playerCount, seats, host: { name: me.name, avatar: me.avatar, cover: me.cover } },
+      { ...setup, host: { name: me.name, avatar: me.avatar, cover: me.cover } },
       { socketId: 'local' },
     );
     if (!result.ok || !result.gameId) {
@@ -534,6 +612,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
   const joinRoom = async (me: LanIdentity, room: Pick<LanRoom, 'ip' | 'port' | 'gameId'>) => {
     if (!native.supported) return { ok: false, message: 'Playing nearby needs the Connect app on a phone.' };
     leave();
+    turn.take(self);
     listen();
     identity = me;
     role = 'guest';
@@ -558,13 +637,13 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
 
   const probe = async (ips: string[], probePort: number, me: LanIdentity | null, every = false): Promise<LanRoom[]> => {
     if (!native.supported || !ips.length) return [];
-    const hello = JSON.stringify({ t: 'hello', app: LAN_APP, v: LAN_VERSION, pid: me?.profileId || '' });
+    const hello = JSON.stringify({ t: 'hello', app: game.app, v: LAN_VERSION, pid: me?.profileId || '' });
     const answers = await native.scan(ips, probePort, hello, SCAN_TIMEOUT_MS).catch(() => []);
     const rooms: LanRoom[] = [];
     answers.forEach(({ ip, reply }) => {
       const message = parseLine(reply);
-      const room = message?.t === 'room' && message.app === LAN_APP ? message.room : null;
-      if (!room?.gameId || !isLanGameId(room.gameId)) return;
+      const room = message?.t === 'room' && message.app === game.app ? message.room : null;
+      if (!room?.gameId || !game.isGameId(room.gameId)) return;
       rooms.push({
         ip,
         port: probePort,
@@ -620,7 +699,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
       const result = dispatch('local', identity.profileId, event, payload, localRooms, (ev, data) =>
         defer(() => deliver(ev, data)),
       );
-      const hostLeft = event === 'ludo:leave' && (result as HostResult)?.removed;
+      const hostLeft = event === named('leave') && (result as HostResult)?.removed;
       defer(() => {
         ack?.(result);
         if (hostLeft) leave();
@@ -631,7 +710,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
       const id = (requestSeq += 1);
       pending.set(id, { ack, at: now() });
       const body =
-        event === 'ludo:accept'
+        event === named('accept')
           ? { ...(payload || {}), connect: { name: identity.name, avatar: identity.avatar, cover: identity.cover } }
           : payload || {};
       native
@@ -642,7 +721,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
           ack?.({ ok: false, error: 'offline', message: "Lost the connection to the host's phone." });
         })
         .catch(() => {});
-      if (event === 'ludo:leave') defer(() => leave({ tellHost: false }));
+      if (event === named('leave')) defer(() => leave({ tellHost: false }));
       return;
     }
     defer(() => ack?.({ ok: false, error: 'offline', message: "Lost the connection to the host's phone." }));
@@ -665,6 +744,7 @@ export const createLanSession = ({ native, addresses, timings, pathLength, now =
   };
 
   return {
+    game,
     supported: native.supported,
     emit,
     on,

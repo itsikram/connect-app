@@ -5,9 +5,57 @@ import ProfileImage from '../../components/ProfileImage';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import { SEAT_THEME, THEME } from './constants';
 import { LudoIcon } from './LudoIcons';
-import { getLanSession, lanNetwork, useGuestTap, type LanIdentity, type LanNetwork, type LanRoom } from './lan';
+import { getLanSession, lanNetwork, otherLanGame, useGuestTap, type LanIdentity, type LanNetwork, type LanRoom, type LanSession } from './lan';
+
+/** What one way of hosting a game looks like on the Host tab. */
+export interface NearbyChoice {
+  id: string;
+  label: string;
+  sub?: string;
+  testID: string;
+  /** What the hosting phone creates the game with. */
+  setup: Record<string, any>;
+}
+
+/** The game the sheet is for: its words, and how it is hosted. */
+export interface NearbyGame {
+  session: () => LanSession;
+  /** Start of every test id. */
+  id: string;
+  /** The sound of a button. */
+  click: string;
+  question: string;
+  choices: NearbyChoice[];
+  /** Id of the choice picked at first. */
+  first: string;
+  steps: string[];
+  seatColor: (player: { color: string }, index: number) => string;
+}
+
+const LUDO_NEARBY: NearbyGame = {
+  session: getLanSession,
+  id: 'ludo',
+  click: 'buttonClick',
+  question: 'How many players?',
+  choices: [2, 3, 4].map((count) => ({
+    id: String(count),
+    label: String(count),
+    sub: 'players',
+    testID: `ludo-nearby-count-${count}`,
+    setup: { playerCount: count, seats: [] },
+  })),
+  first: '4',
+  steps: [
+    'You get a room on this phone.',
+    'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.',
+    'Seats nobody takes can be played by the computer.',
+  ],
+  seatColor: (player, index) => player.color || SEAT_THEME[index].base,
+};
 
 interface NearbySheetProps {
+  /** Ludo when none is given. */
+  game?: NearbyGame;
   visible: boolean;
   me: LanIdentity;
   onClose: () => void;
@@ -58,8 +106,9 @@ const Radar: React.FC<{ active: boolean }> = ({ active }) => {
  * another phone on the same Wi-Fi (or on its hotspot) is hosting. No internet
  * is used.
  */
-export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, onOpenGame, playSound }) => {
-  const lan = getLanSession();
+export const NearbySheet: React.FC<NearbySheetProps> = ({ game = LUDO_NEARBY, visible, me, onClose, onOpenGame, playSound }) => {
+  const lan = game.session();
+  const other = visible ? otherLanGame(lan) : null;
   const [tab, setTab] = useState<'join' | 'host'>('join');
   const [rooms, setRooms] = useState<LanRoom[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -67,7 +116,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [playerCount, setPlayerCount] = useState(4);
+  const [choice, setChoice] = useState(game.first);
   const aliveRef = useRef(false);
   const busyRef = useRef(false);
 
@@ -111,11 +160,12 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
     active: visible && tab === 'join' && lan.supported,
     me,
     lan,
+    game: lan.game,
     onBusy: (on) => {
       working(on);
       if (on) {
         setMessage('');
-        playSound?.('buttonClick');
+        playSound?.(game.click);
       }
     },
     onJoined: (gameId, take) => {
@@ -134,7 +184,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
     if (busy) return;
     working(true);
     setMessage('');
-    playSound?.('buttonClick');
+    playSound?.(game.click);
     const result = await lan.joinRoom(me, room);
     working(false);
     if (!result.ok || !result.gameId) {
@@ -165,8 +215,8 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
     if (busy) return;
     working(true);
     setMessage('');
-    playSound?.('buttonClick');
-    const result = await lan.hostGame(me, { playerCount, seats: [] });
+    playSound?.(game.click);
+    const result = await lan.hostGame(me, (game.choices.find((one) => one.id === choice) || game.choices[0]).setup);
     working(false);
     if (!result.ok || !result.gameId) {
       playSound?.('error');
@@ -185,7 +235,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
       <KeyboardSafeView force>
       <View style={styles.backdrop}>
         <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" activeOpacity={1} />
-        <View style={styles.sheet} testID="ludo-nearby-sheet">
+        <View style={styles.sheet} testID={`${game.id}-nearby-sheet`}>
           <View style={styles.grabber} />
           <View style={styles.head}>
             <View style={{ flex: 1 }}>
@@ -216,12 +266,21 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                       setTab(key);
                       setMessage('');
                     }}
-                    testID={`ludo-nearby-tab-${key}`}
+                    testID={`${game.id}-nearby-tab-${key}`}
                   >
                     <Text style={[styles.tabText, tab === key && styles.tabTextOn]}>{key === 'join' ? 'Join a game' : 'Host a game'}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
+
+              {other ? (
+                <View style={styles.warn} testID={`${game.id}-nearby-other`}>
+                  <LudoIcon name="nearby" size={18} color={THEME.warn} />
+                  <Text style={styles.warnText}>
+                    This phone is in a nearby {other.game.title} game. It ends when you start or join another one.
+                  </Text>
+                </View>
+              ) : null}
 
               {offNetwork ? (
                 <View style={styles.warn}>
@@ -249,7 +308,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                         style={styles.room}
                         onPress={() => join(room)}
                         disabled={busy}
-                        testID={`ludo-nearby-room-${room.gameId}`}
+                        testID={`${game.id}-nearby-room-${room.gameId}`}
                       >
                         {room.hostAvatar ? (
                           <ProfileImage uri={room.hostAvatar} pixelSize={96} style={styles.roomAvatar} />
@@ -273,8 +332,8 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                                 key={i}
                                 style={[
                                   styles.roomDot,
-                                  { borderColor: player.color || SEAT_THEME[i].base },
-                                  player.kind !== 'open' && { backgroundColor: player.color || SEAT_THEME[i].base },
+                                  { borderColor: game.seatColor(player, i) },
+                                  player.kind !== 'open' && { backgroundColor: game.seatColor(player, i) },
                                 ]}
                               />
                             ))}
@@ -288,7 +347,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                   )}
 
                   {tap.mode ? (
-                    <View style={styles.tapRow} testID="ludo-nearby-tap">
+                    <View style={styles.tapRow} testID={`${game.id}-nearby-tap`}>
                       <View style={styles.tapIcon}>
                         <LudoIcon name="tap" size={22} color={THEME.accent} />
                       </View>
@@ -312,7 +371,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                           style={[styles.tapBtn, (busy || tap.scanning) && { opacity: 0.5 }]}
                           onPress={tap.mode === 'off' ? tap.openSettings : tap.scan}
                           disabled={busy || tap.scanning}
-                          testID="ludo-nearby-tap-button"
+                          testID={`${game.id}-nearby-tap-button`}
                         >
                           <Text style={styles.tapBtnText}>{tap.mode === 'off' ? 'Turn on' : 'Tap now'}</Text>
                         </TouchableOpacity>
@@ -336,13 +395,13 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                       keyboardType="numbers-and-punctuation"
                       returnKeyType="go"
                       onSubmitEditing={joinByCode}
-                      testID="ludo-nearby-code"
+                      testID={`${game.id}-nearby-code`}
                     />
                     <TouchableOpacity
                       style={[styles.codeBtn, (!code.trim() || busy) && { opacity: 0.5 }]}
                       onPress={joinByCode}
                       disabled={!code.trim() || busy}
-                      testID="ludo-nearby-code-join"
+                      testID={`${game.id}-nearby-code-join`}
                     >
                       <Text style={styles.primaryText}>Join</Text>
                     </TouchableOpacity>
@@ -351,26 +410,23 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                 </ScrollView>
               ) : (
                 <View style={styles.body}>
-                  <Text style={styles.label}>How many players?</Text>
+                  <Text style={styles.label}>{game.question}</Text>
                   <View style={styles.counts}>
-                    {[2, 3, 4].map((count) => (
+                    {game.choices.map(({ id, label, sub, testID }) => (
                       <TouchableOpacity
-                        key={count}
-                        style={[styles.count, playerCount === count && styles.countOn]}
-                        onPress={() => setPlayerCount(count)}
-                        testID={`ludo-nearby-count-${count}`}
+                        key={id}
+                        style={[styles.count, choice === id && styles.countOn]}
+                        onPress={() => setChoice(id)}
+                        accessibilityState={{ selected: choice === id }}
+                        testID={testID}
                       >
-                        <Text style={[styles.countText, playerCount === count && styles.countTextOn]}>{count}</Text>
-                        <Text style={[styles.countSub, playerCount === count && { color: THEME.onAccent }]}>players</Text>
+                        <Text style={[styles.countText, label.length > 2 && { fontSize: 16 }, choice === id && styles.countTextOn]}>{label}</Text>
+                        {sub ? <Text style={[styles.countSub, choice === id && { color: THEME.onAccent }]}>{sub}</Text> : null}
                       </TouchableOpacity>
                     ))}
                   </View>
                   <View style={styles.steps}>
-                    {[
-                      'You get a room on this phone.',
-                      'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.',
-                      'Seats nobody takes can be played by the computer.',
-                    ].map((line, i) => (
+                    {game.steps.map((line, i) => (
                       <View key={i} style={styles.step}>
                         <View style={styles.stepNum}>
                           <Text style={styles.stepNumText}>{i + 1}</Text>
@@ -383,7 +439,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
                     style={[styles.primary, (busy || offNetwork) && { opacity: 0.55 }]}
                     onPress={host}
                     disabled={busy || offNetwork}
-                    testID="ludo-nearby-host"
+                    testID={`${game.id}-nearby-host`}
                   >
                     {busy ? <ActivityIndicator color={THEME.onAccent} /> : <Text style={styles.primaryText}>Create room</Text>}
                   </TouchableOpacity>
@@ -391,7 +447,7 @@ export const NearbySheet: React.FC<NearbySheetProps> = ({ visible, me, onClose, 
               )}
 
               {message ? (
-                <Text style={styles.message} testID="ludo-nearby-message">
+                <Text style={styles.message} testID={`${game.id}-nearby-message`}>
                   {message}
                 </Text>
               ) : null}

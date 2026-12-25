@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Animated, Easing, ScrollView, View, Text, TouchableOpacity, StyleSheet, useWindowDimensions } from 'react-native';
 import { SEAT_THEME, THEME } from './constants';
 import type { GameSummary, LudoInvite } from './types';
 import { LudoIcon, type LudoIconName } from './LudoIcons';
@@ -104,6 +104,8 @@ interface GamesPanelProps {
   nearbyGame?: NearbyGameRow | null;
   onResumeNearby?: () => void;
   onEndNearby?: () => void;
+  /** Shown under the lists. */
+  children?: React.ReactNode;
 }
 
 const statusOf = (game: GameSummary) => {
@@ -170,159 +172,176 @@ export const GamesPanel: React.FC<GamesPanelProps> = ({
   nearbyGame,
   onResumeNearby,
   onEndNearby,
-}) => (
-  <View style={styles.panel} testID="ludo-your-games">
-    <Rise index={0} style={styles.hero}>
-      <View style={styles.heroPins}>
-        {[0, 1, 3, 2].map((seat, i) => (
-          <View key={seat} style={{ marginLeft: i ? -8 : 0, transform: [{ rotate: `${(i - 1.5) * 9}deg` }, { translateY: Math.abs(i - 1.5) * 5 }] }}>
-            <TokenArt seat={seat} width={38} />
-          </View>
-        ))}
-      </View>
-      <Text style={styles.heroTitle}>Play Ludo</Text>
-      <Text style={styles.heroCopy}>Roll the dice, race your four tokens home and send the others back.</Text>
-    </Rise>
-
-    <View style={styles.modes}>
-      {MODES.map((item, i) => {
-        const theme = SEAT_THEME[item.seat];
-        return (
-          <Rise key={item.mode} index={i + 1} style={styles.modeCell}>
-            <TouchableOpacity
-              style={styles.mode}
-              activeOpacity={0.85}
-              onPress={() => (item.mode === 'local' || !onPickMode ? onStartNew() : onPickMode(item.mode))}
-              testID={item.testID}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.title}. ${item.sub}`}
-            >
-              <View style={[styles.modeGlow, { backgroundColor: theme.base }]} />
-              <View style={[styles.modeIcon, { backgroundColor: theme.base }]}>
-                <LudoIcon name={item.icon} size={24} color={theme.ink} />
+  children,
+}) => {
+  const short = useWindowDimensions().height < 700;
+  return (
+    <View style={styles.panel} testID="ludo-your-games">
+      {!short && (
+        <Rise index={0} style={styles.hero}>
+          <View style={styles.heroPins}>
+            {[0, 1, 3, 2].map((seat, i) => (
+              <View key={seat} style={{ marginLeft: i ? -8 : 0, transform: [{ rotate: `${(i - 1.5) * 9}deg` }, { translateY: Math.abs(i - 1.5) * 5 }] }}>
+                <TokenArt seat={seat} width={38} />
               </View>
-              <Text style={styles.modeTitle}>{item.title}</Text>
-              <Text style={styles.modeSub} numberOfLines={2}>
-                {item.sub}
-              </Text>
-            </TouchableOpacity>
-          </Rise>
-        );
-      })}
-    </View>
-
-    {!connected && (
-      <Text style={styles.offline}>
-        Connecting to the game server… Nearby games work without internet.
-      </Text>
-    )}
-
-    {invites.length > 0 && (
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Invitations</Text>
-        {invites.map((invite) => (
-          <View key={`${invite.gameId}-${invite.inviteId || ''}`} style={[styles.row, styles.rowMain]}>
-            <View style={[styles.rowIcon, { backgroundColor: 'rgba(18, 200, 234, 0.16)' }]}>
-              <LudoIcon name="dice" size={18} color={THEME.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle} numberOfLines={1}>
-                {invite.name || 'A connect'} invited you
-              </Text>
-              <Text style={styles.rowSub} numberOfLines={1}>
-                {invite.playerCount || 2} players{invite.reinvite ? ' · come back to your seat' : ''}
-              </Text>
-            </View>
-            <TouchableOpacity onPress={() => onDeclineInvite(invite)} style={styles.smallBtn}>
-              <Text style={styles.btnGhostText}>Dismiss</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => onAcceptInvite(invite)}
-              style={[styles.smallBtn, styles.btnPrimary]}
-              testID={`ludo-invite-accept-${invite.gameId}`}
-            >
-              <Text style={styles.btnPrimaryText}>Join</Text>
-            </TouchableOpacity>
+            ))}
           </View>
-        ))}
-      </View>
-    )}
+          <Text style={styles.heroTitle}>Play Ludo</Text>
+          <Text style={styles.heroCopy}>Roll the dice, race your four tokens home and send the others back.</Text>
+        </Rise>
+      )}
 
-    {(games.length > 0 || nearbyGame) && (
-      <View style={styles.section}>
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Your games</Text>
-          <TouchableOpacity onPress={onRefresh} style={styles.refresh} accessibilityLabel="Refresh your games" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <LudoIcon name="refresh" size={16} color={THEME.muted} />
-          </TouchableOpacity>
-        </View>
-        {nearbyGame ? (
-          <View style={styles.row}>
-            <TouchableOpacity style={styles.rowMain} onPress={onResumeNearby} testID={`ludo-game-${nearbyGame.gameId}`}>
-              <View style={[styles.rowIcon, { backgroundColor: 'rgba(245, 184, 31, 0.18)' }]}>
-                <LudoIcon name="nearby" size={18} color={THEME.warn} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle} numberOfLines={1}>
-                  Nearby match · {nearbyGame.playerCount} players
-                </Text>
-                <Text style={styles.rowSub} numberOfLines={1}>
-                  {nearbyGame.role === 'host' ? 'Hosted on this phone' : "On the host's phone"}
-                  {nearbyGame.code ? ` · Room ${nearbyGame.code}` : ''}
-                </Text>
-              </View>
-              <Text style={styles.cta}>{nearbyGame.status === 'lobby' ? 'Waiting' : 'Playing'}</Text>
-              <LudoIcon name="next" size={16} color={THEME.accent} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.delete}
-              onPress={onEndNearby}
-              accessibilityLabel={nearbyGame.role === 'host' ? 'End nearby match' : 'Leave nearby match'}
-              testID={`ludo-game-remove-${nearbyGame.gameId}`}
-            >
-              <LudoIcon name="close" size={18} color={THEME.danger} />
-            </TouchableOpacity>
-          </View>
-        ) : null}
-        {games.map((game) => {
-          const turn = game.players?.[game.currentPlayer];
+      <View style={styles.modes}>
+        {MODES.map((item, i) => {
+          const theme = SEAT_THEME[item.seat];
           return (
-            <View key={game.gameId} style={styles.row}>
-              <TouchableOpacity style={styles.rowMain} onPress={() => onResume(game)} testID={`ludo-game-${game.gameId}`}>
-                <View style={styles.rowIcon}>
-                  <LudoIcon name={GAME_ICON[game.mode] || 'dice'} size={18} color={THEME.text} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
-                    {labelOf(game)} · {game.playerCount} players
-                  </Text>
-                  <Text style={styles.rowSub} numberOfLines={1}>
-                    {game.progress || 0}% done
-                    {turn && game.status === 'playing' ? ` · ${turn.name}'s turn` : ''}
-                    {game.updatedAt ? ` · ${new Date(game.updatedAt).toLocaleDateString()}` : ''}
-                  </Text>
-                  <View style={styles.progressTrack}>
-                    <View style={[styles.progressFill, { width: `${Math.max(3, Math.min(100, game.progress || 0))}%` }]} />
-                  </View>
-                </View>
-                <Text style={styles.cta}>{statusOf(game)}</Text>
-                <LudoIcon name="next" size={16} color={THEME.accent} />
-              </TouchableOpacity>
+            <Rise key={item.mode} index={i + 1} style={styles.modeCell}>
               <TouchableOpacity
-                style={styles.delete}
-                onPress={() => onRemove(game)}
-                accessibilityLabel={game.isHost ? 'Delete game' : 'Leave game'}
-                testID={`ludo-game-remove-${game.gameId}`}
+                style={[styles.mode, short && styles.modeShort]}
+                activeOpacity={0.85}
+                onPress={() => (item.mode === 'local' || !onPickMode ? onStartNew() : onPickMode(item.mode))}
+                testID={item.testID}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title}. ${item.sub}`}
               >
-                <LudoIcon name="close" size={18} color={THEME.danger} />
+                <View style={[styles.modeGlow, { backgroundColor: theme.base }]} />
+                <View style={[styles.modeIcon, short && styles.modeIconShort, { backgroundColor: theme.base }]}>
+                  <LudoIcon name={item.icon} size={24} color={theme.ink} />
+                </View>
+                <Text style={styles.modeTitle}>{item.title}</Text>
+                <Text style={styles.modeSub} numberOfLines={2}>
+                  {item.sub}
+                </Text>
               </TouchableOpacity>
-            </View>
+            </Rise>
           );
         })}
       </View>
-    )}
-  </View>
-);
+
+      {!connected && (
+        <Text style={styles.offline}>
+          Connecting to the game server… Nearby games work without internet.
+        </Text>
+      )}
+
+      {/* The page stands still. Only a list too long for the screen moves, in its own box. */}
+      <ScrollView
+        style={styles.list}
+        contentContainerStyle={styles.listIn}
+        bounces={false}
+        overScrollMode="never"
+        showsVerticalScrollIndicator={false}
+        testID="ludo-menu-list"
+      >
+        {invites.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Invitations</Text>
+            {invites.map((invite) => (
+              <View key={`${invite.gameId}-${invite.inviteId || ''}`} style={[styles.row, styles.rowMain]}>
+                <View style={[styles.rowIcon, { backgroundColor: 'rgba(18, 200, 234, 0.16)' }]}>
+                  <LudoIcon name="dice" size={18} color={THEME.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {invite.name || 'A connect'} invited you
+                  </Text>
+                  <Text style={styles.rowSub} numberOfLines={1}>
+                    {invite.playerCount || 2} players{invite.reinvite ? ' · come back to your seat' : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => onDeclineInvite(invite)} style={styles.smallBtn}>
+                  <Text style={styles.btnGhostText}>Dismiss</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => onAcceptInvite(invite)}
+                  style={[styles.smallBtn, styles.btnPrimary]}
+                  testID={`ludo-invite-accept-${invite.gameId}`}
+                >
+                  <Text style={styles.btnPrimaryText}>Join</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {(games.length > 0 || nearbyGame) && (
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>Your games</Text>
+              <TouchableOpacity onPress={onRefresh} style={styles.refresh} accessibilityLabel="Refresh your games" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <LudoIcon name="refresh" size={16} color={THEME.muted} />
+              </TouchableOpacity>
+            </View>
+            {nearbyGame ? (
+              <View style={styles.row}>
+                <TouchableOpacity style={styles.rowMain} onPress={onResumeNearby} testID={`ludo-game-${nearbyGame.gameId}`}>
+                  <View style={[styles.rowIcon, { backgroundColor: 'rgba(245, 184, 31, 0.18)' }]}>
+                    <LudoIcon name="nearby" size={18} color={THEME.warn} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle} numberOfLines={1}>
+                      Nearby match · {nearbyGame.playerCount} players
+                    </Text>
+                    <Text style={styles.rowSub} numberOfLines={1}>
+                      {nearbyGame.role === 'host' ? 'Hosted on this phone' : "On the host's phone"}
+                      {nearbyGame.code ? ` · Room ${nearbyGame.code}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.cta}>{nearbyGame.status === 'lobby' ? 'Waiting' : 'Playing'}</Text>
+                  <LudoIcon name="next" size={16} color={THEME.accent} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.delete}
+                  onPress={onEndNearby}
+                  accessibilityLabel={nearbyGame.role === 'host' ? 'End nearby match' : 'Leave nearby match'}
+                  testID={`ludo-game-remove-${nearbyGame.gameId}`}
+                >
+                  <LudoIcon name="close" size={18} color={THEME.danger} />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            {games.map((game) => {
+              const turn = game.players?.[game.currentPlayer];
+              return (
+                <View key={game.gameId} style={styles.row}>
+                  <TouchableOpacity style={styles.rowMain} onPress={() => onResume(game)} testID={`ludo-game-${game.gameId}`}>
+                    <View style={styles.rowIcon}>
+                      <LudoIcon name={GAME_ICON[game.mode] || 'dice'} size={18} color={THEME.text} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {labelOf(game)} · {game.playerCount} players
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
+                        {game.progress || 0}% done
+                        {turn && game.status === 'playing' ? ` · ${turn.name}'s turn` : ''}
+                        {game.updatedAt ? ` · ${new Date(game.updatedAt).toLocaleDateString()}` : ''}
+                      </Text>
+                      <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, { width: `${Math.max(3, Math.min(100, game.progress || 0))}%` }]} />
+                      </View>
+                    </View>
+                    <Text style={styles.cta}>{statusOf(game)}</Text>
+                    <LudoIcon name="next" size={16} color={THEME.accent} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.delete}
+                    onPress={() => onRemove(game)}
+                    accessibilityLabel={game.isHost ? 'Delete game' : 'Leave game'}
+                    testID={`ludo-game-remove-${game.gameId}`}
+                  >
+                    <LudoIcon name="close" size={18} color={THEME.danger} />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        )}
+        {children}
+      </ScrollView>
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   overlay: {
@@ -385,7 +404,9 @@ const styles = StyleSheet.create({
   btnDisabled: { opacity: 0.5 },
   btnGhost: { borderWidth: 1, borderColor: THEME.border, backgroundColor: THEME.surface },
   btnGhostText: { color: THEME.text, fontWeight: '700' },
-  panel: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 8 },
+  panel: { flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12 },
+  list: { flex: 1, marginTop: 6 },
+  listIn: { paddingBottom: 20 },
   hero: { alignItems: 'center', paddingTop: 10, paddingBottom: 18 },
   heroPins: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: 10 },
   heroTitle: { fontSize: 28, fontWeight: '800', color: THEME.text, letterSpacing: -0.5 },
@@ -401,12 +422,14 @@ const styles = StyleSheet.create({
     borderColor: THEME.border,
     overflow: 'hidden',
   },
+  modeShort: { minHeight: 112, padding: 12, borderRadius: 20 },
+  modeIconShort: { width: 36, height: 36, borderRadius: 12, marginBottom: 8 },
   modeGlow: { position: 'absolute', width: 130, height: 130, borderRadius: 65, right: -50, top: -56, opacity: 0.2 },
   modeIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   modeTitle: { color: THEME.text, fontWeight: '800', fontSize: 16 },
   modeSub: { color: THEME.muted, fontSize: 12.5, lineHeight: 17, marginTop: 3 },
   offline: { marginTop: 12, fontSize: 12.5, color: THEME.muted, textAlign: 'center' },
-  section: { marginTop: 22, gap: 8 },
+  section: { marginTop: 14, gap: 8 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { fontSize: 13, fontWeight: '800', color: THEME.muted, letterSpacing: 0.8, textTransform: 'uppercase' },
   refresh: { padding: 4 },

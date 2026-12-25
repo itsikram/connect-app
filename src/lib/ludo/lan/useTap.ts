@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { tapNative, type TapState } from './native';
 import { lanAddresses } from './network';
-import type { LanAddress, LanIdentity, LanRoom, LanStatus } from './session';
-import { guestCard, hostCard, joinFromCard, readCard, tapErrorText, tapOutcome, tapProblem } from './tap';
+import { LUDO_LAN, type LanAddress, type LanIdentity, type LanRoom, type LanStatus } from './session';
+import { guestCard, hostCard, joinFromCard, readCard, tapErrorText, tapOutcome, tapProblem, type TapGame } from './tap';
 
 /**
  * What the screen offers:
@@ -65,15 +65,16 @@ interface GuestTapOptions {
   onMessage: (text: string) => void;
   /** A join started by a tap is in flight. */
   onBusy?: (busy: boolean) => void;
+  game?: TapGame;
 }
 
 /** A phone looking for a game: joins the host it is tapped against. */
-export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy }: GuestTapOptions) => {
+export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy, game = LUDO_LAN }: GuestTapOptions) => {
   const state = useTapState(active);
   const mode = modeFor(state, false);
   const [scanning, setScanning] = useState(false);
-  const live = useRef({ me, lan, onJoined, onMessage, onBusy });
-  live.current = { me, lan, onJoined, onMessage, onBusy };
+  const live = useRef({ me, lan, onJoined, onMessage, onBusy, game });
+  live.current = { me, lan, onJoined, onMessage, onBusy, game };
   const joining = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -87,9 +88,9 @@ export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy }: Gu
   const handle = useCallback(async (text: string) => {
     if (joining.current) return;
     const now = live.current;
-    const outcome = tapOutcome('guest', readCard(text));
+    const outcome = tapOutcome('guest', readCard(text, now.game));
     if (outcome.kind !== 'join') {
-      now.onMessage(tapProblem(outcome));
+      now.onMessage(tapProblem(outcome, now.game.title));
       return;
     }
     joining.current = true;
@@ -107,12 +108,12 @@ export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy }: Gu
   const hce = Boolean(state?.hce);
   useEffect(() => {
     if (!active || tapNative.kind !== 'android' || mode !== 'ready') return undefined;
-    const mine = guestCard({ name });
+    const mine = guestCard({ name }, live.current.game);
     if (hce) tapNative.setCard(mine);
     tapNative.setReader(true, mine, hce);
     const off = tapNative.onEvent((event) => {
       if (event.type === 'error') {
-        const text = tapErrorText(event.code);
+        const text = tapErrorText(event.code, live.current.game.title);
         if (text && !joining.current) live.current.onMessage(text);
         return;
       }
@@ -130,7 +131,7 @@ export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy }: Gu
     if (tapNative.kind !== 'ios' || scanning || joining.current) return;
     setScanning(true);
     const result = await tapNative.scan(
-      guestCard({ name: live.current.me.name }),
+      guestCard({ name: live.current.me.name }, live.current.game),
       "Hold the top of your iPhone against the back of the host's phone.",
       'Found the game',
     );
@@ -139,7 +140,7 @@ export const useGuestTap = ({ active, me, lan, onJoined, onMessage, onBusy }: Gu
       handle(result.card);
       return;
     }
-    const text = tapErrorText(result.error);
+    const text = tapErrorText(result.error, live.current.game.title);
     if (text && mounted.current) live.current.onMessage(text);
   }, [scanning, handle]);
 
@@ -161,15 +162,16 @@ interface HostTapOptions {
   /** A short line for the person: who tapped, or why it did not work. */
   onNote: (text: string) => void;
   addresses?: () => Promise<LanAddress[]>;
+  game?: TapGame;
 }
 
 /** The hosting phone: friends tap it to get the room. */
-export const useHostTap = ({ active, name, status, onNote, addresses = lanAddresses }: HostTapOptions) => {
+export const useHostTap = ({ active, name, status, onNote, addresses = lanAddresses, game = LUDO_LAN }: HostTapOptions) => {
   const state = useTapState(active);
   const mode = modeFor(state, true);
   const [scanning, setScanning] = useState(false);
-  const live = useRef({ onNote, addresses, status, name });
-  live.current = { onNote, addresses, status, name };
+  const live = useRef({ onNote, addresses, status, name, game });
+  live.current = { onNote, addresses, status, name, game };
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -187,12 +189,12 @@ export const useHostTap = ({ active, name, status, onNote, addresses = lanAddres
       .addresses()
       .catch(() => [] as LanAddress[])
       .then((own) => {
-        if (alive) tapNative.setCard(hostCard({ name }, { role, gameId, port, hostIp }, own));
+        if (alive) tapNative.setCard(hostCard({ name }, { role, gameId, port, hostIp }, own, live.current.game));
       });
     const off = tapNative.onEvent((event) => {
       if (event.type !== 'tapped') return;
-      const outcome = tapOutcome('host', readCard(event.text));
-      live.current.onNote(outcome.kind === 'sent' ? `${outcome.name} tapped your phone and is joining.` : tapProblem(outcome));
+      const outcome = tapOutcome('host', readCard(event.text, live.current.game));
+      live.current.onNote(outcome.kind === 'sent' ? `${outcome.name} tapped your phone and is joining.` : tapProblem(outcome, live.current.game.title));
     });
     return () => {
       alive = false;
@@ -206,7 +208,7 @@ export const useHostTap = ({ active, name, status, onNote, addresses = lanAddres
     if (tapNative.kind !== 'ios' || scanning) return;
     const now = live.current;
     const own = await now.addresses().catch(() => [] as LanAddress[]);
-    const card = hostCard({ name: now.name }, now.status, own);
+    const card = hostCard({ name: now.name }, now.status, own, now.game);
     if (!card) {
       now.onNote("This iPhone isn't on Wi-Fi or a hotspot yet, so there is no room to hand over.");
       return;
@@ -216,12 +218,12 @@ export const useHostTap = ({ active, name, status, onNote, addresses = lanAddres
     if (!mounted.current) return;
     setScanning(false);
     if (!result.card) {
-      const text = tapErrorText(result.error);
+      const text = tapErrorText(result.error, live.current.game.title);
       if (text) live.current.onNote(text);
       return;
     }
-    const outcome = tapOutcome('host', readCard(result.card));
-    if (outcome.kind !== 'sent') live.current.onNote(tapProblem(outcome));
+    const outcome = tapOutcome('host', readCard(result.card, live.current.game));
+    if (outcome.kind !== 'sent') live.current.onNote(tapProblem(outcome, live.current.game.title));
     else if (result.written) live.current.onNote(`Room sent to ${outcome.name}. They join in a moment.`);
     else live.current.onNote(`Couldn't hand the room to ${outcome.name}. Tap again and hold a little longer.`);
   }, [scanning]);
