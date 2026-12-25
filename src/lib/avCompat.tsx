@@ -38,7 +38,13 @@ class LegacySound {
     const sound = new LegacySound(source);
     sound.setOnPlaybackStatusUpdate(onStatusUpdate || null);
     sound.applyStatus(initialStatus);
-    return { sound, status: await sound.waitUntilLoaded() };
+    try {
+      return { sound, status: await sound.waitUntilLoaded() };
+    } catch (error) {
+      // Nobody gets to hold it, so nobody else can close it.
+      await sound.unloadAsync().catch(() => {});
+      throw error;
+    }
   }
 
   async loadAsync(source: any, initialStatus: any = {}) {

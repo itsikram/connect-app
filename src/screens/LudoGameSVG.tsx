@@ -76,6 +76,8 @@ export interface LudoGameSVGProps {
   gameId?: string | null;
   /** Opened from an invite: take the seat once the game is loaded. */
   acceptInvite?: { slotIndex?: number } | null;
+  /** The screen in front. The menu stays open underneath a game. */
+  focused?: boolean;
   /** Show another game (or a new one). */
   onOpenGame?: (gameId: string, options?: { acceptInvite?: { slotIndex?: number }; replace?: boolean }) => void;
   /** Back to the Ludo menu. */
@@ -195,7 +197,7 @@ interface ScreenProps extends LudoGameSVGProps {
   setNotice: (text: string) => void;
 }
 
-const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, setNotice, onOpenGame, onExit }) => {
+const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, setNotice, focused = true, onOpenGame, onExit }) => {
   const { emit, on, off, isConnected } = useSocket();
   const request = useLudoRequest(emit);
   const { pendingLudoInvite, consumeLudoInvite } = useLudoGame();
@@ -223,9 +225,10 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
     return result;
   }, [request]);
 
+  // Also on the way back from a game: it may be saved, or over.
   useEffect(() => {
-    if (isConnected) refreshGames();
-  }, [isConnected, refreshGames]);
+    if (isConnected && focused) refreshGames();
+  }, [isConnected, focused, refreshGames]);
 
   // A live invite opens its own dialog; two modals at once don't show on iOS.
   useEffect(() => {

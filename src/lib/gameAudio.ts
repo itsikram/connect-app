@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform, Vibration, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat';
@@ -55,162 +55,168 @@ export interface PlayOptions {
   silentTouch?: boolean;
 }
 
+/** How long the sounds stay open after the last screen of a game has closed. */
+const LINGER_MS = 1200;
+/** A sound that took longer than this to load is not played any more. */
+const LATE_MS = 1500;
+
+/**
+ * One set of open sounds for a whole game. Its menu and its board are two
+ * screens on top of each other, and Android gives an app only about 40 sound
+ * channels, one per open sound: with a set for each screen they ran out, and
+ * then nothing in the app could make a sound any more.
+ */
+const createDeck = <T extends string>(set: GameSounds<T>) => {
+  const { sources, storeKey } = set;
+  const names = Object.keys(sources) as T[];
+  const opened = new Map<T, Promise<Audio.Sound>>();
+  const listeners = new Set<() => void>();
+  let users = 0;
+  let on = true;
+  let mode: Promise<void> | null = null;
+  let closing: ReturnType<typeof setTimeout> | null = null;
+  let appState: { remove: () => void } | null = null;
+
+  const prepare = () => {
+    if (!mode) {
+      const next = configurePlayback();
+      mode = next;
+      next.catch(() => {
+        if (mode === next) mode = null;
+      });
+    }
+    return mode;
+  };
+
+  const close = (name: T) => {
+    const sound = opened.get(name);
+    opened.delete(name);
+    // Also one that is still loading: it closes as soon as it is there.
+    sound?.then((loaded) => loaded.unloadAsync()).catch(() => {});
+  };
+
+  const open = (name: T) => {
+    const known = opened.get(name);
+    if (known) return known;
+    const sound = prepare()
+      .catch(() => {})
+      .then(() => Audio.Sound.createAsync(sources[name], { shouldPlay: false, volume: set.volume?.[name] ?? 1, isLooping: false }))
+      .then((result) => result.sound);
+    opened.set(name, sound);
+    sound.catch(() => {
+      if (opened.get(name) === sound) opened.delete(name);
+    });
+    return sound;
+  };
+
+  /** One after the other, so opening a game stays smooth on a small phone. */
+  const openAll = async () => {
+    for (const name of names) {
+      if (!users || !on) return;
+      await open(name).catch(() => {});
+    }
+  };
+
+  const start = async (name: T, rate?: number) => {
+    const sound = await open(name);
+    const status = await sound.getStatusAsync();
+    if (!status.isLoaded) throw new Error('not loaded');
+    try {
+      const pitch = rate ?? (set.loose?.[name] ? 1 + (Math.random() * 2 - 1) * 0.05 : 1);
+      await sound.setRateAsync(Math.max(0.5, Math.min(2, pitch)));
+    } catch {
+      // Pitch is optional polish.
+    }
+    return sound;
+  };
+
+  const playTone = async (name: T, rate?: number) => {
+    const asked = Date.now();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const sound = await start(name, rate);
+        if (users && on && Date.now() - asked < LATE_MS) await sound.replayAsync();
+        return;
+      } catch {
+        // Open it afresh once; the game goes on without the sound if that fails too.
+        close(name);
+      }
+    }
+  };
+
+  const switchTo = (next: boolean) => {
+    if (on === next) return;
+    on = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  const enter = () => {
+    users += 1;
+    if (closing) clearTimeout(closing);
+    closing = null;
+    if (users === 1) {
+      appState = AppState.addEventListener('change', (state: AppStateStatus) => {
+        if (state !== 'active') return;
+        mode = null;
+        prepare().catch(() => {});
+      });
+      // The player's choice is remembered between games.
+      AsyncStorage.getItem(storeKey)
+        .catch(() => null)
+        .then((stored) => {
+          switchTo(stored !== '0');
+          return openAll();
+        });
+    }
+    return () => {
+      users -= 1;
+      if (users) return;
+      appState?.remove();
+      appState = null;
+      closing = setTimeout(() => {
+        closing = null;
+        mode = null;
+        [...opened.keys()].forEach(close);
+      }, LINGER_MS);
+    };
+  };
+
+  const playSound = (soundType: string, options: PlayOptions = {}) => {
+    if (!on) return;
+    const name = (sources[soundType as T] ? soundType : set.fallback) as T;
+    if (!options.silentTouch) buzz(set, name);
+    playTone(name, options.rate);
+  };
+
+  const toggleSounds = () => {
+    switchTo(!on);
+    AsyncStorage.setItem(storeKey, on ? '1' : '0').catch(() => {});
+    if (!on) return;
+    playTone(set.fallback);
+    openAll();
+  };
+
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  return { enter, playSound, toggleSounds, subscribe, isOn: () => on };
+};
+
+const decks = new Map<string, ReturnType<typeof createDeck>>();
+
 /** Plays one game's sounds, with a switch that is remembered between games. */
 export const useGameAudio = <T extends string>(set: GameSounds<T>) => {
-  const { sources, storeKey } = set;
-  const volume: Partial<Record<T, number>> = set.volume || {};
-  const loose: Partial<Record<T, true>> = set.loose || {};
-  const [soundsEnabled, setSoundsEnabled] = useState(true);
-  const poolRef = useRef<Partial<Record<T, Audio.Sound>>>({});
-  const modeReadyRef = useRef(false);
-  const loadingRef = useRef<Promise<void> | null>(null);
-  const enabledRef = useRef(true);
-
-  useEffect(() => {
-    enabledRef.current = soundsEnabled;
-  }, [soundsEnabled]);
-
-  // The player's choice is remembered between games.
-  useEffect(() => {
-    let alive = true;
-    AsyncStorage.getItem(storeKey)
-      .then((stored) => {
-        if (!alive || stored !== '0') return;
-        enabledRef.current = false;
-        setSoundsEnabled(false);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const unloadAll = useCallback(async () => {
-    const loaded = Object.values(poolRef.current) as (Audio.Sound | undefined)[];
-    poolRef.current = {};
-    await Promise.all(
-      loaded.map(async (sound) => {
-        if (!sound) return;
-        try {
-          await sound.stopAsync();
-        } catch {
-          // ignore
-        }
-        try {
-          await sound.unloadAsync();
-        } catch {
-          // ignore
-        }
-      }),
-    );
-  }, []);
-
-  const ensureReady = useCallback(async () => {
-    if (loadingRef.current) {
-      await loadingRef.current;
-      return;
-    }
-    loadingRef.current = (async () => {
-      if (!modeReadyRef.current) {
-        await configurePlayback();
-        modeReadyRef.current = true;
-      }
-      const entries = Object.entries(sources) as [T, number][];
-      await Promise.all(
-        entries.map(async ([name, source]) => {
-          const existing = poolRef.current[name];
-          if (existing) {
-            const status = await existing.getStatusAsync();
-            if (status.isLoaded) return;
-          }
-          const { sound } = await Audio.Sound.createAsync(source, {
-            shouldPlay: false,
-            volume: volume[name] ?? 1,
-            isLooping: false,
-          });
-          poolRef.current[name] = sound;
-        }),
-      );
-    })().finally(() => {
-      loadingRef.current = null;
-    });
-    await loadingRef.current;
-  }, []);
-
-  useEffect(() => {
-    ensureReady().catch(() => {});
-
-    const onAppState = (state: AppStateStatus) => {
-      if (state !== 'active') return;
-      modeReadyRef.current = false;
-      configurePlayback()
-        .then(() => {
-          modeReadyRef.current = true;
-        })
-        .catch(() => {});
-    };
-    const sub = AppState.addEventListener('change', onAppState);
-
-    return () => {
-      sub.remove();
-      unloadAll().catch(() => {});
-    };
-  }, [ensureReady, unloadAll]);
-
-  const playTone = useCallback((soundType: T, rate?: number) => {
-    void (async () => {
-      const start = { shouldPlay: true, volume: volume[soundType] ?? 1, isLooping: false };
-      try {
-        if (!modeReadyRef.current) {
-          await configurePlayback();
-          modeReadyRef.current = true;
-        }
-        const existing = poolRef.current[soundType];
-        if (existing) {
-          const status = await existing.getStatusAsync();
-          if (status.isLoaded) {
-            try {
-              const pitch = rate ?? (loose[soundType] ? 1 + (Math.random() * 2 - 1) * 0.05 : 1);
-              await existing.setRateAsync(Math.max(0.5, Math.min(2, pitch)));
-            } catch {
-              // Pitch is optional polish.
-            }
-            await existing.replayAsync();
-            return;
-          }
-        }
-        const { sound } = await Audio.Sound.createAsync(sources[soundType], start);
-        poolRef.current[soundType] = sound;
-      } catch {
-        try {
-          await configurePlayback();
-          modeReadyRef.current = true;
-          const { sound } = await Audio.Sound.createAsync(sources[soundType], start);
-          poolRef.current[soundType] = sound;
-        } catch {
-          // Keep gameplay unblocked if a tone fails.
-        }
-      }
-    })();
-  }, []);
-
-  const playSound = useCallback(
-    (soundType: string, options: PlayOptions = {}) => {
-      if (!enabledRef.current) return;
-      const type = (sources[soundType as T] ? soundType : set.fallback) as T;
-      if (!options.silentTouch) buzz(set, type);
-      playTone(type, options.rate);
-    },
-    [playTone],
-  );
-
-  const toggleSounds = useCallback(() => {
-    const next = !enabledRef.current;
-    enabledRef.current = next;
-    setSoundsEnabled(next);
-    AsyncStorage.setItem(storeKey, next ? '1' : '0').catch(() => {});
-    if (next) playTone(set.fallback);
-  }, [playTone]);
-
-  return { soundsEnabled, setSoundsEnabled, playSound, toggleSounds };
+  let deck = decks.get(set.storeKey);
+  if (!deck) {
+    deck = createDeck(set) as ReturnType<typeof createDeck>;
+    decks.set(set.storeKey, deck);
+  }
+  const { enter, playSound, toggleSounds, subscribe, isOn } = deck;
+  useEffect(() => enter(), [enter]);
+  const soundsEnabled = useSyncExternalStore(subscribe, isOn, isOn);
+  return { soundsEnabled, playSound, toggleSounds };
 };
