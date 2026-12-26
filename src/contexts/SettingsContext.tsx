@@ -237,7 +237,7 @@ export const SettingsProvider: React.FC<SettingsProviderProps> = ({ children }) 
           }
           // Per-connection ringtones / message sounds, for incoming-call
           // alerts and message channels (they run outside React).
-          persistConnectSoundsMap(serverSettings.connectChatSettings).catch(() => {});
+          persistConnectSoundsMap(serverSettings.connectChatSettings || {}).catch(() => {});
           // Update local storage with server data
           await AsyncStorage.setItem(
             settingsStorageKey(profile._id),

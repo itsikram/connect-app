@@ -29,22 +29,7 @@ export function formatCallDuration(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function endedLabelFor(reason?: string): string {
-  switch (reason) {
-    case 'busy':
-      return 'On another call';
-    case 'declined':
-    case 'rejected':
-      return 'Declined';
-    case 'timeout':
-    case 'no_answer':
-      return 'No answer';
-    case 'failed':
-      return 'Call failed';
-    default:
-      return 'Call ended';
-  }
-}
+export { endedLabelFor } from '../../lib/callEndedLabel';
 
 export type CallPhase = 'incoming' | 'outgoing' | 'connecting' | 'connected' | 'ended';
 

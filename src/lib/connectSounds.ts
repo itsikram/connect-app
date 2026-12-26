@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat';
+import { accountDataVersion } from './accountDataVersion';
 import { RINGTONE_SOURCES, normalizeRingtoneId, stopRingtonePreview } from './ringtoneAssets';
 import {
   NotificationSoundId,
@@ -34,6 +35,13 @@ const CONNECT_SOUNDS_STORAGE_KEY = '@connect_sounds_map';
 type SoundsEntry = { ringtone?: number | null; notificationSound?: string | null };
 
 let memoryMap: Record<string, SoundsEntry> | null = null;
+let memoryMapVersion = 0; // the account it was read for (accountDataVersion)
+
+function rememberMap(map: Record<string, SoundsEntry>): Record<string, SoundsEntry> {
+  memoryMap = map;
+  memoryMapVersion = accountDataVersion();
+  return map;
+}
 
 function compactSoundsMap(connectChatSettings: unknown): Record<string, SoundsEntry> {
   const out: Record<string, SoundsEntry> = {};
@@ -50,9 +58,9 @@ function compactSoundsMap(connectChatSettings: unknown): Record<string, SoundsEn
 /** Save the sounds from a full connectChatSettings map (the server copy). */
 export async function persistConnectSoundsMap(connectChatSettings: unknown): Promise<void> {
   if (!connectChatSettings || typeof connectChatSettings !== 'object') return;
-  memoryMap = compactSoundsMap(connectChatSettings);
+  const map = rememberMap(compactSoundsMap(connectChatSettings));
   try {
-    await AsyncStorage.setItem(CONNECT_SOUNDS_STORAGE_KEY, JSON.stringify(memoryMap));
+    await AsyncStorage.setItem(CONNECT_SOUNDS_STORAGE_KEY, JSON.stringify(map));
   } catch (_) {}
 }
 
@@ -64,22 +72,21 @@ export async function persistConnectSounds(connectId: string, entry: SoundsEntry
   const notificationSound = normalizeConnectNotificationSound(entry?.notificationSound);
   if (ringtone || notificationSound) map[connectId] = { ringtone, notificationSound };
   else delete map[connectId];
-  memoryMap = map;
+  rememberMap(map);
   try {
     await AsyncStorage.setItem(CONNECT_SOUNDS_STORAGE_KEY, JSON.stringify(map));
   } catch (_) {}
 }
 
 async function readConnectSoundsMap(): Promise<Record<string, SoundsEntry>> {
-  if (memoryMap) return memoryMap;
+  if (memoryMap && memoryMapVersion === accountDataVersion()) return memoryMap;
   try {
     const raw = await AsyncStorage.getItem(CONNECT_SOUNDS_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
-    memoryMap = parsed && typeof parsed === 'object' ? parsed : {};
+    return rememberMap(parsed && typeof parsed === 'object' ? parsed : {});
   } catch (_) {
-    memoryMap = {};
+    return rememberMap({});
   }
-  return memoryMap || {};
 }
 
 /** The ringtone picked for calls from `connectId`, or null. */

@@ -15,8 +15,46 @@ export function getActiveCallKind(): ActiveCallKind | null {
   return activeCallKind;
 }
 
+/*
+ * Who I am calling while it still rings. When that person's own call to me
+ * arrives at the same moment they are not calling someone who is "busy": the
+ * server closes my call and rings theirs here (`crossed`).
+ */
+let calling: { kind: ActiveCallKind; peerId: string } | null = null;
+
+export function markCalling(kind: ActiveCallKind, peerId: string): void {
+  calling = { kind, peerId: String(peerId) };
+}
+
+export function markCallAnswered(kind: ActiveCallKind): void {
+  if (calling?.kind === kind) calling = null;
+}
+
+export function isCallingPeer(peerId?: string | null): boolean {
+  return !!calling && !!peerId && calling.peerId === String(peerId);
+}
+
+/*
+ * An overlay that is still closing its call (stopping the ringtone and the
+ * notifications takes a moment). A call that arrives meanwhile, for either
+ * overlay, waits for it instead of being turned away as busy.
+ */
+const closingSince = new Map<ActiveCallKind, number>();
+// A player that never stops must not hold up the next call for long.
+const CLOSING_LIMIT_MS = 6 * 1000;
+
+export function setCallClosing(kind: ActiveCallKind, closing: boolean): void {
+  if (closing) closingSince.set(kind, Date.now());
+  else closingSince.delete(kind);
+}
+
+export function isCallClosing(): boolean {
+  return [...closingSince.values()].some((at) => Date.now() - at < CLOSING_LIMIT_MS);
+}
+
 export function setActiveCallKind(kind: ActiveCallKind | null): void {
   activeCallKind = kind;
+  if (kind == null) calling = null;
   setLockScreenCallActive(kind === 'audio' || kind === 'video');
   if (kind == null) stopOngoingCallService();
   DeviceEventEmitter.emit('communication-session-active', kind != null);

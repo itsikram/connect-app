@@ -53,7 +53,7 @@ object IncomingCallStore {
     json.put("accountId", intent.getStringExtra("accountId") ?: "")
     json.put("isAudio", intent.getBooleanExtra("autoAudio", intent.getStringExtra("isAudio") != "false"))
     json.put("isAudioText", intent.getStringExtra("isAudio") ?: "true")
-    json.put("ringtoneId", intent.getStringExtra("ringtoneId") ?: "1")
+    json.put("ringtoneId", intent.getStringExtra("ringtoneId") ?: "")
     json.put("autoAccept", action == "accept_call" || intent.getBooleanExtra("autoAccept", false))
     json.put("ts", System.currentTimeMillis())
     prefs(context).edit().putString(KEY_PENDING, json.toString()).apply()
@@ -66,11 +66,13 @@ object IncomingCallStore {
   fun peekPendingJson(context: Context): String? = prefs(context).getString(KEY_PENDING, null)
 
   /** Drop a not-yet-handled "show this call" for a caller who already hung up. */
-  fun discardPendingOpenFor(context: Context, callerId: String) {
+  fun discardPendingOpenFor(context: Context, callerId: String, channelName: String?) {
     val json = peekPendingJson(context) ?: return
     try {
       val pending = JSONObject(json)
-      if (pending.optString("action") == "open" && pending.optString("callerId") == callerId) {
+      if (pending.optString("action") == "open" && pending.optString("callerId") == callerId &&
+        IncomingCallNotifier.isSameCall(channelName, pending.optString("channelName"))
+      ) {
         prefs(context).edit().remove(KEY_PENDING).apply()
       }
     } catch (_: Exception) {
@@ -97,7 +99,7 @@ object IncomingCallStore {
     intent.putExtra("accountId", data["accountId"] ?: "")
     intent.putExtra("isAudio", if (isAudio) "true" else "false")
     intent.putExtra("autoAudio", isAudio)
-    intent.putExtra("ringtoneId", data["ringtoneId"] ?: "1")
+    intent.putExtra("ringtoneId", data["ringtoneId"] ?: "")
     intent.putExtra("autoAccept", autoAccept)
   }
 }

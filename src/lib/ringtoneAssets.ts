@@ -22,7 +22,7 @@ export const RINGTONE_SOURCES: Record<string, number> = {
 
 export function normalizeRingtoneId(value: unknown): string {
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 1 || parsed > MAX_RINGTONE_ID) return '1';
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_RINGTONE_ID) return '1';
   return String(parsed);
 }
 

@@ -44,7 +44,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
         "speak_message", "speak-message" -> if (speakMessage(expoData, remoteMessage.sentTime)) return
         "walkie_invite" -> if (walkieInvite(expoData, remoteMessage)) return
         "missed_call" -> IncomingCallNotifier.cancelIfRingingFor(
-          applicationContext, expoData["callerId"] ?: expoData["senderId"]
+          applicationContext, expoData["callerId"] ?: expoData["senderId"], expoData["channelName"]
         )
       }
       super.onMessageReceived(remoteMessage)
@@ -73,7 +73,9 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     // native ring still going for that caller, then show the missed-call
     // notification below as usual.
     if (data["type"] == "missed_call") {
-      IncomingCallNotifier.cancelIfRingingFor(applicationContext, data["callerId"] ?: data["senderId"])
+      IncomingCallNotifier.cancelIfRingingFor(
+        applicationContext, data["callerId"] ?: data["senderId"], data["channelName"]
+      )
     }
 
     // Notifications from a person arrive data-only with their avatar in

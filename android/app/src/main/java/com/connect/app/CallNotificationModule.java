@@ -99,6 +99,22 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
         }
     }
 
+    /**
+     * Ring for the call screen in the app: at the ring volume, and silent when
+     * the phone is. A ring the service started for this call goes on without a gap.
+     */
+    @ReactMethod
+    public void startCallRingtone(String ringtoneId, Promise promise) {
+        CallRingPlayer.INSTANCE.start(getReactApplicationContext(), ringtoneId, CallRingPlayer.Owner.APP);
+        promise.resolve(true);
+    }
+
+    @ReactMethod
+    public void stopCallRingtone(Promise promise) {
+        CallRingPlayer.INSTANCE.stop(CallRingPlayer.Owner.APP);
+        promise.resolve(true);
+    }
+
     /** A call screen is up (ringing or in a call, not minimized): keep it above the lock screen. */
     @ReactMethod
     public void setCallScreenActive(boolean active, Promise promise) {
@@ -246,7 +262,7 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
             map.putString("callerProfilePic", obj.optString("callerProfilePic"));
             map.putString("channelName", obj.optString("channelName"));
             map.putString("accountId", obj.optString("accountId"));
-            map.putString("ringtoneId", obj.optString("ringtoneId", "1"));
+            map.putString("ringtoneId", obj.optString("ringtoneId"));
             boolean isAudio = obj.optBoolean("isAudio", !"false".equals(obj.optString("isAudioText")));
             map.putBoolean("isAudio", isAudio);
             map.putBoolean("autoAccept", obj.optBoolean("autoAccept", "accept_call".equals(obj.optString("action"))));

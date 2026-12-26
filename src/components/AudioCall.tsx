@@ -39,10 +39,16 @@ import {
   clearActiveCallKind,
   forgetHandledCall,
   isCallBusy,
+  isCallClosing,
+  isCallingPeer,
+  markCallAnswered,
   markCallHandled,
+  markCalling,
   setActiveCallKind,
+  setCallClosing,
   wasCallHandled,
 } from '../lib/callSession';
+import useCallGuard from '../hooks/useCallGuard';
 import { clearPendingIncomingCall } from '../lib/pendingIncomingCall';
 import { startOngoingCallService } from '../lib/ongoingCall';
 import { configureInCallAudio } from '../lib/callRingtone';
@@ -115,6 +121,11 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   const pendingJoinRef = useRef<{ appId: string; token: string; channelName: string; uid: number } | null>(null);
   const startCallRef = useRef<(channelName: string, opts?: { answered?: Promise<AnswerOutcome> }) => Promise<void>>(async () => {});
   const applyIncomingRef = useRef<(args: any) => void>(() => {});
+  const askWhenShownRef = useRef<(() => void) | null>(null);
+  // Counts the calls joined or closed here: work started for an earlier call
+  // (a permission question can stay open for long) finds its number is old
+  // and stops, instead of joining a call that is over.
+  const callAttemptRef = useRef(0);
   // "Microphone unavailable" is said once per call.
   const micAlertShownRef = useRef(false);
 
@@ -193,6 +204,8 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     // and busy state alone.
     const hadCall = !!channel || isJoiningOrJoined.current || receivingCallRef.current || callAcceptedRef.current;
     isTerminating.current = true;
+    callAttemptRef.current += 1;
+    if (hadCall) setCallClosing('audio', true);
     clearPeerGone();
     if (channel) {
       // Over: a late push or a replayed notification must not ring it again.
@@ -239,7 +252,10 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     callSeenStatusSentRef.current = false;
     callIgnoredStatusSentRef.current = false;
     pendingAutoAcceptRef.current = null;
-    setTimeout(() => { isTerminating.current = false; }, 400);
+    setTimeout(() => {
+      isTerminating.current = false;
+      setCallClosing('audio', false);
+    }, 400);
   }, [clearPeerGone, endMinimizedCall]);
 
   // Join failed or the peer dropped out of the media channel: close the call
@@ -256,12 +272,15 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   // `answered`: I am answering; join once the server confirms this device's
   // answer (see lib/answerGate).
   const startCall = useCallback(async (channelName: string, { answered }: { answered?: Promise<AnswerOutcome> } = {}) => {
+    if (isTerminating.current) return;
+    // A duplicate "call-accepted" or a second answer must not start a
+    // second join.
+    if (isJoiningOrJoined.current) return;
+    const attempt = ++callAttemptRef.current;
+    const isStale = () => attempt !== callAttemptRef.current;
     try {
-      if (isTerminating.current) return;
-      // A duplicate "call-accepted" or a second answer must not start a
-      // second join.
-      if (isJoiningOrJoined.current) return;
       isJoiningOrJoined.current = true;
+      markCallAnswered('audio');
       microphonePublishedRef.current = false;
       callAcceptedRef.current = true;
       currentChannelRef.current = channelName;
@@ -270,7 +289,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       setActiveCallKind('audio');
       stopRingback().catch(() => {});
       const hasMicrophone = await ensureCallMicrophonePermission();
-      if (isTerminating.current) return;
+      if (isStale()) return;
       if (!hasMicrophone) {
         throw new Error('Microphone permission is required for audio calls.');
       }
@@ -280,6 +299,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       setEngineWarm(true);
 
       await configureInCallAudio(isSpeakerOnRef.current);
+      if (isStale()) return;
       const [creds, answer] = await Promise.all([
         prefetchAgoraJoin(channelName, numericUid),
         answered || Promise.resolve<AnswerOutcome>('confirmed'),
@@ -291,10 +311,12 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
         console.log('AudioCall: answered on another device; not joining', channelName);
         return;
       }
-      if (isTerminating.current || currentChannelRef.current !== channelName) return;
+      if (isStale()) return;
       pendingJoinRef.current = creds;
       engineRef.current?.join({ ...creds, isAudio: true, publishAudio: true });
     } catch (error: any) {
+      // The call was closed meanwhile; another one may be on screen by now.
+      if (isStale()) return;
       console.error('AudioCall: failed to start', error);
       await stopIncomingCallAlert();
       if (error?.message === 'Microphone permission is required for audio calls.') {
@@ -403,7 +425,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     const to = callerRef.current;
     if (!to) return;
     callSeenStatusSentRef.current = true;
-    emit('update-call-status', { to: String(to), status: 'Call seen' });
+    emit('update-call-status', { to: String(to), status: 'Call seen', channelName: currentChannelRef.current });
   }, [emit]);
 
   const markCallIgnoredIfNeeded = useCallback(() => {
@@ -418,20 +440,20 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     const to = callerRef.current;
     if (!to) return;
     callIgnoredStatusSentRef.current = true;
-    emit('update-call-status', { to: String(to), status: 'Call ignored' });
+    emit('update-call-status', { to: String(to), status: 'Call ignored', channelName: currentChannelRef.current });
   }, [emit]);
 
   // `fromPush`: a push, a notification tap or a replay of one, which can
   // arrive late or twice; otherwise the server's incoming-call event.
   const applyIncomingAudioCall = useCallback((args: any) => {
-    const { from, channelName, callerName: name, callerProfilePic: pic, ringtoneId, fromPush, deferred = 0 } = args || {};
+    const { from, channelName, callerName: name, callerProfilePic: pic, ringtoneId, fromPush, autoAccept, deferred = 0 } = args || {};
     if (!from || !channelName) return;
     // The server rings every call once (older apps reuse one channel per pair).
     if (!fromPush && !deferred) forgetHandledCall(channelName);
-    if (isTerminating.current) {
+    if (isTerminating.current || isCallClosing()) {
       // Still closing the previous call (e.g. the caller redialled at once):
       // ring once that is done instead of dropping this call.
-      if (deferred < 3) {
+      if (deferred < 20) {
         setTimeout(() => applyIncomingRef.current({ ...args, deferred: deferred + 1 }), 450);
       }
       return;
@@ -442,6 +464,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     // Answered, declined or over (a late push, an old notification, or the
     // caller hung up while this call waited above).
     if ((fromPush || deferred) && wasCallHandled(channelName)) return;
+    // We are calling each other at this very moment. The server closes my
+    // call and rings theirs here next.
+    if (isCallingPeer(from)) return;
     const placingOwnCall = !!currentChannelRef.current;
     if (isJoiningOrJoined.current || callAcceptedRef.current || receivingCallRef.current || placingOwnCall || isCallBusy()) {
       emit('audio-call-reject', { to: String(from), channelName, reason: 'busy' });
@@ -452,8 +477,8 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     const callerId = String(from);
     // I asked this person to share their screen and they are calling to do
     // it: answer straight away.
-    if (consumeExpectedScreenShareCall(callerId)) pendingAutoAcceptRef.current = String(channelName);
-    emit('update-call-status', { to: callerId, status: 'Ringing...' });
+    if (consumeExpectedScreenShareCall(callerId) || autoAccept) pendingAutoAcceptRef.current = String(channelName);
+    emit('update-call-status', { to: callerId, status: 'Ringing...', channelName });
     if (!isAppFocused()) {
       notifyCallerRinging(callerId);
     }
@@ -472,6 +497,10 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     setEngineWarm(true);
     prefetchAgoraJoin(channelName, numericUid).catch(() => {});
     configureInCallAudio(true).catch(() => {});
+    // A push can arrive after its call has ended: ask the server.
+    if (fromPush) askWhenShownRef.current?.();
+    // About to be answered by itself: nothing to ring.
+    if (pendingAutoAcceptRef.current === channelName) return;
     startIncomingCallAlert({
       callerId,
       callerName: name,
@@ -488,9 +517,10 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   useEffect(() => { applyIncomingRef.current = applyIncomingAudioCall; }, [applyIncomingAudioCall]);
 
   useEffect(() => {
-    const onIncoming = ({ from, channelName, isAudio, callerName: name, callerProfilePic: pic }: any) => {
+    const onIncoming = ({ from, channelName, isAudio, callerName: name, callerProfilePic: pic, crossed }: any) => {
       if (isAudio === false) return;
-      applyIncomingAudioCall({ from, channelName, callerName: name, callerProfilePic: pic });
+      // `crossed`: I was calling them as well, so we both want this call.
+      applyIncomingAudioCall({ from, channelName, callerName: name, callerProfilePic: pic, autoAccept: crossed === true });
     };
     // Ignore events that belong to a different call than the one on screen,
     // and all of them while no call is on screen.
@@ -525,12 +555,14 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       if (callAcceptedRef.current) showEnded('Call ended');
       cleanupAudioCall();
     };
-    const onCancelled = ({ channelName }: any = {}) => {
+    const onCancelled = ({ channelName, reason }: any = {}) => {
       if (!isForActiveCall(channelName)) {
         markOtherCallOver(channelName);
         return;
       }
       stopIncomingCallAlert();
+      // I had already pressed Accept: say why there is no call.
+      if (callAcceptedRef.current) showEnded(endedLabelFor(reason));
       cleanupAudioCall();
     };
     const onRejected = ({ channelName, reason }: any = {}) => {
@@ -552,8 +584,9 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       if (!receivingCallRef.current) showEnded('No answer');
       cleanupAudioCall();
     };
-    const onStatus = ({ from, status }: any) => {
+    const onStatus = ({ from, status, channelName }: any) => {
       if (
+        isForActiveCall(channelName) &&
         !receivingCallRef.current &&
         !callAcceptedRef.current &&
         callerRef.current &&
@@ -570,6 +603,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       const to = String(detail.to);
       clearEnded();
       setActiveCallKind('audio');
+      markCalling('audio', to);
       // Place the call from here, so the other side never rings for a call
       // this device refused to start (e.g. already on another call).
       emit('audio-call', { to, channelName: detail.channelName, isAudio: true });
@@ -632,7 +666,6 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
           if (receivingCallRef.current && !callAcceptedRef.current) answerCallRef.current?.();
           return;
         }
-        pendingAutoAcceptRef.current = channel;
       }
       applyIncomingAudioCall({
         from: detail.from,
@@ -640,6 +673,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
         callerName: detail.callerName,
         callerProfilePic: detail.callerProfilePic,
         ringtoneId: detail.ringtoneId,
+        autoAccept: detail.autoAccept,
         fromPush: true,
       });
     };
@@ -696,15 +730,13 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     }
     const replayIncoming = takeLastIncomingCallFromPush();
     if (replayIncoming && replayIncoming.isAudio !== false) {
-      if (replayIncoming.autoAccept && replayIncoming.channelName) {
-        pendingAutoAcceptRef.current = String(replayIncoming.channelName);
-      }
       applyIncomingAudioCall({
         from: replayIncoming.from,
         channelName: replayIncoming.channelName,
         callerName: replayIncoming.callerName,
         callerProfilePic: replayIncoming.callerProfilePic,
         ringtoneId: replayIncoming.ringtoneId,
+        autoAccept: replayIncoming.autoAccept,
         fromPush: true,
       });
     }
@@ -907,6 +939,26 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
   if (phase === 'incoming') statusText = 'Incoming voice call';
   else if (phase === 'connecting') statusText = 'Connecting…';
   else if (phase === 'connected') statusText = formatCallDuration(callDuration);
+
+  // Closes this call if the message that should close it never arrives.
+  askWhenShownRef.current = useCallGuard({
+    channelName: currentChannel,
+    peerId: caller,
+    phase: currentChannel ? phase : null,
+    onAnswered: () => {
+      if (currentChannelRef.current) startCallRef.current(currentChannelRef.current);
+    },
+    onOver: (reason) => {
+      if (!currentChannelRef.current || isTerminating.current) return;
+      if (reason === 'not_connected') {
+        endCallForPeer();
+      } else if (reason === 'no_answer' && !receivingCallRef.current) {
+        emit('audio-call-cancel', { to: String(callerRef.current), channelName: currentChannelRef.current });
+      }
+      if (callAcceptedRef.current || !receivingCallRef.current) showEnded(endedLabelFor(reason));
+      cleanupAudioCall();
+    },
+  });
 
   const showEndedScreen = !!endedInfo && !isAudioCall;
   // The other side shares their screen: the engine draws it, so the call UI
