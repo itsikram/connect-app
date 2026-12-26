@@ -120,37 +120,18 @@ export const useHeaderVisibility = () => {
   return ctx;
 };
 
-type TabBarScrollProps = Pick<
-  ScrollViewProps,
-  'onScroll' | 'scrollEventThrottle' | 'onScrollBeginDrag' | 'onScrollEndDrag'
->;
+type TabBarScrollProps = Pick<ScrollViewProps, 'onScroll' | 'scrollEventThrottle'>;
 
 /**
  * Spread this on the vertical list of a page that shows the bottom tab bar:
  * scrolling down slides the bar away, scrolling up brings it back. Pages whose
- * app header hides too use `onScroll` of useHeaderVisibility instead.
- *
- * `paged` is for full-screen pages that snap: only the finger counts, so a
- * short pull down brings the bar back and the snap does not hide it again.
+ * app header hides too use `onScroll` of useHeaderVisibility instead. The
+ * Videos page uses neither: its bar stays put.
  */
-export const useTabBarScroll = ({ paged = false }: { paged?: boolean } = {}): TabBarScrollProps => {
+export const useTabBarScroll = (): TabBarScrollProps => {
   const onTabBarScroll = useContext(HeaderVisibilityContext)?.onTabBarScroll;
-  const draggingRef = useRef(false);
-  return useMemo(() => {
-    if (!onTabBarScroll) return {};
-    if (!paged) return { onScroll: onTabBarScroll, scrollEventThrottle: 16 };
-    return {
-      scrollEventThrottle: 16,
-      onScrollBeginDrag: () => {
-        draggingRef.current = true;
-      },
-      onScrollEndDrag: () => {
-        draggingRef.current = false;
-      },
-      onScroll: (event: ScrollEvent) => {
-        const atTop = event.nativeEvent.contentOffset.y <= APP_HEADER_HEIGHT;
-        if (draggingRef.current || atTop) onTabBarScroll(event);
-      },
-    };
-  }, [onTabBarScroll, paged]);
+  return useMemo(
+    () => (onTabBarScroll ? { onScroll: onTabBarScroll, scrollEventThrottle: 16 } : {}),
+    [onTabBarScroll],
+  );
 };
