@@ -13,6 +13,7 @@ const load = (os: 'android' | 'ios', inbox: any = null) => {
     getPendingShare: jest.fn(async (known: string[]) => waiting.find(item => !known.includes(item.id)) || null),
     finishShare: jest.fn((id: string) => { waiting.splice(waiting.findIndex(item => item.id === id), 1); }),
     setPeople: jest.fn(),
+    allowOwnFile: jest.fn(async (_uri: string) => true),
   };
   jest.doMock('react-native', () => ({
     Platform: { OS: os },
@@ -97,6 +98,26 @@ describe('Android', () => {
     await flush();
     expect(got.person).toEqual({ id: 'ben', accountId: 'me' });
     expect(progress).toEqual([null, { percent: 40 }, null]);
+  });
+});
+
+describe('Android, Connect Share', () => {
+  it('knows which of the two entries was picked', async () => {
+    const { lib, waiting } = load('android');
+    waiting.push(raw('1'), raw('2', { target: 'nearby', files: [{ uri: 'too-big:0', original: 'content://a/1' }] }));
+    expect(await lib.takePendingShare()).not.toHaveProperty('target');
+    expect(await lib.takePendingShare()).toMatchObject({ target: 'nearby', files: [{ original: 'content://a/1' }] });
+  });
+
+  it('lets one of its own files come back, and never stops the share', async () => {
+    const { lib, native } = load('android');
+    await lib.allowOwnFile('file:///cache/a.pdf');
+    expect(native.allowOwnFile).toHaveBeenCalledWith('file:///cache/a.pdf');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    native.allowOwnFile.mockRejectedValueOnce(new Error('no'));
+    await expect(lib.allowOwnFile('file:///cache/b.pdf')).resolves.toBeUndefined();
+    warn.mockRestore();
+    await expect(load('ios').lib.allowOwnFile('file:///a')).resolves.toBeUndefined();
   });
 });
 

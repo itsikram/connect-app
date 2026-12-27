@@ -32,6 +32,17 @@ it('offers what each kind of content can become', () => {
   expect(on('', [photo, pdf])).toBe('send');
 });
 
+it('offers Connect Share for every file it can read, however big', () => {
+  const nearby = (files: any[], text = '') => shareChoices({ text, files }).nearby;
+  const big = { ...video, size: MAX_FILE_BYTES + 1 };
+  expect(nearby([pdf]).enabled).toBe(true);
+  expect(nearby([big]).enabled).toBe(true);
+  // Too big to copy on Android: only the original is there to read.
+  expect(nearby([{ ...big, uri: 'too-big:0', original: 'content://a/1' }]).enabled).toBe(true);
+  expect(nearby([{ ...big, uri: 'too-big:0' }])).toEqual({ enabled: false, note: 'Connect Share could not read the file' });
+  expect(nearby([], 'hello')).toEqual({ enabled: false, note: 'Connect Share sends files' });
+});
+
 it('says why a choice is not there', () => {
   expect(why('story', 'hello')).toBe('Stories need a photo');
   expect(why('story', '', [photo, video])).toBe('Stories take photos only');

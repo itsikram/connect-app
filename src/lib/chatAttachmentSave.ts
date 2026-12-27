@@ -8,6 +8,7 @@ import * as Sharing from 'expo-sharing';
 import { enqueueDownload } from './downloadQueue';
 import { saveToDeviceGallery } from './downloads';
 import { driveChatFile, loadDriveChatFile } from './privateChatFiles';
+import { allowOwnFile } from './shareIntent';
 import { isAudioAttachmentUrl } from './voiceMessageAudio';
 
 export type ChatSaveKind = 'photo' | 'video' | 'audio' | 'file';
@@ -57,6 +58,7 @@ export function chatSaveFileName(url: string, kind: ChatSaveKind, now: number = 
 async function keep(uri: string, name: string, kind: ChatSaveKind): Promise<ChatSaveResult> {
   if (kind !== 'file' && (await saveToDeviceGallery(uri))) return 'gallery';
   // Files, or no gallery permission: the share sheet lets them keep it.
+  await allowOwnFile(uri);
   await Sharing.shareAsync(uri, { dialogTitle: name });
   return 'shared';
 }

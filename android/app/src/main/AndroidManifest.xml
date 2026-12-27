@@ -193,6 +193,35 @@
         <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
 
+      <!-- "Connect Share" next to "Connect" in the system share sheet: files go
+           straight to its screen (share/ShareIntentModule.kt knows it by this
+           name). No text/plain: that is how links and texts are shared, and
+           Connect Share only sends files. -->
+      <activity-alias
+        android:name="com.connect.app.ConnectShareTarget"
+        android:targetActivity="com.connect.app.MainActivity"
+        android:label="@string/connect_share"
+        android:icon="@drawable/ic_connect_share"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.SEND" />
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:mimeType="image/*" />
+            <data android:mimeType="video/*" />
+            <data android:mimeType="audio/*" />
+            <data android:mimeType="application/*" />
+            <data android:mimeType="font/*" />
+            <data android:mimeType="model/*" />
+            <data android:mimeType="text/csv" />
+            <data android:mimeType="text/html" />
+            <data android:mimeType="text/xml" />
+            <data android:mimeType="text/calendar" />
+            <data android:mimeType="text/vcard" />
+            <data android:mimeType="text/x-vcard" />
+        </intent-filter>
+      </activity-alias>
+
       <!-- Headless JS service to relaunch background JS after kill/boot -->
       <service
         android:name="com.connect.app.KeepAliveService"

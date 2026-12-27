@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connect Share in the share sheet, on Android 7. Newer: drawable-anydpi-v26. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="@color/connectShareBackground"
+        android:pathData="M24 1a23 23 0 1 0 0 46a23 23 0 1 0 0 -46z" />
+    <group
+        android:scaleX="1.2"
+        android:scaleY="1.2"
+        android:translateX="9.6"
+        android:translateY="9.6">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M10 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M12 11v10M8.5 21h7M7.8 13a5.8 5.8 0 0 1 0-8M16.2 13a5.8 5.8 0 0 0 0-8M5 15.5a9.3 9.3 0 0 1 0-13M19 15.5a9.3 9.3 0 0 0 0-13" />
+    </group>
+</vector>
