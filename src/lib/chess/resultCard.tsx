@@ -5,7 +5,7 @@ import { Pair } from './ChessSheet';
 import { PieceArt } from './PieceArt';
 import { C, shortName } from './theme';
 import { Avatar, Btn } from './ui';
-import type { ChessColor, ChessPlayer, ChessState } from './types';
+import type { ChessColor, ChessPlayer, ChessState, GameName } from './types';
 
 const COLORS = ['#12C8EA', '#58D8F0', '#FFD45E', '#F3F7FC', '#34D399', '#F0616D'];
 
@@ -92,6 +92,8 @@ export const resultCard = ({
   onNewGame,
   onShare,
   onClose,
+  game = 'chess',
+  art,
 }: {
   title: string;
   reason: string;
@@ -106,13 +108,16 @@ export const resultCard = ({
   onNewGame: () => void;
   onShare: (() => void) | null;
   onClose: () => void;
+  game?: GameName;
+  /** In place of the kings. */
+  art?: React.ReactNode;
 }): SheetContent => ({
   id: 'result',
   title,
   text: reason,
   onClose,
   behind: outcome === 'won' && !reduceMotion ? <Confetti /> : null,
-  art: <Kings winner={winner} reduceMotion={reduceMotion} />,
+  art: art ?? <Kings winner={winner} reduceMotion={reduceMotion} />,
   body: (
     <View style={styles.score}>
       {[0, 1].map((seat) => (
@@ -137,10 +142,10 @@ export const resultCard = ({
   ),
   actions: (
     <>
-      {rematch && <Btn tone="main" label={rematch.label} onPress={onRematch} disabled={busy || rematch.waiting} testID="chess-rematch" />}
+      {rematch && <Btn tone="main" label={rematch.label} onPress={onRematch} disabled={busy || rematch.waiting} testID={`${game}-rematch`} />}
       <Pair>
-        <Btn label="Look at the board" onPress={onClose} style={styles.narrow} testID="chess-look" />
-        {onShare ? <Btn label="Share win" onPress={onShare} testID="chess-share-win" /> : <Btn label="New game" onPress={onNewGame} testID="chess-new" />}
+        <Btn label="See the board" onPress={onClose} style={styles.narrow} testID={`${game}-look`} />
+        {onShare ? <Btn label="Share win" onPress={onShare} testID={`${game}-share-win`} /> : <Btn label="New game" onPress={onNewGame} testID={`${game}-new`} />}
       </Pair>
     </>
   ),

@@ -125,6 +125,12 @@ import {
   ChessGameProvider,
   useChessGame,
 } from './src/contexts/ChessGameContext';
+import {
+  CarromGameProvider,
+  useCarromGame,
+} from './src/contexts/CarromGameContext';
+import { GAMES } from './src/lib/games';
+import { THEME as GAME_COLORS } from './src/lib/ludo/constants';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import LoadingScreen from './src/components/LoadingScreen';
 import FacebookHeader from './src/components/FacebookHeader';
@@ -390,7 +396,7 @@ const SafeScreen = React.memo(
 );
 
 // The screens below with `getComponent` are loaded when first opened. They
-// used to be imported at the top of this file, so all of them (Ludo, chess, Wallet,
+// used to be imported at the top of this file, so all of them (the games, Wallet,
 // the health screens and the tools: tens of thousands of lines) were run before the
 // first frame of every start.
 function MenuStack() {
@@ -399,6 +405,7 @@ function MenuStack() {
       <Stack.Screen name="MenuHome" component={Menu} />
       <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
       <Stack.Screen name="ChessGame" getComponent={() => require('./src/screens/ChessGameScreen').default} />
+      <Stack.Screen name="CarromGame" getComponent={() => require('./src/screens/CarromGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
@@ -539,10 +546,12 @@ function getActiveRouteIdentity(state: any): string {
 const AUTH_SCREENS = new Set(['Login', 'Register', ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN]);
 // A chat and what opens over it: full screen, without the tab bar
 const CHAT_SCREENS = new Set(['SingleMessage', 'SharedMedia', 'SharedPhoto']);
+const GAME_SCREENS = new Set<string>(Object.values(GAMES).map((game) => game.screen));
 
 function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
   const { isChessGameActive } = useChessGame();
+  const { isCarromGameActive } = useCarromGame();
   const unreadMessageCount = useSelector(
     (state: RootState) => state.chat.unreadMessageCount,
   );
@@ -632,8 +641,8 @@ function TabBarWithLudoCheck(props: any) {
     console.log('🚀 TabBarWithLudoCheck - Ludo game active:', isLudoGameActive);
   }, [props.user, isLudoGameActive]);
 
-  // Hide tab bar if Ludo or Chess game is active
-  if (isLudoGameActive || isChessGameActive || androidKeyboardOpen) {
+  // Hide tab bar while a game is active
+  if (isLudoGameActive || isChessGameActive || isCarromGameActive || androidKeyboardOpen) {
     return null;
   }
 
@@ -646,8 +655,7 @@ function TabBarWithLudoCheck(props: any) {
   if (
     chatScreenActive ||
     AUTH_SCREENS.has(routeName) ||
-    routeName === 'LudoGame' ||
-    routeName === 'ChessGame' ||
+    GAME_SCREENS.has(routeName) ||
     CHAT_SCREENS.has(routeName) ||
     routeName === 'SinglePost' ||
     routeName === 'SingleVideo' ||
@@ -762,6 +770,10 @@ function TabBarWithLudoCheck(props: any) {
   return <ProfessionalTabBar {...props} tabs={tabs} />;
 }
 
+// The games are dark in both themes. The strips behind the status bar and the
+// navigation bar follow them, or the light theme leaves white icons on white.
+const DarkPageContext = React.createContext(false);
+
 // Navigation container wrapper with a global top progress bar
 function AppWithTopProgress() {
   const progressRef = React.useRef<TopNavigationProgressRef>(null);
@@ -769,9 +781,15 @@ function AppWithTopProgress() {
   const activeRouteIdentityRef = React.useRef('');
   const themeContext = React.useContext(ThemeContext);
 
+  const [onDarkPage, setOnDarkPage] = React.useState(false);
+
   const applyStatusBarDefaults = React.useCallback(() => {
     try {
-      const isDark = themeContext?.isDarkMode;
+      const darkPage = GAME_SCREENS.has(
+        getDeepestRouteName(navigationRef.getRootState()),
+      );
+      setOnDarkPage(darkPage);
+      const isDark = themeContext?.isDarkMode || darkPage;
       const bg = themeContext?.colors?.background?.primary || '#000000';
       StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
     } catch (e) {}
@@ -811,7 +829,9 @@ function AppWithTopProgress() {
     >
       <View style={{ flex: 1 }}>
         <TopNavigationProgress ref={progressRef} />
-        <AppContent />
+        <DarkPageContext.Provider value={onDarkPage}>
+          <AppContent />
+        </DarkPageContext.Provider>
         <AccountSwitcher />
         <AppLock />
         {/* <SwipeTabsOverlay navigationRef={navigationRef} />
@@ -1439,6 +1459,7 @@ function AppContentInner({
   isInitializing: boolean;
   isDarkMode: boolean;
 }) {
+  const onDarkPage = React.useContext(DarkPageContext);
   const [aiAgentVisible, setAiAgentVisible] = React.useState(false);
   const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] =
     React.useState<AgentSpeechLanguage | null>(null);
@@ -1632,13 +1653,17 @@ function AppContentInner({
               onLayout={androidKeyboard.onLayout}
               style={{
                 flex: 1,
-                backgroundColor: themeIsDarkMode
-                  ? themeColors.background.primary
+                backgroundColor: onDarkPage
+                  ? GAME_COLORS.bg
                   : themeColors.background.primary,
               }}
             >
               <StatusBar
-                barStyle={themeIsDarkMode ? 'light-content' : 'dark-content'}
+                barStyle={
+                  themeIsDarkMode || onDarkPage
+                    ? 'light-content'
+                    : 'dark-content'
+                }
               />
               <PaddedEdgesInsetsProvider edges={androidPaddedEdges}>
               {isInitializing ? (
@@ -1770,7 +1795,9 @@ function AppContentInner({
                 <View
                   style={{
                     height: androidKeyboard.bottomSpace,
-                    backgroundColor: themeColors.surface.header,
+                    backgroundColor: onDarkPage
+                      ? GAME_COLORS.bg
+                      : themeColors.surface.header,
                   }}
                 />
               ) : null}
@@ -1861,13 +1888,15 @@ function App() {
                               <SettingsProvider>
                                 <LudoGameProvider>
                                   <ChessGameProvider>
-                                    <HeaderVisibilityProvider>
-                                      <WatchPipProvider>
-                                        <AppWithTopProgress />
-                                        {/* Liquid Glass alerts for glassAlert(); without it they fall back to Alert.alert. */}
-                                        <GlassAlertHost />
-                                      </WatchPipProvider>
-                                    </HeaderVisibilityProvider>
+                                    <CarromGameProvider>
+                                      <HeaderVisibilityProvider>
+                                        <WatchPipProvider>
+                                          <AppWithTopProgress />
+                                          {/* Liquid Glass alerts for glassAlert(); without it they fall back to Alert.alert. */}
+                                          <GlassAlertHost />
+                                        </WatchPipProvider>
+                                      </HeaderVisibilityProvider>
+                                    </CarromGameProvider>
                                   </ChessGameProvider>
                                 </LudoGameProvider>
                               </SettingsProvider>

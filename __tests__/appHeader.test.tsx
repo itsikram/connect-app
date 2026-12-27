@@ -9,6 +9,7 @@ import { ThemeContext } from '../src/contexts/ThemeContext';
 import { themes } from '../src/theme/colors';
 
 const mockHandlers: Record<string, (data: any) => void> = {};
+const mockEmit = jest.fn();
 const mockPost = jest.fn(async (..._args: any[]) => ({ data: {} }));
 const mockNavigation = {
   getState: jest.fn(),
@@ -41,7 +42,7 @@ jest.mock('react-redux', () => ({
 jest.mock('../src/contexts/SocketContext', () => ({
   useSocket: () => ({
     isConnected: true,
-    emit: jest.fn(),
+    emit: (...args: any[]) => mockEmit(...args),
     on: (name: string, fn: any) => { mockHandlers[name] = fn; },
     off: jest.fn(),
   }),
@@ -225,6 +226,52 @@ describe('notifications', () => {
     expect(getNotificationInfo({ type: 'unknown' }).icon).toBe('notifications');
     expect(getNotificationInfo({ icon: '/logo192.png' }).avatar).toBe('');
     expect(getNotificationInfo({ icon: 'https://example.com/a.jpg' }).avatar).toBe('https://example.com/a.jpg');
+  });
+});
+
+describe('game invitations', () => {
+  const GAMES = [
+    ['ludo', 'LudoGame', { slotIndex: 2 }],
+    ['chess', 'ChessGame', true],
+    ['carrom', 'CarromGame', true],
+  ] as const;
+  const invite = (game: string) => ({ gameId: `${game}-1`, inviteId: `${game}-i`, from: 'karim', name: 'Karim', slotIndex: 2 });
+
+  it.each(GAMES)('%s: asked for, accepted on its own screen, and turned down', async (game, screen, acceptInvite) => {
+    await render();
+    expect(mockEmit).toHaveBeenCalledWith(`${game}:invites:get`, {});
+    await act(async () => mockHandlers[`${game}:invite`](invite(game)));
+    await press(/^Notifications/);
+    expect(panel().props.gameInvites).toEqual([{ ...invite(game), game }]);
+
+    await act(async () => panel().props.onAcceptInvite(panel().props.gameInvites[0]));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen, params: { gameId: `${game}-1`, acceptInvite } });
+    expect(mockPost).toHaveBeenCalledWith(`/notification/resolve-${game}-invite`, { gameId: `${game}-1`, inviterId: 'karim' });
+    expect(panel().props.gameInvites).toEqual([]);
+
+    await act(async () => mockHandlers[`${game}:invites`]({ invites: [invite(game)] }));
+    await act(async () => panel().props.onRejectInvite(panel().props.gameInvites[0]));
+    expect(mockEmit).toHaveBeenCalledWith(`${game}:invites:dismiss`, { gameId: `${game}-1`, by: 'karim' });
+    expect(panel().props.gameInvites).toEqual([]);
+  });
+
+  it("keeps the other games' invitations when one game's list arrives", async () => {
+    await render();
+    for (const [game] of GAMES) await act(async () => mockHandlers[`${game}:invite`](invite(game)));
+    await act(async () => mockHandlers['chess:invites']({ invites: [] }));
+    await press(/^Notifications/);
+    expect(panel().props.gameInvites.map((item: any) => item.game).sort()).toEqual(['carrom', 'ludo']);
+  });
+
+  it.each(GAMES)('%s: a tap on its notification opens the game', async (game, screen) => {
+    await render();
+    const data = { gameId: `${game}-1`, inviterId: 'karim' };
+    await act(async () => mockHandlers.oldNotifications([notice('g', { type: `${game}_invite`, data })]));
+    await press(/^Notifications/);
+    expect(panel().props.gameInvites).toEqual([expect.objectContaining({ game, gameId: `${game}-1`, from: 'karim' })]);
+    await act(async () => panel().props.onOpen(panel().props.notifications[0]));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen, params: { gameId: `${game}-1` } });
+    expect(getNotificationInfo({ type: `${game}_invite` }).label).toMatch(/invite$/);
   });
 });
 

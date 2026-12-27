@@ -13,7 +13,7 @@ At a high level, the product behaves like a hybrid social app and app launcher:
 - They can make audio/video calls.
 - They can launch mini-app experiences like YouTube, Maps, Contacts, Media Player, and a browser.
 - They can access productivity tools such as tasks, notes, and fitness tracking.
-- They can play connected game experiences like Ludo and Chess.
+- They can play connected game experiences like Ludo, Chess and Carrom.
 - They can receive notifications and background-aware alerts for calls and messages.
 
 ---
@@ -61,7 +61,7 @@ The app is organized around multiple layers:
 
 2. State management layer
    - Redux slices manage chat, notifications, profile, posts, and presence state.
-   - Context providers handle auth, theme, settings, socket, Ludo, Chess, call minimize state, and toast handling.
+   - Context providers handle auth, theme, settings, socket, Ludo, Chess, Carrom, call minimize state, and toast handling.
 
 3. Service layer
    - API client handles backend communication.
@@ -341,6 +341,7 @@ The Menu screen acts like a dashboard or app launcher and contains a large set o
 
 - Ludo
 - Chess
+- Carrom
 - Cricbuzz
 
 These are represented as app tiles in the launcher and can open into dedicated game or sports content screens.

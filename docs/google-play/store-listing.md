@@ -25,7 +25,7 @@ YOUR AI HELPER
 • Type or speak, in English or Bangla
 
 PLAY AND PLAN
-• Ludo and chess with your friends
+• Ludo, chess and carrom with your friends
 • Notes, tasks, calendar, habits, focus timer and flashcards
 • Meals, water, weight and workouts in one place
 • A media player for your music

@@ -63,10 +63,11 @@ it.each([true, false])('has a background of its own over the feed (dark=%s)', is
   act(() => tree.unmount());
 });
 
-it('shows a Ludo and a chess invitation, each under its own name', () => {
+it('shows an invitation to each game under its own name', () => {
   const invites = [
     { gameId: 'l1', from: 'a', name: 'Rahima', slotIndex: 1, at: 1 },
     { gameId: 'c1', from: 'b', name: 'Karim', at: 2, game: 'chess' },
+    { gameId: 'r1', from: 'c', name: 'Sumi', at: 3, game: 'carrom' },
   ] as any[];
   const onAcceptInvite = jest.fn();
   let tree: ReactTestRenderer.ReactTestRenderer;
@@ -91,11 +92,17 @@ it('shows a Ludo and a chess invitation, each under its own name', () => {
   const words = tree!.root
     .findAll(node => (node.type as any) === 'Text')
     .map(node => node.children.filter(child => typeof child === 'string').join(''));
-  expect(words.join(' | ')).toMatch(/invited you to play Ludo.*invited you to play chess/);
-  const accept = tree!.root.findAll(
-    node => node.props.accessibilityLabel === 'Accept chess invitation' && typeof node.props.onPress === 'function',
-  )[0];
-  act(() => accept.props.onPress());
+  expect(words.join(' | ')).toMatch(/invited you to play Ludo.*invited you to play chess.*invited you to play carrom/);
+  expect(tree!.root.findAll(node => (node.type as any) === 'Icon').map(node => node.props.name)).toEqual(
+    expect.arrayContaining(['casino', 'extension', 'carrom']),
+  );
+  const accept = (game: string) =>
+    tree!.root.findAll(
+      node => node.props.accessibilityLabel === `Accept ${game} invitation` && typeof node.props.onPress === 'function',
+    )[0];
+  act(() => accept('chess').props.onPress());
   expect(onAcceptInvite).toHaveBeenCalledWith(invites[1]);
+  act(() => accept('carrom').props.onPress());
+  expect(onAcceptInvite).toHaveBeenLastCalledWith(invites[2]);
   act(() => tree.unmount());
 });

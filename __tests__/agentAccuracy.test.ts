@@ -332,6 +332,17 @@ describe('instant commands', () => {
     ['Rahim ke call dao', 'START_AUDIO_CALL'],
     ['রহিমকে ভিডিও কল দাও', 'START_VIDEO_CALL'],
     ['search youtube for lofi music', 'SEARCH_YOUTUBE'],
+    ['play ludo', 'start_ludo'],
+    ['লুডু খেলবো', 'start_ludo'],
+    ["let's play a game of chess", 'start_chess'],
+    ['daba khelbo', 'start_chess'],
+    ['দাবা খেলি', 'start_chess'],
+    ['চেস খেলব', 'start_chess'],
+    ['play carrom', 'start_carrom'],
+    ['open the carrom board game', 'start_carrom'],
+    ['karom khelbo', 'start_carrom'],
+    ['ক্যারম খেলবো', 'start_carrom'],
+    ['ক্যারাম বোর্ড খেলতে চাই', 'start_carrom'],
   ])('%s', (text, action) => {
     expect(parseFastCommand(text)?.action).toBe(action);
   });

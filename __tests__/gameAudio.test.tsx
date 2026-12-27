@@ -1,9 +1,10 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useGameAudio, type GameSounds } from '../src/lib/gameAudio';
 
-type Fake = { source: number; open: boolean; plays: number };
+type Fake = { source: number; open: boolean; plays: number; busy: boolean; volumes: number[] };
 const mockSounds: Fake[] = [];
 let mockSlow = 0; // how long a sound takes to load
 let mockFailing = false;
@@ -19,11 +20,14 @@ jest.mock('../src/lib/avCompat', () => ({
       createAsync: async (source: number) => {
         if (mockSlow) await new Promise((r) => setTimeout(r, mockSlow));
         if (mockFailing) throw new Error('no more tracks');
-        const fake = { source, open: true, plays: 0 };
+        const fake: Fake = { source, open: true, plays: 0, busy: false, volumes: [] };
         mockSounds.push(fake);
         return {
           sound: {
-            getStatusAsync: async () => ({ isLoaded: fake.open }),
+            getStatusAsync: async () => ({ isLoaded: fake.open && !fake.busy, isBuffering: fake.open && fake.busy }),
+            setVolumeAsync: async (value: number) => {
+              fake.volumes.push(value);
+            },
             setRateAsync: async () => undefined,
             replayAsync: async () => {
               fake.plays += 1;
@@ -149,6 +153,68 @@ test('a phone that cannot open sounds does not stop the game', async () => {
   screen.seen.audio!.playSound('move');
   await settle(500);
   expect(mockSounds.find((s) => s.source === 1)!.plays).toBe(1);
+  screen.close();
+  await settle(3000);
+});
+
+test('a sound with more recordings takes turns, so it can overlap itself', async () => {
+  const set = { ...newGame(), voices: { move: [11, 12] } };
+  const screen = makeScreen(set);
+  await settle();
+  expect(mockSounds.map((s) => s.source).sort((a, b) => a - b)).toEqual([1, 2, 3, 11, 12]);
+  for (let i = 0; i < 4; i += 1) screen.seen.audio!.playSound('move');
+  await settle();
+  const plays = (source: number) => mockSounds.find((s) => s.source === source)!.plays;
+  expect([plays(1), plays(11), plays(12)]).toEqual([2, 1, 1]);
+  screen.close();
+  await settle(3000);
+  expect(openNow()).toBe(0);
+});
+
+test('volume goes on top of the usual one, and only for that play', async () => {
+  const set = { ...newGame(), volume: { move: 0.5 } };
+  const screen = makeScreen(set);
+  await settle();
+  const move = mockSounds.find((s) => s.source === 1)!;
+  screen.seen.audio!.playSound('move');
+  await settle();
+  expect(move.volumes).toEqual([]); // as it was opened: nothing to change
+  screen.seen.audio!.playSound('move', { volume: 0.4 });
+  await settle();
+  screen.seen.audio!.playSound('move', { volume: 0.4 });
+  await settle();
+  screen.seen.audio!.playSound('move', { volume: 7 });
+  await settle();
+  screen.seen.audio!.playSound('move');
+  await settle();
+  expect(move.volumes).toEqual([0.2, 0.5]);
+  expect(move.plays).toBe(5);
+  screen.close();
+  await settle(3000);
+});
+
+test('Android: a sound that has only just started again is not opened afresh', async () => {
+  const system = Platform.OS;
+  const screen = makeScreen(newGame());
+  await settle();
+  const move = mockSounds.find((s) => s.source === 1)!;
+  move.busy = true;
+  try {
+    Platform.OS = 'android';
+    screen.seen.audio!.playSound('move');
+    await settle();
+    expect(move.plays).toBe(1);
+    expect(mockSounds).toHaveLength(3);
+    // An iPhone never says that of a good sound, only of a broken one.
+    Platform.OS = 'ios';
+    screen.seen.audio!.playSound('move');
+    await settle();
+    expect(move.open).toBe(false);
+    expect(mockSounds).toHaveLength(4);
+    expect(mockSounds[3].plays).toBe(1);
+  } finally {
+    Platform.OS = system;
+  }
   screen.close();
   await settle(3000);
 });

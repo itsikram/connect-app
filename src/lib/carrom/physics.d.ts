@@ -1,0 +1,24 @@
+import type { CarromShot, PieceKind, Simulation, Spot } from './types';
+/** How the pieces move, shared with the server and the website; see scripts/sync-carrom.js. */
+type Pieces = (Spot | null)[];
+export const SIZE: number;
+export const PIECE_R: number;
+export const STRIKER_R: number;
+export const POCKET_R: number;
+export const POCKETS: Spot[];
+export const PIECE_COUNT: number;
+export const STRIKER: number;
+export const BASE_Y: [number, number];
+export const BASE_MIN_X: number;
+export const BASE_MAX_X: number;
+export const MAX_POWER: number;
+export const MAX_AIM: number;
+export function kindOf(id: number): Exclude<PieceKind, 's'>;
+export function openingPieces(): Spot[];
+export function isFree(pieces: Pieces, seat: number, x: number): boolean;
+export function nearestFree(pieces: Pieces, seat: number, x: number): number | null;
+export function shotProblem(pieces: Pieces, seat: number, shot: CarromShot): string | null;
+export function wholeAim(seat: number, dx: number, dy: number): { dx: number; dy: number } | null;
+export function simulate(pieces: Pieces, shot: CarromShot, seat: number, options?: { record?: boolean }): Simulation;
+export function placeAt(track: number[], ms: number): { x: number; y: number };
+export function aimLine(pieces: Pieces, seat: number, shot: Pick<CarromShot, 'x' | 'dx' | 'dy'>): { x: number; y: number; hit: number | null; nx: number; ny: number };

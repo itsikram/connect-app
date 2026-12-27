@@ -104,6 +104,9 @@ it.each([
   ['new post', 'Create post'],
   ['call', 'Voice and video calls'],
   ['ludu', 'Ludo'],
+  ['chess', 'Chess'],
+  ['carom', 'Carrom'],
+  ['ক্যারম', 'Carrom'],
   ['পাসওয়ার্ড', 'Password'],
   ['বন্ধু', 'Connects'],
 ])('“%s” finds %s first', (query, label) => {

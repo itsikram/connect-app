@@ -123,6 +123,7 @@ const TILES: AppSearchItem[] = [
   tile('youtube', WEB.youtube, 'Watch and download', 'mp3 mp4 save ইউটিউব', menu('YouTube')),
   tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones', menu('LudoGame', { gameId: null })),
   tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChessGame', { gameId: null })),
+  tile('carrom', WEB.carrom, 'Flick, bounce and pocket the pieces', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CarromGame', { gameId: null })),
   tile('cricbuzz', APP.cricbuzz, 'Live scores', 'match ক্রিকেট খেলা', menu('Cricbuzz')),
   tile('notes', WEB.notes, 'Quickly write down ideas', 'note নোট', menu('Notes')),
   tile('tasks', WEB.tasks, 'Plan your day', 'task work plan কাজ', menu('Tasks')),

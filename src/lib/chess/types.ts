@@ -1,3 +1,6 @@
+/** The games that share these parts; it also starts their test ids. */
+export type GameName = 'chess' | 'carrom';
+
 export type ChessColor = 'w' | 'b';
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 export type ChessLevel = 'easy' | 'medium' | 'hard';

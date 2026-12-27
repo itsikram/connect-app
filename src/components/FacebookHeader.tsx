@@ -24,6 +24,7 @@ import {
 } from '../contexts/HeaderVisibilityContext';
 import { RootState } from '../store';
 import api from '../lib/api';
+import { GAMES, GAME_IDS, gameOfInviteType } from '../lib/games';
 import type { GameInvite } from '../lib/ludo/types';
 import { GLASS_SIZE, glassPalette, withAlpha } from '../theme/glass';
 import { useGlassBlurTarget } from './glass/GlassBlurTarget';
@@ -229,7 +230,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       notification?.fromUserId ||
       notification?.senderId ||
       notification?.userId;
-    const game = type === 'ludo_invite' ? 'ludo' : type === 'chess_invite' ? 'chess' : null;
+    const game = gameOfInviteType(type);
     if (!game || !gameId || !inviterId) return null;
     return {
       game,
@@ -265,12 +266,14 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       setGameInvites((prev) =>
         prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
       );
-      // Each game has its own screen; it takes the seat on arrival.
+      // Each game has its own screen; it takes the seat on arrival. Only Ludo has
+      // more than one seat to choose from.
+      const game = invite.game || 'ludo';
       (navigation as any).navigate('Menu', {
-        screen: invite.game === 'chess' ? 'ChessGame' : 'LudoGame',
+        screen: GAMES[game].screen,
         params: {
           gameId: invite.gameId,
-          acceptInvite: invite.game === 'chess' ? true : { slotIndex: invite.slotIndex },
+          acceptInvite: game === 'ludo' ? { slotIndex: invite.slotIndex } : true,
         },
       });
       void resolveInviteNotification(invite);
@@ -371,15 +374,16 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       extractId(data.postId) ||
       (link.startsWith('/post/') ? extractId(link) : '');
     const senderId = data.senderId ? String(data.senderId) : '';
+    const game = gameOfInviteType(type);
     const nav = navigation as any;
     try {
       if (type === 'message') {
         closeNotifications();
         nav.navigate('Message', { screen: 'MessageList' });
-      } else if (type === 'ludo_invite' || type === 'chess_invite') {
+      } else if (game) {
         closeNotifications();
         nav.navigate('Menu', {
-          screen: type === 'chess_invite' ? 'ChessGame' : 'LudoGame',
+          screen: GAMES[game].screen,
           params: { gameId: data.gameId || notification.gameId || null },
         });
       } else if (postId && type !== 'storyComment' && type !== 'storyReact') {
@@ -449,25 +453,23 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   React.useEffect(() => {
     if (!myProfile?._id || !isConnected) return;
     emit('fetchNotifications', myProfile._id);
-    emit('ludo:invites:get', {});
-    emit('chess:invites:get', {});
+    GAME_IDS.forEach((game) => emit(`${game}:invites:get`, {}));
 
-    const onInvite = (game: 'ludo' | 'chess') => (invite: GameInvite) => {
-      if (!invite?.gameId) return;
-      setGameInvites((prev) => [
-        { ...invite, game },
-        ...prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
-      ]);
-    };
-    // The server's list of one game; the other game's invitations stay.
-    const onInvites = (game: 'ludo' | 'chess') => (data: { invites?: GameInvite[] }) => {
-      const list = (Array.isArray(data?.invites) ? data.invites : []).map((invite) => ({ ...invite, game }));
-      setGameInvites((prev) => [...list, ...prev.filter((item) => (item.game || 'ludo') !== game)]);
-    };
-    const handleLudoInvite = onInvite('ludo');
-    const handleLudoInvites = onInvites('ludo');
-    const handleChessInvite = onInvite('chess');
-    const handleChessInvites = onInvites('chess');
+    const inviteHandlers = GAME_IDS.map((game) => ({
+      game,
+      onInvite: (invite: GameInvite) => {
+        if (!invite?.gameId) return;
+        setGameInvites((prev) => [
+          { ...invite, game },
+          ...prev.filter((item) => item.inviteId !== invite.inviteId && item.gameId !== invite.gameId),
+        ]);
+      },
+      // The server's list of one game; the other games' invitations stay.
+      onInvites: (data: { invites?: GameInvite[] }) => {
+        const list = (Array.isArray(data?.invites) ? data.invites : []).map((invite) => ({ ...invite, game }));
+        setGameInvites((prev) => [...list, ...prev.filter((item) => (item.game || 'ludo') !== game)]);
+      },
+    }));
 
     const handleOld = (data: any[]) => {
       // Copy first: every mounted header gets this same array from the socket.
@@ -512,17 +514,17 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     };
     on('oldNotifications', handleOld);
     on('newNotification', handleNew);
-    on('ludo:invite', handleLudoInvite);
-    on('ludo:invites', handleLudoInvites);
-    on('chess:invite', handleChessInvite);
-    on('chess:invites', handleChessInvites);
+    inviteHandlers.forEach(({ game, onInvite, onInvites }) => {
+      on(`${game}:invite`, onInvite);
+      on(`${game}:invites`, onInvites);
+    });
     return () => {
       off('oldNotifications', handleOld);
       off('newNotification', handleNew);
-      off('ludo:invite', handleLudoInvite);
-      off('ludo:invites', handleLudoInvites);
-      off('chess:invite', handleChessInvite);
-      off('chess:invites', handleChessInvites);
+      inviteHandlers.forEach(({ game, onInvite, onInvites }) => {
+        off(`${game}:invite`, onInvite);
+        off(`${game}:invites`, onInvites);
+      });
     };
   }, [myProfile?._id, isConnected, emit, on, off, notificationToInvite]);
 

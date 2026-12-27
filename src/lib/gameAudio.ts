@@ -3,9 +3,15 @@ import { AppState, Platform, Vibration, type AppStateStatus } from 'react-native
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat';
 
-/** The sounds of one game (Ludo, chess). Keep it outside the component: it must not change. */
+/** The sounds of one game (Ludo, chess, carrom). Keep it outside the component: it must not change. */
 export interface GameSounds<T extends string> {
   sources: Record<T, number>;
+  /**
+   * More recordings of a sound that has to overlap itself. They take turns with
+   * the one in `sources`: a single one starts again from the beginning and cuts
+   * itself off. Each is one more open sound (see createDeck), so only a few.
+   */
+  voices?: Partial<Record<T, number[]>>;
   volume?: Partial<Record<T, number>>;
   /** Noisy, untuned sounds that get a slight random pitch, so repeats don't feel robotic. */
   loose?: Partial<Record<T, true>>;
@@ -51,6 +57,8 @@ const configurePlayback = async () => {
 export interface PlayOptions {
   /** Playback speed and pitch (1 = as recorded). */
   rate?: number;
+  /** 0..1, on top of the volume this sound has in its set. */
+  volume?: number;
   /** No vibration for this play. */
   silentTouch?: boolean;
 }
@@ -60,6 +68,14 @@ const LINGER_MS = 1200;
 /** A sound that took longer than this to load is not played any more. */
 const LATE_MS = 1500;
 
+/** One recording, and what is open of it. */
+interface Voice {
+  source: number;
+  usual: number;
+  volume: number;
+  sound: Promise<Audio.Sound> | null;
+}
+
 /**
  * One set of open sounds for a whole game. Its menu and its board are two
  * screens on top of each other, and Android gives an app only about 40 sound
@@ -68,8 +84,12 @@ const LATE_MS = 1500;
  */
 const createDeck = <T extends string>(set: GameSounds<T>) => {
   const { sources, storeKey } = set;
-  const names = Object.keys(sources) as T[];
-  const opened = new Map<T, Promise<Audio.Sound>>();
+  const voices = {} as Record<T, Voice[]>;
+  (Object.keys(sources) as T[]).forEach((name) => {
+    const usual = set.volume?.[name] ?? 1;
+    voices[name] = [sources[name], ...(set.voices?.[name] ?? [])].map((source) => ({ source, usual, volume: usual, sound: null }));
+  });
+  const all = (Object.values(voices) as Voice[][]).flat();
   const listeners = new Set<() => void>();
   let users = 0;
   let on = true;
@@ -88,39 +108,53 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
     return mode;
   };
 
-  const close = (name: T) => {
-    const sound = opened.get(name);
-    opened.delete(name);
+  const close = (voice: Voice) => {
+    const { sound } = voice;
+    voice.sound = null;
     // Also one that is still loading: it closes as soon as it is there.
     sound?.then((loaded) => loaded.unloadAsync()).catch(() => {});
   };
 
-  const open = (name: T) => {
-    const known = opened.get(name);
-    if (known) return known;
+  const open = (voice: Voice) => {
+    if (voice.sound) return voice.sound;
+    voice.volume = voice.usual;
     const sound = prepare()
       .catch(() => {})
-      .then(() => Audio.Sound.createAsync(sources[name], { shouldPlay: false, volume: set.volume?.[name] ?? 1, isLooping: false }))
+      .then(() => Audio.Sound.createAsync(voice.source, { shouldPlay: false, volume: voice.usual, isLooping: false }))
       .then((result) => result.sound);
-    opened.set(name, sound);
+    voice.sound = sound;
     sound.catch(() => {
-      if (opened.get(name) === sound) opened.delete(name);
+      if (voice.sound === sound) voice.sound = null;
     });
     return sound;
   };
 
+  /** The one that has been quiet the longest. */
+  const nextVoice = (name: T) => {
+    const [voice, ...others] = voices[name];
+    voices[name] = [...others, voice];
+    return voice;
+  };
+
   /** One after the other, so opening a game stays smooth on a small phone. */
   const openAll = async () => {
-    for (const name of names) {
+    for (const voice of all) {
       if (!users || !on) return;
-      await open(name).catch(() => {});
+      await open(voice).catch(() => {});
     }
   };
 
-  const start = async (name: T, rate?: number) => {
-    const sound = await open(name);
+  const start = async (name: T, voice: Voice, { rate, volume = 1 }: PlayOptions) => {
+    const sound = await open(voice);
     const status = await sound.getStatusAsync();
-    if (!status.isLoaded) throw new Error('not loaded');
+    // Android calls a sound that was started again a moment ago "buffering",
+    // not "loaded". It is fine; opening it afresh would only make it late.
+    if (!status.isLoaded && !(Platform.OS === 'android' && status.isBuffering)) throw new Error('not loaded');
+    const wanted = voice.usual * Math.max(0, Math.min(1, volume));
+    if (wanted !== voice.volume) {
+      voice.volume = wanted;
+      await sound.setVolumeAsync(wanted);
+    }
     try {
       const pitch = rate ?? (set.loose?.[name] ? 1 + (Math.random() * 2 - 1) * 0.05 : 1);
       await sound.setRateAsync(Math.max(0.5, Math.min(2, pitch)));
@@ -130,16 +164,17 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
     return sound;
   };
 
-  const playTone = async (name: T, rate?: number) => {
+  const playTone = async (name: T, options: PlayOptions = {}) => {
     const asked = Date.now();
+    const voice = nextVoice(name);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const sound = await start(name, rate);
+        const sound = await start(name, voice, options);
         if (users && on && Date.now() - asked < LATE_MS) await sound.replayAsync();
         return;
       } catch {
         // Open it afresh once; the game goes on without the sound if that fails too.
-        close(name);
+        close(voice);
       }
     }
   };
@@ -176,7 +211,7 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
       closing = setTimeout(() => {
         closing = null;
         mode = null;
-        [...opened.keys()].forEach(close);
+        all.forEach(close);
       }, LINGER_MS);
     };
   };
@@ -185,7 +220,7 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
     if (!on) return;
     const name = (sources[soundType as T] ? soundType : set.fallback) as T;
     if (!options.silentTouch) buzz(set, name);
-    playTone(name, options.rate);
+    playTone(name, options);
   };
 
   const toggleSounds = () => {

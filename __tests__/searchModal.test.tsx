@@ -140,6 +140,7 @@ it.each([
   ['ask by voice', 'Ask by voice', () => expect(props.onOpenAIVoice).toHaveBeenCalled()],
   ['switch account', 'Switch account', () => expect(mockSwitcher).toHaveBeenCalled()],
   ['chess', 'Chess', () => expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen: 'ChessGame', initial: false, params: { gameId: null } })],
+  ['carrom', 'Carrom', () => expect(mockNavigation.navigate).toHaveBeenCalledWith('Menu', { screen: 'CarromGame', initial: false, params: { gameId: null } })],
 ])('“%s” does it', async (query, label, check) => {
   await open();
   await type(query);
