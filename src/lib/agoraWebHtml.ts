@@ -458,12 +458,14 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
         // Each call says who shows their video (its join); until then the page does.
         remoteVideoMode = 'page';
         document.documentElement.classList.remove('native-remote');
+        // Microphone and camera go off now, not once the network has answered:
+        // on a slow line or a locked phone they stayed open long after the call.
+        closeTracks(tracks);
         var run = (async function () {
           if (client) {
             try { await client.unpublish(tracks); } catch (e) {}
             try { await client.leave(); } catch (e) {}
           }
-          closeTracks(tracks);
         })();
         leaving = run;
         try {
@@ -501,6 +503,11 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
           closeTracks(created.filter(function (t) { return t.trackMediaType === 'audio'; }));
           created = created.filter(function (t) { return t.trackMediaType !== 'audio'; });
         }
+        // The call went ahead without this slow camera and opened it itself.
+        if (findTrack('video')) {
+          closeTracks(created.filter(function (t) { return t.trackMediaType === 'video'; }));
+          created = created.filter(function (t) { return t.trackMediaType !== 'video'; });
+        }
         localTracks = localTracks.concat(created);
         var videoTrack = localTracks.find(function (t) { return t.trackMediaType === 'video'; });
         if (videoTrack) {
@@ -519,12 +526,14 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
       /*
        * Opens the microphone (once) without publishing it. join() runs this
        * alongside the channel join instead of after it, so the voice path is
-       * ready the moment the join completes.
+       * ready the moment the join completes. The preview opens both devices in
+       * one request, which a camera that hangs never finishes: after a few
+       * seconds the voice stops waiting for it.
        */
-      function openMicrophone() {
-        if (previewing) {
-          var retry = function () { return openMicrophone(); };
-          return previewing.then(retry, retry);
+      function openMicrophone(previewTooSlow) {
+        if (previewing && !previewTooSlow) {
+          var retry = function () { return openMicrophone(true); };
+          return Promise.race([previewing, sleep(4000)]).then(retry, retry);
         }
         if (findTrack('audio')) return Promise.resolve();
         if (micOpening) return micOpening;
@@ -550,7 +559,11 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
       async function publishAudioWithRetryNow() {
         if (!client || !joinedChannel) throw new Error('Agora client is not joined');
         var lastError = null;
+        // The call these retries belong to: once it has ended they stop. They
+        // used to carry on and leave the microphone open after the call.
+        var mySession = session;
         for (var attempt = 0; attempt < 3; attempt++) {
+          if (mySession !== session) throw new Error('call ended');
           var audioTrack = null;
           try {
             audioTrack = localTracks.find(function (t) {
@@ -561,7 +574,6 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
               return;
             }
             if (!audioTrack) {
-              var mySession = session;
               audioTrack = await AgoraRTC.createMicrophoneAudioTrack(MIC_CONFIG);
               if (mySession !== session) {
                 closeTracks([audioTrack]);
@@ -608,6 +620,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
       }
 
       async function ensureVideoPublishedOnce() {
+        var mySession = session;
         var video = findTrack('video');
         if (video && trackEnded(video)) {
           try { if (isPublished(video)) await client.unpublish(video); } catch (e) {}
@@ -617,12 +630,19 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
           video = null;
         }
         for (var attempt = 0; !video && attempt < 5; attempt++) {
+          if (mySession !== session) return;
           try {
-            var mySession = session;
             video = await AgoraRTC.createCameraVideoTrack(cameraConfig());
             if (mySession !== session) {
               closeTracks([video]);
               return;
+            }
+            // The preview's slow camera came first: one is enough.
+            var previewed = findTrack('video');
+            if (previewed) {
+              closeTracks([video]);
+              video = previewed;
+              break;
             }
             localTracks.push(video);
             video.play('local', { fit: 'cover' });

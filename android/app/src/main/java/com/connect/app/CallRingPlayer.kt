@@ -22,6 +22,11 @@ import android.util.Log
  * does: at the ring volume (not the media volume, which is often 0), silent
  * when the phone is on silent, vibrating only when it is on vibrate.
  *
+ * Some phones (HONOR, Huawei) freeze an app in the background a second after it
+ * starts ringing. The sound and the vibration go on in the system meanwhile, so
+ * neither may repeat without end: the ringtone is played again each time it
+ * finishes, which a frozen app cannot do, and the vibration has a fixed length.
+ *
  * There is one ring. When the app opens on a call the service already rings
  * for, the app takes the ring over ([Owner]) and it goes on without a gap.
  * All state lives on the main thread.
@@ -97,7 +102,11 @@ object CallRingPlayer {
       // The screen may be off: without this the ringtone can stall.
       next.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
       next.setDataSource(context, source)
-      next.isLooping = true
+      next.setOnCompletionListener { done ->
+        if (player === done) {
+          try { done.start() } catch (error: Exception) { tryNext(error) }
+        }
+      }
       next.setOnErrorListener { _, what, extra ->
         tryNext("error $what/$extra")
         true
@@ -152,7 +161,7 @@ object CallRingPlayer {
     focus = null
   }
 
-  /** Repeat the vibration while it rings, like the phone app. Skipped in silent mode. */
+  /** Vibrates as long as a call can ring, like the phone app. Skipped in silent mode. */
   private fun startVibration(context: Context) {
     try {
       val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -164,13 +173,14 @@ object CallRingPlayer {
         context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
       }
       if (!device.hasVibrator()) return
-      val pattern = longArrayOf(0, 800, 800)
+      val times = (IncomingCallRingService.CALL_RING_DURATION_MS / 1600 + 1).toInt()
+      val pattern = longArrayOf(0) + LongArray(times * 2) { 800 }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         @Suppress("DEPRECATION")
-        device.vibrate(VibrationEffect.createWaveform(pattern, 0), attributes)
+        device.vibrate(VibrationEffect.createWaveform(pattern, -1), attributes)
       } else {
         @Suppress("DEPRECATION")
-        device.vibrate(pattern, 0)
+        device.vibrate(pattern, -1)
       }
       vibrator = device
     } catch (error: Exception) {
