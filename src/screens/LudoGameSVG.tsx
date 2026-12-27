@@ -17,7 +17,7 @@ import { useSelector } from 'react-redux';
 import { useLudoGame } from '../contexts/LudoGameContext';
 import { useSocket } from '../contexts/SocketContext';
 import api from '../lib/api';
-import config from '../lib/config';
+import { SITE } from '../config/legalLinks';
 import { RootState } from '../store';
 import ProfileImage from '../components/ProfileImage';
 import {
@@ -436,7 +436,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
 
   return (
     <GamePage style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      {focused && <StatusBar barStyle="light-content" />}
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
       <GameHeader
@@ -565,6 +565,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   invites,
   notice,
   setNotice,
+  focused = true,
   onOpenGame,
   onShowMenu,
   onExit,
@@ -889,8 +890,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   const copyInviteLink = async () => {
     try {
-      const origin = String(config.SOCKET_BASE_URL || '').replace(/\/$/, '');
-      const url = `${origin}/ludo-game/${encodeURIComponent(gameId)}`;
+      const url = `${SITE}/ludo-game/${encodeURIComponent(gameId)}`;
       const result = await Share.share({
         message: `${myProfile?.fullName || 'A connect'} invited you to play Ludo on Connect.\n${url}`,
         url,
@@ -967,7 +967,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
     }));
     return (
       <GamePage style={styles.root}>
-        <StatusBar barStyle="light-content" />
+        {focused && <StatusBar barStyle="light-content" />}
         <GameEndedScreen winners={standings as unknown as Player[]} onResetGame={() => onShowMenu?.()} />
       </GamePage>
     );
@@ -1157,7 +1157,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   return (
     <GamePage style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      {focused && <StatusBar barStyle="light-content" />}
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
 

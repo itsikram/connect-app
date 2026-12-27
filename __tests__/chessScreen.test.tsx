@@ -108,6 +108,11 @@ test('online: invite a connect, they join, a draw offer each way, and the comput
   });
   expect(await invited).toMatchObject({ gameId, from: ME._id });
   await phone.until(() => phone.get('chess-lobby'), 'the waiting room');
+  // The link is a page of the website, not of the server.
+  const share = jest.spyOn(require('react-native').Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await phone.press('chess-share-link');
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: `https://connect-bd.online/chess-game/${gameId}` }));
+  share.mockRestore();
 
   await friend.ask('chess:join', { gameId });
   expect((await friend.ask('chess:accept', { gameId, connect: { name: 'Bo Friend' } })).ok).toBe(true);

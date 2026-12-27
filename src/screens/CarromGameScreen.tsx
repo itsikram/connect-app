@@ -12,6 +12,7 @@ import { useCarromAudio } from '../lib/carrom/useCarromAudio';
 import { Header } from '../lib/chess/Header';
 import { C } from '../lib/chess/theme';
 import { useChessInvites } from '../lib/chess/useChessInvites';
+import { leaveGame } from '../lib/leaveGame';
 import type { RootState } from '../store';
 
 const NOTICE_MS = 5000;
@@ -56,10 +57,7 @@ const CarromGameScreen = () => {
     if (previous?.name === 'CarromGame' && !previous.params?.gameId) navigation.goBack();
     else navigation.replace('CarromGame', { gameId: null });
   }, [navigation]);
-  const onExit = useCallback(() => {
-    if (navigation.canGoBack?.()) navigation.popToTop();
-    else navigation.navigate('MenuHome');
-  }, [navigation]);
+  const onExit = useCallback(() => leaveGame(navigation), [navigation]);
   const onShareWin = useCallback(
     (caption: string) => navigation.navigate('Home', { screen: 'HomeMain', params: { composerCaption: caption } }),
     [navigation],
@@ -86,7 +84,7 @@ const CarromGameScreen = () => {
   const shared: CarromScreenProps = { me, myProfile, sound, invites, notice, setNotice, reduceMotion, focused, onOpenGame, onShowMenu, onExit, onShareWin };
   return (
     <GamePage style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      {focused && <StatusBar barStyle="light-content" />}
       {!me ? (
         <>
           <Header title="Carrom" onBack={onExit} backLabel="Back to the menu" game="carrom" />

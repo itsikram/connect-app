@@ -155,6 +155,7 @@ const phone = {
       goBack: () => go(() => (phone.routes = phone.routes.slice(0, -1))),
       canGoBack: () => phone.routes.length > 1,
       popToTop: () => go(() => (phone.routes = phone.routes.slice(0, 1))),
+      reset: ({ routes }) => go(() => (phone.routes = routes.map((route) => ({ key: (key += 1), ...route })))),
       navigate: (...args) => (phone.left = args),
       setOptions: (options) => void Object.assign(phone.options, options),
     };

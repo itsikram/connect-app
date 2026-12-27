@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { useFocusEffect, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import LudoGameSVG from './LudoGameSVG';
 import { useLudoGame } from '../contexts/LudoGameContext';
+import { leaveGame } from '../lib/leaveGame';
 
 /**
  * Ludo in the Menu stack. Route params:
@@ -44,10 +45,7 @@ const LudoGameScreen = () => {
     navigation.replace('LudoGame', { gameId: null });
   }, [navigation]);
 
-  const onExit = useCallback(() => {
-    if (navigation.canGoBack?.()) navigation.popToTop();
-    else navigation.navigate('MenuHome');
-  }, [navigation]);
+  const onExit = useCallback(() => leaveGame(navigation), [navigation]);
 
   return (
     <LudoGameSVG

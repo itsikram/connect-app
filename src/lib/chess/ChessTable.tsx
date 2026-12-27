@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import config from '../config';
+import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
@@ -244,7 +244,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
     report(await actions.move(step));
   };
   const shareLink = async () => {
-    const url = `${String(config.SOCKET_BASE_URL || '').replace(/\/$/, '')}/chess-game/${encodeURIComponent(gameId)}`;
+    const url = `${SITE}/chess-game/${encodeURIComponent(gameId)}`;
     try {
       await Share.share({ message: `${myProfile?.fullName || 'A connect'} invited you to play chess on Connect.\n${url}`, url, title: 'Chess on Connect' });
     } catch {

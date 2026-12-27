@@ -176,9 +176,12 @@ const createTableFeed = ({ onChange, onEvent, now = () => Date.now(), instant = 
     later(sim.duration + REST_MS, finish);
   };
 
-  /** Did the game end between these two? True however the news came: with a shot, late, or after a reload. */
+  /**
+   * Did the game end between these two? True however the news came: with a
+   * shot, late, after a reload, or when a whole rematch was missed.
+   */
   const justEnded = (before, next) =>
-    Boolean(before) && before.gameId === next.gameId && before.status !== "ended" && next.status === "ended";
+    Boolean(before) && before.gameId === next.gameId && next.status === "ended" && !(before.status === "ended" && before.round === next.round);
 
   /** Shows what is waiting, up to the next shot that has to be played out. */
   function run() {

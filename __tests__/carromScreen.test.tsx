@@ -196,6 +196,11 @@ test('online: invite a connect, they join, see the aim, and the computer steps i
   });
   expect(await arrived).toMatchObject({ gameId, from: ME._id });
   await phone.until(() => phone.get('carrom-lobby'), 'the waiting room');
+  // The link is a page of the website, not of the server.
+  const share = jest.spyOn(require('react-native').Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  await phone.press('carrom-share-link');
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: `https://connect-bd.online/carrom-game/${gameId}` }));
+  share.mockRestore();
   await friend.ask('carrom:join', { gameId });
   expect((await friend.ask('carrom:accept', { gameId })).ok).toBe(true);
 

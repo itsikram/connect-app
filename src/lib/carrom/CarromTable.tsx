@@ -10,7 +10,7 @@ import { C, shortName } from '../chess/theme';
 import { Avatar, Btn, Tool } from '../chess/ui';
 import { resolveChessInvite } from '../chess/useChessInvites';
 import { useSeatEditor } from '../chess/useSeatEditor';
-import config from '../config';
+import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
@@ -358,7 +358,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     if (result && !result.ok) sound.play('error');
   };
   const shareLink = async () => {
-    const url = `${String(config.SOCKET_BASE_URL || '').replace(/\/$/, '')}/carrom-game/${encodeURIComponent(gameId)}`;
+    const url = `${SITE}/carrom-game/${encodeURIComponent(gameId)}`;
     try {
       await Share.share({ message: `${myProfile?.fullName || 'A connect'} invited you to play carrom on Connect.\n${url}`, url, title: 'Carrom on Connect' });
     } catch {

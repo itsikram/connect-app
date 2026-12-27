@@ -11,6 +11,7 @@ import { Header } from '../lib/chess/Header';
 import { C } from '../lib/chess/theme';
 import { useChessAudio } from '../lib/chess/useChessAudio';
 import { useChessInvites } from '../lib/chess/useChessInvites';
+import { leaveGame } from '../lib/leaveGame';
 import type { RootState } from '../store';
 
 const NOTICE_MS = 5000;
@@ -50,10 +51,7 @@ const ChessGameScreen = () => {
     if (previous?.name === 'ChessGame' && !previous.params?.gameId) navigation.goBack();
     else navigation.replace('ChessGame', { gameId: null });
   }, [navigation]);
-  const onExit = useCallback(() => {
-    if (navigation.canGoBack?.()) navigation.popToTop();
-    else navigation.navigate('MenuHome');
-  }, [navigation]);
+  const onExit = useCallback(() => leaveGame(navigation), [navigation]);
   const onShareWin = useCallback(
     (caption: string) => navigation.navigate('Home', { screen: 'HomeMain', params: { composerCaption: caption } }),
     [navigation],
@@ -79,7 +77,7 @@ const ChessGameScreen = () => {
   const shared: ChessScreenProps = { me, myProfile, sound, invites, notice, setNotice, reduceMotion, focused, onOpenGame, onShowMenu, onExit, onShareWin };
   return (
     <GamePage style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      {focused && <StatusBar barStyle="light-content" />}
       {!me ? (
         <>
           <Header title="Chess" onBack={onExit} backLabel="Back to the menu" />
