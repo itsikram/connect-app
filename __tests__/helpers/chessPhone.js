@@ -131,7 +131,12 @@ const phone = {
     mockPhone.socket = await connect(port, profile._id);
     const { socket } = mockPhone;
     mockPhone.link = {
-      emit: (event, data, ack) => (typeof ack === 'function' ? socket.emit(event, data, ack) : socket.emit(event, data)),
+      emit: (event, data, ack) => {
+        // A test can have the server refuse something: mock.refuse = (event) => the answer, or nothing.
+        const refusal = mockPhone.refuse?.(event);
+        if (refusal) return ack?.(refusal);
+        return typeof ack === 'function' ? socket.emit(event, data, ack) : socket.emit(event, data);
+      },
       on: (event, fn) => socket.on(event, fn),
       off: (event, fn) => (fn ? socket.off(event, fn) : socket.off(event)),
     };
