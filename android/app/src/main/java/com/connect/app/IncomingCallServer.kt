@@ -28,6 +28,8 @@ object IncomingCallServer {
       .put("callerId", callerOf(data))
       .put("channelName", data["channelName"].orEmpty())
       .put("isAudio", data["isAudio"] ?: "true")
+      // So that the server tells my other phones to stop ringing, not this one.
+      .put("pushToken", ConnectFirebaseMessagingService.pushToken(context))
     post(context, "/notification/call/reject-push", data["accountId"], body)
   }
 

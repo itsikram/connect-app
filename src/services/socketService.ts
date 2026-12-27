@@ -1,8 +1,22 @@
 import { initializeSocket, getSocket, disconnectSocket } from '../socket/socket';
+import { thisPhonesPushToken } from '../lib/pushTokenStorage';
+
+const CALL_REPLIES = ['answer-call', 'audio-call-reject', 'video-call-reject'];
 
 class SocketService {
   private socket: any = null;
   private isConnecting: boolean = false;
+  // Read ahead: a call must not wait for it when it is answered.
+  private pushToken = '';
+
+  constructor() {
+    this.readPushToken();
+  }
+
+  private readPushToken(): void {
+    thisPhonesPushToken().then((token) => { this.pushToken = token; });
+  }
+
   private pendingEmits: { event: string; data: any; ack?: (...args: any[]) => void }[] = [];
   private registeredListeners: { event: string; callback: (...args: any[]) => void }[] = [];
 
@@ -37,6 +51,7 @@ class SocketService {
   };
 
   private handleSocketConnect = (): void => {
+    this.readPushToken(); // it can have changed since
     this.attachRegisteredListeners();
     this.flushPendingEmits();
   };
@@ -108,6 +123,8 @@ class SocketService {
   }
 
   emit(event: string, data: any, ack?: (...args: any[]) => void): void {
+    // Which phone answered or declined, so that my others stop ringing.
+    if (CALL_REPLIES.includes(event)) data = { ...data, pushToken: this.pushToken };
     if (this.socket && this.socket.connected) {
       if (event === 'emotion_change') {
         console.log('[SocketService] 📡 Sending emotion_change on connected socket', {

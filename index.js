@@ -27,7 +27,9 @@ if (Notifications) {
     const { isForOtherAccount, loadAccounts } = require('./src/lib/accountVault');
     await loadAccounts();
     const forOtherAccount = isForOtherAccount(data);
-    if ((isCall || isMissedCall) && inForeground && !forOtherAccount) {
+    // I answered or declined it on another device: it only had to stop ringing.
+    const isHandledCall = isMissedCall && !!data?.callHandled;
+    if (isHandledCall || ((isCall || isMissedCall) && inForeground && !forOtherAccount)) {
       return {
         shouldShowAlert: false,
         shouldPlaySound: false,

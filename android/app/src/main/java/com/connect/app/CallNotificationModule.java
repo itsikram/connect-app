@@ -9,6 +9,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
 
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.LifecycleEventListener;
@@ -16,9 +19,12 @@ import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.ReadableMap;
+import com.facebook.react.bridge.UIManager;
+import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import com.facebook.react.uimanager.UIManagerHelper;
 
 import org.json.JSONObject;
 
@@ -386,6 +392,44 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
     public void stopOngoingCall(Promise promise) {
         OngoingCallService.Companion.stop(getReactApplicationContext());
         promise.resolve(true);
+    }
+
+    /**
+     * Runs a command in the call's web page now, also while the app is not on
+     * screen. React Native holds back everything it sends to its views until
+     * the activity is resumed (FabricUIManager.onHostPause), so a call that
+     * ended on a locked phone never told its page to leave: the microphone
+     * stayed open until Connect was opened again.
+     *
+     * @param holderTag the view around the page's WebView
+     * Resolves false when the page was not found (the caller falls back to
+     * React Native's own way).
+     */
+    @ReactMethod
+    public void runInCallPage(double holderTag, String js, Promise promise) {
+        int tag = (int) holderTag;
+        UiThreadUtil.runOnUiThread(() -> {
+            try {
+                UIManager uiManager = UIManagerHelper.getUIManagerForReactTag(getReactApplicationContext(), tag);
+                WebView page = uiManager == null ? null : findWebView(uiManager.resolveView(tag));
+                if (page != null) page.evaluateJavascript(js, null);
+                promise.resolve(page != null);
+            } catch (Exception e) {
+                Log.w(TAG, "Could not reach the call page", e);
+                promise.resolve(false);
+            }
+        });
+    }
+
+    private static WebView findWebView(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            WebView found = findWebView(group.getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
     }
 
     @Override

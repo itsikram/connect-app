@@ -285,6 +285,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const hadCall = !!channel || isJoiningOrJoined.current || receivingCallRef.current || callAcceptedRef.current;
     isTerminating.current = true;
     callAttemptRef.current += 1;
+    // First of all: the microphone and camera go off before anything slower.
+    try { engineRef.current?.leave(); } catch (_) {}
     if (hadCall) setCallClosing('video', true);
     clearPeerGone();
     if (channel) {
@@ -297,7 +299,6 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       DeviceEventEmitter.emit('video-call-active', false);
       await stopIncomingCallAlert();
     }
-    try { engineRef.current?.leave(); } catch (_) {}
     // The native engine stops showing their video (a screen I share is
     // stopped by the screen-share hook as the call ends).
     stopNativeRemoteVideo(channel);

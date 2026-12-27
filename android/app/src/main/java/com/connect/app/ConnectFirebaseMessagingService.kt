@@ -3,6 +3,7 @@ package com.connect.app
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +19,10 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     private const val TAG = "ConnectFCM"
     private const val PREFS = "connect_push"
     private const val TOKEN_KEY = "fcm_token"
+
+    /** This phone's push address, or "" when it is not known yet. */
+    fun pushToken(context: Context): String =
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(TOKEN_KEY, null).orEmpty()
   }
 
   override fun onNewToken(token: String) {
@@ -76,6 +81,8 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       IncomingCallNotifier.cancelIfRingingFor(
         applicationContext, data["callerId"] ?: data["senderId"], data["channelName"]
       )
+      // I answered or declined it on another device: it only had to stop ringing.
+      if (!data["callHandled"].isNullOrEmpty()) return
       // Connect is open here and showed the call itself: nothing to add.
       if (!AccountStore.isOther(applicationContext, data["accountId"]) &&
         IncomingCallStore.reactRunning && IncomingCallStore.appInForeground

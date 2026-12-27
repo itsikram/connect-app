@@ -206,6 +206,8 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     const hadCall = !!channel || isJoiningOrJoined.current || receivingCallRef.current || callAcceptedRef.current;
     isTerminating.current = true;
     callAttemptRef.current += 1;
+    // First of all: the microphone and camera go off before anything slower.
+    try { engineRef.current?.leave(); } catch (_) {}
     if (hadCall) setCallClosing('audio', true);
     clearPeerGone();
     if (channel) {
@@ -217,7 +219,6 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
       stopRingback().catch(() => {});
       await stopIncomingCallAlert();
     }
-    try { engineRef.current?.leave(); } catch (_) {}
     setMediaActive(false);
     setEngineWarm(false);
     pendingJoinRef.current = null;

@@ -306,6 +306,16 @@ describe.each(['audio', 'video'] as const)('%s call', (kind) => {
     expect(header()).toBeUndefined();
   });
 
+  test('the microphone goes off at once when a call ends, however slow the rest is', async () => {
+    const channel = newChannel();
+    await ring(kind, channel);
+    await accept(channel);
+    expect(joined(kind)).toEqual([channel]);
+    mockServer.stopDelay = 2500; // a locked phone: the ringing takes its time to stop
+    await deliver(`${kind}-call-ended`, { channelName: channel });
+    expect(mockEngine[kind][mockEngine[kind].length - 1]).toEqual({ do: 'leave' });
+  });
+
   test('answered on another device after I pressed Accept: it says so', async () => {
     const channel = newChannel();
     await ring(kind, channel);
