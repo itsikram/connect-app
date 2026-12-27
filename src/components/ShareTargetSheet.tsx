@@ -23,13 +23,15 @@ import { YoutubeDownloadSheet } from './YoutubeDownloadUI';
 import { FacebookDownloadSheet } from './FacebookDownloadUI';
 import ShareMenu from './share/ShareMenu';
 import ShareSendSheet from './share/ShareSendSheet';
-import { takeSharedFiles } from '../lib/connectShare/outbox';
+import { canGoNearby, filesForNearby } from '../lib/connectShare/outbox';
 
 type Step = 'menu' | ShareChoice | 'between';
 
 /** iOS drops a modal that opens while the one before it is still closing. */
 const MODAL_SWAP_MS = Platform.OS === 'ios' ? 500 : 0;
 const DIRECT_PEOPLE = 4;
+/** After signing in the app builds its screens anew and opens Home. */
+const SIGN_IN_MS = 800;
 
 /**
  * Shown when another app shares something to Connect: a menu with Story, Post,
@@ -37,6 +39,8 @@ const DIRECT_PEOPLE = 4;
  * nothing is published before the user taps its button. The share waits until
  * the user is signed in and App lock is open, and it is kept through a restart
  * of the app's code (switching accounts) until it is used or cancelled.
+ *
+ * "Connect Share" picked in Android's own share sheet skips the menu.
  */
 export default function ShareTargetSheet({
   user,
@@ -97,8 +101,11 @@ export default function ShareTargetSheet({
 
   // Said once per share, and not while the app is still starting.
   const waitingId = !user && !loading ? queue[0]?.id : undefined;
+  const waitedRef = React.useRef('');
   React.useEffect(() => {
-    if (waitingId) showInfo('Sign in to share this. Connect keeps it for you.', 5000);
+    if (!waitingId) return;
+    waitedRef.current = waitingId;
+    showInfo('Sign in to share this. Connect keeps it for you.', 5000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingId]);
 
@@ -153,8 +160,47 @@ export default function ShareTargetSheet({
     [share, step],
   );
 
+  const openStep = (next: Step) => {
+    if (!MODAL_SWAP_MS) {
+      setStep(next);
+      return;
+    }
+    setStep('between');
+    setTimeout(() => setStep(now => (now === 'between' ? next : now)), MODAL_SWAP_MS);
+  };
+  const done = () => {
+    if (original) finishShare(original);
+    setRemoved([]);
+    setQueue(list => list.filter(item => item !== original));
+    openStep(queue[1]?.person ? 'send' : 'menu');
+  };
+  /** Connect Share has a screen of its own, which gets the files. */
+  const openNearby = async () => {
+    if (!share) return;
+    const files = await filesForNearby(share.files);
+    done();
+    if (share.skipped) {
+      showInfo(share.skipped === 1 ? 'One file could not be read.' : `${share.skipped} files could not be read.`, 5000);
+    }
+    navigate('Menu', { screen: 'ConnectShare', initial: false, params: { files } });
+  };
+
+  // Picked in the phone's own share sheet. Without a file it can read, the menu
+  // opens after all: it says so, or offers what can be done with a text.
+  const straightTo =
+    signedIn && !appLocked && step === 'menu' && share?.target === 'nearby' && share.files.some(canGoNearby)
+      ? share.id
+      : '';
+  const openNearbyRef = React.useRef(openNearby);
+  openNearbyRef.current = openNearby;
+  React.useEffect(() => {
+    if (!straightTo) return undefined;
+    const timer = setTimeout(() => openNearbyRef.current(), waitedRef.current === straightTo ? SIGN_IN_MS : 0);
+    return () => clearTimeout(timer);
+  }, [straightTo]);
+
   // While Connect is locked or signed out the share waits, then it opens.
-  if (!signedIn || appLocked) return null;
+  if (!signedIn || appLocked || straightTo) return null;
 
   if (!share || !original) {
     if (!progress) return null;
@@ -170,30 +216,7 @@ export default function ShareTargetSheet({
     );
   }
 
-  const openStep = (next: Step) => {
-    if (!MODAL_SWAP_MS) {
-      setStep(next);
-      return;
-    }
-    setStep('between');
-    setTimeout(() => setStep(now => (now === 'between' ? next : now)), MODAL_SWAP_MS);
-  };
-  const done = () => {
-    finishShare(original);
-    setRemoved([]);
-    setQueue(list => list.filter(item => item !== original));
-    openStep(queue[1]?.person ? 'send' : 'menu');
-  };
-  /** Connect Share: its own screen, with the files moved out of the share first. */
-  const choose = async (next: Step) => {
-    if (next !== 'nearby') {
-      openStep(next);
-      return;
-    }
-    const uris = await takeSharedFiles(share.files.map(file => file.uri));
-    done();
-    navigate('Menu', { screen: 'ConnectShare', params: { uris } });
-  };
+  const choose = (next: Step) => (next === 'nearby' ? openNearby() : openStep(next));
   /** Closed without publishing: back to the menu, the share is still there. */
   const back = () => openStep('menu');
   const removeFile = (file: SharedFile) => {

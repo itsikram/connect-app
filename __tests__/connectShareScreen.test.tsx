@@ -119,10 +119,13 @@ jest.mock('react-redux', () => ({
     fn({ profile: { _id: 'me', fullName: 'Ikram Hossain', profilePic: '' }, presence: { activeConnects: ['p2'] } }),
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
-const mockSetParams = jest.fn();
+const mockRoute: { params: any } = { params: {} };
+const mockSetParams = jest.fn((params: any) => {
+  mockRoute.params = { ...mockRoute.params, ...params };
+});
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: jest.fn(), setParams: mockSetParams }),
-  useRoute: () => ({ params: {} }),
+  useRoute: () => mockRoute,
   useFocusEffect: (effect: any) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
@@ -254,6 +257,45 @@ afterEach(async () => {
   await act(async () => tree.unmount());
   stopConnectShare();
   jest.useRealTimers();
+});
+
+describe('files shared from another app', () => {
+  const open = async (files: any[]) => {
+    mockRoute.params = { files };
+    await act(async () => {
+      tree.update(
+        <>
+          <ConnectShareScreen />
+          <ConnectShareHost />
+        </>,
+      );
+    });
+    await flush();
+    await flush();
+  };
+  const picked = () => getShareState().selection.map(({ uri, name, size, mime }) => ({ uri, name, size, mime }));
+
+  it('are ready to send, with their own name, and are taken only once', async () => {
+    const film = { uri: 'content://gallery/7', name: 'ঈদের দিন.mp4', size: 2_000_000_000, mime: 'video/mp4' };
+    await open([film]);
+    expect(picked()).toEqual([film]);
+    expect(fake.describe).not.toHaveBeenCalled();
+    expect(mockSetParams).toHaveBeenCalledWith({ files: undefined });
+    expect(hasText(tree, 'ঈদের দিন.mp4') || texts(tree).some((t) => t.includes('1 item'))).toBe(true);
+    await open([film]);
+    expect(picked()).toHaveLength(1);
+  });
+
+  it('are measured when the other app gave no size, and left out when unreadable', async () => {
+    fake.describe.mockImplementation(async ([uri]: string[]) => (uri === 'content://a/ok' ? [{ uri, name: 'x', size: 321, mime: 'x/y' }] : []));
+    await open([
+      { uri: 'content://a/ok', name: 'list.pdf', size: 0, mime: 'application/pdf' },
+      { uri: 'content://a/gone', name: 'gone.pdf', size: 0, mime: 'application/pdf' },
+    ]);
+    expect(picked()).toEqual([{ uri: 'content://a/ok', name: 'list.pdf', size: 321, mime: 'application/pdf' }]);
+    expect(hasText(tree, 'One file could not be read')).toBe(true);
+    fake.describe.mockImplementation(async () => []);
+  });
 });
 
 const phonesNearby = async () => {

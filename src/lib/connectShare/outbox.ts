@@ -1,4 +1,6 @@
 import type { Directory as DirectoryType } from 'expo-file-system';
+import type { SharedFile } from '../shareIntent';
+import type { PickedFile } from './native';
 
 /**
  * Files another app shared to Connect and that go on with Connect Share.
@@ -40,6 +42,25 @@ export async function takeSharedFiles(uris: string[]): Promise<string[]> {
     }
   }
   return moved;
+}
+
+/** Connect Share can read it: a real file, or the original on Android. */
+export const canGoNearby = (file: SharedFile): boolean => !!file.original || /^file:/i.test(file.uri);
+
+/**
+ * What Connect Share sends for a share: on Android the originals, which are
+ * not deleted with the share; else the copies, moved out of it.
+ */
+export async function filesForNearby(shared: SharedFile[]): Promise<PickedFile[]> {
+  const files = shared.filter(canGoNearby);
+  const copies = files.filter((file) => !file.original).map((file) => file.uri);
+  const moved = await takeSharedFiles(copies);
+  return files.map((file) => ({
+    uri: file.original || moved[copies.indexOf(file.uri)],
+    name: file.name,
+    size: file.size,
+    mime: file.mimeType,
+  }));
 }
 
 /** Deletes batches older than a day. */

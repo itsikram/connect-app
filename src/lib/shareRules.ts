@@ -5,10 +5,11 @@
 //   post   text, photos, or one video
 //   watch  one video, or a YouTube / Facebook link the server can fetch
 //   send   anything; a message has room for one attachment
-//   nearby files of any size, with Connect Share (Android only)
+//   nearby files of any size, with Connect Share
 import type { SharedContent, SharedFile } from './shareIntent';
 import { extractYouTubeVideoId } from './ytDownload';
 import { isFacebookPageUrl } from './fbDownload';
+import { canGoNearby } from './connectShare/outbox';
 
 export type ShareChoice = 'story' | 'post' | 'watch' | 'send' | 'nearby';
 export type FileKind = 'photo' | 'video' | 'audio' | 'file';
@@ -74,7 +75,9 @@ export const shareChoices = (
   const { files } = share;
   const text = share.text.trim();
   // Connect Share goes phone to phone (or through the server in parts): no 99 MB limit.
-  const nearby = files.length ? yes('To a phone nearby or a connect online') : no('Connect Share sends files');
+  let nearby = no('Connect Share sends files');
+  if (files.some(canGoNearby)) nearby = yes('To a phone nearby or a connect online');
+  else if (files.length) nearby = no('Connect Share could not read the file');
   if (files.some(file => file.size > MAX_FILE_BYTES)) {
     const tooBig = no(files.length > 1 ? 'A file is over 99 MB' : 'The file is over 99 MB');
     return { story: tooBig, post: tooBig, watch: tooBig, send: tooBig, nearby };

@@ -510,12 +510,16 @@ export async function pickFiles(kind: 'media' | 'files') {
 }
 
 /** Files handed over by another app ("Share with Connect"). */
-export async function addSharedUris(uris: string[]) {
-  try {
-    addFiles(await native.describe(uris));
-  } catch {
-    notify('Those files could not be read', 'error');
+export async function addSharedFiles(files: PickedFile[]) {
+  const readable: PickedFile[] = [];
+  for (const file of files) {
+    // Not every app says how big its file is.
+    const size = file.size > 0 ? file.size : await native.describe([file.uri]).then((list) => list[0]?.size, () => undefined);
+    if (size !== undefined) readable.push({ ...file, size });
   }
+  addFiles(readable);
+  const lost = files.length - readable.length;
+  if (lost) notify(lost === 1 ? 'One file could not be read' : `${lost} files could not be read`, 'error');
 }
 
 export function removeFile(id: string) {

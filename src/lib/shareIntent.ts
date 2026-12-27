@@ -16,6 +16,12 @@ export type SharedFile = {
   size: number;
   /** Picture of a video, when the phone could make one. */
   preview?: string;
+  /**
+   * Android: the file where it really is (content://), of any size and exactly
+   * as it is. Only Connect Share can read it. In a share made for Connect Share,
+   * and for a file too big to copy, `uri` is not a file.
+   */
+  original?: string;
 };
 
 export type SharedContent = {
@@ -27,6 +33,8 @@ export type SharedContent = {
   skipped?: number;
   /** Picked straight from Android's share sheet: this person's chat. */
   person?: { id: string; accountId: string };
+  /** "Connect Share" was picked in Android's share sheet, not "Connect". */
+  target?: 'nearby';
 };
 
 /** 0 to 100 while files are being copied, -1 when the size is not known. */
@@ -35,6 +43,7 @@ export type ShareProgress = { percent: number };
 type NativeShares = {
   getPendingShare: (known: string[]) => Promise<any>;
   finishShare: (id: string) => void;
+  allowOwnFile?: (uri: string) => Promise<boolean>;
   setPeople?: (people: Array<{ id: string; name: string; image: string }>, accountId: string) => void;
 };
 
@@ -70,6 +79,7 @@ async function nextAndroidShare(): Promise<SharedContent | null> {
     ...(raw.personId
       ? { person: { id: String(raw.personId), accountId: String(raw.accountId || '') } }
       : {}),
+    ...(raw.target === 'nearby' ? { target: 'nearby' as const } : {}),
   };
 }
 
@@ -265,6 +275,19 @@ export function subscribeToShares(
     subs.forEach(sub => sub?.remove());
     given.forEach(id => known.delete(id));
   };
+}
+
+/**
+ * Before one of Connect's own files goes to the phone's share sheet. Connect
+ * and Connect Share are in that sheet too, and Android's side refuses the
+ * app's own files otherwise: another app could ask for any of them.
+ */
+export async function allowOwnFile(uri: string): Promise<void> {
+  try {
+    await ShareIntent?.allowOwnFile?.(uri);
+  } catch (error) {
+    console.warn('Could not offer the file to Connect itself:', error);
+  }
 }
 
 /** Recent chats offered in Android's own share sheet. Empty when signed out. */

@@ -76,6 +76,11 @@ jest.mock('../src/lib/ytDownloadManager', () => ({ getBackgroundDownloadJobs: ()
 jest.mock('../src/components/YoutubeDownloadUI', () => ({ YoutubeDownloadSheet: 'YoutubeDownloadSheet' }));
 jest.mock('../src/components/FacebookDownloadUI', () => ({ FacebookDownloadSheet: 'FacebookDownloadSheet' }));
 
+jest.mock('../src/lib/connectShare/outbox', () => ({
+  ...jest.requireActual('../src/lib/connectShare/outbox'),
+  filesForNearby: async (files: any[]) => files.map(file => ({ uri: file.original || file.uri, name: file.name, size: file.size, mime: file.mimeType })),
+}));
+
 import ShareTargetSheet from '../src/components/ShareTargetSheet';
 
 jest.setTimeout(90000);
@@ -294,6 +299,81 @@ it('fetches a YouTube link for Watch', async () => {
   await act(async () => sheet().props.onClose());
   await swap();
   expect(mockFinish).toHaveBeenCalledWith('1');
+});
+
+// "Connect Share" in Android's own share sheet.
+describe('Connect Share picked in the phone\'s share sheet', () => {
+  const big = { uri: 'too-big:0', original: 'content://gallery/7', name: 'trip.mp4', mimeType: 'video/mp4', size: 2_000_000_000 };
+  const nearby = (id: string, files: any[], more = {}) => share(id, '', files, { target: 'nearby', ...more });
+  const later = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
+  const opened = ['Menu', {
+    screen: 'ConnectShare', initial: false,
+    params: { files: [{ uri: 'content://gallery/7', name: 'trip.mp4', size: 2_000_000_000, mime: 'video/mp4' }] },
+  }];
+
+  it('goes straight to its screen with the original, once', async () => {
+    await open();
+    await nearby('1', [big]);
+    expect(tree.toJSON()).toBeNull();
+    await later(600);
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith(...opened);
+    expect(mockFinish).toHaveBeenCalledTimes(1);
+    expect(mockFinish).toHaveBeenCalledWith('1');
+    expect(tree.toJSON()).toBeNull();
+    // The same file a second time is a new share.
+    await nearby('2', [big]);
+    await later(600);
+    expect(mockNavigate).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for App lock, and for the screens after signing in', async () => {
+    await open(null);
+    await nearby('1', [big]);
+    mockLocked = true;
+    await act(async () => tree.update(<ShareTargetSheet user={{ _id: 'u' }} />));
+    await later(1000);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    mockLocked = false;
+    await act(async () => tree.update(<ShareTargetSheet user={{ _id: 'u' }} />));
+    await later(100);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await later(900);
+    expect(mockNavigate).toHaveBeenCalledWith(...opened);
+  });
+
+  it('waits behind a post that is being written', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await open();
+    await share('1', 'hello');
+    await press('Post.');
+    await nearby('2', [big]);
+    await later(600);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await postNow();
+    await later(100);
+    expect(mockFinish.mock.calls.map(([id]) => id)).toEqual(['1', '2']);
+    expect(mockNavigate).toHaveBeenCalledWith(...opened);
+  });
+
+  it('says it when some files could not be read', async () => {
+    await open();
+    await nearby('1', [big], { skipped: 2 });
+    await later(600);
+    expect(mockToast).toHaveBeenCalledWith('2 files could not be read.', 5000);
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the menu when there is no file for it', async () => {
+    await open();
+    await nearby('1', [], { skipped: 1 });
+    await later(600);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(shown()).toContain('could not read what was shared');
+    await share('2', 'only words', [], { target: 'nearby' });
+    expect(shown()).toContain('only words');
+    expect(label('Post.').props.disabled).toBe(false);
+  });
 });
 
 it('offers recent chats to the phone, and none after signing out', async () => {
