@@ -2,8 +2,10 @@
 
 Usage:  python scripts/generate-app-icons.py
 
-Inputs (2048 px, transparent; same drawing as src/components/AnimatedLogo.tsx):
-  assets/logo-master.png        full-colour logo
+Inputs (transparent; exported from docs/brand/svg, the same drawing as
+src/components/logo/logoArt.tsx):
+  assets/logo-master.png        full-colour logo, 2048 px
+  assets/logo-small.png         without the name, for sizes where it is unreadable
   assets/logo-mono.png          white, one colour, for Android themed icons
 
 Outputs:
@@ -16,7 +18,8 @@ Outputs:
   android/app/src/main/res/mipmap-*/ic_launcher.png, ic_launcher_round.png
   android/app/src/main/res/mipmap-*/ic_launcher_foreground.png (adaptive)
   android/app/src/main/res/mipmap-*/ic_launcher_monochrome.png (themed)
-  ios/Connect/Images.xcassets/AppIcon.appiconset/*.png   all iPhone/iPad sizes
+  ios/Connect/Images.xcassets/AppIcon.appiconset/*.png   all iPhone/iPad sizes,
+                                only when a native ios folder exists
 """
 import os
 
@@ -50,19 +53,23 @@ def save(img, rel):
 
 
 def main():
-    logo, mono = load("logo-master.png"), load("logo-mono.png")
+    logo, mono, small = load("logo-master.png"), load("logo-mono.png"), load("logo-small.png")
 
     # Opaque square icon (iOS, Expo "icon"): ring fills 92% so the OS corner
     # mask never clips it. Opaque RGB because the App Store rejects alpha.
     def full(n):
         return render(logo, n, 0.92, WHITE)
 
+    # Browser-tab sizes: the name would only be a smudge, so the symbol stands alone.
+    def tiny(n):
+        return render(small, n, 0.96, WHITE)
+
     save(full(1024), "assets/icon.png")
-    save(full(48), "assets/favicon.png")
+    save(tiny(48), "assets/favicon.png")
     save(render(logo, 1284, 0.42, DEEP), "assets/splash.png")
     for s in (16, 20, 29, 32, 40, 48, 58, 60, 64, 72, 76, 80, 87, 96, 120, 128,
               144, 152, 167, 180, 192, 256, 384, 512, 1024):
-        save(full(s), f"assets/generated/connect-{s}.png")
+        save(tiny(s) if s <= 48 else full(s), f"assets/generated/connect-{s}.png")
 
     in_app = render(logo, 1018, 1)
     save(in_app, "src/assets/images/logo.png")
@@ -80,7 +87,12 @@ def main():
         save(render(logo, a, 0.64), f"{res}/mipmap-{d}/ic_launcher_foreground.png")
         save(render(mono, a, 0.64), f"{res}/mipmap-{d}/ic_launcher_monochrome.png")
 
+    # Expo makes the ios folder at build time and takes assets/icon.png. Writing
+    # one here would make EAS treat the project as having its own.
     ios = "ios/Connect/Images.xcassets/AppIcon.appiconset"
+    if not os.path.isdir(os.path.join(ROOT, ios)):
+        print("done")
+        return
     for name, s in {
         "icon-20.png": 20, "icon-20@2x.png": 40, "icon-20@2x-ipad.png": 40, "icon-20@3x.png": 60,
         "icon-29.png": 29, "icon-29@2x.png": 58, "icon-29@2x-ipad.png": 58, "icon-29@3x.png": 87,
