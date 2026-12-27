@@ -25,8 +25,10 @@ class LanReceiver(private val context: Context) {
   @Volatile private var server: ServerSocket? = null
   private val pool = Executors.newCachedThreadPool { r -> Thread(r, "share-lan").apply { isDaemon = true } }
   private val pending = ConcurrentHashMap<String, PendingOffer>()
+  /** Open connections by address, so one phone cannot use up this one. */
+  private val connections = HashMap<String, Int>()
 
-  private class PendingOffer(val tid: String) {
+  private class PendingOffer(val tid: String, val address: String) {
     val latch = CountDownLatch(1)
     @Volatile var accept = false
     @Volatile var reason: String? = null
@@ -78,28 +80,54 @@ class LanReceiver(private val context: Context) {
     while (!socket.isClosed) {
       try {
         val client = socket.accept()
-        pool.execute { handle(client) }
+        val address = addressOf(client)
+        if (!enter(address)) {
+          client.close()
+          continue
+        }
+        try {
+          pool.execute { try { handle(client) } finally { leave(address) } }
+        } catch (_: Throwable) { // no thread left
+          leave(address)
+          client.close()
+        }
       } catch (_: Exception) {
         if (socket.isClosed) break
       }
     }
   }
 
+  private fun addressOf(socket: Socket): String = socket.inetAddress?.hostAddress ?: ""
+
+  private fun enter(address: String): Boolean = synchronized(connections) {
+    val mine = connections[address] ?: 0
+    if (mine >= MAX_PER_ADDRESS || connections.values.sum() >= MAX_CONNECTIONS) return@synchronized false
+    connections[address] = mine + 1
+    true
+  }
+
+  private fun leave(address: String) = synchronized(connections) {
+    val left = (connections[address] ?: 1) - 1
+    if (left > 0) connections[address] = left else connections.remove(address)
+    Unit
+  }
+
   private fun handle(socket: Socket) {
     try {
       socket.use {
-        socket.soTimeout = 30_000
+        socket.soTimeout = 10_000
         socket.receiveBufferSize = 512 * 1024
         val input = BufferedInputStream(socket.getInputStream(), 128 * 1024)
         val out = socket.getOutputStream()
         val head = LanHttp.parseRequest(input) ?: return
+        socket.soTimeout = 30_000
         if (!head.path.startsWith(LanHttp.PREFIX)) return LanHttp.respond(out, 404, "{}")
         when (head.method to head.path.removePrefix(LanHttp.PREFIX)) {
           "GET" to "hello" -> hello(head, out)
           "POST" to "offer" -> offer(socket, head, input, out)
           "PUT" to "file" -> file(socket, head, input, out)
           "GET" to "state" -> state(head, out)
-          "POST" to "cancel" -> cancel(head, out)
+          "POST" to "cancel" -> cancel(socket, head, out)
           else -> LanHttp.respond(out, 404, "{}")
         }
       }
@@ -128,20 +156,21 @@ class LanReceiver(private val context: Context) {
     if (rawFiles.length() == 0 || rawFiles.length() > 500) return LanHttp.respond(out, 400, "{}")
     val files = (0 until rawFiles.length()).map { i ->
       val f = rawFiles.getJSONObject(i)
-      TransferFile(
-        FileStore.cleanName(f.optString("name", "file")),
-        f.optLong("size", -1L).coerceAtLeast(0L),
-        f.optString("mime", "application/octet-stream"),
-        null,
-      )
+      val (name, mime) = FileStore.honest(f.optString("name", "file"), f.optString("mime", "application/octet-stream").take(120))
+      TransferFile(name, f.optLong("size", -1L).coerceAtLeast(0L), mime, null)
     }
-    val offer = PendingOffer(tid)
-    pending[tid] = offer
+    if (files.any { it.size > MAX_FILE_BYTES }) return LanHttp.respond(out, 400, "{}")
+    val offer = PendingOffer(tid, addressOf(socket))
+    val room = synchronized(pending) {
+      val fits = pending.size < MAX_OFFERS && pending.values.count { it.address == offer.address } < MAX_OFFERS_PER_ADDRESS
+      fits && pending.putIfAbsent(tid, offer) == null
+    }
+    if (!room) return LanHttp.respond(out, 200, "{\"accept\":false,\"reason\":\"busy\"}")
     ShareEvents.emit("offer", JSONObject().apply {
       put("tid", tid)
       put("via", "lan")
       put("nfc", body.optBoolean("nfc", false))
-      put("ip", socket.inetAddress?.hostAddress ?: "")
+      put("ip", offer.address)
       put("from", JSONObject().apply {
         put("profileId", from.optString("pid").take(64))
         put("name", from.optString("name").take(80))
@@ -173,14 +202,20 @@ class LanReceiver(private val context: Context) {
     LanHttp.respond(out, 200, JSONObject().put("accept", true).put("token", transfer.token).toString())
   }
 
+  /** Only a transfer accepted here over the Wi-Fi, and only with the token handed out for it. */
+  private fun mayTouch(transfer: Transfer, head: LanHttp.Head): Boolean =
+    transfer.direction == "receive" && transfer.via == "lan" && transfer.token != null && head.query["t"] == transfer.token
+
   private fun file(socket: Socket, head: LanHttp.Head, input: java.io.InputStream, out: java.io.OutputStream) {
     val transfer = Transfers.get(head.query["tid"] ?: "") ?: return LanHttp.respond(out, 410, "{}")
-    if (transfer.direction != "receive" || head.query["t"] != transfer.token) return LanHttp.respond(out, 403, "{}")
+    if (!mayTouch(transfer, head)) return LanHttp.respond(out, 403, "{}")
     if (transfer.cancelled) return LanHttp.respond(out, 410, "{}")
     val index = head.query["i"]?.toIntOrNull() ?: return LanHttp.respond(out, 400, "{}")
     val entry = transfer.files.getOrNull(index) ?: return LanHttp.respond(out, 400, "{}")
     val length = head.contentLength
     if (length != entry.size) return LanHttp.respond(out, 400, "{\"error\":\"size\"}")
+    // Each file once: again and again would fill the phone.
+    if (!entry.taken.compareAndSet(false, true)) return LanHttp.respond(out, 409, "{}")
     transfer.fileIndex = index
     transfer.current = socket
     val saved = try {
@@ -238,17 +273,17 @@ class LanReceiver(private val context: Context) {
     val transfer = Transfers.get(tid)
     val state = when {
       transfer == null -> "gone"
-      head.query["t"] != transfer.token -> return LanHttp.respond(out, 403, "{}")
+      !mayTouch(transfer, head) -> return LanHttp.respond(out, 403, "{}")
       transfer.cancelled -> "cancelled"
       else -> transfer.state
     }
     LanHttp.respond(out, 200, JSONObject().put("state", state).toString())
   }
 
-  private fun cancel(head: LanHttp.Head, out: java.io.OutputStream) {
+  private fun cancel(socket: Socket, head: LanHttp.Head, out: java.io.OutputStream) {
     val tid = head.query["tid"] ?: ""
     pending[tid]?.let { offer ->
-      if (head.query["k"] == key) {
+      if (key.isNotEmpty() && head.query["k"] == key && offer.address == addressOf(socket)) {
         offer.reason = "cancelled"
         offer.latch.countDown()
         ShareEvents.emit("end", JSONObject().put("tid", tid).put("direction", "receive").put("status", "cancelled").put("byPeer", true))
@@ -256,7 +291,7 @@ class LanReceiver(private val context: Context) {
       }
     }
     val transfer = Transfers.get(tid) ?: return LanHttp.respond(out, 200, "{\"ok\":true}")
-    if (head.query["t"] != transfer.token) return LanHttp.respond(out, 403, "{}")
+    if (!mayTouch(transfer, head)) return LanHttp.respond(out, 403, "{}")
     transfer.cancelledByPeer = true
     transfer.abort()
     LanHttp.respond(out, 200, "{\"ok\":true}")
@@ -274,5 +309,10 @@ class LanReceiver(private val context: Context) {
   companion object {
     private const val TAG = "ConnectShareLan"
     private const val OFFER_WAIT_S = 80L
+    private const val MAX_CONNECTIONS = 32
+    private const val MAX_PER_ADDRESS = 8
+    private const val MAX_OFFERS = 5
+    private const val MAX_OFFERS_PER_ADDRESS = 3
+    private const val MAX_FILE_BYTES = 1L shl 40
   }
 }

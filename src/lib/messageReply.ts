@@ -21,8 +21,9 @@ export async function configureMessageReplyCategory(): Promise<void> {
         identifier: REPLY_ACTION,
         buttonTitle: 'Reply',
         textInput: { submitButtonTitle: 'Send', placeholder: 'Message' },
-        // Sent in the background: the app does not come to the front.
-        options: { opensAppToForeground: false },
+        // Sent in the background: the app does not come to the front. Only the
+        // phone's owner may answer: iOS asks for Face ID or the code first.
+        options: { opensAppToForeground: false, isAuthenticationRequired: true },
       },
     ]);
   } catch (error) {

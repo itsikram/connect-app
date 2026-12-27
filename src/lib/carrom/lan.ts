@@ -3,7 +3,9 @@
 // copy of server/sockets/carrom/core.js), so a nearby game plays exactly like
 // an online one.
 import { createCarromCore } from './core';
+import { shotProblem } from './physics';
 import { lanSessionOf, useGameLink } from '../ludo/lan';
+import { isAiming, isCarromState, isPlainEvent } from '../ludo/lan/checkState';
 import type { LanGame } from '../ludo/lan/session';
 
 const PREFIX = 'lanm-';
@@ -16,6 +18,8 @@ export const CARROM_LAN: LanGame = {
   prefix: 'carrom',
   title: 'Carrom',
   isGameId: isNearbyCarrom,
+  isState: (state) => isCarromState(state, (from, seat, shot) => !shotProblem(from, seat, shot)),
+  isEvent: (event, payload) => (event === 'carrom:aim' ? isAiming(payload) : isPlainEvent(payload)),
   createHost: ({ emit, now, timings }) => {
     const core = createCarromCore({ emit, now, newGameId, ...(timings ? { timings: timings as Record<string, number> } : {}) });
     // Notices players whose phone went quiet.

@@ -291,6 +291,7 @@ public class CallNotificationModule extends ReactContextBaseJavaModule implement
             intent.putExtra("channelName", params.getString("channelName"));
             intent.putExtra("isAudio", params.getBoolean("isAudio"));
             intent.putExtra("autoAccept", params.getBoolean("autoAccept"));
+            OwnIntent.sign(reactContext, intent);
 
             reactContext.startActivity(intent);
             promise.resolve(true);

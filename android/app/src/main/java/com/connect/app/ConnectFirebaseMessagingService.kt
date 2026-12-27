@@ -228,6 +228,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
         Intent.FLAG_ACTIVITY_CLEAR_TOP or
         Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("notificationData", HashMap(data))
+      OwnIntent.sign(this@ConnectFirebaseMessagingService, this)
     }
     val pendingIntent = PendingIntent.getActivity(
       this,

@@ -10,9 +10,15 @@
 // Phones talk over a plain TCP connection, one JSON object per line:
 //   guest -> host  {t:'hello', app, v, pid}                 who is hosting here?
 //   host  -> guest {t:'room', app, v, room|null}
-//   guest -> host  {t:'req', id, pid, event, payload}       same events as online
+//   guest -> host  {t:'req', id, pid, key, event, payload}  same events as online
 //   host  -> guest {t:'res', id, result}
 //   host  -> guest {t:'ev', event, payload}                 ludo:state and friends
+//
+// Everyone on the Wi-Fi can connect and read the players' ids, so an id alone
+// is not enough to play: a seat answers to the phone that took it, known by
+// the `key` it made up for this match or, for older app versions that send
+// none, by its address.
+import { isGameState, isLudoState, isPlainEvent, cleanRoom } from './checkState';
 import { createLanGameHost, isLanGameId, type HostResult, type Timings } from './gameHost';
 import type { LanEvent, LanNative } from './native';
 
@@ -24,9 +30,13 @@ const SCAN_TIMEOUT_MS = 550;
 const CONNECT_TIMEOUT_MS = 2500;
 const RECONNECT_EVERY_MS = 1500;
 const REQUEST_STALE_MS = 9000; // an unanswered request this old means the link is dead
+const SEAT_WAITS_MS = 30000; // how long a seat waits for the phone it belongs to
 const IDLE_CONNECTION_MS = 60000; // a guest that said nothing for this long is dropped
 const PORT_RETRIES = 4; // tries to get LAN_PORT back before hosting on another port
 const PORT_RETRY_MS = 200;
+const MAX_GUESTS = 64; // connections, far more than a game needs
+const MAX_PER_ADDRESS = 12;
+const MAX_ROOMS = 5; // games one connection follows
 
 /** The hosting phone's side of a game: the same actions the server's game host answers. */
 export interface LanHost {
@@ -56,6 +66,10 @@ export interface LanGame {
   opens: Record<string, string>;
   /** Events that are plain actions of the host. */
   actions: Record<string, string>;
+  /** Whether a state from another phone can be drawn. Without it only the players and the status are checked. */
+  isState?: (state: any) => boolean;
+  /** The same for an event that is no state. */
+  isEvent?: (event: string, payload: any) => boolean;
 }
 
 /**
@@ -182,6 +196,7 @@ export const LUDO_LAN: LanGame = {
   title: 'Ludo',
   isGameId: isLanGameId,
   createHost: (options) => createLanGameHost(options),
+  isState: isLudoState,
   opens: { join: 'join', accept: 'accept', 'state:get': 'state', 'players:get': 'state' },
   actions: {
     'invites:dismiss': 'decline',
@@ -206,7 +221,17 @@ export interface LanSessionOptions {
   timings?: Partial<Timings>;
   pathLength?: number;
   now?: () => number;
+  /** Random letters for the key of a seat. */
+  randomKey?: () => string;
 }
+
+export const plainRandomKey = () => {
+  const source: any = (globalThis as any).crypto;
+  const bytes = new Uint8Array(16);
+  if (source?.getRandomValues) source.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
 
 export const createLanSession = ({
   native,
@@ -216,6 +241,7 @@ export const createLanSession = ({
   timings,
   pathLength,
   now = () => Date.now(),
+  randomKey = plainRandomKey,
 }: LanSessionOptions) => {
   const named = (event: string) => `${game.prefix}:${event}`;
   const STATE = named('state');
@@ -274,7 +300,10 @@ export const createLanSession = ({
 
   let host: LanHost | null = null;
   // Guests' connections: who they say they are and the games they follow.
-  const conns = new Map<string, { ip: string; pid: string; rooms: Set<string>; seen: number }>();
+  type Guest = { ip: string; pid: string; key: string; rooms: Set<string>; seen: number };
+  const conns = new Map<string, Guest>();
+  /** The phone behind each taken seat, by player. */
+  const holders = new Map<string, { key: string; ip: string; goneAt?: number }>();
   const localRooms = new Set<string>();
   let sweeper: ReturnType<typeof setInterval> | null = null;
 
@@ -318,11 +347,14 @@ export const createLanSession = ({
     const id = str(payload?.gameId);
     const name = event.startsWith(`${game.prefix}:`) ? event.slice(game.prefix.length + 1) : '';
     const ctx = { socketId: connKey };
+    const follow = () => {
+      if (id === gameId || rooms.size < MAX_ROOMS) rooms.add(id);
+    };
     const call = (action: string) => host!.handle(action, pid, { ...(payload || {}), gameId: id }, ctx);
 
     if (name === 'ping') {
       if (pid && id) {
-        rooms.add(id);
+        follow();
         host.handle('presence', pid, { gameId: id }, ctx);
       }
       return { serverTs: now() };
@@ -335,7 +367,7 @@ export const createLanSession = ({
     if (!id) return { ok: false, error: 'bad_request' };
 
     if (game.opens[name]) {
-      rooms.add(id);
+      follow();
       const result = call(game.opens[name]);
       if (!result.ok) {
         if (result.error === 'not_found') {
@@ -360,6 +392,29 @@ export const createLanSession = ({
     return { ok: false, error: 'unknown_action' };
   };
 
+  const isSeated = (pid: string) => Boolean(gameId && host?.describe(gameId, pid)?.member);
+
+  /** Whether this connection may act for the player it says it is. */
+  const speaksFor = (conn: string, info: Guest, pid: string) => {
+    // The host plays on this phone, never over the network.
+    if (identity && pid === identity.profileId) return false;
+    const holder = holders.get(pid);
+    if (!holder || !isSeated(pid)) return true;
+    if (info.key && info.key === holder.key) return true;
+    if (info.ip === holder.ip) return true;
+    if ([...conns].some(([other, one]) => other !== conn && one.pid === pid)) return false;
+    // Back with another address: an older app gives no key, and a phone gets a
+    // new one when its app starts again or the host's own address changed.
+    return !holder.key || now() - (holder.goneAt ?? now()) >= SEAT_WAITS_MS;
+  };
+
+  /** Remembers the phone that has this player's seat. */
+  const noteHolder = (info: Guest) => {
+    if (!info.pid) return;
+    if (!isSeated(info.pid)) holders.delete(info.pid);
+    else holders.set(info.pid, { key: info.key || holders.get(info.pid)?.key || '', ip: info.ip });
+  };
+
   const onGuestLine = (conn: string, text: string) => {
     const info = conns.get(conn);
     const message = parseLine(text);
@@ -372,21 +427,30 @@ export const createLanSession = ({
     }
     if (message.t !== 'req') return;
     // A connection speaks for one player: the first id it gives.
-    if (!info.pid) info.pid = str(message.pid);
+    const pid = info.pid || (typeof message.pid === 'string' ? message.pid.slice(0, 100) : '');
+    if (!info.key && typeof message.key === 'string') info.key = message.key.slice(0, 64);
+    const answer = (result: any) => sendTo(conn, { t: 'res', id: message.id, result });
+    if (pid && !speaksFor(conn, info, pid)) {
+      answer({ ok: false, error: 'other_phone', message: 'This player is already in the game on another phone.' });
+      return;
+    }
+    info.pid = pid;
     const event = str(message.event);
-    const result =
-      event === named('create')
-        ? { ok: false, error: 'host_only', message: 'Only the host starts the game.' }
-        : dispatch(conn, info.pid, event, message.payload, info.rooms, (ev, payload) =>
-            sendTo(conn, { t: 'ev', event: ev, payload }),
-          );
-    sendTo(conn, { t: 'res', id: message.id, result });
+    if (event === named('create')) {
+      answer({ ok: false, error: 'host_only', message: 'Only the host starts the game.' });
+      return;
+    }
+    const result = dispatch(conn, pid, event, message.payload, info.rooms, (ev, payload) => sendTo(conn, { t: 'ev', event: ev, payload }));
+    noteHolder(info);
+    answer(result);
   };
 
   const dropGuest = (conn: string) => {
     const info = conns.get(conn);
     if (!info) return;
     conns.delete(conn);
+    const holder = holders.get(info.pid);
+    if (holder && ![...conns.values()].some((one) => one.pid === info.pid)) holder.goneAt = now();
     if (host && info.pid) {
       info.rooms.forEach((id) => host!.handle('away', info.pid, { gameId: id }, { socketId: conn }));
     }
@@ -408,6 +472,7 @@ export const createLanSession = ({
     host?.shutdown('host_left');
     host = null;
     conns.clear();
+    holders.clear();
     localRooms.clear();
     if (!hadGuests) closeListenerNow();
     else if (!closeTimer) closeTimer = setTimeout(closeListenerNow, 400);
@@ -416,6 +481,14 @@ export const createLanSession = ({
   // ----------------------------------------------------------------- guest
 
   let guestConn: string | null = null;
+  // One key per match, so the host of one cannot use it at another.
+  const seatKeys = new Map<string, string>();
+  const seatKey = () => {
+    const match = `${hostIp}/${gameId}`;
+    if (!seatKeys.has(match)) seatKeys.set(match, randomKey());
+    return seatKeys.get(match);
+  };
+  const isState = game.isState || isGameState;
   let requestSeq = 0;
   const pending = new Map<number, { ack?: Ack; at: number }>();
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -477,11 +550,15 @@ export const createLanSession = ({
     if (message.t === 'res') {
       const waiting = pending.get(Number(message.id));
       pending.delete(Number(message.id));
-      waiting?.ack?.(message.result);
+      const result = message.result;
+      const readable = result && typeof result === 'object' && (!result.state || isState(result.state));
+      waiting?.ack?.(readable ? result : { ok: false, error: 'bad_answer', message: "That phone's answer could not be read." });
       return;
     }
     if (message.t === 'ev') {
       const event = str(message.event);
+      if (!message.payload || typeof message.payload !== 'object') return;
+      if (!(event === STATE ? isState(message.payload) : (game.isEvent || ((_, payload) => isPlainEvent(payload)))(event, message.payload))) return;
       deliver(event, message.payload);
       if (event === STATE && message.payload?.gameId === gameId) changed();
       // The host closed the game: nothing left to come back to.
@@ -507,8 +584,10 @@ export const createLanSession = ({
     unsubscribe = native.onEvent((event: LanEvent) => {
       if (!turn.has(self)) return;
       if (event.type === 'open') {
-        if (role === 'host') conns.set(event.conn, { ip: event.ip, pid: '', rooms: new Set(), seen: now() });
-        else native.close(event.conn);
+        const fromThere = [...conns.values()].filter((info) => info.ip === event.ip).length;
+        if (role === 'host' && conns.size < MAX_GUESTS && fromThere < MAX_PER_ADDRESS) {
+          conns.set(event.conn, { ip: event.ip, pid: '', key: '', rooms: new Set(), seen: now() });
+        } else native.close(event.conn);
         return;
       }
       if (event.type === 'line') {
@@ -530,7 +609,7 @@ export const createLanSession = ({
     if (role === 'guest') {
       if (tellHost && guestConn && gameId && identity) {
         native
-          .send(guestConn, JSON.stringify({ t: 'req', id: 0, pid: identity.profileId, event: named('board:closed'), payload: { gameId } }))
+          .send(guestConn, JSON.stringify({ t: 'req', id: 0, pid: identity.profileId, key: seatKey(), event: named('board:closed'), payload: { gameId } }))
           .catch(() => false);
       }
       stopGuest();
@@ -642,21 +721,8 @@ export const createLanSession = ({
     const rooms: LanRoom[] = [];
     answers.forEach(({ ip, reply }) => {
       const message = parseLine(reply);
-      const room = message?.t === 'room' && message.app === game.app ? message.room : null;
-      if (!room?.gameId || !game.isGameId(room.gameId)) return;
-      rooms.push({
-        ip,
-        port: probePort,
-        gameId: str(room.gameId),
-        status: room.status,
-        playerCount: Number(room.playerCount) || 2,
-        joined: Number(room.joined) || 0,
-        open: Number(room.open) || 0,
-        hostName: str(room.hostName).slice(0, 80) || 'Player',
-        hostAvatar: room.hostAvatar ? str(room.hostAvatar) : null,
-        member: Boolean(room.member),
-        players: Array.isArray(room.players) ? room.players.slice(0, 4) : [],
-      });
+      const room = message?.t === 'room' && message.app === game.app ? cleanRoom(message.room) : null;
+      if (room && game.isGameId(room.gameId)) rooms.push({ ip, port: probePort, ...room });
     });
     if (every) return rooms;
     // Games you can enter first: your own seat, then open lobbies.
@@ -714,7 +780,7 @@ export const createLanSession = ({
           ? { ...(payload || {}), connect: { name: identity.name, avatar: identity.avatar, cover: identity.cover } }
           : payload || {};
       native
-        .send(guestConn, JSON.stringify({ t: 'req', id, pid: identity.profileId, event, payload: body }))
+        .send(guestConn, JSON.stringify({ t: 'req', id, pid: identity.profileId, key: seatKey(), event, payload: body }))
         .then((sent) => {
           if (sent || !pending.has(id)) return;
           pending.delete(id);

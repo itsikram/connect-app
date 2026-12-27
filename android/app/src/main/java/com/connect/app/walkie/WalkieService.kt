@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.connect.app.AccountStore
 import com.connect.app.MainActivity
 import com.connect.app.NotificationAvatar
+import com.connect.app.OwnIntent
 import com.connect.app.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -889,6 +890,7 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
       val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         putExtra(EXTRA_OPEN, open.toString())
+        OwnIntent.sign(context, this)
       }
       return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }

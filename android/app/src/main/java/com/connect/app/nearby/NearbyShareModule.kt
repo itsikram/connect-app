@@ -372,6 +372,10 @@ class NearbyShareModule(private val reactContext: ReactApplicationContext) :
     work.execute { promise.resolve(FileStore.thumbnail(reactContext, uri, size.coerceIn(64, 512))) }
   }
 
+  /** Ids and keys for JavaScript, which has no secure random source of its own. */
+  @ReactMethod(isBlockingSynchronousMethod = true)
+  fun randomText(length: Int): String = Transfers.token(length.coerceIn(1, 64))
+
   @ReactMethod
   fun openFile(uri: String, mime: String?, promise: Promise) {
     // Google Play: apps are installed from Play only, so a received app file

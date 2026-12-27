@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import config from './config';
+import { connectToSpeech, speechServer, type SpeechServer } from './speechSocket';
 
 /*
  * Live captions of the other person in a call.
@@ -52,19 +52,9 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000];
 // A connection that lasted this long was working: count retries anew.
 const HEALTHY_CONNECTION_MS = 60000;
 
-export const speechSocketUrl = (token: string) => {
-  const base = String(config.SOCKET_BASE_URL || '').replace(/\/+$/, '');
-  const url = new URL(base);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.pathname = '/ws/speech';
-  const cleanToken = String(token || '').replace(/^Bearer\s+/i, '');
-  if (cleanToken) url.searchParams.set('token', cleanToken);
-  return url.toString();
-};
-
-const openSocket = (url: string, onCreate: (ws: WebSocket) => void) =>
+const openSocket = (server: SpeechServer, onCreate: (ws: WebSocket) => void) =>
   new Promise<WebSocket>((resolve, reject) => {
-    const ws = new WebSocket(url);
+    const ws = connectToSpeech(server);
     onCreate(ws);
     const cleanup = () => {
       clearTimeout(timer);
@@ -231,7 +221,7 @@ export function createCallCaptions({ hint = 'en', onPartial, onFinal, onStatus, 
     try {
       const token = getToken ? await getToken() : await AsyncStorage.getItem('authToken');
       if (!running) return;
-      socket = await openSocket(speechSocketUrl(token || ''), next => {
+      socket = await openSocket(speechServer(token || ''), next => {
         created = next;
         connecting = next;
       });

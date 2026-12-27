@@ -1,7 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import type { NearbyDevice } from '../../lib/connectShare/model';
+import { isVouched, type NearbyDevice } from '../../lib/connectShare/model';
 import { Avatar, Chip, useShareColors } from './ui';
 
 /** Everyone the radar found, one row each, with the way to reach them. */
@@ -36,7 +36,8 @@ function Row({ device, canSend, busy, onSend }: { device: NearbyDevice; canSend:
       : device.reach === 'no'
         ? { label: 'Other network', icon: 'wifi-off', tone: 'warning' as const }
         : { label: 'Checking…', icon: 'sync', tone: 'neutral' as const };
-  const label = `${device.name}, ${device.deviceName}. ${where.label}.`;
+  const vouched = isVouched(device);
+  const label = `${device.name}, ${device.deviceName}. ${where.label}.${vouched ? '' : ' Not verified.'}`;
   return (
     <View style={[styles.row, { backgroundColor: c.card, borderColor: c.border }]}>
       <Avatar uri={device.profilePic} name={device.name} size={46} ring={ring} />
@@ -51,6 +52,7 @@ function Row({ device, canSend, busy, onSend }: { device: NearbyDevice; canSend:
           <Chip label={where.label} icon={where.icon} tone={where.tone} />
           {device.own ? <Chip label="Your device" icon="phone-android" tone="primary" /> : null}
           {!device.own && device.connect ? <Chip label="Connect" icon="people" tone="primary" /> : null}
+          {vouched ? null : <Chip label="Not verified" icon="warning" tone="warning" />}
           {device.sources.includes('nfc') ? <Chip label="Tapped" icon="wifi-tethering" /> : null}
         </View>
       </View>
@@ -63,7 +65,7 @@ function Row({ device, canSend, busy, onSend }: { device: NearbyDevice; canSend:
           pressed && { opacity: 0.8 },
         ]}
         accessibilityRole="button"
-        accessibilityLabel={canSend ? `Send to ${device.name}` : 'Pick files first to send'}
+        accessibilityLabel={canSend ? `Send to ${device.name}${vouched ? '' : ', not verified'}` : 'Pick files first to send'}
         accessibilityState={{ disabled: !canSend || busy, busy }}
         hitSlop={6}
       >

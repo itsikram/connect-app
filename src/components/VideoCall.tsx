@@ -60,7 +60,6 @@ import CallTranscript, { useCallCaptions } from './CallTranscript';
 import { useCallRecording } from '../hooks/useCallRecording';
 import { CallRecordButton, CallRecordingBadge, CallRecordingNotice, CallRecordingPrompt } from './call/CallRecordingUi';
 import useCallScreenShare from '../hooks/useCallScreenShare';
-import { consumeExpectedScreenShareCall } from '../lib/screenShare';
 import { ScreenShareBanner, openScreenShareMenu } from './call/ScreenShareUi';
 import NativeRemoteVideo, { useNativeRemoteVideo } from './call/NativeRemoteVideo';
 import { answerAndWaitForConfirm, type AnswerOutcome } from '../lib/answerGate';
@@ -630,9 +629,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     clearEnded();
     setActiveCallKind('video');
     const callerId = String(from);
-    // I asked this person to share their screen and they are calling to do
-    // it: answer straight away.
-    if (consumeExpectedScreenShareCall(callerId) || autoAccept) pendingAutoAcceptRef.current = String(channelName);
+    if (autoAccept) pendingAutoAcceptRef.current = String(channelName);
     emit('update-call-status', { to: callerId, status: 'Ringing...', channelName });
     if (!isAppFocused()) {
       notifyCallerRinging(callerId);

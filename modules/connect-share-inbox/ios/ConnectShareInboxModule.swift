@@ -19,7 +19,9 @@ public final class ConnectShareInboxModule: Module {
     AsyncFunction("getShares") { () -> [[String: Any]] in
       self.removeOldShares()
       self.takeFromGroups()
-      self.takeFromClipboard()
+      // Any app can put things on the clipboard, so it counts only in a build
+      // whose extension has no App Group to use (see ConnectShareHandoff).
+      if self.groups().isEmpty { self.takeFromClipboard() }
       return self.waitingShares()
     }.runOnQueue(queue)
 
@@ -32,9 +34,13 @@ public final class ConnectShareInboxModule: Module {
 
   // MARK: - Taking shares in
 
-  private func takeFromGroups() {
+  private func groups() -> [String] {
     let configured = Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String ?? ""
-    for group in ConnectShareHandoff.groups(configured: configured) {
+    return ConnectShareHandoff.groups(configured: configured)
+  }
+
+  private func takeFromGroups() {
+    for group in groups() {
       guard let defaults = UserDefaults(suiteName: group),
         let data = defaults.data(forKey: ConnectShareHandoff.defaultsKey) else {
         continue
@@ -99,6 +105,13 @@ public final class ConnectShareInboxModule: Module {
       .appendingPathComponent("connect-share", isDirectory: true)
   }
 
+  /// Only a file name: "..%2F..%2FLibrary%2Fx" would point out of the share's folder.
+  private func fileName(_ value: String) -> String {
+    let last = URL(string: value)?.lastPathComponent ?? ""
+    let name = last.components(separatedBy: CharacterSet(charactersIn: "/\\\0")).last ?? ""
+    return name.isEmpty || name == "." || name == ".." ? "shared" : name
+  }
+
   /// `place` puts the file of the item with that index at the given address.
   private func keep(_ items: [ConnectSharedItem], place: (Int, URL) -> Bool) {
     let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -108,9 +121,8 @@ public final class ConnectShareInboxModule: Module {
         kept.append(item)
         continue
       }
-      let name = URL(string: item.value)?.lastPathComponent ?? ""
       let own = folder.appendingPathComponent(String(index), isDirectory: true)
-      let destination = own.appendingPathComponent(name.isEmpty || name == "/" ? "shared" : name)
+      let destination = own.appendingPathComponent(fileName(item.value))
       guard (try? FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)) != nil,
         place(index, destination) else {
         NSLog("Connect share: could not take in a %@", item.type)

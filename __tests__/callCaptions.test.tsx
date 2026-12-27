@@ -31,7 +31,8 @@ jest.mock('../src/contexts/SettingsContext', () => ({
   useSettings: () => ({ settings: { language: 'bn' } }),
 }));
 
-import { createCallCaptions, emitCaptionAudio, speechSocketUrl } from '../src/lib/callCaptions';
+import { createCallCaptions, emitCaptionAudio } from '../src/lib/callCaptions';
+import { speechServer } from '../src/lib/speechSocket';
 import CallTranscript, { CallCaptionsState, useCallCaptions } from '../src/components/CallTranscript';
 
 class MockSocket {
@@ -45,8 +46,10 @@ class MockSocket {
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  constructor(url: string) {
+  options: any;
+  constructor(url: string, _protocols?: string[], options?: any) {
     this.url = url;
+    this.options = options;
     MockSocket.all.push(this);
   }
   send(data: string) {
@@ -87,9 +90,12 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe('speechSocketUrl', () => {
-  it('points at the speech endpoint with the sign-in token', () => {
-    expect(speechSocketUrl('Bearer abc')).toBe('wss://server.test/ws/speech?token=abc');
+describe('speechServer', () => {
+  it('keeps the sign-in token out of the address', () => {
+    expect(speechServer('Bearer abc')).toEqual({
+      url: 'wss://server.test/ws/speech',
+      headers: { Authorization: 'abc' },
+    });
   });
 });
 
@@ -108,7 +114,8 @@ describe('createCallCaptions', () => {
     emitCaptionAudio('AAAA');
     await flush();
     const ws = MockSocket.all[0];
-    expect(ws.url).toBe('wss://server.test/ws/speech?token=tok');
+    expect(ws.url).toBe('wss://server.test/ws/speech');
+    expect(ws.options).toEqual({ headers: { Authorization: 'tok' } });
     ws.open();
     await flush();
     expect(ws.messages()).toEqual([

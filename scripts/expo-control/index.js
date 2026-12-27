@@ -163,9 +163,6 @@ controller.on('logs-cleared', () => {
 
 const routes = {
   'GET /api/health': () => ({ ok: true, service: SERVICE, version: VERSION }),
-  // Lets the local console show the key to copy into the live site. Remote
-  // callers never reach this without already holding the key.
-  'GET /api/access-key': () => ({ key: remoteAccess.getAccessKey() || null, liveEnv: remoteAccess.liveEnvFile }),
   'GET /api/status': () => controller.getState(),
   'GET /api/logs': (req, url) => controller.getLogs(Number(url.searchParams.get('since')) || 0, 1000),
   // Polling alternative to /api/events for the live site: Cloudflare quick
@@ -193,7 +190,13 @@ const routes = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  let url;
+  try {
+    url = new URL(req.url, `http://${HOST}:${PORT}`);
+  } catch (_) {
+    sendJson(res, 400, { error: 'Bad address', code: 'BAD_URL' });
+    return;
+  }
 
   // Anything that is not a plain request from this machine (tunnel traffic,
   // other Host names, which also covers DNS rebinding) needs the access key.
@@ -284,6 +287,9 @@ async function shutdown(signal) {
   await controller.shutdown().catch(() => {});
   process.exit(0);
 }
+
+// One request that goes wrong must not end the service.
+process.on('unhandledRejection', (error) => console.error('[expo-control]', error));
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

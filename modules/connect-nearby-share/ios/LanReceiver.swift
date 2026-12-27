@@ -15,14 +15,26 @@ final class LanReceiver {
   private var wanted = false
   private var generation = 0
   private var pending: [String: PendingOffer] = [:]
+  /// Open connections by address, so one phone cannot use up this one.
+  private var connections: [String: Int] = [:]
 
   private final class PendingOffer {
+    let address: String
     let answered = DispatchSemaphore(value: 0)
     @Guarded var accept = false
     @Guarded var reason: String? = nil
+
+    init(address: String) {
+      self.address = address
+    }
   }
 
   private static let offerWaitSeconds = 80.0
+  private static let maxConnections = 32
+  private static let maxPerAddress = 8
+  private static let maxOffers = 5
+  private static let maxOffersPerAddress = 3
+  private static let maxFileBytes: Int64 = 1 << 40
 
   var port: Int {
     lock.lock()
@@ -181,24 +193,47 @@ final class LanReceiver {
       var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
       let ip = inet_ntop(AF_INET, &inet, &text, socklen_t(INET_ADDRSTRLEN)) != nil ? String(cString: text) : ""
       let socket = ShareSocket(fd: client, remoteIp: ip)
+      guard enter(ip) else {
+        socket.close()
+        continue
+      }
       DispatchQueue.global(qos: .userInitiated).async { [weak self] in
         guard let self else {
           socket.close()
           return
         }
         self.handle(socket)
+        self.leave(ip)
       }
     }
+  }
+
+  private func enter(_ address: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    let mine = connections[address] ?? 0
+    let all = connections.values.reduce(0, +)
+    if mine >= Self.maxPerAddress || all >= Self.maxConnections { return false }
+    connections[address] = mine + 1
+    return true
+  }
+
+  private func leave(_ address: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    let left = (connections[address] ?? 1) - 1
+    connections[address] = left > 0 ? left : nil
   }
 
   // -------------------------------------------------------------- requests
 
   private func handle(_ socket: ShareSocket) {
     defer { socket.close() }
-    socket.setTimeouts(readMs: 30_000, writeMs: 30_000)
+    socket.setTimeouts(readMs: 10_000, writeMs: 30_000)
     let reader = SocketReader(socket)
     do {
       guard let head = try LanHttp.parseRequest(reader) else { return }
+      socket.setTimeouts(readMs: 30_000, writeMs: 30_000)
       guard head.path.hasPrefix(LanHttp.prefix) else { return LanHttp.respond(socket, 404, "{}") }
       let route = String(head.path.dropFirst(LanHttp.prefix.count))
       switch (head.method, route) {
@@ -240,15 +275,21 @@ final class LanReceiver {
       TransferFile(
         name: FileStore.cleanName(Json.str(file, "name", "file")),
         size: max(0, Json.int64(file, "size", -1)),
-        mime: Json.str(file, "mime", "application/octet-stream"),
+        mime: String(Json.str(file, "mime", "application/octet-stream").prefix(120)),
         source: nil
       )
     }
-    let offer = PendingOffer()
+    if files.contains(where: { $0.size > Self.maxFileBytes }) { return LanHttp.respond(socket, 400, "{}") }
+    let offer = PendingOffer(address: socket.remoteIp)
     lock.lock()
     if !Transfers.validTid(tid) || pending[tid] != nil || Transfers.get(tid) != nil {
       lock.unlock()
       return LanHttp.respond(socket, 409, #"{"accept":false,"reason":"duplicate"}"#)
+    }
+    if pending.count >= Self.maxOffers
+      || pending.values.filter({ $0.address == offer.address }).count >= Self.maxOffersPerAddress {
+      lock.unlock()
+      return LanHttp.respond(socket, 200, #"{"accept":false,"reason":"busy"}"#)
     }
     pending[tid] = offer
     lock.unlock()
@@ -290,9 +331,15 @@ final class LanReceiver {
     LanHttp.respond(socket, 200, Json.string(["accept": true, "token": transfer.token ?? ""]))
   }
 
+  /// Only a transfer accepted here over the Wi-Fi, and only with the token handed out for it.
+  private func mayTouch(_ transfer: Transfer, _ head: LanHttp.Head) -> Bool {
+    guard transfer.direction == "receive", transfer.via == "lan", let token = transfer.token else { return false }
+    return head.query["t"] == token
+  }
+
   private func file(_ head: LanHttp.Head, _ socket: ShareSocket, _ reader: SocketReader) {
     guard let transfer = Transfers.get(head.query["tid"] ?? "") else { return LanHttp.respond(socket, 410, "{}") }
-    if transfer.direction != "receive" || head.query["t"] != transfer.token { return LanHttp.respond(socket, 403, "{}") }
+    if !mayTouch(transfer, head) { return LanHttp.respond(socket, 403, "{}") }
     if transfer.cancelled { return LanHttp.respond(socket, 410, "{}") }
     guard let index = Int(head.query["i"] ?? ""), transfer.files.indices.contains(index) else {
       return LanHttp.respond(socket, 400, "{}")
@@ -300,6 +347,8 @@ final class LanReceiver {
     let entry = transfer.files[index]
     let length = head.contentLength
     if length != entry.size { return LanHttp.respond(socket, 400, #"{"error":"size"}"#) }
+    // Each file once: again and again would fill the phone.
+    if !entry.take() { return LanHttp.respond(socket, 409, "{}") }
     transfer.fileIndex = index
     transfer.setCurrent { socket.shutdownBoth() }
     let saved: SavedFile
@@ -365,7 +414,7 @@ final class LanReceiver {
     let tid = head.query["tid"] ?? ""
     let state: String
     if let transfer = Transfers.get(tid) {
-      if head.query["t"] != transfer.token { return LanHttp.respond(socket, 403, "{}") }
+      if !mayTouch(transfer, head) { return LanHttp.respond(socket, 403, "{}") }
       state = transfer.cancelled ? "cancelled" : transfer.state
     } else {
       state = "gone"
@@ -378,14 +427,15 @@ final class LanReceiver {
     lock.lock()
     let offer = pending[tid]
     lock.unlock()
-    if let offer, head.query["k"] == key {
+    let key = self.key
+    if let offer, !key.isEmpty, head.query["k"] == key, offer.address == socket.remoteIp {
       offer.reason = "cancelled"
       offer.answered.signal()
       ShareEvents.emit("end", ["tid": tid, "direction": "receive", "status": "cancelled", "byPeer": true])
       return LanHttp.respond(socket, 200, #"{"ok":true}"#)
     }
     guard let transfer = Transfers.get(tid) else { return LanHttp.respond(socket, 200, #"{"ok":true}"#) }
-    if head.query["t"] != transfer.token { return LanHttp.respond(socket, 403, "{}") }
+    if !mayTouch(transfer, head) { return LanHttp.respond(socket, 403, "{}") }
     transfer.cancelledByPeer = true
     transfer.abort()
     LanHttp.respond(socket, 200, #"{"ok":true}"#)

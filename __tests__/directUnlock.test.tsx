@@ -50,6 +50,7 @@ jest.mock('../src/lib/api', () => ({
   authAPI: {},
   clearTokenCache: jest.fn(),
 }));
+jest.mock('../src/lib/push', () => ({ registerTokenWithServer: jest.fn(async () => 'token') }));
 jest.mock('../src/components/FaceCapture', () => 'FaceCapture');
 jest.mock('../src/components/settings/AccountsCard', () => 'AccountsCard');
 jest.mock('../src/components/settings/settingsUi', () => ({
