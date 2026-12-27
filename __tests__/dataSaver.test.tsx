@@ -82,7 +82,7 @@ jest.mock('../src/components/glass', () => ({ useGlassHeaderInset: () => 0 }));
 for (const name of ['SystemBarsModal', 'KeyboardSafeView', 'VoiceTextInput', 'UserPP', 'skeleton/WatchSkeleton']) {
   jest.doMock(`../src/components/${name}`, () => ({ __esModule: true, default: () => null }));
 }
-jest.mock('../src/components/post/ReactIcons', () => ({ ReactIcon: () => null }));
+jest.mock('../src/components/post/ReactIcons', () => ({ ReactIcon: () => null, LikeReactIcon: () => null }));
 jest.mock('../src/store', () => ({}));
 
 const saver = require('../src/lib/dataSaver') as typeof import('../src/lib/dataSaver');
