@@ -22,7 +22,7 @@ import { setProfile } from '../reducers/profileReducer';
 import { RootState, AppDispatch } from '../store';
 import UserPP from '../components/UserPP';
 import VoiceTextInput from '../components/VoiceTextInput';
-import AIAgentModal from '../components/AIAgentModal';
+import { openAiAgent } from '../lib/aiAgentEvents';
 import RequestActions from '../components/RequestActions';
 import ChatRowMenu, { type ChatRowMenuTarget } from '../components/ChatRowMenu';
 import {
@@ -419,9 +419,6 @@ const Message = React.memo(() => {
   const [isLoading, setIsLoading] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [refreshing, setRefreshing] = React.useState(false);
-  const [aiAgentVisible, setAiAgentVisible] = React.useState(false);
-  const [aiAgentRestoreRequest, setAiAgentRestoreRequest] = React.useState(0);
-  const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] = React.useState<AgentSpeechLanguage | null>(null);
   const activeConnectsValue = useSelector(
     (state: RootState) => state.presence.activeConnects,
   );
@@ -707,10 +704,9 @@ const Message = React.memo(() => {
     Alert.alert('Messages', undefined, buttons);
   }, [markAllAsRead, navigation, unreadMessageCount]);
 
+  // The app's one agent (App.tsx): a second one here fought it for the microphone.
   const openAiAgentWithVoice = useCallback((voiceLanguage: AgentSpeechLanguage | null = null) => {
-    setPendingAiVoiceLanguage(voiceLanguage);
-    setAiAgentRestoreRequest(request => request + 1);
-    setAiAgentVisible(true);
+    openAiAgent(voiceLanguage);
   }, []);
 
   const chooseAiVoiceLanguage = useCallback(() => {
@@ -1260,15 +1256,6 @@ const Message = React.memo(() => {
         error={rowError}
         onAction={runRowAction}
         onClose={closeRowMenu}
-      />
-      <AIAgentModal
-        visible={aiAgentVisible}
-        autoStartVoiceLanguage={pendingAiVoiceLanguage}
-        restoreRequest={aiAgentRestoreRequest}
-        onClose={() => {
-          setAiAgentVisible(false);
-          setPendingAiVoiceLanguage(null);
-        }}
       />
     </View>
     </GlassBackground>

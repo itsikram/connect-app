@@ -111,6 +111,11 @@ import {
   resolveAgentSetting,
 } from '../services/agentSettings';
 import { AgentActionIntent } from '../services/agentActionCatalog';
+import {
+  currentSessionMessages,
+  decideSessionChange,
+  splitNewTopicRequest,
+} from '../services/agentSession';
 import { RootState } from '../store';
 import api, { connectAPI, profileAPI, userAPI } from '../lib/api';
 import { emitStartAudioCall, emitStartVideoCall } from '../lib/callEvents';
@@ -1304,10 +1309,20 @@ const AIAgentModal: React.FC<Props> = ({
   // is only called for a microphone the agent really holds: an idle or
   // hidden agent never touches a voice-note recording, a call or playback.
   const micClaimedRef = React.useRef(false);
+  // The start of listening that is under way, and the language being
+  // listened in. Only one start runs at a time: two at once (the pill tapped
+  // just as the agent finished its reply and went back to listening) fought
+  // over the microphone and left it dead under "Listening…".
+  const listenStartRef = React.useRef<{
+    language: AgentSpeechLanguage;
+    run: Promise<boolean>;
+  } | null>(null);
+  const liveListenLanguageRef = React.useRef<AgentSpeechLanguage | null>(null);
   const stopMic = React.useCallback(
     async (options?: { discard?: boolean }) => {
       if (!micClaimedRef.current && !listeningRef.current) return;
       micClaimedRef.current = false;
+      liveListenLanguageRef.current = null;
       await stopTranscription(options).catch(() => {});
     },
     [stopTranscription],
@@ -1320,7 +1335,14 @@ const AIAgentModal: React.FC<Props> = ({
   React.useEffect(() => {
     const was = wasListeningRef.current;
     wasListeningRef.current = listening;
-    if (was && !listening && micClaimedRef.current) {
+    // Not while a start is under way: a restart ends the old turn first, and
+    // releasing the microphone here would cancel the new one.
+    if (
+      was &&
+      !listening &&
+      micClaimedRef.current &&
+      !listenStartRef.current
+    ) {
       void stopMicRef.current({ discard: true });
     }
   }, [listening]);
@@ -1954,12 +1976,64 @@ const AIAgentModal: React.FC<Props> = ({
     }
     // Anything else is a new request: the question is dropped.
     ambiguityRef.current = null;
+    // A new topic gets a new session: the agent stops carrying the earlier
+    // conversation along (see agentSession). The chat itself stays on screen.
+    const sessionSoFar = currentSessionMessages(messages).filter(
+      item => !item.streaming && item.content.trim(),
+    );
+    const newTopic = splitNewTopicRequest(text);
+    if (newTopic.asked && !newTopic.rest) {
+      // Only "new topic" / "start over": nothing to ask the model.
+      voiceInputBaseRef.current = '';
+      setInput('');
+      setVoiceTranscript('');
+      agentMemoryRef.current = {};
+      setPendingActions([]);
+      const ready =
+        replyLanguage === 'bn-BD'
+          ? 'ঠিক আছে, নতুন করে শুরু করছি। কী নিয়ে কথা বলবেন?'
+          : 'Okay, starting fresh. What would you like to talk about?';
+      const at = new Date().toISOString();
+      setMessages(previous => [
+        ...previous,
+        { id: id(), type: 'user', content: text, timestamp: at, newSession: true },
+        { id: id(), type: 'agent', content: ready, timestamp: at },
+      ]);
+      await speakLine(ready);
+      if (
+        voiceConversationRef.current &&
+        visibleRef.current &&
+        !isVoiceBusy() &&
+        !listeningRef.current
+      ) {
+        const started = await startListening(listenLanguage);
+        if (!started) setVoiceConversationMode(false);
+      }
+      return;
+    }
     const fastPlan = planFastCommand(text, replyLanguage === 'bn-BD');
+    // App commands ("open messages") are not topics: they leave the session
+    // alone, so a conversation can go on after one.
+    const sessionChange = newTopic.asked
+      ? 'asked'
+      : fastPlan
+      ? null
+      : decideSessionChange({
+          text,
+          session: sessionSoFar,
+          awaitingAnswer: Boolean(waiting) || pendingActions.length > 0,
+        });
+    // Asked for, or back after a long pause: who and what was being talked
+    // about is forgotten too. A drift to another topic keeps it, so "message
+    // him" still works a moment later.
+    if (sessionChange === 'asked' || sessionChange === 'idle')
+      agentMemoryRef.current = {};
     const user: AgentMessage = {
       id: id(),
       type: 'user',
       content: text,
       timestamp: new Date().toISOString(),
+      ...(sessionChange ? { newSession: true } : null),
     };
     const stream: AgentMessage = {
       id: id(),
@@ -2006,8 +2080,9 @@ const AIAgentModal: React.FC<Props> = ({
         ? ''
         : await streamAgentReply(
             text,
-            // `text` is appended by streamAgentReply itself; send only prior turns.
-            messages.filter(item => !item.streaming && item.content.trim()),
+            // `text` is appended by streamAgentReply itself; send only the
+            // earlier turns of this session (none when it has just begun).
+            sessionChange ? [] : sessionSoFar,
             next => {
               if (!isCurrent()) return;
               // For JSON plans, show and speak the "message" as it streams so the
@@ -2438,12 +2513,24 @@ const AIAgentModal: React.FC<Props> = ({
     }
   }, [loadListenCue]);
 
-  const startListening = React.useCallback(
+  const transcribeStartRef = React.useRef(transcribe.start);
+  transcribeStartRef.current = transcribe.start;
+  const beginListening = React.useCallback(
     async (
       language: AgentSpeechLanguage,
       options?: Parameters<typeof transcribe.start>[1],
       { immediate = false }: { immediate?: boolean } = {},
     ) => {
+      // Already listening in this language (the pill was opened full screen,
+      // or two turns asked at once): keep the microphone as it is. Starting
+      // again would cut the user off in the middle of a sentence.
+      if (
+        listeningRef.current &&
+        micClaimedRef.current &&
+        liveListenLanguageRef.current === language &&
+        !isVoiceBusy()
+      )
+        return true;
       // Immediate: the user tapped the mic / shook the phone / hit Stop, so
       // any agent speech was just cut off and only a tiny tail is needed.
       // Automatic turn-taking: open the mic only once the agent has finished
@@ -2463,19 +2550,55 @@ const AIAgentModal: React.FC<Props> = ({
       await playMicrophoneStartCue();
       if (!canListen()) return false;
       micClaimedRef.current = true;
-      const started = await transcribe.start(language, options);
+      const started = await transcribeStartRef.current(language, options);
       if (!started) {
         micClaimedRef.current = false;
+        liveListenLanguageRef.current = null;
         return false;
       }
       micClaimedRef.current = true;
+      liveListenLanguageRef.current = language;
       if (!canListen()) {
         await stopMicRef.current({ discard: true });
         return false;
       }
       return true;
     },
-    [playMicrophoneStartCue, transcribe],
+    [playMicrophoneStartCue],
+  );
+  const startListening = React.useCallback(
+    (
+      language: AgentSpeechLanguage,
+      options?: Parameters<typeof transcribe.start>[1],
+      extra?: { immediate?: boolean },
+    ): Promise<boolean> => {
+      const pending = listenStartRef.current;
+      // The same request twice: both callers get the one start.
+      if (pending && pending.language === language) return pending.run;
+      const run: Promise<boolean> = (
+        pending ? pending.run.catch(() => false) : Promise.resolve(false)
+      ).then(() => beginListening(language, options, extra));
+      const entry = { language, run };
+      listenStartRef.current = entry;
+      const done = () => {
+        if (listenStartRef.current !== entry) return;
+        listenStartRef.current = null;
+        // The turn ended while it was starting (speech server error): the
+        // effect above left the release to this start. Checked a moment
+        // later, once the screen has caught up with the microphone.
+        setTimeout(() => {
+          if (
+            !listenStartRef.current &&
+            micClaimedRef.current &&
+            !listeningRef.current
+          )
+            void stopMicRef.current({ discard: true });
+        }, 400);
+      };
+      run.then(done, done);
+      return run;
+    },
+    [beginListening],
   );
 
   const microphoneUnavailable = React.useCallback(() => {
@@ -2667,9 +2790,11 @@ const AIAgentModal: React.FC<Props> = ({
       return;
     }
     setSpeechEnabled(true);
-    if (transcribe.listening) {
+    // Already listening, or about to (the reply just ended): opening the
+    // pill full screen keeps that microphone; it is not taken a second time.
+    if (listeningRef.current || listenStartRef.current) {
       setVoiceConversationMode(true);
-      setVoiceTranscript('');
+      if (listeningRef.current) setVoiceTranscript('');
       return;
     }
     if (voiceStartInFlightRef.current) return;
@@ -2856,6 +2981,28 @@ const AIAgentModal: React.FC<Props> = ({
         ? 'sports-esports'
         : 'arrow-forward';
     return (
+      <>
+      {item.newSession ? (
+        <View style={styles.sessionDivider} accessibilityRole="text">
+          <View
+            style={[
+              styles.sessionDividerLine,
+              { backgroundColor: glassHairline(colors) },
+            ]}
+          />
+          <Text
+            style={[styles.sessionDividerText, { color: colors.text.secondary }]}
+          >
+            {settings.language === 'bn' ? 'নতুন বিষয়' : 'New topic'}
+          </Text>
+          <View
+            style={[
+              styles.sessionDividerLine,
+              { backgroundColor: glassHairline(colors) },
+            ]}
+          />
+        </View>
+      ) : null}
       <View style={[styles.messageRow, isUser && styles.userMessageRow]}>
         {!isUser && (
           <LinearGradient
@@ -3019,6 +3166,7 @@ const AIAgentModal: React.FC<Props> = ({
           </View>
         </Pressable>
       </View>
+      </>
     );
   };
 
@@ -4494,6 +4642,17 @@ const styles = StyleSheet.create({
   },
   messagesEmpty: { flexGrow: 1, justifyContent: 'center' },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  // Marks where the agent started a new session (a new topic).
+  sessionDivider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 6,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+  },
+  sessionDividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  sessionDividerText: { fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
   userMessageRow: { justifyContent: 'flex-end' },
   avatar: {
     width: 28,

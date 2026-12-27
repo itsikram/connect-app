@@ -131,6 +131,7 @@ import FacebookHeader from './src/components/FacebookHeader';
 import { GlassAlertHost, withGlassBlur } from './src/components/glass';
 import { getHeaderPage } from './src/components/header/headerPages';
 import AIAgentModal from './src/components/AIAgentModal';
+import { onOpenAiAgent } from './src/lib/aiAgentEvents';
 import { type AgentSpeechLanguage } from './src/services/agentSpeechService';
 import { HeaderVisibilityProvider, useHeaderVisibility } from './src/contexts/HeaderVisibilityContext';
 import { CallMinimizeProvider } from './src/contexts/CallMinimizeContext';
@@ -1535,6 +1536,20 @@ function AppContentInner({
 
     return () => subscription.remove();
   }, [shakeToTalkEnabled]);
+
+  // Menu and Messages open this agent too (they used to mount their own).
+  React.useEffect(
+    () =>
+      onOpenAiAgent(voiceLanguage => {
+        // A call holds the microphone: open the agent, without voice.
+        const voice = isCallBusy() ? null : voiceLanguage;
+        setPendingAiVoiceLanguage(voice);
+        if (voice) setAiVoiceStartRequest(request => request + 1);
+        else setAiRestoreRequest(request => request + 1);
+        setAiAgentVisible(true);
+      }),
+    [],
+  );
 
   // Debug user state changes
   React.useEffect(() => {

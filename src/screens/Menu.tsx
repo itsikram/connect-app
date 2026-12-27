@@ -24,7 +24,7 @@ import VoiceTextInput from '../components/VoiceTextInput';
 import SortableGrid from '../components/SortableGrid';
 import ProfileImage from '../components/ProfileImage';
 import VerifiedName from '../components/VerifiedName';
-import AIAgentModal from '../components/AIAgentModal';
+import { openAiAgent } from '../lib/aiAgentEvents';
 import MenuTile, { type MenuTileItem } from '../components/MenuTile';
 import MenuRowGroup, { type MenuRowItem } from '../components/MenuRow';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
@@ -171,9 +171,6 @@ const Menu = () => {
   const columns = columnsFor(windowWidth);
   const [query, setQuery] = useState('');
   const [showComingSoon, setShowComingSoon] = useState(false);
-  const [aiAgentVisible, setAiAgentVisible] = useState(false);
-  const [aiAgentRestoreRequest, setAiAgentRestoreRequest] = useState(0);
-  const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] = useState<AgentSpeechLanguage | null>(null);
   const [appOrder, setAppOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const quickApps = useQuickApps();
@@ -395,10 +392,9 @@ const Menu = () => {
     if (active && Platform.OS === 'android') Vibration.vibrate(15);
   }, []);
 
+  // The app's one agent (App.tsx): a second one here fought it for the microphone.
   const openAiAgentWithVoice = (voiceLanguage: AgentSpeechLanguage | null = null) => {
-    setPendingAiVoiceLanguage(voiceLanguage);
-    setAiAgentRestoreRequest(request => request + 1);
-    setAiAgentVisible(true);
+    openAiAgent(voiceLanguage);
   };
 
   const chooseAiVoiceLanguage = () => {
@@ -714,15 +710,6 @@ const Menu = () => {
           </>
         )}
       </ScrollView>
-      <AIAgentModal
-        visible={aiAgentVisible}
-        autoStartVoiceLanguage={pendingAiVoiceLanguage}
-        restoreRequest={aiAgentRestoreRequest}
-        onClose={() => {
-          setAiAgentVisible(false);
-          setPendingAiVoiceLanguage(null);
-        }}
-      />
     </SafeAreaView>
     </GlassBackground>
   );
