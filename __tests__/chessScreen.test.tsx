@@ -131,9 +131,16 @@ test('an invitation: shown on the menu, accepted, and lost by giving up', async 
   await phone.press('chess-invite-accept');
   await phone.until(() => friend.states[created.gameId]?.status === 'playing', 'a running game');
   expect(phone.mock.posts).toContainEqual({ url: '/notification/resolve-chess-invite', body: { gameId: created.gameId, inviterId: FRIEND } });
-  // Black sits at the bottom for the one who plays it.
-  const { left, top } = Object.assign({}, ...[phone.get('chess-square-h8').props.style].flat());
-  expect([left, top]).toEqual([0, expect.any(Number)]);
+  // Black sits at the bottom for the one who plays it: the whole board is turned around.
+  const turnOf = (square: string) => {
+    for (let view = phone.get(`chess-square-${square}`); view; view = view.parent) {
+      const { transform } = Object.assign({}, ...[view.props.style].flat(Infinity));
+      const rotate = Array.isArray(transform) && transform.find((step: any) => typeof step.rotate === 'string');
+      if (rotate) return rotate.rotate;
+    }
+    return 'not turned';
+  };
+  expect(turnOf('h8')).toBe('180deg');
   await friend.ask('chess:move', { gameId: created.gameId, ply: 0, from: 'e2', to: 'e4' });
   await phone.play('e7', 'e5');
 

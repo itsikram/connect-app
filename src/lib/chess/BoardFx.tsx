@@ -14,7 +14,7 @@ export interface BoardBurst {
 
 const BITS = 10;
 
-const Burst: React.FC<{ burst: BoardBurst; cell: number; flipped: boolean; onDone: (id: number) => void }> = ({ burst, cell, flipped, onDone }) => {
+const Burst: React.FC<{ burst: BoardBurst; cell: number; onDone: (id: number) => void }> = ({ burst, cell, onDone }) => {
   const time = useRef(new Animated.Value(0)).current;
   const promote = burst.kind === 'promote';
   useEffect(() => {
@@ -30,7 +30,7 @@ const Burst: React.FC<{ burst: BoardBurst; cell: number; flipped: boolean; onDon
       }),
     [cell],
   );
-  const { x, y } = placeOf(burst.square, flipped);
+  const { x, y } = placeOf(burst.square, false);
   const bit = cell * 0.15;
   const tint = promote ? C.gold : burst.color === 'w' ? '#F1E9D6' : '#2F4256';
   return (
@@ -67,12 +67,12 @@ const Burst: React.FC<{ burst: BoardBurst; cell: number; flipped: boolean; onDon
   );
 };
 
-/** Short bursts on a square: a capture, a promotion. */
-export const BoardFx: React.FC<{ bursts: BoardBurst[]; cell: number; flipped: boolean; onDone: (id: number) => void }> = memo(
-  ({ bursts, cell, flipped, onDone }) => (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+/** Short bursts on a square: a capture, a promotion. Laid out from White's side; the board turns them. */
+export const BoardFx: React.FC<{ bursts: BoardBurst[]; cell: number; onDone: (id: number) => void }> = memo(
+  ({ bursts, cell, onDone }) => (
+    <View style={[StyleSheet.absoluteFill, styles.layer]} pointerEvents="none">
       {bursts.map((burst) => (
-        <Burst key={burst.id} burst={burst} cell={cell} flipped={flipped} onDone={onDone} />
+        <Burst key={burst.id} burst={burst} cell={cell} onDone={onDone} />
       ))}
     </View>
   ),
@@ -80,7 +80,9 @@ export const BoardFx: React.FC<{ bursts: BoardBurst[]; cell: number; flipped: bo
 BoardFx.displayName = 'BoardFx';
 
 const styles = StyleSheet.create({
-  spot: { position: 'absolute', zIndex: 6 },
+  // Over the pieces, which go up to 5.
+  layer: { zIndex: 6 },
+  spot: { position: 'absolute' },
   ring: { position: 'absolute', borderWidth: 3 },
   bit: { position: 'absolute' },
 });

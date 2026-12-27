@@ -139,7 +139,7 @@ export const resultCard = ({
     <>
       {rematch && <Btn tone="main" label={rematch.label} onPress={onRematch} disabled={busy || rematch.waiting} testID="chess-rematch" />}
       <Pair>
-        <Btn label="Look at the board" onPress={onClose} style={styles.narrow} testID="chess-look" />
+        <Btn label="See the board" onPress={onClose} style={styles.narrow} testID="chess-look" />
         {onShare ? <Btn label="Share win" onPress={onShare} testID="chess-share-win" /> : <Btn label="New game" onPress={onNewGame} testID="chess-new" />}
       </Pair>
     </>

@@ -11,6 +11,7 @@ const FILES = 'abcdefgh';
 const DRAG_AFTER = 6;
 const PROMOTIONS: PieceType[] = ['q', 'r', 'b', 'n'];
 const SAME_TAP_MS = 350;
+const TURN_MS = 420;
 
 const squareAt = (x: number, y: number, flipped: boolean) => {
   if (x < 0 || y < 0 || x > 7 || y > 7) return null;
@@ -22,8 +23,6 @@ type Mark = 'none' | 'target' | 'capture';
 interface SquareProps {
   square: string;
   cell: number;
-  x: number;
-  y: number;
   tint: 'none' | 'last' | 'picked' | 'over';
   mark: Mark;
   label: string;
@@ -31,9 +30,9 @@ interface SquareProps {
 }
 
 /** One square: its colour, what is marked on it, and its words for screen readers. */
-const Square: React.FC<SquareProps> = memo(({ square, cell, x, y, tint, mark, label, onChoose }) => {
+const Square: React.FC<SquareProps> = memo(({ square, cell, tint, mark, label, onChoose }) => {
   const light = isLightSquare(square);
-  const coord = { fontSize: Math.max(8, cell * 0.2), color: light ? C.coordLight : C.boardLight };
+  const { x, y } = placeOf(square, false);
   return (
     <View
       accessible
@@ -46,8 +45,6 @@ const Square: React.FC<SquareProps> = memo(({ square, cell, x, y, tint, mark, la
       style={[styles.square, { left: x * cell, top: y * cell, width: cell, height: cell, backgroundColor: light ? C.boardLight : C.boardDark }]}
     >
       {tint !== 'none' && <View style={[StyleSheet.absoluteFill, styles[tint]]} />}
-      {x === 0 && <Text allowFontScaling={false} style={[styles.rank, coord]}>{square[1]}</Text>}
-      {y === 7 && <Text allowFontScaling={false} style={[styles.file, coord]}>{square[0]}</Text>}
       {mark === 'target' && <View style={[styles.dot, { width: cell * 0.3, height: cell * 0.3, borderRadius: cell * 0.15 }]} />}
       {mark === 'capture' && (
         <View style={[styles.capture, { width: cell * 0.92, height: cell * 0.92, borderRadius: cell * 0.46, borderWidth: Math.max(3, cell * 0.08) }]} />
@@ -56,6 +53,30 @@ const Square: React.FC<SquareProps> = memo(({ square, cell, x, y, tint, mark, la
   );
 });
 Square.displayName = 'Square';
+
+/** The numbers along the left edge and the letters along the bottom. */
+const Coordinates: React.FC<{ cell: number; flipped: boolean }> = memo(({ cell, flipped }) => {
+  const look = (square: string) => ({ fontSize: Math.max(8, cell * 0.2), color: isLightSquare(square) ? C.coordLight : C.boardLight });
+  return (
+    <>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+        const left = squareAt(0, i, flipped) as string;
+        const bottom = squareAt(i, 7, flipped) as string;
+        return (
+          <React.Fragment key={i}>
+            <Text allowFontScaling={false} style={[styles.coord, { left: 3, top: i * cell + 2 }, look(left)]}>
+              {left[1]}
+            </Text>
+            <Text allowFontScaling={false} style={[styles.coord, { right: (7 - i) * cell + 3, bottom: 1 }, look(bottom)]}>
+              {bottom[0]}
+            </Text>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+});
+Coordinates.displayName = 'Coordinates';
 
 /** The king in check glows until the check is dealt with. */
 const CheckGlow: React.FC<{ x: number; y: number; cell: number; reduceMotion: boolean }> = ({ x, y, cell, reduceMotion }) => {
@@ -117,6 +138,32 @@ export const Board: React.FC<BoardProps> = ({
   const [over, setOver] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<{ from: string; to: string; color: ChessColor } | null>(null);
   const hand = useRef(new Animated.ValueXY()).current;
+  // Squares and pieces are always laid out from White's side. For Black the
+  // whole board turns around, with the pieces upright: one animation, and
+  // nothing on the board has to be drawn again.
+  const side = useRef(new Animated.Value(flipped ? 1 : 0)).current; // 0 White's, 1 Black's
+  const sideNow = useRef(flipped);
+  useEffect(() => {
+    if (sideNow.current === flipped) return;
+    sideNow.current = flipped;
+    const toValue = flipped ? 1 : 0;
+    if (reduceMotion) side.setValue(toValue);
+    else Animated.timing(side, { toValue, duration: TURN_MS, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start();
+  }, [flipped, reduceMotion, side]);
+  const { turned, upright, coordsOpacity } = useMemo(
+    () => ({
+      turned: {
+        transform: [
+          { rotate: side.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) },
+          // Smaller on the way, so the corners stay inside the frame at every angle.
+          { scale: side.interpolate({ inputRange: [0, 1 / 24, 1 / 12, 1 / 6, 1 / 4, 3 / 4, 5 / 6, 11 / 12, 23 / 24, 1], outputRange: [1, 0.9, 0.82, 0.74, 0.71, 0.71, 0.74, 0.82, 0.9, 1] }) },
+        ],
+      },
+      upright: side.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-180deg'] }),
+      coordsOpacity: side.interpolate({ inputRange: [0, 0.1, 0.9, 1], outputRange: [1, 0, 0, 1] }),
+    }),
+    [side],
+  );
   const handAt = useRef({ x: 0, y: 0 });
   const released = useRef<Released | null>(null);
   const askedAt = useRef(0);
@@ -171,8 +218,10 @@ export const Board: React.FC<BoardProps> = ({
       const { cell: c } = live.current;
       // The piece floats above the finger that hides it.
       const to = { x: Math.max(-c / 2, Math.min(c * 7.5, x - c / 2)), y: Math.max(-c, Math.min(c * 7.5, y - c * 1.25)) };
-      handAt.current = to;
-      hand.setValue(to);
+      // From the player's side to White's, which the pieces are laid out from.
+      const at = live.current.flipped ? { x: c * 7 - to.x, y: c * 7 - to.y } : to;
+      handAt.current = at;
+      hand.setValue(at);
     };
     const drop = () => {
       setDragging(null);
@@ -241,7 +290,7 @@ export const Board: React.FC<BoardProps> = ({
   const squares = [];
   for (let y = 0; y < 8; y += 1) {
     for (let x = 0; x < 8; x += 1) {
-      const square = squareAt(x, y, flipped) as string;
+      const square = squareAt(x, y, false) as string;
       const piece = occupied.get(square);
       const target = targets.get(square);
       const last = lastMove && (lastMove.from === square || lastMove.to === square);
@@ -252,8 +301,6 @@ export const Board: React.FC<BoardProps> = ({
           key={square}
           square={square}
           cell={cell}
-          x={x}
-          y={y}
           tint={over === square && target ? 'over' : selected === square ? 'picked' : last ? 'last' : 'none'}
           mark={target ? (target.capture ? 'capture' : 'target') : 'none'}
           label={words.join(', ')}
@@ -283,15 +330,23 @@ export const Board: React.FC<BoardProps> = ({
       ]}
     >
       <View style={{ width: size, height: size }}>
-        <View style={styles.squares}>{squares}</View>
-        {checked && <CheckGlow {...placeOf(checked, flipped)} cell={cell} reduceMotion={reduceMotion} />}
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Animated.View style={[styles.squares, turned]}>{squares}</Animated.View>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { opacity: coordsOpacity }]}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Coordinates cell={cell} flipped={flipped} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, turned]} pointerEvents="none">
+          {checked && <CheckGlow {...placeOf(checked, false)} cell={cell} reduceMotion={reduceMotion} />}
           {pieces.map((piece) => (
             <BoardPiece
               key={piece.id}
               piece={piece}
               cell={cell}
-              flipped={flipped}
+              upright={upright}
               held={!piece.taken && dragging === piece.square ? hand : null}
               released={released}
               mood={
@@ -300,8 +355,8 @@ export const Board: React.FC<BoardProps> = ({
               reduceMotion={reduceMotion}
             />
           ))}
-        </View>
-        <BoardFx bursts={bursts} cell={cell} flipped={flipped} onDone={onBurstDone} />
+          <BoardFx bursts={bursts} cell={cell} onDone={onBurstDone} />
+        </Animated.View>
         {/* Fingers land here, so a touch is always measured from the board's corner. */}
         <View
           style={StyleSheet.absoluteFill}
@@ -351,8 +406,7 @@ const styles = StyleSheet.create({
   picked: { backgroundColor: 'rgba(255, 212, 94, 0.62)' },
   over: { backgroundColor: 'rgba(18, 200, 234, 0.55)' },
   none: {},
-  rank: { position: 'absolute', top: 2, left: 3, fontWeight: '700' },
-  file: { position: 'absolute', bottom: 1, right: 3, fontWeight: '700' },
+  coord: { position: 'absolute', fontWeight: '700' },
   dot: { backgroundColor: 'rgba(9, 38, 56, 0.34)' },
   capture: { borderColor: 'rgba(9, 38, 56, 0.4)' },
   check: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },

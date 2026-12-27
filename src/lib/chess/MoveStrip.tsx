@@ -1,7 +1,33 @@
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ChessIcon } from './icons';
 import { C } from './theme';
+
+interface MoveProps {
+  san: string;
+  ply: number;
+  shown: boolean;
+  onLook: (ply: number | null) => void;
+  onPlace: (ply: number, x: number) => void;
+}
+
+/** One move. A long game has many, so only the ones that change are drawn again. */
+const Move: React.FC<MoveProps> = memo(({ san, ply, shown, onLook, onPlace }) => (
+  <View style={styles.item} onLayout={(event) => onPlace(ply, event.nativeEvent.layout.x)}>
+    {ply % 2 === 1 && <Text style={styles.number}>{(ply + 1) / 2}.</Text>}
+    <Pressable
+      onPress={() => onLook(ply)}
+      accessibilityRole="button"
+      accessibilityLabel={`Move ${Math.ceil(ply / 2)}, ${ply % 2 ? 'White' : 'Black'}: ${san}`}
+      accessibilityState={{ selected: shown }}
+      testID={`chess-move-${ply}`}
+      style={[styles.move, shown && styles.shown]}
+    >
+      <Text style={[styles.san, shown && { color: C.onAccent }]}>{san}</Text>
+    </Pressable>
+  </View>
+));
+Move.displayName = 'Move';
 
 /** The moves so far, on one line. A tap on one shows the board as it was then. */
 export const MoveStrip: React.FC<{ moves: string[]; shownPly: number; livePly: number; looking: boolean; onLook: (ply: number | null) => void }> = ({
@@ -14,6 +40,9 @@ export const MoveStrip: React.FC<{ moves: string[]; shownPly: number; livePly: n
   const list = useRef<any>(null);
   const places = useRef<Record<number, number>>({});
   const width = useRef(0);
+  const onPlace = useCallback((ply: number, x: number) => {
+    places.current[ply] = x;
+  }, []);
 
   // Keep the shown move in sight.
   const follow = () => {
@@ -47,25 +76,9 @@ export const MoveStrip: React.FC<{ moves: string[]; shownPly: number; livePly: n
         onContentSizeChange={follow}
       >
         {moves.length === 0 && <Text style={styles.none}>No moves yet</Text>}
-        {moves.map((san, index) => {
-          const ply = index + 1;
-          const shown = ply === shownPly;
-          return (
-            <View key={ply} style={styles.item} onLayout={(event) => (places.current[ply] = event.nativeEvent.layout.x)}>
-              {index % 2 === 0 && <Text style={styles.number}>{index / 2 + 1}.</Text>}
-              <Pressable
-                onPress={() => onLook(ply)}
-                accessibilityRole="button"
-                accessibilityLabel={`Move ${Math.ceil(ply / 2)}, ${ply % 2 ? 'White' : 'Black'}: ${san}`}
-                accessibilityState={{ selected: shown }}
-                testID={`chess-move-${ply}`}
-                style={[styles.move, shown && styles.shown]}
-              >
-                <Text style={[styles.san, shown && { color: C.onAccent }]}>{san}</Text>
-              </Pressable>
-            </View>
-          );
-        })}
+        {moves.map((san, index) => (
+          <Move key={index + 1} san={san} ply={index + 1} shown={index + 1 === shownPly} onLook={onLook} onPlace={onPlace} />
+        ))}
       </ScrollView>
       {arrow('next', shownPly + 1, 'One move forward')}
       {looking && (

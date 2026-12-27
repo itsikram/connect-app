@@ -1562,8 +1562,10 @@ const LudoGameSVG: React.FC<LudoGameSVGProps> = (props) => {
   if (!me) {
     return (
       <GamePage style={styles.root}>
-        <View style={styles.centered}>
-          <Text style={styles.cardTitle}>Sign in to play Ludo.</Text>
+        <GameHeader gameStarted={false} playWithComputer={false} gameId={null} onStartGame={() => {}} onExitGame={() => props.onExit?.()} />
+        <View style={styles.centered} testID="ludo-no-profile">
+          <Text style={styles.cardTitle}>Your profile hasn’t loaded yet</Text>
+          <Text style={styles.cardBody}>Check your internet, then close Connect and open it again.</Text>
         </View>
       </GamePage>
     );

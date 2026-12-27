@@ -7,6 +7,7 @@ import { useReduceMotion } from '../components/glass/motion';
 import { useChessGame } from '../contexts/ChessGameContext';
 import { ChessMenu, type ChessScreenProps } from '../lib/chess/ChessMenu';
 import { ChessTable } from '../lib/chess/ChessTable';
+import { Header } from '../lib/chess/Header';
 import { C } from '../lib/chess/theme';
 import { useChessAudio } from '../lib/chess/useChessAudio';
 import { useChessInvites } from '../lib/chess/useChessInvites';
@@ -80,9 +81,13 @@ const ChessGameScreen = () => {
     <GamePage style={styles.root}>
       <StatusBar barStyle="light-content" />
       {!me ? (
-        <View style={styles.message}>
-          <Text style={styles.text}>Sign in to play chess.</Text>
-        </View>
+        <>
+          <Header title="Chess" onBack={onExit} backLabel="Back to the menu" />
+          <View style={styles.message} testID="chess-no-profile">
+            <Text style={styles.text}>Your profile hasn’t loaded yet</Text>
+            <Text style={styles.small}>Check your internet, then close Connect and open it again.</Text>
+          </View>
+        </>
       ) : gameId ? (
         <ChessTable key={gameId} gameId={gameId} acceptInvite={acceptInvite} {...shared} />
       ) : (
@@ -97,5 +102,6 @@ export default ChessGameScreen;
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   message: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  text: { color: C.text, fontSize: 18, fontWeight: '700' },
+  text: { color: C.text, fontSize: 18, fontWeight: '700', textAlign: 'center' },
+  small: { color: C.muted, fontSize: 15, lineHeight: 21, textAlign: 'center', marginTop: 8, maxWidth: 300 },
 });

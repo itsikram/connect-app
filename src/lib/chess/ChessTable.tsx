@@ -410,7 +410,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
     : withPerson && playing && other!.isOffline
       ? {
           id: 'peer-away',
-          text: `${shortName(other)} is away. ${nearby ? '' : 'The game is saved.'}`,
+          text: `${shortName(other)} is away.${nearby ? '' : ' Game saved.'}`,
           buttons: [
             !nearby && (
               <Btn
