@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same words as in the assistant itself (src/components/AIAgentModal.tsx). -->
+<resources>
+    <string name="assistant_hero">কী করতে পারি?</string>
+    <string name="assistant_ask">কিছু জিজ্ঞেস করুন</string>
+    <string name="assistant_talk">কথা বলুন</string>
+    <string name="assistant_message">মেসেজ</string>
+    <string name="assistant_call">কল</string>
+    <string name="assistant_updates">নতুন কী</string>
+    <string name="assistant_tasks">আমার কাজ</string>
+    <string name="assistant_message_long">কাউকে মেসেজ পাঠান</string>
+    <string name="assistant_call_long">কাউকে কল করুন</string>
+    <string name="assistant_updates_long">আমার জন্য নতুন কী আছে?</string>
+    <string name="assistant_tasks_long">আমার বাকি কাজগুলো দেখান</string>
+    <string name="assistant_widget_bar">জিজ্ঞাসার বার</string>
+    <string name="assistant_widget_bar_about">এক চাপে Connect AI-কে লিখুন বা বলুন।</string>
+    <string name="assistant_widget_panel_about">যা খুশি জিজ্ঞেস করুন, বা একটি শর্টকাট দিয়ে শুরু করুন।</string>
+    <string name="assistant_widget_talk">Connect AI-এর সঙ্গে কথা</string>
+    <string name="assistant_widget_talk_about">সঙ্গে সঙ্গে শোনা শুরু করে, বাংলা বা ইংরেজিতে।</string>
+</resources>

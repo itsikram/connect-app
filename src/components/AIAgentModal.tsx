@@ -17,6 +17,7 @@ import {
   Vibration,
   View,
   DeviceEventEmitter,
+  type TextInputInstance,
 } from 'react-native';
 import Modal, { useRealSafeAreaInsets } from './SystemBarsModal';
 import GlassSurface from './glass/GlassSurface';
@@ -86,6 +87,7 @@ import {
   stopAllAgentSpeech,
 } from '../services/agentSpeechService';
 import { AgentMessage } from '../types/aiAgent';
+import type { AssistantRequest } from '../lib/assistantWidget';
 import {
   isAgentSpeaking,
   isLikelyAgentEcho,
@@ -124,6 +126,8 @@ interface Props {
   autoStartVoiceLanguage?: AgentSpeechLanguage | null;
   voiceStartRequest?: number;
   restoreRequest?: number;
+  /** From a home screen widget: something to type or ask. */
+  request?: AssistantRequest | null;
 }
 const id = () => `${Date.now()}-${Math.random()}`;
 const welcome = (): AgentMessage => ({
@@ -346,6 +350,10 @@ const getActionSpeechText = (action: AgentActionIntent) => {
       return target
         ? `Inviting ${target} to Ludo`
         : 'Inviting the player to Ludo';
+    case 'INVITE_CHESS_PLAYER':
+      return target
+        ? `Inviting ${target} to chess`
+        : 'Inviting the player to chess';
     case 'OPEN_LUDO':
     case 'start_ludo':
       return 'Starting Ludo';
@@ -434,6 +442,7 @@ const AIAgentModal: React.FC<Props> = ({
   autoStartVoiceLanguage,
   voiceStartRequest = 0,
   restoreRequest = 0,
+  request = null,
 }) => {
   const { colors, setTheme } = useTheme();
   const { logout, user } = React.useContext(AuthContext);
@@ -456,7 +465,7 @@ const AIAgentModal: React.FC<Props> = ({
     [profile, user?.profile],
   );
   const { requestLudoInvite } = useLudoGame();
-  const { setChessGameActive } = useChessGame();
+  const { requestChessInvite } = useChessGame();
   const {
     sendMessage: socketSendMessage,
     endAudioCall,
@@ -493,6 +502,8 @@ const AIAgentModal: React.FC<Props> = ({
     React.useState<AIProviderStatus | null>(null);
   const [selectedProvider, setSelectedProvider] =
     React.useState<AIProvider>('gemini');
+  // Asked which providers work (or could not): until then the one above is a guess.
+  const [providersChecked, setProvidersChecked] = React.useState(false);
   const [providerMenuOpen, setProviderMenuOpen] = React.useState(false);
   const [autoActionRunning, setAutoActionRunning] = React.useState(false);
   const [runningActionLabel, setRunningActionLabel] = React.useState('');
@@ -553,6 +564,20 @@ const AIAgentModal: React.FC<Props> = ({
       });
     },
     [minimizeForAction, requestLudoInvite],
+  );
+  const openChess = React.useCallback(async () => {
+    await minimizeForAction();
+    navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
+  }, [minimizeForAction]);
+  const inviteChessPlayer = React.useCallback(
+    async (userId: string, userName?: string) => {
+      if (!userId) throw new Error('I could not resolve the chess player.');
+      await minimizeForAction();
+      // The chess menu creates the game and sends the invite.
+      requestChessInvite({ id: userId, name: userName });
+      navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
+    },
+    [minimizeForAction, requestChessInvite],
   );
   const voiceStartKeyRef = React.useRef<string | null>(null);
   const voiceStartInFlightRef = React.useRef(false);
@@ -1362,7 +1387,10 @@ const AIAgentModal: React.FC<Props> = ({
           'gemini';
         setSelectedProvider(next);
       })
-      .catch(error => console.warn('Failed to load AI providers', error));
+      .catch(error => console.warn('Failed to load AI providers', error))
+      .finally(() => {
+        if (active) setProvidersChecked(true);
+      });
     // The saved chat is restored once (re-reading it on every open replaced
     // the conversation in memory, including anything said since opening).
     if (!historyLoadedRef.current) {
@@ -1796,10 +1824,8 @@ const AIAgentModal: React.FC<Props> = ({
       endCall: callAdapter.endCall,
       changeSetting: callAdapter.changeSetting,
       setRelationship: callAdapter.setRelationship,
-      startChess: async () => {
-        await minimizeForAction();
-        setChessGameActive(true);
-      },
+      startChess: openChess,
+      inviteChessPlayer,
       startVoiceInput: async () => {
         if (isVoiceBusy())
           throw new Error(
@@ -2542,6 +2568,33 @@ const AIAgentModal: React.FC<Props> = ({
     voiceStartRequest,
   ]);
 
+  // A shortcut on a home screen widget: put its words in the field, or ask at once.
+  const inputRef = React.useRef<TextInputInstance>(null);
+  const handledRequestRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!request || handledRequestRef.current === request.key) return;
+    if (!visible) {
+      // Closed before it was asked: it must not be sent the next time it opens.
+      handledRequestRef.current = request.key;
+      return;
+    }
+    // Right after the app started, wait to know who can answer.
+    if (request.send && !providersChecked) return;
+    handledRequestRef.current = request.key;
+    if (request.send && !loading) {
+      sendRef.current(request.text);
+      return;
+    }
+    if (request.text) {
+      voiceInputBaseRef.current = request.text;
+      setInput(request.text);
+    }
+    // Not cleared when this effect runs again: the request is handled only once.
+    setTimeout(() => {
+      if (visibleRef.current && !minimizedRef.current) inputRef.current?.focus();
+    }, 350);
+  }, [loading, providersChecked, request, visible]);
+
   const toggleVoice = async () => {
     if (!transcribe.listening && isVoiceBusy()) {
       Alert.alert(
@@ -2798,7 +2851,8 @@ const AIAgentModal: React.FC<Props> = ({
         : item.choiceAction === 'SEND_MESSAGE' ||
           item.choiceAction === 'OPEN_CHAT'
         ? 'chat'
-        : item.choiceAction === 'INVITE_LUDO_PLAYER'
+        : item.choiceAction === 'INVITE_LUDO_PLAYER' ||
+          item.choiceAction === 'INVITE_CHESS_PLAYER'
         ? 'sports-esports'
         : 'arrow-forward';
     return (
@@ -3886,6 +3940,7 @@ const AIAgentModal: React.FC<Props> = ({
                   />
                 </Pressable>
                 <TextInput
+                  ref={inputRef}
                   value={input}
                   onChangeText={text => {
                     voiceInputBaseRef.current = text;

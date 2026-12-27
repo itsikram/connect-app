@@ -119,7 +119,7 @@ import {
   useUserToast,
 } from './src/contexts/UserToastContext';
 import { ModernToastProvider } from './src/contexts/ModernToastContext';
-import { SettingsProvider } from './src/contexts/SettingsContext';
+import { SettingsProvider, useSettings } from './src/contexts/SettingsContext';
 import { LudoGameProvider, useLudoGame } from './src/contexts/LudoGameContext';
 import {
   ChessGameProvider,
@@ -153,6 +153,13 @@ import { applyStayConnected, isIosWithoutPush, setBackgroundKeepAliveInCall } fr
 import { startIosCallPushes } from './src/lib/iosCallScreen';
 import { presentIosMessageNotification } from './src/lib/iosMessageNotifications';
 import { useAppLockShown } from './src/lib/appLockState';
+import {
+  assistantRequestFor,
+  setAssistantWidgetLanguage,
+  useAssistantLaunch,
+  type AssistantLaunch,
+  type AssistantRequest,
+} from './src/lib/assistantWidget';
 
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
@@ -390,7 +397,7 @@ const SafeScreen = React.memo(
 );
 
 // The screens below with `getComponent` are loaded when first opened. They
-// used to be imported at the top of this file, so all of them (Ludo, Wallet,
+// used to be imported at the top of this file, so all of them (Ludo, chess, Wallet,
 // the health screens and the tools: tens of thousands of lines) were run before the
 // first frame of every start.
 function MenuStack() {
@@ -398,6 +405,7 @@ function MenuStack() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="MenuHome" component={Menu} />
       <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
+      <Stack.Screen name="ChessGame" getComponent={() => require('./src/screens/ChessGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
@@ -646,6 +654,7 @@ function TabBarWithLudoCheck(props: any) {
     chatScreenActive ||
     AUTH_SCREENS.has(routeName) ||
     routeName === 'LudoGame' ||
+    routeName === 'ChessGame' ||
     CHAT_SCREENS.has(routeName) ||
     routeName === 'SinglePost' ||
     routeName === 'SingleVideo' ||
@@ -1443,6 +1452,8 @@ function AppContentInner({
   const [aiVoiceStartRequest, setAiVoiceStartRequest] = React.useState(0);
   // Bumped by a plain open so a minimized agent expands again.
   const [aiRestoreRequest, setAiRestoreRequest] = React.useState(0);
+  // What a home screen widget asks for.
+  const [aiRequest, setAiRequest] = React.useState<AssistantRequest | null>(null);
   // The agent is mounted on first open and then kept (so its conversation
   // survives closing it): people who never open it pay nothing for it.
   const [aiAgentMounted, setAiAgentMounted] = React.useState(false);
@@ -1617,6 +1628,30 @@ function AppContentInner({
     setAiAgentVisible(true);
   }, []);
 
+  // The Connect AI widgets on the home screen.
+  const { settings } = useSettings();
+  const bangla = settings.language === 'bn';
+  const signedIn = Boolean(user) && !isInitializing;
+  React.useEffect(() => {
+    if (signedIn) setAssistantWidgetLanguage(bangla);
+  }, [bangla, signedIn]);
+  const openAssistantFromWidget = React.useCallback(
+    (launch: AssistantLaunch) => {
+      // During a call only the small pill, so the call stays on the screen.
+      if (launch === 'voice' || isCallBusy()) {
+        openAIAgentVoice();
+        return;
+      }
+      setAiRequest(previous => ({
+        key: (previous?.key || 0) + 1,
+        ...assistantRequestFor(launch, bangla),
+      }));
+      openAIAgent();
+    },
+    [bangla, openAIAgent, openAIAgentVoice],
+  );
+  useAssistantLaunch(signedIn, openAssistantFromWidget);
+
   return (
     <ThemeContext.Consumer>
       {themeContext => {
@@ -1781,6 +1816,7 @@ function AppContentInner({
                 autoStartVoiceLanguage={pendingAiVoiceLanguage}
                 voiceStartRequest={aiVoiceStartRequest}
                 restoreRequest={aiRestoreRequest}
+                request={aiRequest}
                 onClose={() => {
                   setAiAgentVisible(false);
                   setPendingAiVoiceLanguage(null);

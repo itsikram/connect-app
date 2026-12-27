@@ -20,6 +20,8 @@ interface SeatPanelProps {
   /** Mirrored for the right-hand side of the board. */
   right?: boolean;
   reduceMotion?: boolean;
+  /** Lower, for a short screen. */
+  slim?: boolean;
   onPress?: () => void;
 }
 
@@ -36,6 +38,7 @@ export const SeatPanel = memo(function SeatPanel({
   rank,
   right,
   reduceMotion,
+  slim,
   onPress,
 }: SeatPanelProps) {
   const theme = SEAT_THEME[seat] || SEAT_THEME[0];
@@ -62,7 +65,7 @@ export const SeatPanel = memo(function SeatPanel({
 
   return (
     <TouchableOpacity
-      style={[styles.panel, right && styles.panelRight, away && { opacity: 0.6 }]}
+      style={[styles.panel, right && styles.panelRight, slim && styles.slim, away && { opacity: 0.6 }]}
       onPress={onPress}
       disabled={!onPress}
       activeOpacity={0.8}
@@ -94,7 +97,7 @@ export const SeatPanel = memo(function SeatPanel({
         <Text style={[styles.status, active && { color: theme.light }]} numberOfLines={1}>
           {status}
         </Text>
-        <View style={styles.pips}>
+        <View style={[styles.pips, slim && { marginTop: 2 }]}>
           {[0, 1, 2, 3].map((i) => (
             <View
               key={i}
@@ -122,6 +125,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
   },
+  slim: { paddingVertical: 3 },
   panelRight: { flexDirection: 'row-reverse' },
   glow: { ...StyleSheet.absoluteFill, borderRadius: 16, borderWidth: 2, margin: -1 },
   avatarRing: { width: 42, height: 42, borderRadius: 21, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },

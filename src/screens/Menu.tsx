@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
 import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { useChessGame } from '../contexts/ChessGameContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
@@ -168,7 +167,6 @@ const Menu = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
-  const { isChessGameActive, setChessGameActive } = useChessGame();
   const { width: windowWidth } = useWindowDimensions();
   const columns = columnsFor(windowWidth);
   const [query, setQuery] = useState('');
@@ -227,7 +225,7 @@ const Menu = () => {
       downloads: menu('Downloads'),
       camera: () => go('Home', { screen: 'Camera' }),
       Ludu: () => go('LudoGame', { gameId: null }),
-      Chess: () => setChessGameActive(true),
+      Chess: () => go('ChessGame', { gameId: null }),
       youtube: menu('YouTube'),
       notes: menu('Notes'),
       tasks: menu('Tasks'),
@@ -256,7 +254,7 @@ const Menu = () => {
       permissions: () => go('Settings', { tab: 'permissions' }),
       about: menu('About'),
     };
-  }, [go, setChessGameActive]);
+  }, [go]);
 
   const isAvailable = useCallback(
     (id: string) => {
@@ -573,11 +571,6 @@ const Menu = () => {
       </View>
     </View>
   );
-
-  if (isChessGameActive) {
-    const ChessGame = require('./ChessGame').default;
-    return <ChessGame />;
-  }
 
   return (
     <GlassBackground>

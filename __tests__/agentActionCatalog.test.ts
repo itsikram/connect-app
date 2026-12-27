@@ -144,6 +144,20 @@ describe('agent action intents', () => {
     expect(results[2].message).toBe('You have 2 open tasks.');
   });
 
+  it('invites a connect to chess, by any of its names, and needs someone to invite', async () => {
+    const inviteChessPlayer = jest.fn();
+    for (const action of ['invite_chess_player', 'invite_friend_to_chess']) {
+      const intent = parseAgentIntent(JSON.stringify({ actions: [{ action, parameters: { userId: 'u1', userName: 'Karim' } }] }));
+      expect(intent.ok).toBe(true);
+      const [result] = await executeAgentActions((intent as any).intent.actions, { inviteChessPlayer }, { confirm: async () => true });
+      expect(result).toMatchObject({ ok: true, message: 'Chess invitation sent to Karim.' });
+    }
+    expect(inviteChessPlayer).toHaveBeenCalledTimes(2);
+    expect(inviteChessPlayer).toHaveBeenCalledWith('u1', 'Karim');
+    const [nobody] = await executeAgentActions([{ action: 'INVITE_CHESS_PLAYER' }], { inviteChessPlayer }, { confirm: async () => true });
+    expect(nobody.ok).toBe(false);
+  });
+
   it('rejects an event without an absolute date', async () => {
     const createEvent = jest.fn();
     const [result] = await executeAgentActions(

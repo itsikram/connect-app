@@ -39,7 +39,7 @@ it.each([true, false])('has a background of its own over the feed (dark=%s)', is
         <NotificationPanel
           visible
           notifications={[{ _id: '1', text: 'Rahima: hello', isSeen: false, timestamp: Date.now() }]}
-          ludoInvites={[]}
+          gameInvites={[]}
           onClose={nothing}
           onOpen={nothing}
           onMore={nothing}
@@ -60,5 +60,42 @@ it.each([true, false])('has a background of its own over the feed (dark=%s)', is
   expect(JSON.stringify(panels[0].findAll(node => (node.type as any) === 'Text').map(node => node.props.children)))
     .toMatch(/Notifications.*Rahima: hello/);
   expect(tree!.root.findAll(node => (node.type as any) === 'GlassView')).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it('shows a Ludo and a chess invitation, each under its own name', () => {
+  const invites = [
+    { gameId: 'l1', from: 'a', name: 'Rahima', slotIndex: 1, at: 1 },
+    { gameId: 'c1', from: 'b', name: 'Karim', at: 2, game: 'chess' },
+  ] as any[];
+  const onAcceptInvite = jest.fn();
+  let tree: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(
+      <ThemeContext.Provider value={{ colors: themes.dark, isDarkMode: true } as any}>
+        <NotificationPanel
+          visible
+          notifications={[]}
+          gameInvites={invites}
+          onClose={nothing}
+          onOpen={nothing}
+          onMore={nothing}
+          onMarkAllRead={nothing}
+          onClearAll={nothing}
+          onAcceptInvite={onAcceptInvite}
+          onRejectInvite={nothing}
+        />
+      </ThemeContext.Provider>,
+    );
+  });
+  const words = tree!.root
+    .findAll(node => (node.type as any) === 'Text')
+    .map(node => node.children.filter(child => typeof child === 'string').join(''));
+  expect(words.join(' | ')).toMatch(/invited you to play Ludo.*invited you to play chess/);
+  const accept = tree!.root.findAll(
+    node => node.props.accessibilityLabel === 'Accept chess invitation' && typeof node.props.onPress === 'function',
+  )[0];
+  act(() => accept.props.onPress());
+  expect(onAcceptInvite).toHaveBeenCalledWith(invites[1]);
   act(() => tree.unmount());
 });

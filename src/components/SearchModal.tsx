@@ -22,7 +22,6 @@ import KeyboardSafeView from './KeyboardSafeView';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
-import { useChessGame } from '../contexts/ChessGameContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import {
   availableAppSearchItems,
@@ -38,6 +37,7 @@ import AppTileIcon from './AppTileIcon';
 import UserPP from './UserPP';
 import VoiceTextInput from './VoiceTextInput';
 import { glassFill, glassHairline } from '../theme/glass';
+import { hasAssistantWidgets } from '../lib/assistantWidget';
 import { keepAliveAvailable } from '../lib/iosBackground';
 
 interface SearchModalProps {
@@ -229,7 +229,6 @@ const SearchModal: React.FC<SearchModalProps> = ({
   const [inputFocused, setInputFocused] = useState(true);
   const [showAllApp, setShowAllApp] = useState(false);
   const searchTicketRef = useRef(0);
-  const { setChessGameActive } = useChessGame();
   const askLogout = useAskLogout();
 
   const overlay = useCallback(
@@ -255,6 +254,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
         recoveryEnabled,
         subscriptionEnabled,
         iosStayConnected: keepAliveAvailable(),
+        assistantWidgets: hasAssistantWidgets(),
       }),
     [recoveryEnabled, subscriptionEnabled, walletEnabled],
   );
@@ -427,10 +427,6 @@ const SearchModal: React.FC<SearchModalProps> = ({
     (action: AppSearchAction) => {
       const nav = navigation as any;
       switch (action) {
-        case 'chess':
-          setChessGameActive(true);
-          nav.navigate('Menu', { screen: 'MenuHome' });
-          break;
         case 'create-post':
           nav.navigate('Home', { screen: 'HomeMain', params: { composerCaption: '' } });
           break;
@@ -455,7 +451,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
         default:
       }
     },
-    [askLogout, navigation, onOpenAIAgent, onOpenAIVoice, onOpenNotifications, setChessGameActive],
+    [askLogout, navigation, onOpenAIAgent, onOpenAIVoice, onOpenNotifications],
   );
 
   const openAppItem = useCallback(

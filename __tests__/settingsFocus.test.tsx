@@ -54,6 +54,12 @@ jest.mock('../src/lib/iosBackground', () => ({
   getStayConnected: async () => true,
   setStayConnected: jest.fn(async () => {}),
 }));
+// A build that has the home screen widgets, on a phone that lets the app add them.
+jest.mock('../src/lib/assistantWidget', () => ({
+  hasAssistantWidgets: () => true,
+  canAddAssistantWidget: async () => true,
+  addAssistantWidget: jest.fn(),
+}));
 const mockAllowed = async () => ({ granted: true, canAskAgain: true });
 jest.mock('expo-notifications', () => ({ getPermissionsAsync: () => mockAllowed() }));
 jest.mock('expo-location', () => ({ getForegroundPermissionsAsync: () => mockAllowed() }));

@@ -226,13 +226,15 @@ interface PlayerDockProps {
   urgent?: boolean;
   /** Board corner of the current player (for the colour). */
   seat?: number;
+  /** Lower, for a short screen. */
+  slim?: boolean;
 }
 
 /** The line under the board that says whose turn it is and what to do. */
-export const PlayerDock: React.FC<PlayerDockProps> = ({ currentPlayer, turnHint, urgent, seat }) => {
+export const PlayerDock: React.FC<PlayerDockProps> = ({ currentPlayer, turnHint, urgent, seat, slim }) => {
   const theme = SEAT_THEME[seat ?? seatOfColor(currentPlayer?.color)] || SEAT_THEME[0];
   return (
-    <View style={[styles.dock, urgent && { borderColor: theme.base }]}>
+    <View style={[styles.dock, slim && styles.slimDock, urgent && { borderColor: theme.base }]}>
       <View style={[styles.dockDot, { backgroundColor: theme.base }]} />
       <Text style={styles.dockName} numberOfLines={1}>
         {currentPlayer?.name || 'Player'}
@@ -326,6 +328,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
   },
+  slimDock: { minHeight: 42 },
   dockDot: { width: 12, height: 12, borderRadius: 6 },
   dockName: { flex: 1, color: THEME.text, fontWeight: '700', fontSize: 14 },
   dockHint: {
