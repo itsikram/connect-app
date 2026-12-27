@@ -2,7 +2,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { isLightSquare, kingSquare, placementOf, targetsFrom } from './boardFeed';
 import { BoardFx, type BoardBurst } from './BoardFx';
-import { BoardPiece, placeOf, type Released } from './BoardPiece';
+import { BoardPiece, placeOf, type MovingStyle, type Released } from './BoardPiece';
 import { PieceArt, pieceName } from './PieceArt';
 import { C } from './theme';
 import type { BoardSnapshot, ChessColor, ChessResult, ChessStep, PieceType } from './types';
@@ -158,7 +158,7 @@ export const Board: React.FC<BoardProps> = ({
           // Smaller on the way, so the corners stay inside the frame at every angle.
           { scale: side.interpolate({ inputRange: [0, 1 / 24, 1 / 12, 1 / 6, 1 / 4, 3 / 4, 5 / 6, 11 / 12, 23 / 24, 1], outputRange: [1, 0.9, 0.82, 0.74, 0.71, 0.71, 0.74, 0.82, 0.9, 1] }) },
         ],
-      },
+      } as MovingStyle,
       upright: side.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-180deg'] }),
       coordsOpacity: side.interpolate({ inputRange: [0, 0.1, 0.9, 1], outputRange: [1, 0, 0, 1] }),
     }),
@@ -393,6 +393,7 @@ export const Board: React.FC<BoardProps> = ({
 
 const styles = StyleSheet.create({
   frame: {
+    direction: 'ltr', // the a-file is on White's left in every language
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,

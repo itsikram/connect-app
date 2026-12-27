@@ -1287,7 +1287,8 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             },
           ]}
         >
-          <View style={{ width: BOARD_SIZE, height: BOARD_SIZE }}>
+          {/* The drawn board never mirrors, so the tokens on it must not either. */}
+          <View style={{ width: BOARD_SIZE, height: BOARD_SIZE, direction: 'ltr' }}>
             <View style={styles.boardClip}>
               <GameBoard boardSize={BOARD_SIZE} cellSize={CELL_SIZE} players={players} selectedPlayerCount={playerCount} />
             </View>

@@ -12,10 +12,18 @@ jest.setTimeout(60000);
 
 let server: any;
 let friend: any;
+let refuseNextAccept = false;
 
 beforeAll(() => {
   (['error', 'log', 'warn', 'debug'] as const).forEach((level) => jest.spyOn(console, level).mockImplementation(() => {}));
   server = startServer(PORT);
+  server.on('connection', (socket: any) =>
+    socket.use(([event, , answer]: any[], next: () => void) => {
+      if (event !== 'chess:accept' || !refuseNextAccept) return next();
+      refuseNextAccept = false;
+      return answer({ ok: false, error: 'server', message: 'Try that again.' });
+    }),
+  );
 });
 beforeEach(async () => {
   friend = await connect(PORT, FRIEND);
@@ -152,6 +160,24 @@ test('an invitation: shown on the menu, accepted, and lost by giving up', async 
   await phone.until(() => phone.text().includes('Accept rematch'), 'their wish for a rematch');
   await phone.press('chess-rematch');
   await phone.until(() => phone.text().includes('Game 2'), 'the second game');
+});
+
+test('a free seat: the question goes when somebody else takes it, and comes back when taking it fails', async () => {
+  const open = await friend.ask('chess:create', { opponent: { kind: 'open' }, color: 'w', host: { name: 'Bo Friend' } });
+  await phone.open(PORT, ME, { gameId: open.gameId });
+  await phone.until(() => phone.get('chess-join-yes'), 'the question');
+  const third = await connect(PORT, 'c'.repeat(24));
+  expect((await third.ask('chess:accept', { gameId: open.gameId, connect: { name: 'Cat' } })).ok).toBe(true);
+  await phone.until(() => !phone.get('chess-join-yes'), 'the question to go');
+  third.close();
+  await phone.close();
+
+  const invited = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: ME._id }, color: 'w', host: { name: 'Bo Friend' } });
+  refuseNextAccept = true;
+  await phone.open(PORT, ME, { gameId: invited.gameId, acceptInvite: true });
+  await phone.until(() => phone.get('chess-join-yes'), 'the question');
+  await phone.press('chess-join-yes');
+  await phone.until(() => friend.states[invited.gameId]?.status === 'playing', 'a running game');
 });
 
 test('invited from the assistant, a live invitation during a game, and a game that is gone', async () => {

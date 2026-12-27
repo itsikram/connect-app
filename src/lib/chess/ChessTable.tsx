@@ -109,12 +109,14 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
   const [inviting, setInviting] = useState(false);
   const leavingRef = useRef(false);
   const autoAcceptRef = useRef(false);
-  const live = useRef<{ outcomeOf?: (result: any) => 'won' | 'lost' | 'drawn'; mySeat: number; keepsResult?: boolean }>({ mySeat: -1 });
+  const [acceptFailed, setAcceptFailed] = useState(false);
+  const live = useRef<{ outcomeOf?: (result: any) => 'won' | 'lost' | 'drawn'; mySeat: number; keepsResult?: boolean; gone?: boolean }>({ mySeat: -1 });
 
   const { snapshot, joinInfo, actions } = useChessMatch({
     link,
     gameId,
     onEvent: (kind, detail) => {
+      if (live.current.gone) return; // the game goes on without this player, or not at all
       if (kind === 'end') {
         onEnd(detail, live.current.outcomeOf?.(detail));
         later(detail?.winner ? RESULT_AFTER_FALL_MS : RESULT_AFTER_MS, () => setShowResult(true));
@@ -140,6 +142,8 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
   const playing = state?.status === 'playing';
   const ended = state?.status === 'ended';
   const paused = Boolean(state?.paused);
+  const lostNearby = nearby && link.gone && !ended;
+  const gone = Boolean(removed) || joinInfo.status === 'not_found' || lostNearby;
   const other: ChessPlayer | undefined = players[mySeat === 1 ? 0 : 1];
   const withPerson = isMember && other?.kind === 'human';
   const myColor: ChessColor = isMember ? players[mySeat].color : 'w';
@@ -149,14 +153,14 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
     if (mode === 'local' || !isMember) return 'won' as const;
     return result.winner === myColor ? ('won' as const) : ('lost' as const);
   };
-  live.current = { outcomeOf, mySeat, keepsResult: nearby && ended };
+  live.current = { gone, outcomeOf, mySeat, keepsResult: nearby && ended };
 
-  const health = useConnectionHealth(!(nearby && link.gone), link.isConnected, link.emit, isMember ? gameId : null, 'chess:ping');
+  const health = useConnectionHealth(!(nearby && link.gone), link.isConnected, link.emit, isMember && !gone ? gameId : null, 'chess:ping');
   const ready = health === 'ok' && link.isConnected;
 
   const iMoveNow = Boolean(state && isMember && (state.turnSeat === mySeat || (mode === 'local' && isHost)));
   const movable = playing && !paused && ready && review == null && !snapshot.sending && iMoveNow ? state!.turn : null;
-  useComputerPlayer({ state, active: isHost && ready && !snapshot.sending, play: actions.move });
+  useComputerPlayer({ state, active: isHost && ready && !gone && !snapshot.sending, play: actions.move });
 
   const search = useConnectSearch(me, inviting);
   // Nearby host: a friend can also join by holding their phone against this one (NFC).
@@ -260,7 +264,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
       return;
     }
     if (!nearby) resolveChessInvite(gameId, state.hostId);
-    actions.accept().then(report);
+    actions.accept().then((result) => setAcceptFailed(!report(result)?.ok));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acceptInvite, joinInfo, state, isMember]);
 
@@ -304,8 +308,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
 
   // ------------------------------------------------------------- screens
 
-  const lostNearby = nearby && link.gone && !ended;
-  if (removed || joinInfo.status === 'not_found' || lostNearby) {
+  if (gone) {
     const [title, text] = lostNearby || (nearby && removed === 'host_left') ? GONE.nearby : GONE[removed || 'not_found'] || GONE.default;
     return (
       <>
@@ -437,7 +440,9 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
         : null;
 
   const invite = invites.latest && invites.latest.gameId !== gameId ? invites.latest : null;
-  const showJoin = !isMember && joinInfo.canJoin && !acceptInvite;
+  // Read from the game as it is now: somebody else may have taken the seat.
+  const seatFree = lobby && players.some((p) => p.kind === 'open' && (!p.invited || String(p.invited.profileId) === String(me)));
+  const showJoin = !isMember && joinInfo.status === 'ready' && seatFree && (!acceptInvite || acceptFailed);
 
   // ----------------------------------------------------- the one dialog
 

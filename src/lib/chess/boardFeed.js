@@ -259,6 +259,11 @@ export const createBoardFeed = ({ onChange, onEvent, takenMs = TAKEN_MS } = {}) 
     const action = next.lastAction;
     const isNew = Boolean(action && sameGame && action.id !== lastActionId);
     if (action) lastActionId = action.id;
+    // Asked of the state, not of the last action: after the end a rematch may
+    // have been offered, or the server restarted, while this player was away.
+    const justOver = Boolean(
+      previous && previous.gameId === next.gameId && next.status === 'ended' && next.result && !(previous.status === 'ended' && previous.round === next.round),
+    );
 
     if (!previous || previous.gameId !== next.gameId) {
       local = null;
@@ -286,8 +291,8 @@ export const createBoardFeed = ({ onChange, onEvent, takenMs = TAKEN_MS } = {}) 
       } else if (action.type === 'undo') emit('undo');
       else if (action.type === 'start') emit('start');
       else if (/_offer$/.test(action.type)) emit('offer', { seat: action.seat, what: action.type.replace('_offer', '') });
-      if (action.end) emit('end', action.end);
     }
+    if (justOver) emit('end', next.result);
     changed();
   };
 

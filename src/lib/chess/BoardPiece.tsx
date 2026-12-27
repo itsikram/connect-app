@@ -14,6 +14,8 @@ export const placeOf = (square: string, flipped: boolean) => {
 
 /** `square` is the one it was picked up from. */
 export type Released = { square: string; x: number; y: number };
+/** The style of something animated, for styles that are built once and kept. */
+export type MovingStyle = React.ComponentProps<typeof Animated.View>['style'];
 export type PieceMood = 'none' | 'landed' | 'fallen' | 'cheering';
 
 interface Props {
@@ -126,8 +128,8 @@ export const BoardPiece: React.FC<Props> = memo(({ piece, cell, upright, held, r
   const position = held || at;
   const lifted = Boolean(held);
   // Built once: wiring these animations up again is most of the work of drawing a piece.
-  const place = useMemo(() => ({ transform: [{ translateX: position.x }, { translateY: position.y }] }), [position]);
-  const motion = useMemo(
+  const place = useMemo<MovingStyle>(() => ({ transform: [{ translateX: position.x }, { translateY: position.y }] }), [position]);
+  const motion = useMemo<MovingStyle>(
     () => ({
       opacity: Animated.multiply(
         enter.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }),
