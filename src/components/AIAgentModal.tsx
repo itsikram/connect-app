@@ -80,6 +80,7 @@ import { AgentMemory } from '../services/agentPromptContext';
 import { Audio } from '../lib/avCompat';
 import { isCallBusy, newCallChannelName } from '../lib/callSession';
 import { isWalkieActive, onWalkieActiveChange } from '../lib/walkieSession';
+import { isMicBusyWith } from '../lib/micSession';
 import {
   AgentSpeechLanguage,
   createAgentSpeechController,
@@ -2539,9 +2540,12 @@ const AIAgentModal: React.FC<Props> = ({
       // Never the microphone (or the chime) during a call,
       // after the agent closed, or with the app in the background; checked
       // again after every wait since any of these can change meanwhile.
+      // ...nor while a voice message is being recorded in a chat: those
+      // words are for the friend, not a command.
       const canListen = () =>
         visibleRef.current &&
         !isVoiceBusy() &&
+        !isMicBusyWith('voice-message') &&
         AppState.currentState !== 'background';
       if (!canListen()) return false;
       if (immediate) await waitForAgentSilence(120, 1500);

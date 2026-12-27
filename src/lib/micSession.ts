@@ -9,6 +9,9 @@ const busy = new Set<string>();
 
 export const isMicBusy = () => busy.size > 0;
 
+/** Whether `key` ('voice-message', 'voice-typing') has the microphone. */
+export const isMicBusyWith = (key: string) => busy.has(key);
+
 /** Marks `key` as using the microphone while `on` is true. */
 export const useMicBusy = (key: string, on: boolean) => {
   useEffect(() => {

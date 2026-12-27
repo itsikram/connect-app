@@ -65,6 +65,21 @@ export async function setChatRecordingAudioMode() {
 /** True while some live transcription holds the microphone. */
 export const isLiveTranscriptionActive = () => activeTranscription !== null;
 
+/**
+ * Ends the live transcription that holds the microphone, if any (the AI
+ * agent listening, voice typing). A voice message calls this first: its
+ * words are for the friend, not a command or text for someone else.
+ */
+export const stopLiveTranscription = async () => {
+  const current = activeTranscription;
+  if (!current) return;
+  try {
+    await current.stop({ discard: true });
+  } catch {
+    /* ignore */
+  }
+};
+
 export async function restoreChatPlaybackAudioMode() {
   // iOS stops every running recorder, without a word, the moment recording
   // is switched off. A late "back to playback" (from a transcriber that had
