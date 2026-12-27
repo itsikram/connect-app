@@ -1,15 +1,18 @@
-import React from 'react';
-import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Animated, StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import {
   APP_NAMES,
   COMMUNITY_NAMES,
   CONNECT_ICONS,
   FA_NAMES,
+  ICON_MOTIONS,
+  ICON_MOTION_OF,
   STROKE,
   TINT,
   type ConnectGlyph,
 } from './connectIcons';
+import { motionStyle, play, useReduceMotion } from '../../lib/motion';
 
 /**
  * Connect's own icons as SVG. The drawings come from connect-web
@@ -78,6 +81,59 @@ export const ConnectGlyphView = React.memo(
   sameGlyph,
 );
 
+/** The motion of a drawing (scripts/icons/motions.js in connect-web), or null. */
+export const iconMotionOf = (drawing?: string) => {
+  const name = drawing && drawing in ICON_MOTION_OF ? ICON_MOTION_OF[drawing] : 'pop';
+  return name ? ICON_MOTIONS[name] : null;
+};
+
+/**
+ * A Connect icon that moves once, in its own way (a bell rings, a heart beats),
+ * each time `trigger` goes up; 0 is still. The motion runs on the native driver.
+ * Used by the tab bar and by every icon whose name changes (a toggle).
+ */
+export const MovingGlyph = ({
+  drawing,
+  trigger,
+  size,
+  color,
+  style,
+  ...glyph
+}: Omit<GlyphProps, 'icon'> & { drawing: string; trigger: number; size: number; color: any }) => {
+  const reduce = useReduceMotion();
+  const motion = iconMotionOf(drawing);
+  const progress = useRef(new Animated.Value(1)).current;
+  const moved = useMemo(
+    () =>
+      motion
+        ? [
+            motion.origin && {
+              transformOrigin: `${(motion.origin[0] / 24) * 100}% ${(motion.origin[1] / 24) * 100}%`,
+            },
+            motionStyle(progress, motion.frames, { unit: size / 24 }),
+          ]
+        : null,
+    [motion, progress, size],
+  );
+  useEffect(() => {
+    if (!trigger || reduce || !motion) return undefined;
+    return play(progress, motion.dur);
+  }, [trigger, reduce, motion, progress]);
+  const icon = CONNECT_ICONS[drawing];
+  if (!icon) return null;
+  const box = StyleSheet.flatten(style) || {};
+  const art = <ConnectGlyphView icon={icon} size={size} color={color} {...glyph} />;
+  // A screen's own transform (a turned chevron) stays on the outside.
+  if (box.transform) {
+    return (
+      <Animated.View style={box}>
+        <Animated.View style={moved}>{art}</Animated.View>
+      </Animated.View>
+    );
+  }
+  return <Animated.View style={[box, moved]}>{art}</Animated.View>;
+};
+
 export type IconProps = {
   name: any;
   size?: number;
@@ -110,6 +166,14 @@ export function createConnectIconSet(
   { scale = 1, displayName = 'ConnectIcon' }: { scale?: number; displayName?: string } = {},
 ) {
   const Icon = ({ name, size, color, style, solid, brand, light, regular, ...rest }: IconProps) => {
+    // An icon that changes (outline to filled, mute to sound...) moves once, in
+    // its own way. Icons that never change stay a plain drawing.
+    const last = useRef(name);
+    const changes = useRef(0);
+    if (last.current !== name) {
+      last.current = name;
+      changes.current += 1;
+    }
     const drawing = brand ? undefined : CONNECT_ICONS[names[name]];
     if (!drawing) {
       const Pack = loadPack();
@@ -119,15 +183,12 @@ export function createConnectIconSet(
     }
     const { color: styleColor, fontSize, ...box } = (StyleSheet.flatten(style) || {}) as any;
     TEXT_ONLY.forEach(key => delete box[key]);
-    return (
-      <ConnectGlyphView
-        icon={drawing}
-        size={Math.round((size ?? fontSize ?? 12) * scale)}
-        color={color ?? styleColor ?? '#000000'}
-        style={box}
-        {...rest}
-      />
-    );
+    const px = Math.round((size ?? fontSize ?? 12) * scale);
+    const tone = color ?? styleColor ?? '#000000';
+    if (changes.current) {
+      return <MovingGlyph drawing={names[name]} trigger={changes.current} size={px} color={tone} style={box} {...rest} />;
+    }
+    return <ConnectGlyphView icon={drawing} size={px} color={tone} style={box} {...rest} />;
   };
   Icon.displayName = displayName;
   return Icon;

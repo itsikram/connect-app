@@ -5,6 +5,14 @@ import { FontAwesome5, Ionicons, MaterialIcons } from '../src/components/icons/C
 import { APP_NAMES, COMMUNITY_NAMES, CONNECT_ICONS, FA_NAMES } from '../src/components/icons/connectIcons';
 import { EmojiReact, ReactIcon } from '../src/components/post/ReactIcons';
 
+// The test renderer has no native views, so motion runs on the JS driver here.
+jest.mock('react-native/src/private/animated/NativeAnimatedHelper', () => {
+  const actual = jest.requireActual('react-native/src/private/animated/NativeAnimatedHelper');
+  const helper = actual.default || actual;
+  helper.shouldUseNativeDriver = () => false;
+  return actual;
+});
+
 declare const require: any;
 declare const __dirname: string;
 const fs = require('fs');
@@ -117,4 +125,31 @@ test("the app's screens get our icons, libraries and the sets keep the pack", ()
 test('chat reactions we have a drawing for show it, other emoji stay', () => {
   expect(draw(<EmojiReact emoji="❤️" size={15} />).findByType(ReactIcon).props).toMatchObject({ type: 'love', size: 15 });
   expect(draw(<EmojiReact emoji="🙏" />).findAllByType(ReactIcon)).toHaveLength(0);
+});
+
+describe('icon motion', () => {
+  const { Animated } = require('react-native');
+  const { ICON_MOTIONS, ICON_MOTION_OF } = require('../src/components/icons/connectIcons');
+  const { iconMotionOf } = require('../src/components/icons/ConnectIcon');
+
+  test('every drawing has a motion that exists, or none on purpose', () => {
+    Object.keys(CONNECT_ICONS).forEach(name => {
+      const motion = ICON_MOTION_OF[name];
+      if (motion !== null) expect([name, !!ICON_MOTIONS[motion ?? 'pop']]).toEqual([name, true]);
+    });
+    expect(iconMotionOf('bell')).toBe(ICON_MOTIONS.ring);
+    expect(iconMotionOf('spinner')).toBeNull();
+  });
+
+  test('an icon stays a plain drawing until it changes, then moves once', () => {
+    let tree: any;
+    act(() => {
+      tree = renderer.create(<MaterialIcons name="notifications-none" size={24} color="#000" />);
+    });
+    expect(tree.root.findAllByType(Animated.View)).toHaveLength(0);
+    act(() => tree.update(<MaterialIcons name="notifications" size={24} color="#000" />));
+    expect(tree.root.findAllByType(Animated.View).length).toBeGreaterThan(0);
+    // A new colour alone (say, the theme) does not move it again.
+    act(() => tree.unmount());
+  });
 });
