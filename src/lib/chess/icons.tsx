@@ -2,8 +2,8 @@ import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { LudoIcon, type LudoIconName } from '../ludo/LudoIcons';
 
-/** Chess's own line icons; the ones both games need come from Ludo's set. */
-type OwnIcon = 'undo' | 'flag' | 'equals' | 'turn-board' | 'bell' | 'trash' | 'photo' | 'search' | 'add-person' | 'link';
+/** The line icons of chess and carrom; the ones Ludo needs too come from its set. */
+type OwnIcon = 'undo' | 'flag' | 'equals' | 'turn-board' | 'bell' | 'trash' | 'photo' | 'search' | 'add-person' | 'link' | 'help';
 export type ChessIconName = OwnIcon | LudoIconName;
 
 const LINES: Record<OwnIcon, string> = {
@@ -16,6 +16,7 @@ const LINES: Record<OwnIcon, string> = {
   photo: 'M4 7.5A1.5 1.5 0 015.5 6h13A1.5 1.5 0 0120 7.5v10a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5v-10zM4.5 16.5l4.6-4.6 3.6 3.6 2.4-2.4 4.4 4.2M15.4 9.8h.1',
   search: 'M10.8 17.1a6.3 6.3 0 100-12.6 6.3 6.3 0 000 12.6zM15.5 15.5l4.2 4.2',
   'add-person': 'M10 11.6a3.6 3.6 0 100-7.2 3.6 3.6 0 000 7.2zM3.6 19.6c.5-3.4 3.1-5.2 6.4-5.2 1.5 0 2.9.4 4 1.1M18 13.6v6M15 16.6h6',
+  help: 'M9 9.3a3.1 3.1 0 116 .9c0 2.1-3 2.3-3 4.4M12 18.6h.01',
   link: 'M10 14a3.8 3.8 0 005.4 0l3-3A3.8 3.8 0 0013 5.6l-1 1M14 10a3.8 3.8 0 00-5.4 0l-3 3A3.8 3.8 0 0011 18.4l1-1',
 };
 

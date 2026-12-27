@@ -158,6 +158,27 @@ describe('agent action intents', () => {
     expect(nobody.ok).toBe(false);
   });
 
+  it('starts carrom and invites a connect to it, by any of its names', async () => {
+    const startCarrom = jest.fn();
+    const inviteCarromPlayer = jest.fn();
+    const adapter = { startCarrom, inviteCarromPlayer };
+    for (const action of ['start_carrom', 'play_carrom', 'open_carrom']) {
+      const intent = parseAgentIntent(JSON.stringify({ actions: [{ action }] }));
+      const [result] = await executeAgentActions((intent as any).intent.actions, adapter, {});
+      expect(result.ok).toBe(true);
+    }
+    expect(startCarrom).toHaveBeenCalledTimes(3);
+    for (const action of ['invite_carrom_player', 'invite_friend_to_carrom']) {
+      const intent = parseAgentIntent(JSON.stringify({ actions: [{ action, parameters: { userId: 'u1', userName: 'Karim' } }] }));
+      const [result] = await executeAgentActions((intent as any).intent.actions, adapter, { confirm: async () => true });
+      expect(result).toMatchObject({ ok: true, message: 'Carrom invitation sent to Karim.' });
+    }
+    expect(inviteCarromPlayer).toHaveBeenCalledTimes(2);
+    expect(inviteCarromPlayer).toHaveBeenCalledWith('u1', 'Karim');
+    const [nobody] = await executeAgentActions([{ action: 'INVITE_CARROM_PLAYER' }], adapter, { confirm: async () => true });
+    expect(nobody.ok).toBe(false);
+  });
+
   it('rejects an event without an absolute date', async () => {
     const createEvent = jest.fn();
     const [result] = await executeAgentActions(

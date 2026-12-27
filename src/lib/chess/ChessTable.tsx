@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Share, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import config from '../config';
+import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
@@ -11,12 +11,12 @@ import { capturedFrom, resultText } from './boardFeed';
 import { ChessSheet, Pair, type SheetContent } from './ChessSheet';
 import type { ChessScreenProps } from './ChessMenu';
 import { Header } from './Header';
-import { ChessIcon } from './icons';
 import { CHESS_LAN, chessLan, useChessLink } from './lan';
 import { MoveStrip } from './MoveStrip';
 import { PeoplePicker } from './pickers';
 import { PlayerBar } from './PlayerBar';
 import { resultCard } from './resultCard';
+import { Banner, LiveInvite, Message, Notice, Paused, Reconnecting, WaitingRoom, useKeepAwake } from './tableParts';
 import { C, shortName } from './theme';
 import { Avatar, Btn, Tool } from './ui';
 import { useBoardEffects } from './useBoardEffects';
@@ -52,32 +52,6 @@ const GONE: Record<string, [string, string]> = {
   nearby: ['This nearby game is over', "It ended, or the other phone is out of reach."],
   default: ['This game has ended', "It isn't available any more."],
 };
-
-const Message: React.FC<{ title: string; text?: string; busy?: boolean; onBack: () => void; testID?: string }> = ({ title, text, busy, onBack, testID }) => (
-  <View style={styles.message} testID={testID}>
-    {busy ? <ActivityIndicator size="large" color={C.accent} /> : <ChessIcon name="game-list" size={38} color={C.muted} />}
-    <Text style={styles.messageTitle}>{title}</Text>
-    {Boolean(text) && <Text style={styles.messageText}>{text}</Text>}
-    <Btn tone={busy ? 'plain' : 'main'} label="Back to chess" onPress={onBack} testID="chess-to-menu" style={{ marginTop: 10, minWidth: 180 }} />
-  </View>
-);
-
-/** A card over the whole table: the waiting room, a pause, a lost connection. */
-const Cover: React.FC<{ title: string; text?: string; art: React.ReactNode; testID: string; children?: React.ReactNode }> = ({ title, text, art, testID, children }) => (
-  <View style={styles.cover} testID={testID}>
-    {/* Moves only when large system text makes the card taller than the screen. */}
-    <ScrollView contentContainerStyle={styles.coverIn} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false}>
-      <View style={styles.coverCard}>
-        {art}
-        <Text style={styles.coverTitle} accessibilityRole="header">
-          {title}
-        </Text>
-        {Boolean(text) && <Text style={styles.coverText}>{text}</Text>}
-        <View style={styles.coverActions}>{children}</View>
-      </View>
-    </ScrollView>
-  </View>
-);
 
 /** One game: the board, both players, the moves, and everything around it. */
 export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInvite: boolean }> = ({
@@ -191,23 +165,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
     if (state.status === 'ended') setShowResult(true);
   }, [state]);
 
-  // The screen stays on while a board is open.
-  useEffect(() => {
-    let keepAwake: any = null;
-    try {
-      keepAwake = require('expo-keep-awake');
-      Promise.resolve(keepAwake.activateKeepAwakeAsync?.('chess')).catch(() => {});
-    } catch {
-      keepAwake = null;
-    }
-    return () => {
-      try {
-        Promise.resolve(keepAwake?.deactivateKeepAwake?.('chess')).catch(() => {});
-      } catch {
-        // Not available here.
-      }
-    };
-  }, []);
+  useKeepAwake('chess');
 
   const report = useCallback(
     (result: ChessAnswer) => {
@@ -286,7 +244,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
     report(await actions.move(step));
   };
   const shareLink = async () => {
-    const url = `${String(config.SOCKET_BASE_URL || '').replace(/\/$/, '')}/chess-game/${encodeURIComponent(gameId)}`;
+    const url = `${SITE}/chess-game/${encodeURIComponent(gameId)}`;
     try {
       await Share.share({ message: `${myProfile?.fullName || 'A connect'} invited you to play chess on Connect.\n${url}`, url, title: 'Chess on Connect' });
     } catch {
@@ -568,7 +526,6 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
   const tall = room.heightLeft(guess, 2 * gap + PAGE_END) - FRAME;
   const size = Math.floor(Math.max(120, Math.min(wide, tall)) / 8) * 8;
   const canUndo = playing && !paused && ready && state.ply > 0 && !busy && !myOffer;
-  const invited = other?.invited;
 
   return (
     <>
@@ -606,12 +563,9 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
             {barFor(isFlipped ? 'b' : 'w')}
 
             {banner && review == null ? (
-              <View style={styles.banner} testID={`chess-${banner.id}`} accessibilityLiveRegion="polite">
-                <Text style={styles.bannerText} numberOfLines={2}>
-                  {banner.text}
-                </Text>
+              <Banner text={banner.text} testID={`chess-${banner.id}`}>
                 {banner.buttons}
-              </View>
+              </Banner>
             ) : (
               <MoveStrip moves={state.moves} shownPly={review ?? state.ply} livePly={state.ply} looking={review != null} onLook={actions.lookAt} />
             )}
@@ -664,96 +618,40 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
         </View>
 
         {!ready && !alone ? (
-          <Cover
-            testID="chess-reconnecting"
-            title={health === 'slow' ? 'Slow connection' : 'Reconnecting…'}
-            text={nearby ? 'Keep both phones on the same Wi-Fi or hotspot.' : 'Your game is safe and goes on from here.'}
-            art={<ActivityIndicator size="large" color={C.accent} />}
-          >
-            <Btn label="Back to chess" onPress={toMenu} />
-          </Cover>
+          <Reconnecting slow={health === 'slow'} nearby={nearby} onBack={toMenu} />
         ) : lobby && isMember ? (
-          <Cover
-            testID="chess-lobby"
-            title={invited ? `Waiting for ${invited.name || 'your connect'}` : 'Waiting for a player'}
-            text={
-              nearby
-                ? hostTap.mode === 'ready'
-                  ? 'Your friend opens Chess on the same Wi-Fi, taps Nearby and picks your game, or holds their phone against yours.'
-                  : 'Your friend opens Chess on the same Wi-Fi, taps Nearby and picks your game.'
-                : invited
-                  ? 'They get a notification. The game starts when they join.'
-                  : 'Send the link. The game starts when someone joins.'
-            }
-            art={
-              nearby && link.status.code ? (
-                <View style={styles.code} testID="chess-room-code" accessible accessibilityLabel={`Room ${link.status.code}`}>
-                  <Text style={styles.codeLabel}>Room</Text>
-                  <Text style={styles.codeText}>{link.status.code}</Text>
-                </View>
-              ) : (
-                <Avatar player={invited ? { name: invited.name, avatar: invited.avatar } : other} size={72} />
-              )
-            }
-          >
-            {nearby && hostTap.mode === 'ready' ? (
-              <View style={styles.tap} testID="chess-room-tap">
-                <ChessIcon name="tap" size={18} color={C.accent} />
-                <Text style={styles.tapText}>Ready for a tap (NFC)</Text>
-              </View>
-            ) : nearby && hostTap.mode ? (
-              <Btn
-                tone="main"
-                label={hostTap.mode === 'off' ? 'Turn on NFC' : 'Invite by tap'}
-                onPress={hostTap.mode === 'off' ? hostTap.openSettings : hostTap.invite}
-                disabled={hostTap.scanning}
-                testID="chess-room-tap"
-              />
-            ) : null}
-            {!nearby && <Btn tone="main" label="Share the link" onPress={shareLink} testID="chess-share-link" />}
-            {isHost && !nearby && <Btn label={invited ? 'Change player' : 'Invite a connect'} onPress={() => setInviting(true)} testID="chess-invite-connect" />}
-            {isHost && <Btn label="Play computer" disabled={busy} onPress={() => run(() => actions.start())} testID="chess-play-computer" />}
-            <Btn tone="quiet" label="Cancel game" disabled={busy} onPress={leave} testID="chess-cancel" />
-          </Cover>
+          <WaitingRoom
+            nearby={nearby}
+            isHost={isHost}
+            busy={busy}
+            seat={other}
+            status={link.status}
+            hostTap={hostTap}
+            onShare={shareLink}
+            onInvite={() => setInviting(true)}
+            onComputer={() => run(() => actions.start())}
+            onCancel={leave}
+          />
         ) : paused && playing ? (
-          <Cover
-            testID="chess-paused"
-            title="Paused"
-            text={
-              String(state.pausedBy?.profileId) === String(me) || !isMember
-                ? 'The game is saved. Pick it up whenever you like.'
-                : `${state.pausedBy?.name || 'The other player'} paused the game.`
-            }
-            art={<ChessIcon name="pause" size={44} color={C.accent} />}
-          >
-            {isMember && <Btn tone="main" label="Resume" busy={busy} onPress={() => run(actions.resume)} testID="chess-resume" />}
-            <Btn label={isMember ? 'Save and exit' : 'Back to chess'} onPress={toMenu} testID="chess-save-exit" />
-          </Cover>
+          <Paused
+            by={String(state.pausedBy?.profileId) === String(me) || !isMember ? null : state.pausedBy?.name || 'The other player'}
+            isMember={isMember}
+            busy={busy}
+            onResume={() => run(actions.resume)}
+            onExit={toMenu}
+          />
         ) : null}
 
-        {Boolean(notice) && !invite && (
-          <Pressable style={styles.notice} onPress={() => setNotice('')} accessibilityRole="alert" testID="chess-notice">
-            <Text style={styles.noticeText}>{notice}</Text>
-          </Pressable>
-        )}
+        {Boolean(notice) && !invite && <Notice text={notice} onClose={() => setNotice('')} />}
         {invite && (
-          <View style={[styles.notice, styles.invite]} testID="chess-live-invite">
-            <Avatar player={{ name: invite.name, avatar: invite.avatar }} size={36} />
-            <Text style={[styles.noticeText, { flex: 1 }]} numberOfLines={2}>
-              {invite.name || 'A connect'} invited you to play
-            </Text>
-            <Btn small tone="quiet" label="Decline" onPress={() => invites.decline(invite)} testID="chess-live-decline" />
-            <Btn
-              small
-              tone="main"
-              label="Play"
-              testID="chess-live-accept"
-              onPress={() => {
-                invites.forget(invite.gameId);
-                onOpenGame(invite.gameId, { acceptInvite: true, replace: true });
-              }}
-            />
-          </View>
+          <LiveInvite
+            invite={invite}
+            onDecline={() => invites.decline(invite)}
+            onAccept={() => {
+              invites.forget(invite.gameId);
+              onOpenGame(invite.gameId, { acceptInvite: true, replace: true });
+            }}
+          />
         )}
       </View>
       <ChessSheet content={content} />
@@ -766,50 +664,8 @@ const styles = StyleSheet.create({
   room: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', paddingBottom: PAGE_END },
   column: { width: '100%', alignItems: 'center', paddingHorizontal: 8 },
   part: { alignSelf: 'stretch' },
-  banner: {
-    alignSelf: 'stretch',
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingLeft: 13,
-    paddingRight: 6,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: 'rgba(18, 200, 234, 0.4)',
-    backgroundColor: 'rgba(18, 200, 234, 0.12)',
-  },
-  bannerText: { flex: 1, minWidth: 0, color: C.text, fontSize: 13.5, fontWeight: '700' },
   tools: { alignSelf: 'stretch', flexDirection: 'row', gap: 8 },
   switch: { alignSelf: 'stretch', minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
   switchText: { color: C.muted, fontSize: 14, fontWeight: '600' },
-  cover: { ...StyleSheet.absoluteFill, zIndex: 20, backgroundColor: 'rgba(8, 15, 25, 0.74)' },
-  coverIn: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 18 },
-  coverCard: { width: '100%', maxWidth: 340, alignItems: 'center', padding: 22, borderRadius: 24, borderWidth: 1, borderColor: C.line2, backgroundColor: C.raised },
-  coverTitle: { color: C.text, fontSize: 20, fontWeight: '800', textAlign: 'center', marginTop: 14 },
-  coverText: { color: C.muted, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 6 },
-  coverActions: { alignSelf: 'stretch', gap: 9, marginTop: 18 },
-  code: { minWidth: 116, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 18, alignItems: 'center', backgroundColor: 'rgba(18, 200, 234, 0.13)' },
-  codeLabel: { color: C.accent2, fontSize: 12, fontWeight: '800' },
-  codeText: { color: C.text, fontSize: 34, fontWeight: '800' },
-  tap: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  tapText: { color: C.accent2, fontSize: 14, fontWeight: '700' },
-  notice: {
-    position: 'absolute',
-    top: 4,
-    left: 12,
-    right: 12,
-    zIndex: 30,
-    padding: 12,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 184, 31, 0.45)',
-    backgroundColor: '#2A2A25',
-  },
-  noticeText: { color: '#FFE7B0', fontSize: 14, fontWeight: '600' },
-  invite: { flexDirection: 'row', alignItems: 'center', gap: 8, borderColor: 'rgba(18, 200, 234, 0.5)', backgroundColor: '#13303F' },
-  message: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 10 },
-  messageTitle: { color: C.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  messageText: { color: C.muted, fontSize: 14.5, lineHeight: 21, textAlign: 'center', maxWidth: 320 },
   centerArt: { alignItems: 'center', marginBottom: 12 },
 });

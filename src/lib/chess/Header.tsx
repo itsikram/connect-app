@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { C } from './theme';
 import { IconBtn } from './ui';
 import type { ChessIconName } from './icons';
+import type { GameName } from './types';
 
 export interface HeaderButton {
   icon: ChessIconName;
@@ -21,9 +22,10 @@ export const Header: React.FC<{
   onBack: () => void;
   backLabel: string;
   buttons?: (HeaderButton | false | null | undefined)[];
-}> = ({ title, subtitle, live, onBack, backLabel, buttons = [] }) => (
+  game?: GameName;
+}> = ({ title, subtitle, live, onBack, backLabel, buttons = [], game = 'chess' }) => (
   <View style={styles.header}>
-    <IconBtn icon="back" label={backLabel} onPress={onBack} testID="chess-back" />
+    <IconBtn icon="back" label={backLabel} onPress={onBack} testID={`${game}-back`} />
     <View style={styles.words}>
       <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
         {title}
@@ -31,7 +33,7 @@ export const Header: React.FC<{
       {Boolean(subtitle) && (
         <View style={styles.line}>
           {live && <View style={[styles.dot, { backgroundColor: live === 'ok' ? C.success : C.warn }]} />}
-          <Text style={styles.subtitle} numberOfLines={1} testID="chess-subtitle">
+          <Text style={styles.subtitle} numberOfLines={1} testID={`${game}-subtitle`}>
             {subtitle}
           </Text>
         </View>

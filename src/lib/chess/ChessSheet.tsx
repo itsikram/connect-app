@@ -4,6 +4,7 @@ import Modal from '../../components/SystemBarsModal';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import { ChessIcon } from './icons';
 import { C } from './theme';
+import type { GameName } from './types';
 
 export interface SheetContent {
   /** Names the content, so a new one starts at the top. */
@@ -21,10 +22,10 @@ export interface SheetContent {
 }
 
 /**
- * The one dialog of a chess screen. Whatever it has to show goes through here,
+ * The one dialog of a game's screen (chess and carrom). Whatever it has to show goes through here,
  * because an iPhone never shows two modals at once.
  */
-export const ChessSheet: React.FC<{ content: SheetContent | null }> = ({ content }) => {
+export const ChessSheet: React.FC<{ content: SheetContent | null; game?: GameName }> = ({ content, game = 'chess' }) => {
   if (!content) return null;
   const { id, title, text, art, body, actions, behind, kind = 'card', onClose } = content;
   const sheet = kind === 'sheet';
@@ -34,9 +35,9 @@ export const ChessSheet: React.FC<{ content: SheetContent | null }> = ({ content
         <View style={[styles.backdrop, sheet && styles.backdropSheet]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
           {behind}
-          <View key={id} style={[styles.card, sheet ? styles.sheet : null]} testID={`chess-${id}`} accessibilityViewIsModal>
+          <View key={id} style={[styles.card, sheet ? styles.sheet : null]} testID={`${game}-${id}`} accessibilityViewIsModal>
             {sheet && <View style={styles.grabber} />}
-            <Pressable style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID="chess-dialog-close">
+            <Pressable style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} testID={`${game}-dialog-close`}>
               <ChessIcon name="close" size={17} color={C.muted} />
             </Pressable>
             {art}

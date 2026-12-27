@@ -21,7 +21,7 @@ test('leaves the top to the app, and the bottom too where the app keeps it free'
 });
 
 test('the game screens do not use the native frame, which would leave the gap twice', () => {
-  for (const file of ['ChessGameScreen.tsx', 'LudoGameSVG.tsx']) {
+  for (const file of ['ChessGameScreen.tsx', 'CarromGameScreen.tsx', 'LudoGameSVG.tsx']) {
     expect(jest.requireActual('fs').readFileSync(`src/screens/${file}`, 'utf8')).not.toContain('SafeAreaView');
   }
 });

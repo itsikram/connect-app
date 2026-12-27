@@ -7,7 +7,7 @@ import { C, LEVEL_NAMES } from './theme';
 import { Avatar } from './ui';
 import type { useConnectSearch } from '../ludo/useConnectSearch';
 import type { ConnectUser } from '../ludo/types';
-import type { ChessLevel } from './types';
+import type { ChessLevel, GameName } from './types';
 
 export type ColorChoice = 'w' | 'b' | 'random';
 export const COLOR_CHOICES: [ColorChoice, string][] = [
@@ -47,16 +47,22 @@ export const ColorPicker: React.FC<{ color: ColorChoice; onChange: (color: Color
   </View>
 );
 
-export const LevelPicker: React.FC<{ level: ChessLevel; onChange: (level: ChessLevel) => void }> = ({ level, onChange }) => (
+export const LevelPicker: React.FC<{
+  level: ChessLevel;
+  onChange: (level: ChessLevel) => void;
+  game?: GameName;
+  /** What each level is like, in the words of the game. */
+  texts?: Record<ChessLevel, string>;
+}> = ({ level, onChange, game = 'chess', texts = LEVEL_TEXT }) => (
   <View style={styles.levels} accessibilityRole="radiogroup" accessibilityLabel="Level">
     {(Object.keys(LEVEL_NAMES) as ChessLevel[]).map((id, index) => (
       <Pressable
         key={id}
         onPress={() => onChange(id)}
         accessibilityRole="radio"
-        accessibilityLabel={`${LEVEL_NAMES[id]}: ${LEVEL_TEXT[id]}`}
+        accessibilityLabel={`${LEVEL_NAMES[id]}: ${texts[id]}`}
         accessibilityState={{ checked: level === id }}
-        testID={`chess-level-${id}`}
+        testID={`${game}-level-${id}`}
         style={[styles.level, level === id && styles.on]}
       >
         <View style={styles.bars}>
@@ -66,7 +72,7 @@ export const LevelPicker: React.FC<{ level: ChessLevel; onChange: (level: ChessL
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.levelName}>{LEVEL_NAMES[id]}</Text>
-          <Text style={styles.levelText}>{LEVEL_TEXT[id]}</Text>
+          <Text style={styles.levelText}>{texts[id]}</Text>
         </View>
         {level === id && <ChessIcon name="check" size={18} color={C.accent} />}
       </Pressable>
@@ -80,7 +86,8 @@ export const PeoplePicker: React.FC<{
   picked?: string | null;
   onPick: (person: ConnectUser | null) => void;
   action?: string;
-}> = ({ search, picked, onPick, action = 'Invite' }) => {
+  game?: GameName;
+}> = ({ search, picked, onPick, action = 'Invite', game = 'chess' }) => {
   const query = search.query.trim();
   const people = query.length >= 2 ? search.results : search.list;
   return (
@@ -95,7 +102,7 @@ export const PeoplePicker: React.FC<{
           placeholderTextColor={C.muted}
           accessibilityLabel="Search people"
           autoCorrect={false}
-          testID="chess-people-search"
+          testID={`${game}-people-search`}
         />
       </View>
       {search.loading ? (
@@ -113,7 +120,7 @@ export const PeoplePicker: React.FC<{
               accessibilityRole="button"
               accessibilityLabel={`${action} ${person.fullName || 'this person'}`}
               accessibilityState={{ selected: chosen }}
-              testID={`chess-person-${id}`}
+              testID={`${game}-person-${id}`}
               style={({ pressed }) => [styles.person, chosen && styles.on, pressed && { opacity: 0.8 }]}
             >
               <Avatar player={{ name: person.fullName, avatar: person.profilePic }} size={38} />

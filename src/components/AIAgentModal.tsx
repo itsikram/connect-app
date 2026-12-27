@@ -30,6 +30,7 @@ import { useSettings } from '../contexts/SettingsContext';
 import { AuthContext } from '../contexts/AuthContext';
 import { useLudoGame } from '../contexts/LudoGameContext';
 import { useChessGame } from '../contexts/ChessGameContext';
+import { useCarromGame } from '../contexts/CarromGameContext';
 import { useSocket } from '../contexts/SocketContext';
 import useComposerLiveTranscribe, {
   mergeTranscriptText,
@@ -121,6 +122,7 @@ import { RootState } from '../store';
 import api, { connectAPI, profileAPI, userAPI } from '../lib/api';
 import { emitStartAudioCall, emitStartVideoCall } from '../lib/callEvents';
 import { navigate as navigateWithQueue } from '../lib/navigationService';
+import { GAMES, type GameId } from '../lib/games';
 import { startAgentYoutubeDownload } from '../lib/agentYoutube';
 import { glassFill, glassHairline } from '../theme/glass';
 import { PLAY_STORE } from '../config/store';
@@ -354,18 +356,18 @@ const getActionSpeechText = (action: AgentActionIntent) => {
     case 'UNBLOCK_USER':
       return withTarget('Unblocking', 'Unblocking the user');
     case 'INVITE_LUDO_PLAYER':
-      return target
-        ? `Inviting ${target} to Ludo`
-        : 'Inviting the player to Ludo';
+      return `Inviting ${target || 'the player'} to Ludo`;
     case 'INVITE_CHESS_PLAYER':
-      return target
-        ? `Inviting ${target} to chess`
-        : 'Inviting the player to chess';
+      return `Inviting ${target || 'the player'} to chess`;
+    case 'INVITE_CARROM_PLAYER':
+      return `Inviting ${target || 'the player'} to carrom`;
     case 'OPEN_LUDO':
     case 'start_ludo':
       return 'Starting Ludo';
     case 'start_chess':
       return 'Starting Chess';
+    case 'start_carrom':
+      return 'Starting Carrom';
     case 'SEARCH_VIDEO':
     case 'SEARCH_YOUTUBE':
       return withTarget('Searching for', 'Searching for a video');
@@ -473,6 +475,7 @@ const AIAgentModal: React.FC<Props> = ({
   );
   const { requestLudoInvite } = useLudoGame();
   const { requestChessInvite } = useChessGame();
+  const { requestCarromInvite } = useCarromGame();
   const {
     sendMessage: socketSendMessage,
     endAudioCall,
@@ -554,38 +557,27 @@ const AIAgentModal: React.FC<Props> = ({
       await new Promise<void>(resolve => setTimeout(resolve, 450));
     }
   }, []);
-  // Ludo opens behind the agent, so the agent gets out of the way first.
-  const openLudo = React.useCallback(async () => {
+  // A game opens behind the agent, so the agent gets out of the way first.
+  const openGame = async (game: GameId) => {
     await minimizeForAction();
-    navigateWithQueue('Menu', { screen: 'LudoGame', params: { gameId: null } });
-  }, [minimizeForAction]);
-  const inviteLudoPlayer = React.useCallback(
+    navigateWithQueue('Menu', {
+      screen: GAMES[game].screen,
+      params: { gameId: null },
+    });
+  };
+  // The game's own menu creates the game and sends the invite.
+  const inviteToGame =
+    (game: GameId, request: (invite: { id: string; name?: string }) => void) =>
     async (userId: string, userName?: string) => {
-      if (!userId) throw new Error('I could not resolve the Ludo player.');
+      if (!userId)
+        throw new Error(`I could not resolve the ${GAMES[game].name} player.`);
       await minimizeForAction();
-      // The Ludo menu creates the game and sends the invite.
-      requestLudoInvite({ id: userId, name: userName });
+      request({ id: userId, name: userName });
       navigateWithQueue('Menu', {
-        screen: 'LudoGame',
+        screen: GAMES[game].screen,
         params: { gameId: null },
       });
-    },
-    [minimizeForAction, requestLudoInvite],
-  );
-  const openChess = React.useCallback(async () => {
-    await minimizeForAction();
-    navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
-  }, [minimizeForAction]);
-  const inviteChessPlayer = React.useCallback(
-    async (userId: string, userName?: string) => {
-      if (!userId) throw new Error('I could not resolve the chess player.');
-      await minimizeForAction();
-      // The chess menu creates the game and sends the invite.
-      requestChessInvite({ id: userId, name: userName });
-      navigateWithQueue('Menu', { screen: 'ChessGame', params: { gameId: null } });
-    },
-    [minimizeForAction, requestChessInvite],
-  );
+    };
   const voiceStartKeyRef = React.useRef<string | null>(null);
   const voiceStartInFlightRef = React.useRef(false);
   const listeningPromptShownRef = React.useRef(false);
@@ -1843,13 +1835,15 @@ const AIAgentModal: React.FC<Props> = ({
           },
         });
       },
-      startLudo: openLudo,
-      inviteLudoPlayer,
+      startLudo: () => openGame('ludo'),
+      inviteLudoPlayer: inviteToGame('ludo', requestLudoInvite),
       endCall: callAdapter.endCall,
       changeSetting: callAdapter.changeSetting,
       setRelationship: callAdapter.setRelationship,
-      startChess: openChess,
-      inviteChessPlayer,
+      startChess: () => openGame('chess'),
+      inviteChessPlayer: inviteToGame('chess', requestChessInvite),
+      startCarrom: () => openGame('carrom'),
+      inviteCarromPlayer: inviteToGame('carrom', requestCarromInvite),
       startVoiceInput: async () => {
         if (isVoiceBusy())
           throw new Error(
@@ -2982,7 +2976,8 @@ const AIAgentModal: React.FC<Props> = ({
           item.choiceAction === 'OPEN_CHAT'
         ? 'chat'
         : item.choiceAction === 'INVITE_LUDO_PLAYER' ||
-          item.choiceAction === 'INVITE_CHESS_PLAYER'
+          item.choiceAction === 'INVITE_CHESS_PLAYER' ||
+          item.choiceAction === 'INVITE_CARROM_PLAYER'
         ? 'sports-esports'
         : 'arrow-forward';
     return (

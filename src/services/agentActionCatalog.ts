@@ -33,6 +33,7 @@ export type AgentActionName =
   | 'OPEN_LUDO'
   | 'INVITE_LUDO_PLAYER'
   | 'INVITE_CHESS_PLAYER'
+  | 'INVITE_CARROM_PLAYER'
   | 'CREATE_NOTE'
   | 'CREATE_EVENT'
   | 'CREATE_HABIT'
@@ -111,6 +112,7 @@ export type AgentActionName =
   | 'navigate_recovery_settings'
   | 'start_ludo'
   | 'start_chess'
+  | 'start_carrom'
   | 'start_voice_input'
   | 'stop_voice_input'
   | 'speak_text'
@@ -348,6 +350,13 @@ const ACTIONS: readonly [
     false,
     'userName | userId',
   ],
+  [
+    'INVITE_CARROM_PLAYER',
+    'Invite carrom player',
+    true,
+    false,
+    'userName | userId',
+  ],
   ['navigate_home', 'Open Home'],
   ['navigate_connects', 'Open Connects'],
   ['navigate_videos', 'Open Videos'],
@@ -398,6 +407,7 @@ const ACTIONS: readonly [
   ['navigate_contacts', 'Open Contacts'],
   ['start_ludo', 'Start Ludo'],
   ['start_chess', 'Start Chess'],
+  ['start_carrom', 'Start Carrom'],
   ['start_voice_input', 'Start voice input'],
   ['stop_voice_input', 'Stop voice input'],
   ['speak_text', 'Read text aloud', false, false, 'messageText'],
@@ -489,6 +499,9 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   INVITE_CHESS: 'INVITE_CHESS_PLAYER',
   INVITE_CHESS_FRIEND: 'INVITE_CHESS_PLAYER',
   INVITE_FRIEND_TO_CHESS: 'INVITE_CHESS_PLAYER',
+  INVITE_CARROM: 'INVITE_CARROM_PLAYER',
+  INVITE_CARROM_FRIEND: 'INVITE_CARROM_PLAYER',
+  INVITE_FRIEND_TO_CARROM: 'INVITE_CARROM_PLAYER',
   ADD_NOTE: 'CREATE_NOTE',
   NEW_NOTE: 'CREATE_NOTE',
   WRITE_NOTE: 'CREATE_NOTE',
@@ -526,6 +539,8 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   OPEN_CALENDAR: 'navigate_calendar',
   OPEN_CHESS: 'start_chess',
   PLAY_CHESS: 'start_chess',
+  OPEN_CARROM: 'start_carrom',
+  PLAY_CARROM: 'start_carrom',
   PLAY_LUDO: 'start_ludo',
   // Names used by the server's older tool list and by other clients.
   FITNESS_DASHBOARD: 'FITNESS_SUMMARY',
@@ -737,6 +752,11 @@ export type MobileAgentActionAdapter = {
   ) => void | Promise<void>;
   startChess?: () => void | Promise<void>;
   inviteChessPlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
+  startCarrom?: () => void | Promise<void>;
+  inviteCarromPlayer?: (
     userId: string,
     userName?: string,
   ) => void | Promise<void>;
@@ -959,6 +979,8 @@ const PAGE_ALIASES: Record<string, AgentActionName> = {
   ludo: 'start_ludo',
   ludogame: 'start_ludo',
   chess: 'start_chess',
+  carrom: 'start_carrom',
+  carromgame: 'start_carrom',
 };
 
 /**
@@ -1028,6 +1050,7 @@ const CONTACT_ACTIONS = new Set<AgentActionName>([
   'START_VIDEO_CALL',
   'INVITE_LUDO_PLAYER',
   'INVITE_CHESS_PLAYER',
+  'INVITE_CARROM_PLAYER',
   'FOLLOW_USER',
   'UNFOLLOW_USER',
   'BLOCK_USER',
@@ -1082,6 +1105,10 @@ const getActionSuccessMessage = (
       return target
         ? `Chess invitation sent to ${target}.`
         : 'Chess invitation sent.';
+    case 'INVITE_CARROM_PLAYER':
+      return target
+        ? `Carrom invitation sent to ${target}.`
+        : 'Carrom invitation sent.';
     case 'SEND_MESSAGE':
       return target
         ? `Message sent to ${target}: "${String(
@@ -1365,6 +1392,10 @@ export async function executeAgentActions(
         if (!adapter.inviteChessPlayer)
           throw new Error('Chess invitations are unavailable.');
         await adapter.inviteChessPlayer(resolvedUserId, resolvedUserName);
+      } else if (action.action === 'INVITE_CARROM_PLAYER') {
+        if (!adapter.inviteCarromPlayer)
+          throw new Error('Carrom invitations are unavailable.');
+        await adapter.inviteCarromPlayer(resolvedUserId, resolvedUserName);
       } else if (action.action === 'END_CALL') {
         if (!adapter.endCall) throw new Error('Call controls are unavailable.');
         await adapter.endCall(
@@ -1783,6 +1814,7 @@ export async function executeAgentActions(
         const handler = {
           start_ludo: adapter.startLudo,
           start_chess: adapter.startChess,
+          start_carrom: adapter.startCarrom,
           start_voice_input: adapter.startVoiceInput,
           stop_voice_input: adapter.stopVoiceInput,
           stop_speaking: adapter.stopSpeaking,

@@ -88,7 +88,7 @@ const SECTIONS: SectionDef[] = [
     ids: [
       'videos', 'mediaPlayer', 'downloads',
       'camera', 'gallery', 'youtube',
-      'Ludu', 'Chess', 'cricbuzz',
+      'Ludu', 'Chess', 'carrom', 'cricbuzz',
     ],
   },
   {
@@ -128,6 +128,7 @@ const GUEST_IDS = new Set([
   'downloads',
   'Ludu',
   'Chess',
+  'carrom',
   'youtube',
   'cricbuzz',
   'facebook',
@@ -223,6 +224,7 @@ const Menu = () => {
       camera: () => go('Home', { screen: 'Camera' }),
       Ludu: () => go('LudoGame', { gameId: null }),
       Chess: () => go('ChessGame', { gameId: null }),
+      carrom: () => go('CarromGame', { gameId: null }),
       youtube: menu('YouTube'),
       notes: menu('Notes'),
       tasks: menu('Tasks'),

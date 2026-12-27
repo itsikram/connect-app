@@ -14,6 +14,7 @@ import moment from 'moment';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { APP_HEADER_HEIGHT } from '../../contexts/HeaderVisibilityContext';
+import { GAMES } from '../../lib/games';
 import type { GameInvite } from '../../lib/ludo/types';
 import { GLASS_RADIUS, glassElevation, glassPalette, glassShadow, withAlpha } from '../../theme/glass';
 import GlassSurface from '../glass/GlassSurface';
@@ -23,7 +24,7 @@ import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { ReactIcon } from '../post/ReactIcons';
 import { getNotificationInfo } from './notificationInfo';
 
-const gameName = (invite: GameInvite) => (invite.game === 'chess' ? 'chess' : 'Ludo');
+const gameOf = (invite: GameInvite) => GAMES[invite.game || 'ludo'];
 
 type Props = {
   visible: boolean;
@@ -73,18 +74,18 @@ export default function NotificationPanel({
       style={[styles.row, { backgroundColor: withAlpha(colors.primary, 0.08) }]}
     >
       <View style={[styles.avatar, styles.center, { backgroundColor: withAlpha(colors.primary, 0.16) }]}>
-        <Icon name={invite.game === 'chess' ? 'extension' : 'casino'} size={22} color={colors.primary} />
+        <Icon name={gameOf(invite).icon} size={22} color={colors.primary} />
       </View>
       <View style={styles.rowBody}>
         <Text style={[styles.rowText, styles.rowTextUnread, { color: colors.text.primary }]}>
-          {invite.name || 'A connect'} invited you to play {gameName(invite)}
+          {invite.name || 'A connect'} invited you to play {gameOf(invite).name}
         </Text>
         <View style={styles.inviteActions}>
           <TouchableOpacity
             onPress={() => onAcceptInvite(invite)}
             style={[styles.inviteButton, { backgroundColor: colors.primary }]}
             accessibilityRole="button"
-            accessibilityLabel={`Accept ${gameName(invite)} invitation`}
+            accessibilityLabel={`Accept ${gameOf(invite).name} invitation`}
           >
             <Text style={[styles.inviteButtonText, { color: isDarkMode ? '#04222B' : '#FFFFFF' }]}>
               Accept
@@ -94,7 +95,7 @@ export default function NotificationPanel({
             onPress={() => onRejectInvite(invite)}
             style={[styles.inviteButton, { backgroundColor: faint }]}
             accessibilityRole="button"
-            accessibilityLabel={`Reject ${gameName(invite)} invitation`}
+            accessibilityLabel={`Reject ${gameOf(invite).name} invitation`}
           >
             <Text style={[styles.inviteButtonText, { color: colors.text.primary }]}>Reject</Text>
           </TouchableOpacity>

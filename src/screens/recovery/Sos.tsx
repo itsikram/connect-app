@@ -14,6 +14,7 @@ import {
   ChipGroup,
   EmergencyStrip,
   Icon,
+  IconName,
   InfoCard,
   MultiChips,
   Muted,
@@ -26,6 +27,7 @@ import {
   sendSms,
 } from './ui';
 import { glassFill, glassHairline } from '../../theme/glass';
+import { GAMES, type GameId } from '../../lib/games';
 
 type Props = { navigation?: any; route?: any };
 type Phase = 'rate' | 'tools' | 'tool' | 'outcome' | 'done';
@@ -111,11 +113,11 @@ export const RecoverySos = ({ navigation, route }: Props) => {
     setPhase('done');
   };
 
-  const playGame = async (game: 'ludo' | 'chess') => {
+  const playGame = async (game: GameId) => {
     toolsUsed.current.add('distract');
     await log('unsure');
     navigation.popToTop();
-    navigation.navigate(game === 'ludo' ? 'LudoGame' : 'ChessGame', { gameId: null });
+    navigation.navigate(GAMES[game].screen, { gameId: null });
   };
 
   const renderTool = () => {
@@ -183,6 +185,8 @@ export const RecoverySos = ({ navigation, route }: Props) => {
                 <Button label={s.sos.playLudo} icon="dice-5-outline" variant="secondary" onPress={() => playGame('ludo')} style={{ flex: 1 }} />
                 <Button label={s.sos.playChess} icon="chess-knight" variant="secondary" onPress={() => playGame('chess')} style={{ flex: 1 }} />
               </View>
+              {/* A row of its own: three names do not fit beside each other on a small phone. */}
+              <Button label={s.sos.playCarrom} icon={'carrom' as IconName} variant="secondary" onPress={() => playGame('carrom')} style={{ marginTop: 8 }} />
             </InfoCard>
             <InfoCard icon="walk" title={s.sos.tools.distract[0]}>
               {s.sos.distractIdeas.map((idea) => (

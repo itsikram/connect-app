@@ -9,7 +9,7 @@ import type { SheetContent } from './ChessSheet';
 import { Field, LevelPicker, PeoplePicker } from './pickers';
 import { C, shortName } from './theme';
 import { Avatar, Btn } from './ui';
-import type { ChessLevel, ChessPlayer } from './types';
+import type { ChessLevel, ChessPlayer, GameName } from './types';
 
 /** Name, photo and level of a seat this player looks after: the computer, or the second player here. */
 export const useSeatEditor = ({
@@ -18,12 +18,16 @@ export const useSeatEditor = ({
   busy,
   onSave,
   onClose,
+  game = 'chess',
+  levelTexts,
 }: {
   player: ChessPlayer | null;
   me: string;
   busy: boolean;
   onSave: (seat: Record<string, any>) => void;
   onClose: () => void;
+  game?: GameName;
+  levelTexts?: Record<ChessLevel, string>;
 }): SheetContent | null => {
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('');
@@ -85,7 +89,7 @@ export const useSeatEditor = ({
         <View style={styles.row}>
           <Avatar player={{ ...player, name, avatar }} size={68} />
           <View style={styles.fields}>
-            <Field value={name} onChangeText={setName} placeholder="Name" accessibilityLabel="Player name" testID="chess-seat-name" />
+            <Field value={name} onChangeText={setName} placeholder="Name" accessibilityLabel="Player name" testID={`${game}-seat-name`} />
             <View style={styles.photo}>
               <Btn small label="Choose photo" onPress={pickPhoto} busy={uploading} />
               {Boolean(avatar) && <Btn small tone="quiet" label="Remove" onPress={() => setAvatar('')} />}
@@ -97,6 +101,7 @@ export const useSeatEditor = ({
           <PeoplePicker
             search={search}
             action="Use"
+            game={game}
             onPick={(person) => {
               if (!person) return;
               setName(person.fullName || '');
@@ -104,7 +109,7 @@ export const useSeatEditor = ({
             }}
           />
         ) : (
-          <LevelPicker level={level} onChange={setLevel} />
+          <LevelPicker level={level} onChange={setLevel} game={game} texts={levelTexts} />
         )}
       </>
     ),
@@ -112,7 +117,7 @@ export const useSeatEditor = ({
       <Btn
         tone="main"
         label="Save"
-        testID="chess-seat-save"
+        testID={`${game}-seat-save`}
         busy={busy}
         disabled={uploading}
         onPress={() => {

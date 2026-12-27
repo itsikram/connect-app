@@ -57,6 +57,16 @@ export const sampleApps: AppItem[] = [
     },
   },
   {
+    id: 'carrom',
+    name: 'Carrom',
+    icon: 'carrom',
+    color: '#0790B0',
+    onPress: () => {
+      // Navigation will be handled by the AppGrid component
+      console.log('Carrom pressed - navigation handled by AppGrid');
+    },
+  },
+  {
     id: 'camera',
     name: 'Camera',
     icon: 'camera-alt',

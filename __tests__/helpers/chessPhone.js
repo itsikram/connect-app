@@ -1,12 +1,18 @@
 /* eslint-env jest */
 // Test-only: one phone showing the real chess screen (ChessGameScreen), with a
 // stand-in for React Navigation, the store and the socket context. The server
-// is the real one (../server), in this process.
+// is the real one (../server), in this process. Carrom uses it too: see
+// carromPhone.js, which sets `phone.game`.
 const mockReact = require('react');
 const path = require('path');
 const { io: ioClient } = require('socket.io-client');
 
-const mockPhone = { profile: null, socket: null, people: [], posts: [], shared: [], pendingInvite: null, listeners: new Set() };
+const mockPhone = { profile: null, socket: null, people: [], posts: [], shared: [], heard: [], pendingInvite: null, still: true, listeners: new Set(), auth: { user: { user_id: 'u1' } } };
+
+const GAMES = {
+  chess: { route: 'ChessGame', screen: () => require('../../src/screens/ChessGameScreen').default },
+  carrom: { route: 'CarromGame', screen: () => require('../../src/screens/CarromGameScreen').default },
+};
 const RouteContext = mockReact.createContext(null);
 
 jest.mock('react-native-safe-area-context', () => {
@@ -26,11 +32,21 @@ jest.mock('../../src/contexts/SocketContext', () => ({
     return { ...mockPhone.link, isConnected: mockPhone.socket.connected };
   },
 }));
+jest.mock('../../src/contexts/AuthContext', () => ({ AuthContext: mockReact.createContext(mockPhone.auth) }));
 jest.mock('../../src/contexts/ChessGameContext', () => ({
   useChessGame: () => ({
     setChessGameActive: () => {},
     pendingChessInvite: mockPhone.pendingInvite,
     consumeChessInvite: () => {
+      mockPhone.pendingInvite = null;
+    },
+  }),
+}));
+jest.mock('../../src/contexts/CarromGameContext', () => ({
+  useCarromGame: () => ({
+    setCarromGameActive: () => {},
+    pendingCarromInvite: mockPhone.pendingInvite,
+    consumeCarromInvite: () => {
       mockPhone.pendingInvite = null;
     },
   }),
@@ -51,11 +67,16 @@ jest.mock('../../src/components/ProfileImage', () => () => null);
 jest.mock('../../src/components/SystemBarsModal', () => ({ __esModule: true, default: ({ children, visible }) => (visible === false ? null : children) }));
 jest.mock('../../src/components/KeyboardSafeView', () => ({ __esModule: true, default: ({ children }) => children }));
 jest.mock('../../src/components/VoiceTextInput', () => 'VoiceTextInput');
-jest.mock('../../src/components/glass/motion', () => ({ useReduceMotion: () => true }));
+jest.mock('../../src/components/glass/motion', () => ({ useReduceMotion: () => mockPhone.still }));
 jest.mock('../../src/lib/chess/useChessAudio', () => {
   const playSound = () => {};
   const toggleSounds = () => {};
   return { useChessAudio: () => ({ soundsEnabled: true, playSound, toggleSounds }) };
+});
+jest.mock('../../src/lib/carrom/useCarromAudio', () => {
+  const playSound = (...sound) => mockPhone.heard.push(sound);
+  const toggleSounds = () => {};
+  return { useCarromAudio: () => ({ soundsEnabled: true, playSound, toggleSounds }) };
 });
 jest.mock('expo-image-picker', () => ({ UIImagePickerPreferredAssetRepresentationMode: {}, MediaTypeOptions: {} }));
 jest.mock('../../src/lib/photoPermission', () => ({ requestPhotoPermission: () => Promise.resolve({ status: 'denied' }) }));
@@ -75,12 +96,12 @@ const { act } = TestRenderer;
 const SERVER_DIR = path.resolve(__dirname, '../../../server');
 const startServer = (port) => {
   const { Server } = require(path.join(SERVER_DIR, 'node_modules/socket.io'));
-  const chessSocket = require(path.join(SERVER_DIR, 'sockets/chessSocket'));
+  const gameSocket = require(path.join(SERVER_DIR, `sockets/${phone.game}Socket`));
   const server = new Server(port, { cors: { origin: '*' } });
   server.on('connection', (socket) => {
     const profile = socket.handshake.query?.profile;
     socket.join(`user_${profile}`);
-    chessSocket(server, socket, profile);
+    gameSocket(server, socket, profile);
   });
   return server;
 };
@@ -90,7 +111,7 @@ const connect = (port, id) =>
     const socket = ioClient(`http://localhost:${port}`, { query: { profile: id }, transports: ['websocket'], reconnectionDelay: 150 });
     socket.ask = (event, payload = {}) => new Promise((done) => socket.emit(event, payload, done));
     socket.states = {};
-    socket.on('chess:state', (state) => (socket.states[state.gameId] = state));
+    socket.on(`${phone.game}:state`, (state) => (socket.states[state.gameId] = state));
     socket.once('connect', () => resolve(socket));
   });
 
@@ -99,8 +120,11 @@ const OneScreen = ({ children }) => children;
 
 const phone = {
   mock: mockPhone,
+  game: 'chess',
   screen: null,
   routes: [],
+  /** Loads the screen's code, which takes a while the first time. */
+  load: () => void GAMES[phone.game].screen(),
   /** The screen of the front route, over the ones below it, like a stack. */
   async open(port, profile, params = {}) {
     mockPhone.profile = profile;
@@ -115,7 +139,9 @@ const phone = {
     socket.on('connect', tick);
     socket.on('disconnect', tick);
     let key = 0;
-    phone.routes = [{ key: (key += 1), name: 'MenuHome' }, { key: (key += 1), name: 'ChessGame', params }];
+    const { route: name, screen: load } = GAMES[phone.game];
+    phone.routes = [{ key: (key += 1), name: 'MenuHome' }, { key: (key += 1), name, params }];
+    phone.options = {};
     phone.left = null;
     let rerender = () => {};
     const go = (change) => {
@@ -124,19 +150,21 @@ const phone = {
     };
     const navigation = {
       getState: () => ({ routes: phone.routes, index: phone.routes.length - 1 }),
-      push: (name, next) => go(() => (phone.routes = [...phone.routes, { key: (key += 1), name, params: next }])),
-      replace: (name, next) => go(() => (phone.routes = [...phone.routes.slice(0, -1), { key: (key += 1), name, params: next }])),
+      push: (to, next) => go(() => (phone.routes = [...phone.routes, { key: (key += 1), name: to, params: next }])),
+      replace: (to, next) => go(() => (phone.routes = [...phone.routes.slice(0, -1), { key: (key += 1), name: to, params: next }])),
       goBack: () => go(() => (phone.routes = phone.routes.slice(0, -1))),
       canGoBack: () => phone.routes.length > 1,
       popToTop: () => go(() => (phone.routes = phone.routes.slice(0, 1))),
+      reset: ({ routes }) => go(() => (phone.routes = routes.map((route) => ({ key: (key += 1), ...route })))),
       navigate: (...args) => (phone.left = args),
+      setOptions: (options) => void Object.assign(phone.options, options),
     };
-    const Screen = require('../../src/screens/ChessGameScreen').default;
+    const Screen = load();
     const Stack = () => {
       const [, tickStack] = mockReact.useReducer((n) => n + 1, 0);
       rerender = tickStack;
       return phone.routes
-        .filter((route) => route.name === 'ChessGame')
+        .filter((route) => route.name === name)
         .map((route) =>
           mockReact.createElement(
             RouteContext.Provider,
@@ -201,7 +229,7 @@ const phone = {
     await act(async () => phone.screen?.unmount());
     phone.screen = null;
     mockPhone.socket?.close();
-    Object.assign(mockPhone, { posts: [], people: [], pendingInvite: null });
+    Object.assign(mockPhone, { posts: [], people: [], heard: [], pendingInvite: null, still: true });
   },
 };
 
