@@ -20,6 +20,7 @@ import { PieceArt } from './PieceArt';
 import { useNewGame } from './useNewGame';
 import { VARIANT_NAMES, dayText } from './words';
 import type { CarromAnswer, CarromMode, CarromState, CarromSummary, PieceKind } from './types';
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 export interface CarromScreenProps {
   me: string;
@@ -100,9 +101,10 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
   const refresh = useCallback(async () => {
     const result = await request('carrom:games:get', {});
     if (result?.ok) setGames(Array.isArray(result.games) ? (result.games as unknown as CarromSummary[]) : []);
+    return result;
   }, [request]);
   useEffect(() => {
-    if (isConnected && focused) refresh();
+    return isConnected && focused ? keepAskingGameServer(refresh) : undefined;
   }, [isConnected, focused, refresh]);
   useEffect(() => {
     const onGames = (payload: any) => setGames(Array.isArray(payload?.games) ? payload.games : []);

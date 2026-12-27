@@ -3,9 +3,7 @@ import type { ChessLink, JoinInfo } from '../chess/useChessMatch';
 import { useLudoRequest } from '../ludo/useServerGame';
 import { createTableFeed } from './tableFeed';
 import type { AimEvent, CarromAnswer, CarromLevel, CarromShot, CarromState } from './types';
-
-// How long to wait before asking again for a game that did not open.
-const JOIN_AGAIN_MS = 4000;
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 const BREATH_MS = 40;
 
@@ -89,19 +87,7 @@ export const useCarromMatch = ({
   // in the game's room yet, and the game may have moved on meanwhile).
   useEffect(() => {
     if (!isConnected) return undefined;
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const open = async () => {
-      const result = await join();
-      // Refused for the moment, or no answer at all: ask again until it opens.
-      if (closed || result?.ok || result?.error === 'not_found') return;
-      timer = setTimeout(open, JOIN_AGAIN_MS);
-    };
-    open();
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-    };
+    return keepAskingGameServer(join);
   }, [isConnected, join]);
 
   // Leaving the table keeps the seat; the host marks this player away.

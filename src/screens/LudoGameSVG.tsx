@@ -61,6 +61,7 @@ import { TokenView, type TokenPlace } from '../lib/ludo/Token';
 import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
 import type { FeedEvent } from '../lib/ludo/stateFeed';
 import type { ConnectUser, GameSummary, LudoInvite, Player, ServerPlayer, ServerState } from '../lib/ludo/types';
+import { keepAskingGameServer } from '../lib/keepAskingGameServer';
 
 const DICE_TUMBLE_MS = 450;
 const NOTICE_MS = 3500;
@@ -227,7 +228,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
 
   // Also on the way back from a game: it may be saved, or over.
   useEffect(() => {
-    if (isConnected && focused) refreshGames();
+    return isConnected && focused ? keepAskingGameServer(refreshGames) : undefined;
   }, [isConnected, focused, refreshGames]);
 
   // A live invite opens its own dialog; two modals at once don't show on iOS.
