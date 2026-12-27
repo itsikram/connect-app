@@ -1,8 +1,8 @@
 // The Google Play version has no downloads from other sites, so this list is
 // always empty. Connect's own videos are saved by saveWatchVideo.ts.
-import type { BackgroundDownloadJob } from './ytDownloadManager';
+import type { BackgroundDownloadJob, StartBackgroundDownloadOptions } from './ytDownloadManager';
 
-export type { BackgroundDownloadJob };
+export type { BackgroundDownloadJob, StartBackgroundDownloadOptions };
 type Original = typeof import('./ytDownloadManager');
 
 const notHere = (): never => {
