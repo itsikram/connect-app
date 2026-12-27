@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { Platform, Vibration } from 'react-native';
+import { Alert, Platform, Vibration } from 'react-native';
 import socketService from '../../services/socketService';
 import { holdBackground } from '../backgroundWork';
 import config from '../config';
@@ -8,14 +8,23 @@ import { resolveApiBaseUrl } from '../serverUrl';
 import { cleanOutbox } from './outbox';
 import { native, nearbySupported, onNativeEvent, type NativeEvent, type NativeNetwork, type NfcState, type PickedFile } from './native';
 import {
+  APP_FILE_MIME,
+  LAN_PEER_TTL_MS,
+  MAX_INCOMING,
+  NFC_PEER_TTL_MS,
   firstName,
+  isAppFile,
   isFinished,
+  isVouched,
   makeTicket,
   mergeNearby,
   newKey,
   newTid,
+  offeredFiles,
   orderAddresses,
   parseTicket,
+  plainText,
+  randomText,
   summarizeFiles,
   type Incoming,
   type LanPeer,
@@ -135,7 +144,11 @@ let screenUsers = 0;
 /** Bumped at every start and end of receive mode, so a slow start that was overtaken stops. */
 let screenGen = 0;
 let serverDevices: ServerDevice[] = [];
+/** By key and address: two phones may claim the same key. */
 const lanPeers = new Map<string, LanPeer>();
+const MAX_LAN_PEERS = 50;
+/** Who tapped this phone with NFC, and when (by profile). */
+const tappedBy = new Map<string, number>();
 const nfcPeers = new Map<string, NfcPeer>();
 const probes = new Map<string, ProbeResult>();
 const probing = new Set<string>();
@@ -147,6 +160,8 @@ let detach: (() => void)[] = [];
 let noticeSeq = 0;
 let netTimer: ReturnType<typeof setTimeout> | null = null;
 let lastIps = '';
+
+const secureText = (length: number) => native.randomText?.(length) || randomText(length);
 
 function notify(text: string, tone: Notice['tone'] = 'info', tid?: string) {
   noticeSeq += 1;
@@ -254,6 +269,7 @@ export function stopConnectShare() {
   serverDevices = [];
   lanPeers.clear();
   nfcPeers.clear();
+  tappedBy.clear();
   probes.clear();
   set({ me: null, ready: false, nearby: [], incoming: [], transfers: [], selection: [], needNetwork: null, tapped: null });
 }
@@ -270,7 +286,7 @@ export async function openShareScreen() {
 async function beginScreen() {
   const gen = ++screenGen;
   set({ active: true });
-  receiverKey = newKey(16);
+  receiverKey = newKey(16, secureText);
   await refreshDevice();
   lastIps = (state.network?.ips || []).map((a) => a.ip).join(',');
   const me = state.me;
@@ -586,6 +602,7 @@ export async function sendNearby(device: NearbyDevice, options: { nfc?: boolean 
   }
   const ip = await reachable(device);
   if (!ip) {
+    needClaimedAt = 0;
     set({ needNetwork: { target: device, files, nfc: Boolean(options.nfc), since: Date.now(), role: 'sender' } });
     return;
   }
@@ -604,7 +621,7 @@ async function reachable(device: NearbyDevice): Promise<string | null> {
 function startLanSend(device: NearbyDevice, ip: string, files: ShareFile[], nfc: boolean) {
   const me = state.me;
   if (!me || !device.lan) return;
-  const tid = newTid();
+  const tid = newTid(secureText);
   const transfer: Transfer = {
     tid,
     direction: 'send',
@@ -655,7 +672,7 @@ export async function sendLive(person: Person, files: ShareFile[] = state.select
     notify('You are offline. Live sharing needs the internet.', 'error');
     return;
   }
-  const tid = newTid();
+  const tid = newTid(secureText);
   upsert({
     tid,
     direction: 'send',
@@ -737,41 +754,62 @@ function onLiveClosed(data: any) {
 
 // --------------------------------------------------------------- incoming
 
-function addIncoming(incoming: Incoming) {
+/** False when too many offers are waiting already. */
+function addIncoming(incoming: Incoming): boolean {
+  if (state.incoming.filter((i) => i.tid !== incoming.tid).length >= MAX_INCOMING) return false;
   set({ incoming: [...state.incoming.filter((i) => i.tid !== incoming.tid), incoming] });
   Vibration.vibrate([0, 30, 60, 30]);
+  return true;
 }
+
+const sum = (files: TransferFile[]) => files.reduce((n, f) => n + f.size, 0);
 
 function onLiveIncoming(data: any) {
   const tid = String(data?.tid || '');
   if (!tid || state.transfers.some((t) => t.tid === tid)) return;
-  const files = Array.isArray(data?.files) ? data.files : [];
-  addIncoming({
+  const files = offeredFiles(data?.files);
+  if (!files) return;
+  const added = addIncoming({
     tid,
     via: 'live',
     from: {
       profileId: String(data?.from?.profileId || ''),
-      name: data?.from?.name || 'Someone',
-      profilePic: data?.from?.profilePic || '',
+      name: plainText(data?.from?.name, 80) || 'Someone',
+      profilePic: plainText(data?.from?.profilePic, 600),
       verified: Boolean(data?.from?.verified),
-      deviceName: data?.from?.deviceName || '',
+      deviceName: plainText(data?.from?.deviceName, 48),
     },
-    files: files.map((f: any) => ({ name: String(f?.name || 'file'), size: Number(f?.size) || 0, mime: String(f?.mime || '') })),
-    total: Number(data?.total) || 0,
+    files,
+    total: sum(files),
     verified: true,
     at: Date.now(),
   });
+  if (!added) emit('share:answer', { tid, accept: false });
+}
+
+/** The server's word is about a share, not about the phone that asked: check that they belong together. */
+function sameShare(incoming: Incoming, reply: any): boolean {
+  if (!Array.isArray(reply.files)) return true; // a server that does not say
+  return (
+    reply.files.length === incoming.files.length &&
+    reply.files.every((f: any, i: number) => (Number(f?.size) || 0) === incoming.files[i].size)
+  );
 }
 
 async function verifyOffer(tid: string, attempt = 0): Promise<void> {
-  const reply = await ask<{ ok: boolean; from?: any }>('share:verify', { tid }, 4000);
+  const reply = await ask<{ ok: boolean; from?: any; files?: any[] }>('share:verify', { tid }, 4000);
   const incoming = state.incoming.find((i) => i.tid === tid);
   if (!incoming) return;
-  if (reply?.ok && reply.from) {
-    const from = { ...incoming.from, ...reply.from, profileId: String(reply.from.profileId || incoming.from.profileId) };
+  const senderId = String(reply?.from?.profileId || '');
+  // Where the server says that person's phones are. A share repeated by
+  // another phone comes from another address.
+  const theirs = serverDevices.filter((d) => d.lan && d.profileId === senderId);
+  const fromTheirs = theirs.find((d) => d.lan!.ips.includes(incoming.ip || ''));
+  if (reply?.ok && senderId && sameShare(incoming, reply) && (fromTheirs || !theirs.length)) {
+    const from = { ...incoming.from, ...reply.from, profileId: senderId };
     set({ incoming: state.incoming.map((i) => (i.tid === tid ? { ...i, from, verified: true } : i)) });
     // My own other phone: no question to answer.
-    if (state.me && from.profileId === state.me.profileId) acceptIncoming(tid);
+    if (state.me && senderId === state.me.profileId && fromTheirs?.own) acceptIncoming(tid);
     return;
   }
   // The local network can be quicker than the server: ask once more.
@@ -862,7 +900,16 @@ export function clearHistory() {
 
 export async function openReceived(file: TransferFile) {
   if (!file.uri) return;
-  const ok = await native.openFile(file.uri, file.mime);
+  if (!isAppFile(file.name, file.mime)) return openNow(file.uri, file.mime);
+  const { uri } = file;
+  Alert.alert('Install an app?', `${file.name} is an app, not a picture or a document. Install apps only from people you trust.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Open', onPress: () => openNow(uri, APP_FILE_MIME) },
+  ]);
+}
+
+async function openNow(uri: string, mime: string) {
+  const ok = await native.openFile(uri, mime);
   if (!ok) notify('No app on this phone can open that file', 'info');
 }
 
@@ -894,19 +941,30 @@ function onNative(event: NativeEvent) {
 }
 
 function onLanPeer(event: NativeEvent) {
-  if (!state.active || !event.key || !event.ip) return;
-  const known = lanPeers.get(event.key);
-  lanPeers.set(event.key, {
-    profileId: String(event.profileId || ''),
-    name: String(event.name || 'Someone'),
-    profilePic: String(event.profilePic || ''),
-    ip: String(event.ip),
-    port: Number(event.port) || 0,
-    key: String(event.key),
-    deviceName: String(event.deviceName || 'Phone'),
-    platform: String(event.platform || ''),
-    instance: String(event.instance || ''),
-    seenAt: Date.now(),
+  const key = plainText(event.key, 65);
+  const ip = plainText(event.ip, 64);
+  const port = Number(event.port);
+  if (!state.active || !key || key.length > 64 || !ip || !Number.isInteger(port) || port < 1 || port > 65535) return;
+  const now = Date.now();
+  const id = `${key}@${ip}:${port}`;
+  const known = lanPeers.has(id);
+  if (!known && lanPeers.size >= MAX_LAN_PEERS) {
+    Array.from(lanPeers).forEach(([old, peer]) => {
+      if (now - peer.seenAt > LAN_PEER_TTL_MS) lanPeers.delete(old);
+    });
+    if (lanPeers.size >= MAX_LAN_PEERS) return;
+  }
+  lanPeers.set(id, {
+    profileId: plainText(event.profileId, 64),
+    name: plainText(event.name, 80) || 'Someone',
+    profilePic: plainText(event.profilePic, 600),
+    ip,
+    port,
+    key,
+    deviceName: plainText(event.deviceName, 48) || 'Phone',
+    platform: plainText(event.platform, 16),
+    instance: plainText(event.instance, 32),
+    seenAt: now,
   });
   if (!known) rebuildNearby();
 }
@@ -915,25 +973,34 @@ function onLanOffer(event: NativeEvent) {
   const tid = String(event.tid || '');
   if (!tid) return;
   const from = event.from || {};
-  addIncoming({
-    tid,
-    via: 'lan',
-    from: {
-      profileId: String(from.profileId || ''),
-      name: String(from.name || 'Someone'),
-      profilePic: String(from.profilePic || ''),
-      deviceName: String(from.deviceName || ''),
-    },
-    files: (Array.isArray(event.files) ? event.files : []).map((f: any) => ({
-      name: String(f?.name || 'file'),
-      size: Number(f?.size) || 0,
-      mime: String(f?.mime || ''),
-    })),
-    total: Number(event.total) || 0,
-    nfc: Boolean(event.nfc),
-    verified: null,
-    at: Date.now(),
-  });
+  const files = offeredFiles(event.files);
+  const profileId = plainText(from.profileId, 64);
+  // The offer says so itself when it came by a tap; only this phone's own reader knows.
+  const tappedAt = tappedBy.get(profileId);
+  const nfc = Boolean(profileId && tappedAt && Date.now() - tappedAt < NFC_PEER_TTL_MS);
+  const added =
+    files &&
+    addIncoming({
+      tid,
+      via: 'lan',
+      from: {
+        profileId,
+        name: plainText(from.name, 80) || 'Someone',
+        profilePic: plainText(from.profilePic, 600),
+        deviceName: plainText(from.deviceName, 48),
+      },
+      files,
+      total: sum(files),
+      nfc,
+      verified: null,
+      ip: plainText(event.ip, 64),
+      at: Date.now(),
+    });
+  if (!added) {
+    native.answerOffer(tid, false, 'busy');
+    return;
+  }
+  if (nfc) tappedBy.delete(profileId);
   verifyOffer(tid);
 }
 
@@ -996,13 +1063,14 @@ async function onNfcTicket(ticket: unknown) {
   Vibration.vibrate(60);
   nfcPeers.set(peer.lan.key, peer);
   rebuildNearby();
-  let device = state.nearby.find((d) => d.key === peer.lan.key);
+  const tappedPhone = () => state.nearby.find((d) => d.lan?.key === peer.lan.key && d.sources.includes('nfc'));
+  let device = tappedPhone();
   if (peer.profileId) {
     const reply = await ask<{ ok: boolean; card?: any }>('share:lookup', { profileId: peer.profileId }, 3000);
     if (reply?.ok && reply.card) {
       nfcPeers.set(peer.lan.key, { ...peer, name: reply.card.name || peer.name, profilePic: reply.card.profilePic || '' });
       rebuildNearby();
-      device = state.nearby.find((d) => d.key === peer.lan.key) || device;
+      device = tappedPhone() || device;
     }
   }
   if (!device) return;
@@ -1017,10 +1085,11 @@ function onNfcTapped(from: any) {
   if (!state.active || !from) return;
   Vibration.vibrate(60);
   const tapped = {
-    from: { profileId: String(from.p || ''), name: String(from.n || 'Someone'), deviceName: String(from.d || '') },
+    from: { profileId: plainText(from.p, 64), name: plainText(from.n, 80) || 'Someone', deviceName: plainText(from.d, 48) },
     at: Date.now(),
     failed: false,
   };
+  if (tapped.from.profileId) tappedBy.set(tapped.from.profileId, tapped.at);
   set({ tapped });
   // No offer within a few seconds: their phone could not reach this one.
   setTimeout(() => {
@@ -1043,18 +1112,43 @@ function onNfcError(code: string) {
 
 // -------------------------------------------------- same network, please
 
+/** How long the server gets to confirm a phone that turned up on this network. */
+const NEED_CLAIM_WAIT_MS = 6000;
+let needClaimedAt = 0;
+
 /** Tried every few seconds while the "join the same network" sheet is up. */
 async function resolveNeedNetwork() {
   const need = state.needNetwork;
   if (!need) return;
   rebuildNearby();
   // Their latest addresses: they may have joined a new network meanwhile.
+  const addresses = need.target.lan?.ips || [];
+  const samePhone = (d: NearbyDevice) =>
+    isVouched(d) || Boolean(d.lan && d.lan.port === need.target.lan?.port && d.lan.ips.some((one) => addresses.includes(one)));
   const fresh =
-    state.nearby.find((d) => d.key === need.target.key) ||
-    state.nearby.find((d) => d.profileId && d.profileId === need.target.profileId && d.lan) ||
+    state.nearby.find((d) => d.key === need.target.key && samePhone(d)) ||
+    state.nearby.find((d) => d.profileId && d.profileId === need.target.profileId && d.lan && isVouched(d)) ||
     need.target;
   const ip = await reachable(fresh);
-  if (!ip || state.needNetwork !== need) return;
+  if (state.needNetwork !== need) return;
+  if (!ip) {
+    // Without internet the server cannot confirm a phone's new address. Files
+    // do not go to a phone that only says who it is: the person taps Send.
+    const claimed = state.nearby.find(
+      (d) =>
+        d.reach === 'yes' &&
+        !samePhone(d) &&
+        (d.lan?.key === need.target.lan?.key || (d.profileId && d.profileId === need.target.profileId)),
+    );
+    if (!claimed) needClaimedAt = 0;
+    else if (!needClaimedAt) needClaimedAt = Date.now();
+    else if (Date.now() - needClaimedAt >= NEED_CLAIM_WAIT_MS) {
+      needClaimedAt = 0;
+      set({ needNetwork: null });
+      notify(`${firstName(claimed.name)} is on this network now, but not verified. Tap Send if you know it is their phone.`, 'info');
+    }
+    return;
+  }
   set({ needNetwork: null });
   notify(`Connected to ${firstName(fresh.name)} over Wi-Fi`, 'success');
   if (need.role === 'sender') startLanSend(fresh, ip, need.files, need.nfc);

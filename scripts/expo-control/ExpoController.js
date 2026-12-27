@@ -9,6 +9,7 @@
 const { spawn } = require('child_process');
 const EventEmitter = require('events');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 const sys = require('./system');
 const { REPORT_MARKER } = require('./tunnelBoost');
@@ -97,10 +98,6 @@ class ExpoController extends EventEmitter {
     this.settingsFile = path.join(projectRoot, '.expo', 'expo-control.json');
     this.expoSettingsFile = path.join(projectRoot, '.expo', 'settings.json');
     this.options = { ...DEFAULT_OPTIONS, ...this.loadOptions() };
-    // The ngrok hostname is derived from .expo/settings.json -> urlRandomness.
-    // Expo regenerates it after some tunnel errors; we pin the last one that
-    // worked so the Expo Go URL stays the same across restarts.
-    this.stableUrlRandomness = this.loadSavedValue('stableUrlRandomness') || this.readExpoSettings().urlRandomness || null;
     this.logs = [];
     this.logSeq = 0;
     this.child = null;
@@ -187,14 +184,6 @@ class ExpoController extends EventEmitter {
     }
   }
 
-  loadSavedValue(key) {
-    try {
-      return JSON.parse(fs.readFileSync(this.settingsFile, 'utf8'))[key];
-    } catch (_) {
-      return undefined;
-    }
-  }
-
   readExpoSettings() {
     try {
       return JSON.parse(fs.readFileSync(this.expoSettingsFile, 'utf8')) || {};
@@ -203,33 +192,26 @@ class ExpoController extends EventEmitter {
     }
   }
 
-  /** Put back the tunnel hostname that last worked (Expo may have rotated it after an error). */
-  restoreStableUrl() {
-    if (!this.stableUrlRandomness) return;
-    const settings = this.readExpoSettings();
-    if (settings.urlRandomness === this.stableUrlRandomness) return;
+  /**
+   * A new tunnel address for every start. Expo derives it from urlRandomness
+   * and would keep it for ever, but the tunnel account is the same for every
+   * Expo user: whoever knows an address can take it while this PC is not
+   * using it, and phones that open it again would get their app.
+   */
+  forgetTunnelAddress() {
+    const { urlRandomness, ...settings } = this.readExpoSettings();
+    if (!urlRandomness) return;
     try {
-      fs.mkdirSync(path.dirname(this.expoSettingsFile), { recursive: true });
-      fs.writeFileSync(this.expoSettingsFile, JSON.stringify({ ...settings, urlRandomness: this.stableUrlRandomness }, null, 2));
-      this.log('Restored your usual tunnel URL', 'system');
+      fs.writeFileSync(this.expoSettingsFile, JSON.stringify(settings, null, 2));
     } catch (error) {
-      this.log(`Could not restore the tunnel URL: ${error.message}`, 'system', 'warn');
-    }
-  }
-
-  rememberStableUrl() {
-    const current = this.readExpoSettings().urlRandomness;
-    if (current && current !== this.stableUrlRandomness) {
-      this.stableUrlRandomness = current;
-      this.saveOptions();
+      this.log(`Could not change the tunnel address: ${error.message}`, 'system', 'warn');
     }
   }
 
   saveOptions() {
     try {
       fs.mkdirSync(path.dirname(this.settingsFile), { recursive: true });
-      const saved = { ...this.options, stableUrlRandomness: this.stableUrlRandomness || undefined };
-      fs.writeFileSync(this.settingsFile, JSON.stringify(saved, null, 2));
+      fs.writeFileSync(this.settingsFile, JSON.stringify(this.options, null, 2));
     } catch (error) {
       this.log(`Could not save controller options: ${error.message}`, 'system', 'warn');
     }
@@ -252,7 +234,11 @@ class ExpoController extends EventEmitter {
   // ------------------------------------------------------------ lifecycle
 
   start(input = {}) {
-    return this.enqueue(() => this.startNow(input));
+    return this.enqueue(() => {
+      // Not at a restart: the address was in use until a moment ago.
+      if (!this.child) this.forgetTunnelAddress();
+      return this.startNow(input);
+    });
   }
 
   stop() {
@@ -319,9 +305,6 @@ class ExpoController extends EventEmitter {
       return this.getState();
     }
 
-    // Retries keep Expo's rotated hostname: the pinned one just failed.
-    if (attempt === 1 && options.mode === 'tunnel' && options.provider === 'ngrok') this.restoreStableUrl();
-
     const args = [cliPath, 'start', '--port', String(METRO_PORT), '--go', options.mode === 'tunnel' ? '--tunnel' : '--lan'];
     if (options.bundleMode === 'production') args.push('--no-dev', '--minify');
     if (clearCache) args.push('--clear');
@@ -331,8 +314,7 @@ class ExpoController extends EventEmitter {
       FORCE_COLOR: '0',
       BROWSER: 'none',
       EXPO_TUNNEL_BOOST: options.compress ? '1' : '0',
-      // Expo only prints the tunnel URL on its debug channel in non-interactive mode.
-      DEBUG: [process.env.DEBUG, 'expo:start:server:ngrok', 'expo:start:server:ws-tunnel'].filter(Boolean).join(','),
+      EXPO_TUNNEL_GUARD: '1',
     };
     // CI=true makes Metro skip file watching, which would break Fast Refresh.
     delete env.CI;
@@ -490,8 +472,9 @@ class ExpoController extends EventEmitter {
       return;
     }
 
-    const tunnelUrl = line.match(/Tunnel URL:\s*(https?:\/\/\S+)/i);
-    if (tunnelUrl) this.onTunnelUrl(tunnelUrl[1]);
+    // Never take the tunnel address from here: what connected phones log is
+    // printed too, and anyone who reaches Metro can log a line. See
+    // discoverTunnelUrl.
 
     if (/Tunnel connection has been closed/i.test(line)) this.onTunnelLost();
     if (/Tunnel connected\./i.test(line) && this.state.tunnel.status === 'down') {
@@ -501,8 +484,7 @@ class ExpoController extends EventEmitter {
       this.setState({ phase: this.options.mode === 'tunnel' ? 'Connecting tunnel' : 'Bundler ready' });
     }
 
-    const level = /Tunnel URL:/i.test(line) ? 'info' : undefined;
-    this.log(line, stream, level);
+    this.log(line, stream);
   }
 
   onTunnelUrl(rawUrl) {
@@ -529,7 +511,24 @@ class ExpoController extends EventEmitter {
     }
   }
 
-  onBundleReport(report) {
+  onBundleReport(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    const count = (value) => (Number.isFinite(value) && value >= 0 ? value : 0);
+    const word = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+    const report = {
+      path: word(raw.path, 300),
+      kind: raw.kind === 'sourcemap' ? 'sourcemap' : 'bundle',
+      platform: word(raw.platform, 20) || 'unknown',
+      dev: raw.dev !== false,
+      status: count(raw.status),
+      rawBytes: count(raw.rawBytes),
+      sentBytes: count(raw.sentBytes),
+      encoding: word(raw.encoding, 20) || 'identity',
+      ms: count(raw.ms),
+      viaTunnel: raw.viaTunnel === true,
+      prewarm: raw.prewarm === true,
+      at: count(raw.at) || Date.now(),
+    };
     const bundles = [report, ...this.state.bundles].slice(0, BUNDLE_HISTORY_LIMIT);
     this.setState({ bundles });
     if (report.kind !== 'bundle') return;
@@ -548,7 +547,6 @@ class ExpoController extends EventEmitter {
 
   async waitUntilReady(runId) {
     const deadline = Date.now() + START_TIMEOUT_MS;
-    let metroUpAt = null;
     while (runId === this.runId && this.child) {
       if (Date.now() > deadline) {
         this.log('Timed out waiting for the Expo server to become reachable.', 'system', 'error');
@@ -568,7 +566,6 @@ class ExpoController extends EventEmitter {
         const status = await sys.request(`${LOCAL_URL}/status`, { timeoutMs: 2000 }).catch(() => null);
         if (runId !== this.runId) return;
         if (status && /packager-status:running/.test(status.body)) {
-          metroUpAt = Date.now();
           const lanHost = sys.getLanAddress();
           this.setState({
             metroUp: true,
@@ -587,8 +584,9 @@ class ExpoController extends EventEmitter {
           this.markReady(runId);
           return;
         }
-        if (!this.state.urls.tunnel && metroUpAt && Date.now() - metroUpAt > 4000) {
-          const discovered = await this.discoverNgrokUrl();
+        if (!this.state.urls.tunnel) {
+          const discovered = await this.discoverTunnelUrl();
+          if (runId !== this.runId) return;
           if (discovered) this.onTunnelUrl(discovered);
         }
         if (this.state.urls.tunnel) {
@@ -605,7 +603,30 @@ class ExpoController extends EventEmitter {
     }
   }
 
-  /** Fallback when the URL was not printed: ask ngrok's local agent API. */
+  /** The tunnel address, from the programs on this PC that made it. */
+  discoverTunnelUrl() {
+    return this.options.provider === 'ngrok' ? this.discoverNgrokUrl() : this.discoverUrlFromManifest();
+  }
+
+  /** Expo's own tunnel has no agent to ask; Expo puts its address in the app's manifest. */
+  async discoverUrlFromManifest() {
+    try {
+      const res = await sys.request(`${LOCAL_URL}/`, {
+        headers: { 'expo-platform': 'ios', accept: 'application/expo+json,application/json' },
+        timeoutMs: 20000,
+      });
+      const manifest = JSON.parse(res.body.slice(res.body.indexOf('{'), res.body.lastIndexOf('}') + 1));
+      const url = new URL((manifest.launchAsset && manifest.launchAsset.url) || manifest.bundleUrl);
+      const host = url.hostname.replace(/^\[|\]$/g, '');
+      // The address on the Wi-Fi: the tunnel is not ready yet.
+      if (host === 'localhost' || net.isIP(host)) return null;
+      return `https://${url.host}`;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** ngrok's agent on this PC knows its address. */
   async discoverNgrokUrl() {
     for (let port = 4040; port <= 4049; port++) {
       const res = await sys.request(`http://127.0.0.1:${port}/api/tunnels`, { timeoutMs: 800 }).catch(() => null);
@@ -626,7 +647,6 @@ class ExpoController extends EventEmitter {
     if (runId !== this.runId) return;
     this.setState({ status: 'running', phase: 'Ready', readyAt: Date.now(), error: null, portBusy: null });
     this.log(`Ready — open ${this.state.urls.expoGo} in Expo Go`, 'system');
-    if (this.options.mode === 'tunnel' && this.options.provider === 'ngrok') this.rememberStableUrl();
     this.timers.health = setInterval(() => this.checkHealth(runId), HEALTH_INTERVAL_MS);
     this.connectDeviceSocket(runId);
     if (this.options.prewarm) this.prewarm(runId);

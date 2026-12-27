@@ -51,6 +51,8 @@ interface AuthResponse {
 
 interface FaceFrames {
   frames: string[];
+  /** Signing in: this phone's tokens (lib/faceDevices.ts). */
+  faceDevices?: string[];
 }
 
 export type AuthRequestConfig = AxiosRequestConfig & {
@@ -356,15 +358,16 @@ export const authAPI = {
     email: string,
     password: string,
   ): Promise<AxiosResponse<AuthResponse>> =>
-    api.post(API_ENDPOINTS.AUTH.LOGIN, { email, password }),
+    // A refused sign-in says nothing about the account in use (adding another one)
+    api.post(API_ENDPOINTS.AUTH.LOGIN, { email, password }, { skipAuthRefresh: true } as AuthRequestConfig),
 
   signup: (userData: SignupData): Promise<AxiosResponse<AuthResponse>> =>
-    api.post(API_ENDPOINTS.AUTH.REGISTER, userData),
+    api.post(API_ENDPOINTS.AUTH.REGISTER, userData, { skipAuthRefresh: true } as AuthRequestConfig),
 
   googleSignIn: (
     googleData: GoogleSignInData,
   ): Promise<AxiosResponse<AuthResponse>> =>
-    api.post('/auth/google-signin', googleData),
+    api.post('/auth/google-signin', googleData, { skipAuthRefresh: true } as AuthRequestConfig),
 
   logout: (): Promise<AxiosResponse> => api.post('/auth/logout'),
 

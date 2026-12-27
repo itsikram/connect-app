@@ -133,6 +133,7 @@ object ConversationNotifications {
       .setAllowGeneratedReplies(true)
       .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
       .setShowsUserInterface(false)
+      .setAuthenticationRequired(true) // not from the lock screen (Android 12+)
       .build()
   }
 

@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.Closeable
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Sends events to JavaScript (NearbyShareModule) as JSON strings. */
 object ShareEvents {
@@ -20,6 +21,8 @@ object ShareEvents {
 class TransferFile(val name: String, val size: Long, val mime: String, val source: String?) {
   @Volatile var done = 0L
   @Volatile var savedUri: String? = null
+  /** Set by the one upload that brings this file. */
+  val taken = AtomicBoolean(false)
 }
 
 /**

@@ -54,6 +54,8 @@ type Module = {
   nfcState(): Promise<string>;
   setNfcTicket(ticket: string | null): void;
   setNfcReader(enabled: boolean, hello: string | null): Promise<boolean>;
+  /** Letters and digits from the system's secure random source. */
+  randomText?(length: number): string;
 };
 
 type Subscription = { remove(): void };
@@ -160,6 +162,15 @@ export const native = {
   setNfcTicket: (ticket: string | null) => mod?.setNfcTicket(ticket),
   setNfcReader: (enabled: boolean, hello: string | null) =>
     mod ? mod.setNfcReader(enabled, hello) : Promise.resolve(false),
+  /** JavaScript here has no secure random source of its own; null when the phone cannot help. */
+  randomText(length: number): string | null {
+    try {
+      const text = mod?.randomText?.(length);
+      return typeof text === 'string' && /^[A-Za-z0-9]+$/.test(text) && text.length === length ? text : null;
+    } catch {
+      return null;
+    }
+  },
 };
 
 // ------------------------------------------------------------------ iPhone

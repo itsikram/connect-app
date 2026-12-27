@@ -2,7 +2,7 @@
 // with the native prompt, storage, auth and call state faked.
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { AppState, BackHandler, DeviceEventEmitter, Modal, Platform } from 'react-native';
+import { AppState, BackHandler, DeviceEventEmitter, Modal, NativeModules, Platform } from 'react-native';
 
 let mockStored: string | null = null;
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -25,6 +25,11 @@ jest.mock('../src/contexts/AuthContext', () => {
 });
 let mockBusy = false;
 jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => mockBusy }));
+let mockSmallCalls: any[] = [];
+const mockRestoreCall = jest.fn();
+jest.mock('../src/contexts/CallMinimizeContext', () => ({
+  useCallMinimize: () => ({ minimizedCalls: mockSmallCalls, restoreCall: mockRestoreCall }),
+}));
 
 const mockLock = { level: 3, prompts: [] as any[], settle: null as null | ((r: any) => void), hold: false, answer: { success: true } as any };
 jest.mock('expo-local-authentication', () => ({
@@ -68,6 +73,7 @@ let shownElsewhere: boolean;
 beforeEach(() => {
   Object.assign(mockLock, { level: 3, prompts: [], settle: null, hold: false, answer: { success: true } });
   mockBusy = false;
+  mockSmallCalls = [];
   clock = 1_000_000;
   jest.spyOn(Date, 'now').mockImplementation(() => clock);
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
@@ -225,6 +231,38 @@ it('steps aside during a call and comes back after it', async () => {
   expect(shownElsewhere).toBe(false);
   await act(async () => { DeviceEventEmitter.emit('communication-session-active', false); });
   expect(lockShown()).toBe(true);
+});
+
+it('keeps the last chat out of the list of recent apps while it is on (Android)', async () => {
+  const hideInRecents = jest.fn();
+  (Platform as any).OS = 'android';
+  (NativeModules as any).DirectUnlock = { hideInRecents };
+  try {
+    await mount(true);
+    expect(hideInRecents).toHaveBeenLastCalledWith(true);
+    await act(async () => { await setAppLockEnabled(false); });
+    expect(hideInRecents).toHaveBeenLastCalledWith(false);
+  } finally {
+    delete (NativeModules as any).DirectUnlock;
+  }
+});
+
+it('covers the app behind a call that was made small, with a way back to it', async () => {
+  mockLock.hold = true;
+  mockBusy = true;
+  await mount(true);
+  expect(lockShown()).toBe(false);
+  mockSmallCalls = [{ id: 'audio-1' }];
+  await act(async () => { tree.update(ui({ id: 'u1' })); });
+  expect(lockShown()).toBe(true);
+  const back = tree.root.findAll((n) => n.props?.children === 'Back to the call')[0].parent!;
+  let button: any = back;
+  while (!button.props.onPress) button = button.parent;
+  await act(async () => { button.props.onPress(); });
+  expect(mockRestoreCall).toHaveBeenCalledWith('audio-1');
+  mockSmallCalls = [];
+  await act(async () => { tree.update(ui({ id: 'u1' })); });
+  expect(lockShown()).toBe(false);
 });
 
 it('does not ask over a call that is already ringing', async () => {

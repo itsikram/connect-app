@@ -201,6 +201,11 @@ public class ConnectNearbyShareModule: Module {
       }
     }
 
+    /// Ids and keys for JavaScript, which has no secure random source of its own.
+    Function("randomText") { (length: Int) -> String in
+      Transfers.token(min(64, max(1, length)))
+    }
+
     AsyncFunction("openFile") { (uri: String, mime: String?, promise: Promise) in
       _ = mime
       DispatchQueue.main.async {

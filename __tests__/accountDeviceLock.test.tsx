@@ -50,6 +50,7 @@ jest.mock('../src/lib/api', () => ({
   userAPI: {},
   clearTokenCache: jest.fn(),
 }));
+jest.mock('../src/lib/push', () => ({ registerTokenWithServer: jest.fn(async () => 'token') }));
 jest.mock('../src/components/FaceCapture', () => 'FaceCapture');
 jest.mock('../src/components/settings/AccountsCard', () => 'AccountsCard');
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
@@ -118,7 +119,9 @@ it('asks before changing the password and sends nothing when cancelled', async (
   expect(mockPost).not.toHaveBeenCalled();
   mockLock.answer = { success: true };
   await press('Save password');
-  expect(mockPost).toHaveBeenCalledWith('auth/changePass', expect.objectContaining({ newPassword: 'new-pass' }));
+  expect(mockPost).toHaveBeenCalledWith('auth/changePass', expect.objectContaining({ newPassword: 'new-pass', pushAgain: true }));
+  // The change stops messages on every phone; this one signs up again.
+  expect(jest.requireMock('../src/lib/push').registerTokenWithServer).toHaveBeenCalledTimes(1);
 });
 
 it('checks the form before asking for the lock', async () => {
@@ -136,6 +139,23 @@ it('asks before changing the email', async () => {
   await press('Save email');
   expect(mockLock.prompts).toEqual(['Unlock to change your email']);
   expect(mockPost).not.toHaveBeenCalled();
+  mockLock.answer = { success: true };
+  await type('Current password', 'old-pass');
+  await press('Save email');
+  expect(mockPost).toHaveBeenCalledWith('auth/changeEmail', {
+    email: 'new@example.com',
+    currentPassword: 'old-pass',
+  });
+});
+
+it('shows face login as off after a password change ended it', async () => {
+  mockStorage.set('@connect/face-devices', JSON.stringify([{ userId: 'u1', token: 'face-1' }]));
+  mockPost.mockResolvedValueOnce({ status: 200, data: { faceLoginEnabled: false } });
+  await fillPassword();
+  await press('Save password');
+  expect(updateUser).toHaveBeenCalledWith({ faceLoginEnabled: false });
+  expect(mockStorage.get('@connect/face-devices')).toBe('[]');
+  expect(mockToast.showSuccess).toHaveBeenCalledWith(expect.stringContaining('Set up face login again'));
 });
 
 it('asks before removing face login and before opening its camera', async () => {
@@ -153,12 +173,12 @@ it('asks before removing face login and before opening its camera', async () => 
 it('asks before deleting the account', async () => {
   mockLock.answer = cancelled;
   await press('Delete account');
-  await choose('Delete');
+  await type('Current password', 'old-pass');
+  await press('Delete my account');
   expect(mockPost).not.toHaveBeenCalled();
   mockLock.answer = { success: true };
-  await press('Delete account');
-  await choose('Delete');
-  expect(mockPost).toHaveBeenCalledWith('auth/delete');
+  await press('Delete my account');
+  expect(mockPost).toHaveBeenCalledWith('auth/delete', { currentPassword: 'old-pass' });
   expect(logout).toHaveBeenCalled();
 });
 

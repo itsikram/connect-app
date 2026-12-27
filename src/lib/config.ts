@@ -23,8 +23,8 @@ interface EnvironmentConfig {
 type Environment = 'development' | 'staging' | 'production';
 
 // Live backend (same as connect-web). The list can be replaced at runtime
-// through connect-bd.online/app-config.json or the admin panel, or at build
-// time with EXPO_PUBLIC_SERVER_URLS="https://a,https://b" (each install then
+// through connect-bd.online/app-config.json or the admin panel (our own
+// domains only, see OWN_DOMAINS in serverUrl.ts), or at build time with EXPO_PUBLIC_SERVER_URLS="https://a,https://b" (each install then
 // sticks to one server and fails over to the next; see serverUrl.ts).
 const DEFAULT_LIVE_SERVER_URLS = ['https://onlinestorefrontsigns.com'];
 

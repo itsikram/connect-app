@@ -368,7 +368,6 @@ export default function WebAppScreen({
             pullToRefreshEnabled={Platform.OS === 'android'}
             allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
             setSupportMultipleWindows={false}
-            allowFileAccess
             startInLoadingState
             scalesPageToFit
             allowsInlineMediaPlayback

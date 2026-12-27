@@ -39,6 +39,9 @@ allprojects {
     }
 }
 
+// Websites opened in the app ask before they use the camera, microphone or position.
+apply from: "webview-guard/guard.gradle"
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
