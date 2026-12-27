@@ -1,4 +1,6 @@
-import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage, viewerImage } from '../lib/imageUrl';
+import { useDataSaver } from '../lib/dataSaver';
+import VideoPoster from '../components/watch/VideoPoster';
 import React from 'react';
 import { useChunkedCount } from '../hooks/useChunkedCount';
 import {
@@ -77,6 +79,7 @@ const ProfileVideoCard = ({
 }) => {
   const { colors: themeColors } = useTheme();
   const sourceUri = video?.videoUrl || video?.photos;
+  const savingData = useDataSaver();
 
   const handleDelete = () => {
     Alert.alert('Delete video', 'Are you sure you want to delete this video?', [
@@ -118,7 +121,10 @@ const ProfileVideoCard = ({
         onPress={onOpen}
         style={styles.profileVideoPreview}
       >
-        {sourceUri ? (
+        {sourceUri && savingData ? (
+          // Touching it opens the video's own page, which plays it.
+          <VideoPoster thumbnail={video?.thumbnail} width={360} style={styles.profileVideo} />
+        ) : sourceUri ? (
           <ExpoVideo
             source={{ uri: sourceUri }}
             style={styles.profileVideo}
@@ -990,7 +996,7 @@ const MyProfile = () => {
                   />
                 ) : (
                   <Image
-                    source={{ uri: images[imageViewerIndex] }}
+                    source={{ uri: viewerImage(images[imageViewerIndex]) }}
                     style={styles.mediaImage}
                   />
                 )}

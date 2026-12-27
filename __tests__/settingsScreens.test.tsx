@@ -323,3 +323,27 @@ it('switches Google Drive and clears only temporary files', async () => {
   expect(mockDeleted).toEqual(['file:///cache/a.jpg', 'file:///cache/b.mp4']);
   expect(mockToast.showSuccess).toHaveBeenCalledWith('Temporary files cleared');
 });
+
+it('lets an iPhone choose when to use less data, and keeps it on the phone', async () => {
+  const { resetDataSaver } = require('../src/lib/dataSaver');
+  const { Platform } = require('react-native');
+  const os = Platform.OS;
+  const radio = (label: string) =>
+    tree.root.findAll((n: any) => n.props?.accessibilityRole === 'radio' && n.props.accessibilityLabel === label && n.props.onPress);
+  try {
+    Platform.OS = 'ios';
+    await open('storage');
+    expect(radio('On mobile data')[0].props.accessibilityState).toEqual({ checked: true });
+    await act(async () => radio('Always')[0].props.onPress());
+    expect(radio('Always')[0].props.accessibilityState).toEqual({ checked: true });
+    expect(mockStorage.get('connect.dataSaver')).toBe('always');
+    await act(async () => tree.unmount());
+
+    Platform.OS = 'android';
+    await open('storage');
+    expect(radio('On mobile data')).toHaveLength(0);
+  } finally {
+    Platform.OS = os;
+    await act(async () => resetDataSaver());
+  }
+});

@@ -5,7 +5,19 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import api from '../../lib/api';
-import { SettingsButton, SettingsCard, SettingsRow, SettingsSwitchRow } from './settingsUi';
+import {
+  dataSaverAvailable,
+  setDataSaverMode,
+  useDataSaverMode,
+  type DataSaverMode,
+} from '../../lib/dataSaver';
+import {
+  SettingsButton,
+  SettingsCard,
+  SettingsChoiceRow,
+  SettingsRow,
+  SettingsSwitchRow,
+} from './settingsUi';
 
 type StorageStatus = {
   available: boolean;
@@ -16,6 +28,26 @@ type StorageStatus = {
 
 const DRIVE_TIP =
   'New chat photos, files and voice notes are kept in your own Google Drive. Through Connect, only you and the person you sent them to can open them.';
+
+/** iPhone only: how much internet Connect may use. Kept on this phone. */
+const DataCard = () => {
+  const mode = useDataSaverMode();
+  return (
+    <SettingsCard title="Internet use">
+      <SettingsChoiceRow
+        label="Use less data"
+        tip="Videos wait until you play them, photos are a little smaller, and video calls send a lighter picture. “On mobile data” also covers another phone's hotspot and Low Data Mode; on Wi-Fi everything stays at full quality."
+        value={mode}
+        options={[
+          { value: 'mobile', label: 'On mobile data' },
+          { value: 'always', label: 'Always' },
+          { value: 'off', label: 'Off' },
+        ]}
+        onChange={value => setDataSaverMode(value as DataSaverMode)}
+      />
+    </SettingsCard>
+  );
+};
 
 const StorageSettings = () => {
   const { colors } = useTheme();
@@ -147,6 +179,8 @@ const StorageSettings = () => {
           </Text>
         ) : null}
       </SettingsCard>
+
+      {dataSaverAvailable() ? <DataCard /> : null}
 
       <SettingsCard title="This phone">
         <SettingsRow

@@ -28,6 +28,7 @@ import PostSkeleton from '../components/skeleton/PostSkeleton';
 import FeedBoostCards from '../components/FeedBoostCards';
 import FeedTopicsPrompt from '../components/post/FeedTopicsPrompt';
 import CacheManager from '../utils/cacheManager';
+import { useDataSaver } from '../lib/dataSaver';
 import {
   TAB_BAR_BOTTOM_OFFSET,
   TAB_BAR_HEIGHT,
@@ -45,6 +46,8 @@ const FOCUS_REFRESH_AFTER_MS = 60 * 1000;
 const INITIAL_POSTS_TO_RENDER = 5;
 const MAX_BATCH_SIZE = 5;
 const LIST_WINDOW_SIZE = 7;
+// On mobile data fewer posts ahead have their pictures loaded.
+const SAVING_WINDOW_SIZE = 5;
 
 // A post counts as seen once half of it has stayed on screen for a second.
 // Seen posts are reported together, a few at a time.
@@ -82,6 +85,7 @@ const Home = () => {
   const route = useRoute<any>();
 
   const isFocused = useIsFocused();
+  const savingData = useDataSaver();
   const navigation = useNavigation();
   const { colors: themeColors, isDarkMode } = useTheme();
   const headerInset = useGlassHeaderInset();
@@ -585,7 +589,7 @@ const Home = () => {
         }}
         initialNumToRender={INITIAL_POSTS_TO_RENDER}
         maxToRenderPerBatch={MAX_BATCH_SIZE}
-        windowSize={LIST_WINDOW_SIZE}
+        windowSize={savingData ? SAVING_WINDOW_SIZE : LIST_WINDOW_SIZE}
         removeClippedSubviews
         updateCellsBatchingPeriod={50}
       />

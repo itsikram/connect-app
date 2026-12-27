@@ -1,4 +1,6 @@
-import { isVideoFileUrl, screenImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage, viewerImage } from '../lib/imageUrl';
+import { useDataSaver } from '../lib/dataSaver';
+import VideoPoster from '../components/watch/VideoPoster';
 import React from 'react';
 import { useChunkedCount } from '../hooks/useChunkedCount';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
@@ -57,6 +59,7 @@ const ProfileVideoCard = ({
 }) => {
     const { colors: themeColors } = useTheme();
     const sourceUri = video?.videoUrl || video?.photos;
+    const savingData = useDataSaver();
     const authorId = String(video?.author?._id || video?.author || '');
     const canDelete = Boolean(profileId && authorId === String(profileId));
 
@@ -94,7 +97,10 @@ const ProfileVideoCard = ({
             },
         ]}>
             <TouchableOpacity activeOpacity={0.9} onPress={onOpen} style={styles.profileVideoPreview}>
-                {sourceUri ? (
+                {sourceUri && savingData ? (
+                    // Touching it opens the video's own page, which plays it.
+                    <VideoPoster thumbnail={video?.thumbnail} width={360} style={styles.profileVideo} />
+                ) : sourceUri ? (
                     <ExpoVideo
                         source={{ uri: sourceUri }}
                         style={styles.profileVideo}
@@ -712,7 +718,7 @@ const ConnectProfile = () => {
                                 </TouchableOpacity>
                                 {isVideoFileUrl(images[imageViewerIndex])
                                     ? <PostVideo key={imageViewerIndex} uri={images[imageViewerIndex]} style={styles.mediaImage} autoPlay />
-                                    : <Image source={{ uri: images[imageViewerIndex] }} style={styles.mediaImage} />}
+                                    : <Image source={{ uri: viewerImage(images[imageViewerIndex]) }} style={styles.mediaImage} />}
                                 <TouchableOpacity style={styles.viewerNavRight} onPress={() => setImageViewerIndex(i => Math.min(images.length - 1, i + 1))}>
                                     <Icon name="chevron-right" size={28} color={themeColors.text.secondary} />
                                 </TouchableOpacity>

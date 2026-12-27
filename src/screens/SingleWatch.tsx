@@ -23,6 +23,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { ReactIcon } from '../components/post/ReactIcons';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
+import { createRoundCounter, SAVING_BUFFER_SECONDS, useDataSaver } from '../lib/dataSaver';
 import { useNowPlaying } from '../lib/mediaCover';
 import { useDispatch, useSelector } from 'react-redux';
 import moment from 'moment';
@@ -110,6 +111,14 @@ const SingleWatch = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
+  const savingData = useDataSaver();
+  const rounds = useRef(createRoundCounter()).current;
+  const onPlaybackStatus = useCallback(
+    (status: any) => {
+      if (rounds.tick(status)) setPaused(true);
+    },
+    [rounds],
+  );
   const [focused, setFocused] = useState(true);
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const [commentText, setCommentText] = useState('');
@@ -514,6 +523,8 @@ const SingleWatch = () => {
                   <ExpoVideo
                     source={{ uri: sourceUri }}
                     nowPlaying={nowPlaying}
+                    forwardBufferSeconds={savingData ? SAVING_BUFFER_SECONDS : undefined}
+                    onPlaybackStatusUpdate={savingData ? onPlaybackStatus : undefined}
                     style={{
                       width: videoBox.width,
                       height: videoBox.height,

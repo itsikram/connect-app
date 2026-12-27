@@ -294,6 +294,8 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     nowPlaying,
     // Playback speed; the pitch stays the same.
     rate,
+    // Seconds to load ahead of the picture; without it the player decides.
+    forwardBufferSeconds,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
@@ -307,8 +309,19 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   const player = useVideoPlayer(loadedSource, (created: any) => {
     created.loop = Boolean(isLooping);
     created.muted = Boolean(isMuted);
+    if (forwardBufferSeconds) {
+      created.bufferOptions = { preferredForwardBufferDuration: forwardBufferSeconds };
+    }
     if (shouldPlay) created.play();
   });
+  const bufferRef = React.useRef(forwardBufferSeconds);
+  useEffect(() => {
+    if (bufferRef.current === forwardBufferSeconds) return;
+    bufferRef.current = forwardBufferSeconds;
+    player.bufferOptions = forwardBufferSeconds
+      ? { preferredForwardBufferDuration: forwardBufferSeconds }
+      : {};
+  }, [player, forwardBufferSeconds]);
   const videoViewRef = React.useRef<any>(null);
   const shouldPlayRef = React.useRef(false);
   shouldPlayRef.current = Boolean(shouldPlay);

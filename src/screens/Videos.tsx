@@ -50,6 +50,8 @@ import { useGlassHeaderInset } from '../components/glass';
 import { useReport } from '../components/report/useReport';
 import { FeedMenuSheet, FeedSheets, usePostFeed } from '../components/post/PostFeedControls';
 import { createPlayMeter, flushWatchViews, reportWatchView } from '../utils/watchSeen';
+import { createRoundCounter, SAVING_BUFFER_SECONDS, useDataSaver } from '../lib/dataSaver';
+import VideoPoster from '../components/watch/VideoPoster';
 
 type Video = {
   _id: string;
@@ -203,6 +205,22 @@ const VideoItemBase = ({
   useEffect(() => () => tellWatchTime(), [tellWatchTime]);
 
   const [isManuallyPaused, setIsManuallyPaused] = useState(false);
+  // While saving data the videos above and below this one are only pictures
+  // until they are swiped to. A video already opened keeps what it loaded.
+  const savingData = useDataSaver();
+  const [opened, setOpened] = useState(isActive);
+  useEffect(() => {
+    if (isActive) setOpened(true);
+  }, [isActive]);
+  const showPlayer = !savingData || isActive || opened;
+  const rounds = useRef(createRoundCounter()).current;
+  const onPlaybackStatus = useCallback(
+    (status: any) => {
+      playMeter.tick(status);
+      if (rounds.tick(status)) setIsManuallyPaused(true);
+    },
+    [playMeter, rounds],
+  );
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const videoBox = fitWatchContainSize(
     naturalSize.width,
@@ -363,8 +381,9 @@ const VideoItemBase = ({
   useEffect(() => {
     if (isActive) {
       setIsManuallyPaused(false);
+      rounds.reset();
     }
-  }, [isActive]);
+  }, [isActive, rounds]);
 
   const nowPlaying = useNowPlaying(post?.caption || authorName, post?.thumbnail, isActive);
   const shouldPlayVideo = isActive && !isManuallyPaused && !isPipActive;
@@ -384,9 +403,10 @@ const VideoItemBase = ({
               { height: containerHeight, backgroundColor: t.pageBg },
             ]}
           >
-            <ExpoVideo
+            {showPlayer ? <ExpoVideo
               source={{ uri: sourceUri }}
               nowPlaying={nowPlaying}
+              forwardBufferSeconds={savingData ? SAVING_BUFFER_SECONDS : undefined}
               style={[
                 styles.video,
                 videoBox,
@@ -397,14 +417,20 @@ const VideoItemBase = ({
               isLooping
               isMuted={!!currentPip?.muted}
               useNativeControls={true}
-              onPlaybackStatusUpdate={playMeter.tick}
+              onPlaybackStatusUpdate={onPlaybackStatus}
               onReadyForDisplay={(event: any) => {
                 const size = event?.naturalSize;
                 if (size?.width && size?.height) {
                   setNaturalSize({ width: size.width, height: size.height });
                 }
               }}
-            />
+            /> : (
+              <VideoPoster
+                thumbnail={post?.thumbnail}
+                width={SCREEN_WIDTH}
+                style={[styles.video, videoBox, { marginBottom: 120 }]}
+              />
+            )}
             <TouchableOpacity
               onPress={() => setIsManuallyPaused(p => !p)}
               style={[

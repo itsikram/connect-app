@@ -279,7 +279,66 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
       // "motion" keeps video smooth on a weak network (drops resolution
       // before frame rate), the way WhatsApp video behaves.
       function cameraConfig() {
-        return { facingMode: facingMode, encoderConfig: '480p_1', optimizationMode: 'motion' };
+        videoSize = wantedVideoSize();
+        return { facingMode: facingMode, encoderConfig: videoSize, optimizationMode: 'motion' };
+      }
+
+      /*
+       * Less internet for a call on mobile data (lib/dataSaver): the camera is
+       * sent as 480x360 (up to 320 kbit/s) instead of 640x480 (up to 500).
+       * What arrives is decided by the other phone, so this one asks for the
+       * same: a short message inside the call. Pages that do not know the
+       * message (the website, older apps) ignore it.
+       */
+      var FULL_VIDEO = '480p_1';
+      var LIGHT_VIDEO = '360p_7';
+      var LESS_DATA_MESSAGE = 'connect:less-data:';
+      var lessData = false;
+      var askedForLess = {};
+      var videoSize = FULL_VIDEO;
+      function wantedVideoSize() {
+        for (var uid in askedForLess) if (askedForLess[uid]) return LIGHT_VIDEO;
+        return lessData ? LIGHT_VIDEO : FULL_VIDEO;
+      }
+      function applyVideoSize() {
+        var wanted = wantedVideoSize();
+        var video = findTrack('video');
+        if (!video || wanted === videoSize || typeof video.setEncoderConfiguration !== 'function') return;
+        videoSize = wanted;
+        try {
+          Promise.resolve(video.setEncoderConfiguration(wanted)).catch(function (e) {
+            post({ type: 'log', message: 'video size not changed: ' + (e && e.message) });
+          });
+        } catch (e) {}
+      }
+      function tellLessData() {
+        if (!client || !joinedChannel || currentIsAudio || typeof client.sendStreamMessage !== 'function') return;
+        try {
+          Promise.resolve(client.sendStreamMessage(LESS_DATA_MESSAGE + (lessData ? '1' : '0'), true)).catch(function () {});
+        } catch (e) {}
+      }
+      // Again a little later: someone just joining may not hear the first one.
+      function tellLessDataAgain() {
+        var mySession = session;
+        tellLessData();
+        [1500, 5000].forEach(function (ms) {
+          setTimeout(function () { if (mySession === session) tellLessData(); }, ms);
+        });
+      }
+      function setLessData(on) {
+        if (on === lessData) return;
+        lessData = on;
+        applyVideoSize();
+        tellLessDataAgain();
+      }
+      function onLessDataMessage(uid, payload) {
+        var text = '';
+        try {
+          text = typeof payload === 'string' ? payload : String.fromCharCode.apply(null, Array.prototype.slice.call(payload, 0, 64));
+        } catch (e) {}
+        if (text.indexOf(LESS_DATA_MESSAGE) !== 0) return;
+        askedForLess[uid] = text.charAt(LESS_DATA_MESSAGE.length) === '1';
+        applyVideoSize();
       }
 
       function sleep(ms) {
@@ -440,6 +499,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
         micMuted = false;
         videoMuted = false;
         facingMode = 'user';
+        askedForLess = {};
         micSilentChecks = 0;
         // Forget this call's channel, devices and views right away rather
         // than once Agora has finished leaving: the next call can start
@@ -864,7 +924,9 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
           if (isScreenUid(user.uid)) return;
           post({ type: 'user-joined', uid: user.uid });
           releaseEarlyAudio();
+          if (lessData) tellLessDataAgain();
         });
+        c.on('stream-message', onLessDataMessage);
         c.on('user-unpublished', function (user, mediaType) {
           if (isScreenUid(user.uid)) {
             if (mediaType === 'video') hideScreen(user.uid);
@@ -880,6 +942,8 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
             return;
           }
           post({ type: 'user-left', uid: user.uid, reason: reason || '' });
+          delete askedForLess[user.uid];
+          applyVideoSize();
         });
         // Lets the call screen show "Reconnecting…" while the link recovers.
         c.on('connection-state-change', function (cur, prev, reason) {
@@ -1026,6 +1090,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
           // Still ringing (early join): the app must not switch to in-call
           // audio yet; it hears "joined" once the call is answered.
           post({ type: earlyJoin ? 'early-joined' : 'joined' });
+          if (lessData) tellLessDataAgain();
           startHealthCheck();
           await subscribing;
           if (mySession !== session) return;
@@ -1627,6 +1692,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
 
       window.__agoraHandle = async function (cmd) {
         if (!cmd || !cmd.type) return;
+        if (typeof cmd.lessData === 'boolean') setLessData(cmd.lessData);
         try {
           if (cmd.type === 'join') await join(cmd);
           else if (cmd.type === 'preview') await preview(cmd);

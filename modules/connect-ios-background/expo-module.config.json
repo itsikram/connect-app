@@ -5,9 +5,11 @@
   "apple": {
     "modules": [
       "ConnectKeepAliveModule",
-      "ConnectCallKitModule"
+      "ConnectCallKitModule",
+      "ConnectDataUseModule"
     ],
     "appDelegateSubscribers": [
+      "ConnectPictureCacheAppDelegate",
       "ConnectVoipAppDelegate"
     ]
   }
