@@ -27,13 +27,30 @@ export type DownloadItem = {
   kind: DownloadKind;
   /** Address of its picture, which is also on the phone (mediaThumbnails.ts). */
   thumbnail: string;
+  /** Its real name. The file name has only plain letters, so it can't hold it. */
+  title?: string;
+  /** The YouTube video it was made from. */
+  youtubeId?: string;
 };
 
+/** What a file name can't say about a download. */
+export type DownloadDetails = { title?: string; youtubeId?: string };
+
 const THUMBNAILS_KEY = '@download_thumbnails'; // file name -> thumbnail address
+const DETAILS_KEY = '@download_details'; // file name -> DownloadDetails
 
 async function readThumbnails(): Promise<Record<string, string>> {
   try {
     const parsed = JSON.parse((await AsyncStorage.getItem(THUMBNAILS_KEY)) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function readDetails(): Promise<Record<string, DownloadDetails>> {
+  try {
+    const parsed = JSON.parse((await AsyncStorage.getItem(DETAILS_KEY)) || '{}');
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
@@ -56,10 +73,42 @@ function rememberThumbnail(name: string, url: string | null): Promise<void> {
   return thumbnailsChange;
 }
 
+function rememberDetails(name: string, details: DownloadDetails | null): Promise<void> {
+  thumbnailsChange = thumbnailsChange
+    .then(async () => {
+      const all = await readDetails();
+      const next: DownloadDetails = {};
+      if (details?.title) next.title = details.title;
+      if (details?.youtubeId) next.youtubeId = details.youtubeId;
+      const has = Object.keys(next).length > 0;
+      if (!has && !all[name]) return;
+      if (has) all[name] = next;
+      else delete all[name];
+      await AsyncStorage.setItem(DETAILS_KEY, JSON.stringify(all));
+    })
+    .catch(() => {});
+  return thumbnailsChange;
+}
+
 export function toFileUri(path: string): string {
   if (!path) return '';
   if (/^(file|content|ph|assets-library|http):/i.test(path)) return path;
   return `file://${path}`;
+}
+
+// An iPhone moves the app's folder when the app is updated, so the address of a
+// download that was written down earlier can point at the old place. The file
+// itself moved along: its name still finds it.
+const DOCUMENTS = String((FileSystem as any).documentDirectory || '');
+const DOWNLOADS_TAIL = `/${DOWNLOADS_DIR.split('/').filter(Boolean).slice(-2).join('/')}/`;
+
+/** Where a download written down as `uri` is now. Anything else comes back as it is. */
+export function currentDownloadUri(uri: string): string {
+  if (!DOCUMENTS || !uri || !/^file:/i.test(uri) || uri.startsWith(DOWNLOADS_DIR)) return uri;
+  const at = uri.lastIndexOf(DOWNLOADS_TAIL);
+  if (at < 0) return uri;
+  const name = uri.slice(at + DOWNLOADS_TAIL.length);
+  return name && !name.includes('/') ? `${DOWNLOADS_DIR}${name}` : uri;
 }
 
 export function mediaKindFromName(name: string): DownloadKind {
@@ -112,6 +161,8 @@ export type DownloadSaveOptions = {
   exactName?: boolean;
   /** The video's or song's picture, saved with it. */
   thumbnail?: string;
+  /** Its real name and where it came from, kept with it (DownloadDetails). */
+  details?: DownloadDetails;
 };
 
 export function sanitizeFileName(name: string): string {
@@ -215,9 +266,12 @@ export async function downloadVideoAndSave(
       await FileSystem.moveAsync({ from: partFile, to: toFile });
       options.onProgress?.(100, 0, 0);
       const savedUri = toFileUri(toFile);
+      // Also without any: an older file of this name may have left its own.
+      await rememberDetails(toFile.slice(DOWNLOADS_DIR.length), options.details || null);
       if (options.thumbnail) {
         await rememberThumbnail(toFile.slice(DOWNLOADS_DIR.length), options.thumbnail);
-        await saveThumbnail(options.thumbnail);
+        // The picture is an extra: without it the download is still good.
+        await saveThumbnail(options.thumbnail).catch(() => null);
       }
       if (Platform.OS !== 'web') {
         try {
@@ -335,9 +389,10 @@ export async function saveToDeviceGallery(fileUri: string): Promise<boolean> {
 export async function listDownloads(): Promise<DownloadItem[]> {
   await ensureDownloadsDir();
   try {
-    const [files, thumbnails] = await Promise.all([
+    const [files, thumbnails, details] = await Promise.all([
       FileSystem.readDirectoryAsync(DOWNLOADS_DIR),
       readThumbnails(),
+      readDetails(),
     ]);
     const mediaFiles = files.filter((name) => /\.(mp4|mp3|m4a|mov|webm)$/i.test(name));
 
@@ -353,6 +408,8 @@ export async function listDownloads(): Promise<DownloadItem[]> {
           mtime: (info as any).modificationTime ? new Date((info as any).modificationTime) : undefined,
           kind: mediaKindFromName(name),
           thumbnail: thumbnails[name] || '',
+          title: details[name]?.title || undefined,
+          youtubeId: details[name]?.youtubeId || undefined,
         };
       })
     );
@@ -368,6 +425,7 @@ export async function deleteDownload(path: string): Promise<void> {
   try { 
     await FileSystem.deleteAsync(path);
     await rememberThumbnail(path.split('/').pop() || '', null);
+    await rememberDetails(path.split('/').pop() || '', null);
   } catch (_) {}
 }
 

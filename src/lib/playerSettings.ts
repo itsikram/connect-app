@@ -113,3 +113,23 @@ export function stepIndex(
   }
   return useOrder ? useOrder[next] : next;
 }
+
+/**
+ * Like stepIndex, passing over the songs that can't play (still downloading).
+ * -1 when there is none left.
+ */
+export function stepToPlayable(
+  length: number,
+  current: number,
+  step: number,
+  wrap: boolean,
+  order: number[] | null | undefined,
+  canPlay: (index: number) => boolean,
+): number {
+  let next = current;
+  for (let passed = 0; passed < length; passed += 1) {
+    next = stepIndex(length, next, step, wrap, order);
+    if (next < 0 || canPlay(next)) return next;
+  }
+  return -1;
+}

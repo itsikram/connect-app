@@ -97,7 +97,8 @@ const DownloadsScreen = () => {
       const nextTitles: Record<string, string> = {};
       items.forEach((item) => {
         const watchId = parseWatchIdFromFileName(item.name);
-        if (watchId && meta[watchId]?.title) nextTitles[item.path] = meta[watchId].title;
+        const title = (watchId && meta[watchId]?.title) || item.title;
+        if (title) nextTitles[item.path] = title;
         if (watchId && !item.thumbnail) item.thumbnail = meta[watchId]?.thumbnail || '';
       });
       setTitles(nextTitles);

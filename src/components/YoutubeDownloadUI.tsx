@@ -23,6 +23,7 @@ import {
 } from '../lib/ytDownload';
 import {
   BackgroundDownloadJob,
+  StartBackgroundDownloadOptions,
   cancelBackgroundDownload,
   dismissBackgroundDownload,
   isBackgroundDownloadActive,
@@ -241,6 +242,8 @@ type SheetProps = {
   defaultPostAsWatch?: boolean;
   /** Opened to put the video on Watch (ShareTargetSheet.tsx): say so. */
   forWatch?: boolean;
+  /** Starts the download in place of the sheet (the media player also lists it). */
+  startDownload?: (options: StartBackgroundDownloadOptions) => BackgroundDownloadJob;
 };
 
 export function YoutubeDownloadSheet({
@@ -252,6 +255,7 @@ export function YoutubeDownloadSheet({
   thumbnail,
   forWatch = false,
   defaultPostAsWatch = forWatch,
+  startDownload = startBackgroundYoutubeDownload,
 }: SheetProps) {
   const { styles, textSecondary, primary } = useDownloadStyles();
   const { showError, showInfo } = useToast();
@@ -266,7 +270,7 @@ export function YoutubeDownloadSheet({
       return;
     }
     try {
-      const job = startBackgroundYoutubeDownload({
+      const job = startDownload({
         url: watchUrl,
         title: title || `YouTube ${videoId}`,
         quality: selectedQuality,
