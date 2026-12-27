@@ -51,7 +51,9 @@ test('the computer thinks in short stretches, and can be told to stop', async ()
   const table = playShot(newTable('classic', ['w', 'b']), { x: 500, dx: 137, dy: -9999, power: 1000 }).table!;
   let turns = 0;
   const counting = setInterval(() => (turns += 1), 0);
-  const thinking = thinkAhead(table, 'hard', { sliceMs: 7 });
+  // A clock of its own: a fast computer thinks it all through in a few real slices.
+  let clock = 0;
+  const thinking = thinkAhead(table, 'hard', { sliceMs: 7, now: () => (clock += 7) });
   const shot = (await thinking.promise)!;
   clearInterval(counting);
   expect(shotProblem(table.pieces, table.turn, shot)).toBeNull();

@@ -7,7 +7,7 @@
 //
 // Shapes: { type: 'circle' | 'line' | 'path', fill, stroke, width, ...place }
 //
-// No {...spread} of objects in here, see copyTable in ./rules.js.
+// No {...spread} of objects and no [x, y] = unpacking in here, see copyTable in ./rules.js.
 // eslint-disable-next-line strict -- this file also runs in Node
 "use strict";
 
@@ -40,42 +40,45 @@ const markings = () => {
   const half = PIECE_R;
 
   // The four lines the strikers stand on, each two strokes with a red circle at both ends.
-  const [near, far] = BASE_Y;
-  [near, far].forEach((y, index) => {
+  BASE_Y.forEach((y, index) => {
     const inner = index === 0 ? -1 : 1;
     line(BASE_MIN_X, y + half * -inner, BASE_MAX_X, y + half * -inner, 6);
     line(BASE_MIN_X, y + half * inner, BASE_MAX_X, y + half * inner, 2.5);
     line(y + half * -inner, BASE_MIN_X, y + half * -inner, BASE_MAX_X, 6);
     line(y + half * inner, BASE_MIN_X, y + half * inner, BASE_MAX_X, 2.5);
   });
-  [near, far].forEach((y) => {
+  BASE_Y.forEach((y) => {
     [BASE_MIN_X, BASE_MAX_X].forEach((x) => {
       [
         [x, y],
         [y, x],
-      ].forEach(([cx, cy]) => {
-        circle(cx, cy, half, { fill: COLORS.woodLight, stroke: COLORS.ink, width: 3 });
-        circle(cx, cy, half * 0.72, { fill: COLORS.red, stroke: "none", width: 0 });
+      ].forEach((spot) => {
+        circle(spot[0], spot[1], half, { fill: COLORS.woodLight, stroke: COLORS.ink, width: 3 });
+        circle(spot[0], spot[1], half * 0.72, { fill: COLORS.red, stroke: "none", width: 0 });
       });
     });
   });
 
   // The arrows that point at the pockets.
-  POCKETS.forEach(([px, py]) => {
+  POCKETS.forEach((pocket) => {
+    const px = pocket[0];
+    const py = pocket[1];
     const sx = px < SIZE / 2 ? 1 : -1;
     const sy = py < SIZE / 2 ? 1 : -1;
     const at = (d) => [px + sx * d * HALF_ROOT_2, py + sy * d * HALF_ROOT_2];
-    const [ax, ay] = at(64);
-    const [bx, by] = at(322);
-    line(ax, ay, bx, by, 2.5);
-    const [cx, cy] = at(300);
+    const start = at(64);
+    const end = at(322);
+    line(start[0], start[1], end[0], end[1], 2.5);
+    const cx = at(300)[0];
+    const cy = at(300)[1];
     const r = 34;
     // Three quarters of a circle, open towards the pocket.
     const from = [cx - sx * r, cy];
     const to = [cx, cy - sy * r];
     const d = `M${from[0].toFixed(1)} ${from[1].toFixed(1)}A${r} ${r} 0 1 ${sx * sy > 0 ? 0 : 1} ${to[0].toFixed(1)} ${to[1].toFixed(1)}`;
     shapes.push(Object.assign({ type: "path", d }, thin));
-    const [tx, ty] = at(58);
+    const tx = at(58)[0];
+    const ty = at(58)[1];
     const wing = 16;
     shapes.push({
       type: "path",
@@ -100,7 +103,9 @@ const markings = () => {
     [0, -1],
     [HALF_ROOT_2, -HALF_ROOT_2],
   ];
-  turn.forEach(([ux, uy], index) => {
+  turn.forEach((way, index) => {
+    const ux = way[0];
+    const uy = way[1];
     const tip = [c + ux * 110, c + uy * 110];
     const root = [c + ux * 28, c + uy * 28];
     const middle = 66;

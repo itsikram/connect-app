@@ -89,8 +89,11 @@ const straightShots = (table, seat) => {
   const passOn = ((1 + BOUNCE_PIECE) * STRIKER_MASS) / (STRIKER_MASS + 1); // speed handed to a piece hit full on
   const ideas = [];
   targetsOf(table, seat).forEach((id) => {
-    const [tx, ty] = pieces[id];
-    POCKETS.forEach(([px, py]) => {
+    const tx = pieces[id][0];
+    const ty = pieces[id][1];
+    POCKETS.forEach((pocket) => {
+      const px = pocket[0];
+      const py = pocket[1];
       const gx = px - tx;
       const gy = py - ty;
       const toPocket = Math.sqrt(gx * gx + gy * gy) || 1;
@@ -141,7 +144,9 @@ const wildShot = (table, seat, random) => {
   const { pieces } = table;
   const wanted = targetsOf(table, seat);
   const list = wanted.length ? wanted : pieces.map((spot, id) => (spot ? id : -1)).filter((id) => id >= 0);
-  const [tx, ty] = pieces[list[Math.floor(random() * list.length)]];
+  const target = pieces[list[Math.floor(random() * list.length)]];
+  const tx = target[0];
+  const ty = target[1];
   const x = nearestFree(pieces, seat, BASE_MIN_X + random() * (BASE_MAX_X - BASE_MIN_X)) ?? Math.round(SIZE / 2);
   const y0 = BASE_Y[seat];
   const behind = seat === 0 ? ty > y0 - 60 : ty < y0 + 60;
@@ -171,11 +176,11 @@ const worthOf = (before, result, seat) => {
   if (outcome.again) worth += 45;
   // Pieces of ours that lie near a pocket are half the next shot.
   targetsOf(table, seat).forEach((id) => {
-    const [x, y] = table.pieces[id];
+    const spot = table.pieces[id];
     let near = Infinity;
-    POCKETS.forEach(([px, py]) => {
-      const dx = x - px;
-      const dy = y - py;
+    POCKETS.forEach((pocket) => {
+      const dx = spot[0] - pocket[0];
+      const dy = spot[1] - pocket[1];
       near = Math.min(near, dx * dx + dy * dy);
     });
     if (near < 160 * 160) worth += outcome.again ? 14 : 5;
