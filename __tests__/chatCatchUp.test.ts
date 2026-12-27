@@ -110,6 +110,15 @@ describe('pickCatchUpProvider', () => {
         models: { openai: 'gpt' },
       }),
     ).toEqual({ provider: 'openai', model: 'gpt' });
+    // Claude is used like any other provider the admin set up
+    expect(
+      pickCatchUpProvider({
+        defaultProvider: 'gemini',
+        enabled: {},
+        configured: { gemini: false, claude: true, groq: true },
+        models: { claude: 'claude-opus-5-6' },
+      }),
+    ).toEqual({ provider: 'claude', model: 'claude-opus-5-6' });
     expect(pickCatchUpProvider({ configured: {} })).toBeNull();
   });
 });

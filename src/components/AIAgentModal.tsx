@@ -147,6 +147,7 @@ const AI_PROVIDER_STORAGE_KEY = '@connect/ai-provider';
 const VOICE_INACTIVITY_TIMEOUT_MS = 90_000;
 const providerLabels: Record<AIProvider, string> = {
   gemini: 'Gemini',
+  claude: 'Claude',
   openai: 'OpenAI',
   cursor: 'Cursor',
   grok: 'Grok',

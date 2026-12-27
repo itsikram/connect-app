@@ -11,6 +11,7 @@ import { CompleteRequest, rewritePostDraft } from './postWriter';
 
 export type AIProvider =
   | 'gemini'
+  | 'claude'
   | 'openai'
   | 'cursor'
   | 'grok'
@@ -38,6 +39,7 @@ export const buildAgentSystemPrompt = (compact = false, context = '') =>
 const DEFAULT_PROVIDER: AIProvider = 'gemini';
 const DEFAULT_MODELS: Record<AIProvider, string> = {
   gemini: 'gemini-3.8-flash',
+  claude: 'claude-opus-5-6',
   openai: 'gpt-4o-mini',
   cursor: 'composer-2.5',
   grok: 'grok-3-mini',
