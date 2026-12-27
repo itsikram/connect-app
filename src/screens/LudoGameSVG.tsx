@@ -1625,7 +1625,8 @@ const styles = StyleSheet.create({
   // Fixed: nothing around the board scrolls.
   stage: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   part: { maxWidth: '100%' },
-  plates: { flexDirection: 'row', justifyContent: 'space-between' },
+  // Each name stays by its own corner of the board, which never mirrors.
+  plates: { flexDirection: 'row', justifyContent: 'space-between', direction: 'ltr' },
   // Same width as a name plate (SeatPanel), so a lone plate keeps its side.
   plateGap: { width: '48.6%' },
   // The dark tray the board sits in.
