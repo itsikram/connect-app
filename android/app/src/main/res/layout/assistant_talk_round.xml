@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Talk, 1 x 1: a round button the size of an app icon. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@android:id/background"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:background="@drawable/assistant_talk_round_bg"
+        android:contentDescription="@string/assistant_talk"
+        android:padding="15dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_mic"
+        android:tint="@color/assistant_on_gradient" />
+</FrameLayout>

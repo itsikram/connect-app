@@ -59,7 +59,8 @@ export const matchPieces = (before, fen, newId) => {
     const there = left.get(want.square);
     if (there && there.type === want.type && there.color === want.color) {
       left.delete(want.square);
-      next.push({ id: there.id, ...want });
+      // The very same object, so the board redraws only what moved.
+      next.push(there);
     } else open.push(want);
   });
   // The rest: the nearest piece of the same kind, then a pawn that became
@@ -136,9 +137,13 @@ export const positionsOf = (moves) => {
   return out;
 };
 
+let lastTargets = { fen: null, square: null, list: [] };
+
 /** Legal moves from a square: [{ to, capture, promotion }]. */
 export const targetsFrom = (fen, square) => {
   if (!fen || !square) return [];
+  // Asked twice for every move: to mark the squares, and when one is chosen.
+  if (lastTargets.fen === fen && lastTargets.square === square) return lastTargets.list;
   try {
     const seen = new Map();
     new Chess(fen).moves({ square, verbose: true }).forEach((move) => {
@@ -146,7 +151,8 @@ export const targetsFrom = (fen, square) => {
         seen.set(move.to, { to: move.to, capture: Boolean(move.captured), promotion: Boolean(move.promotion) });
       }
     });
-    return [...seen.values()];
+    lastTargets = { fen, square, list: [...seen.values()] };
+    return lastTargets.list;
   } catch (_e) {
     return [];
   }
@@ -253,6 +259,11 @@ export const createBoardFeed = ({ onChange, onEvent, takenMs = TAKEN_MS } = {}) 
     const action = next.lastAction;
     const isNew = Boolean(action && sameGame && action.id !== lastActionId);
     if (action) lastActionId = action.id;
+    // Asked of the state, not of the last action: after the end a rematch may
+    // have been offered, or the server restarted, while this player was away.
+    const justOver = Boolean(
+      previous && previous.gameId === next.gameId && next.status === 'ended' && next.result && !(previous.status === 'ended' && previous.round === next.round),
+    );
 
     if (!previous || previous.gameId !== next.gameId) {
       local = null;
@@ -280,8 +291,8 @@ export const createBoardFeed = ({ onChange, onEvent, takenMs = TAKEN_MS } = {}) 
       } else if (action.type === 'undo') emit('undo');
       else if (action.type === 'start') emit('start');
       else if (/_offer$/.test(action.type)) emit('offer', { seat: action.seat, what: action.type.replace('_offer', '') });
-      if (action.end) emit('end', action.end);
     }
+    if (justOver) emit('end', next.result);
     changed();
   };
 

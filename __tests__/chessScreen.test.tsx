@@ -12,10 +12,18 @@ jest.setTimeout(60000);
 
 let server: any;
 let friend: any;
+let refuseNextAccept = false;
 
 beforeAll(() => {
   (['error', 'log', 'warn', 'debug'] as const).forEach((level) => jest.spyOn(console, level).mockImplementation(() => {}));
   server = startServer(PORT);
+  server.on('connection', (socket: any) =>
+    socket.use(([event, , answer]: any[], next: () => void) => {
+      if (event !== 'chess:accept' || !refuseNextAccept) return next();
+      refuseNextAccept = false;
+      return answer({ ok: false, error: 'server', message: 'Try that again.' });
+    }),
+  );
 });
 beforeEach(async () => {
   friend = await connect(PORT, FRIEND);
@@ -131,9 +139,16 @@ test('an invitation: shown on the menu, accepted, and lost by giving up', async 
   await phone.press('chess-invite-accept');
   await phone.until(() => friend.states[created.gameId]?.status === 'playing', 'a running game');
   expect(phone.mock.posts).toContainEqual({ url: '/notification/resolve-chess-invite', body: { gameId: created.gameId, inviterId: FRIEND } });
-  // Black sits at the bottom for the one who plays it.
-  const { left, top } = Object.assign({}, ...[phone.get('chess-square-h8').props.style].flat());
-  expect([left, top]).toEqual([0, expect.any(Number)]);
+  // Black sits at the bottom for the one who plays it: the whole board is turned around.
+  const turnOf = (square: string) => {
+    for (let view = phone.get(`chess-square-${square}`); view; view = view.parent) {
+      const { transform } = Object.assign({}, ...[view.props.style].flat(Infinity));
+      const rotate = Array.isArray(transform) && transform.find((step: any) => typeof step.rotate === 'string');
+      if (rotate) return rotate.rotate;
+    }
+    return 'not turned';
+  };
+  expect(turnOf('h8')).toBe('180deg');
   await friend.ask('chess:move', { gameId: created.gameId, ply: 0, from: 'e2', to: 'e4' });
   await phone.play('e7', 'e5');
 
@@ -145,6 +160,24 @@ test('an invitation: shown on the menu, accepted, and lost by giving up', async 
   await phone.until(() => phone.text().includes('Accept rematch'), 'their wish for a rematch');
   await phone.press('chess-rematch');
   await phone.until(() => phone.text().includes('Game 2'), 'the second game');
+});
+
+test('a free seat: the question goes when somebody else takes it, and comes back when taking it fails', async () => {
+  const open = await friend.ask('chess:create', { opponent: { kind: 'open' }, color: 'w', host: { name: 'Bo Friend' } });
+  await phone.open(PORT, ME, { gameId: open.gameId });
+  await phone.until(() => phone.get('chess-join-yes'), 'the question');
+  const third = await connect(PORT, 'c'.repeat(24));
+  expect((await third.ask('chess:accept', { gameId: open.gameId, connect: { name: 'Cat' } })).ok).toBe(true);
+  await phone.until(() => !phone.get('chess-join-yes'), 'the question to go');
+  third.close();
+  await phone.close();
+
+  const invited = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: ME._id }, color: 'w', host: { name: 'Bo Friend' } });
+  refuseNextAccept = true;
+  await phone.open(PORT, ME, { gameId: invited.gameId, acceptInvite: true });
+  await phone.until(() => phone.get('chess-join-yes'), 'the question');
+  await phone.press('chess-join-yes');
+  await phone.until(() => friend.states[invited.gameId]?.status === 'playing', 'a running game');
 });
 
 test('invited from the assistant, a live invitation during a game, and a game that is gone', async () => {
