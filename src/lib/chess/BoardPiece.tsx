@@ -128,8 +128,8 @@ export const BoardPiece: React.FC<Props> = memo(({ piece, cell, upright, held, r
   const position = held || at;
   const lifted = Boolean(held);
   // Built once: wiring these animations up again is most of the work of drawing a piece.
-  const place = useMemo<MovingStyle>(() => ({ transform: [{ translateX: position.x }, { translateY: position.y }] }), [position]);
-  const motion = useMemo<MovingStyle>(
+  const place = useMemo(() => ({ transform: [{ translateX: position.x }, { translateY: position.y }] }) as MovingStyle, [position]);
+  const motion = useMemo(
     () => ({
       opacity: Animated.multiply(
         enter.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }),
@@ -155,7 +155,7 @@ export const BoardPiece: React.FC<Props> = memo(({ piece, cell, upright, held, r
         { translateY: -art * 0.38 },
         { rotate: leave.interpolate({ inputRange: [0, 0.35, 1], outputRange: ['0deg', '-8deg', '34deg'] }) },
       ],
-    }),
+    }) as MovingStyle,
     [upright, enter, leave, act, cheer, fall, knight, cell, art, lifted],
   );
   return (
