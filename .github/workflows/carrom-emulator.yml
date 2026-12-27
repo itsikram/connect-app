@@ -1,0 +1,65 @@
+name: Carrom on an emulator (test only)
+on:
+  push:
+    branches: ['test/carrom-emulator']
+permissions: { contents: read, actions: read }
+concurrency: { group: carrom-emulator, cancel-in-progress: true }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [solo, bot, online, rtl, still, light, small, duo, nearby]
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: kit, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { repository: itsikram/connect-server, ref: web-hosting-delux-compatible, path: server, persist-credentials: false }
+      - uses: actions/setup-node@v5
+        with: { node-version: '22' }
+      - name: The test app and the server
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          (cd server && npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts > /dev/null) & A=$!
+          cp -r kit/srv/carrom server/sockets/; cp kit/srv/carromSocket.js server/sockets/
+          gh run download 51777958226 -R "$GITHUB_REPOSITORY" -n signed-apk -D apk; pip -q install pillow
+          cd kit; mkdir -p shots; python pack.py $(find ../apk -name '*.apk' | head -1) raw.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $BT/zipalign -f -P 16 4 raw.apk app.apk; rm raw.apk
+          keytool -genkeypair -keystore test.keystore -storepass android -keypass android -alias test -keyalg RSA -validity 30 -dname CN=Test 2>/dev/null
+          $BT/apksigner sign --ks test.keystore --ks-pass pass:android --key-pass pass:android app.apk; $BT/aapt2 dump badging app.apk | grep -E '^package|application-label:'; ls -l app.apk
+          wait $A
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sm=$ANDROID_HOME/cmdline-tools/latest/bin; export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          (yes || true) | $sm/sdkmanager --licenses > /dev/null 2>&1 || true
+          $sm/sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH; cd kit
+          two='${{ matrix.part }}'; [ "$two" = duo ] && L="t1:5554 t2:5556" || L="t1:5554"; [ "$two" = duo ] && S="-memory 3072 -cores 2" || S="-memory 4096 -cores 4"
+          for x in $L; do n=${x%:*}
+            echo no | $sm/avdmanager create avd -n $n -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force
+            C=$ANDROID_AVD_HOME/$n.avd/config.ini; sed -i -E '/^(hw\.lcd\.(width|height|density)|skin\.|hw\.keyboard|vm\.heapSize)/d' $C
+            printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=320\nskin.name=720x1600\nskin.path=_no_skin\nhw.keyboard=yes\nvm.heapSize=256\n' >> $C
+            nohup $ANDROID_HOME/emulator/emulator -avd $n -port ${x#*:} -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect $S > emu-$n.log 2>&1 &
+          done
+          sleep 8; pgrep -f 'avd t1' > /dev/null || { tail -30 emu-t1.log; exit 1; }
+          for x in $L; do timeout 400 $ANDROID_HOME/platform-tools/adb -s emulator-${x#*:} wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; done; echo booted
+      - name: Play
+        working-directory: kit
+        env: { SRV: '${{ github.workspace }}/server', NOVIDEO: '1' }
+        run: |
+          nohup node server.js > server.out 2>&1 &
+          sleep 4; cat server.log server.out; python -u run.py ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: carrom-${{ matrix.part }}
+          retention-days: 7
+          path: |
+            kit/shots/
+            kit/*.log
+            kit/server.out
+            kit/log.txt
