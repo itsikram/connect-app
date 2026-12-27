@@ -21,7 +21,7 @@ import {
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { AuthContext } from '../contexts/AuthContext';
 import { getAppLockEnabled, subscribeAppLock } from '../lib/appLockSettings';
-import { setAppLockShown } from '../lib/appLockState';
+import { setAppLockDecided, setAppLockShown } from '../lib/appLockState';
 import { isCallBusy } from '../lib/callSession';
 import {
   authenticateWithDevice,
@@ -41,6 +41,8 @@ export default function AppLock() {
   const signedIn = Boolean(auth?.user);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [locked, setLocked] = useState(false);
+  // How often it was put up: a new number reports the decision to the rest.
+  const [lockCount, setLockCount] = useState(0);
   const [inCall, setInCall] = useState(isCallBusy);
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState('');
@@ -49,6 +51,10 @@ export default function AppLock() {
   const lockedOnce = useRef(false);
   const guarded = useRef(false);
   guarded.current = Boolean(enabled && signedIn);
+  const lock = useCallback(() => {
+    setLocked(true);
+    setLockCount(count => count + 1);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -81,27 +87,33 @@ export default function AppLock() {
   useEffect(() => {
     if (enabled && signedIn && !lockedOnce.current) {
       lockedOnce.current = true;
-      setLocked(true);
+      lock();
+    } else if (enabled !== null && !authLoading) {
+      setAppLockDecided(true);
     }
     if (!signedIn) setLocked(false);
-  }, [enabled, signedIn]);
+  }, [enabled, signedIn, authLoading, lock]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', async state => {
       if (state === 'background') {
         if (backgroundAt.current == null) backgroundAt.current = Date.now();
+        setAppLockDecided(false);
         return;
       }
       if (state !== 'active') return;
       const since = backgroundAt.current;
       backgroundAt.current = null;
-      if (since == null || Date.now() - since < APP_LOCK_GRACE_MS) return;
-      if (!guarded.current) return;
-      if (await passedDeviceLockWithin(JUST_UNLOCKED_MS)) return;
-      if (guarded.current) setLocked(true);
+      const away = since != null && Date.now() - since >= APP_LOCK_GRACE_MS;
+      if (away && guarded.current && !(await passedDeviceLockWithin(JUST_UNLOCKED_MS)) && guarded.current) {
+        lock();
+      } else if (backgroundAt.current == null) {
+        // Unless it was left again meanwhile.
+        setAppLockDecided(true);
+      }
     });
     return () => sub.remove();
-  }, []);
+  }, [lock]);
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(
@@ -142,6 +154,12 @@ export default function AppLock() {
     if (AppState.currentState === 'active') void unlock();
     return () => setAppLockShown(false);
   }, [show, unlock]);
+
+  // After the effect above, so nothing sees "decided" before "shown". During a
+  // call the lock comes later; until then it is not decided.
+  useEffect(() => {
+    if (lockCount && show) setAppLockDecided(true);
+  }, [lockCount, show]);
 
   if (!show) return null;
 

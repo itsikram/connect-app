@@ -275,10 +275,11 @@ prebuild_ios() {
   fi
   [[ -f ios/Connect.xcodeproj/project.pbxproj ]] || die "prebuild made no ios/Connect.xcodeproj"
   [[ -d ios/expo-sharing-extension ]] || die "prebuild made no share extension (expo-sharing plugin)"
+  [[ -d ios/ConnectAssistantWidget ]] || die "prebuild made no Connect AI widgets (plugins/withAssistantWidget.js)"
 
   # Xcode's "Bundle React Native code" step runs in a bare shell; tell it where node is.
   printf 'export NODE_BINARY="%s"\n' "$(command -v node)" > ios/.xcode.env.local
-  ok "ios/ generated (app $BUNDLE_ID + share extension $BUNDLE_ID.share)"
+  ok "ios/ generated (app $BUNDLE_ID + share extension $BUNDLE_ID.share + widgets $BUNDLE_ID.assistant)"
 }
 
 set_build_number() {
@@ -290,7 +291,7 @@ set_build_number() {
   local pbx=ios/Connect.xcodeproj/project.pbxproj
   sed -E "s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/" "$pbx" > "$pbx.tmp"
   mv "$pbx.tmp" "$pbx"
-  ok "version $APP_VERSION, build $BUILD_NUMBER (app and share extension)"
+  ok "version $APP_VERSION, build $BUILD_NUMBER (app, share extension and widgets)"
 }
 
 # CocoaPods runs from ios/, as `npx expo run:ios` and `npx pod-install` do.
@@ -383,6 +384,7 @@ cmd_simulator() {
   [[ -d "$app" ]] || die "build finished but $app is missing"
   [[ -f "$app/main.jsbundle" ]] || die "the app has no main.jsbundle: the JavaScript was not bundled"
   [[ -d "$app/PlugIns/expo-sharing-extension.appex" ]] || warn "the share extension is not inside the app"
+  [[ -d "$app/PlugIns/ConnectAssistantWidget.appex" ]] || warn "the Connect AI widgets are not inside the app"
   ok "built $app ($(du -sh "$app" | awk '{print $1}'))"
 
   if [[ "$RUN_IN_SIMULATOR" == 1 ]]; then

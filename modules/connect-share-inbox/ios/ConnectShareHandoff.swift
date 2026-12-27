@@ -5,14 +5,15 @@ import UIKit
 //
 // This file is built into both: the app compiles it with this module, and
 // plugins/withShareExtensionDetails.js puts a copy of it in the extension. Keep
-// it free of anything only one of them has.
+// it free of anything only one of them has. The Connect AI widgets find the App
+// Group with it too (modules/connect-assistant-widget).
 //
 // Normally they meet in the App Group from app.json. Sideloading tools sign with
 // the user's own Apple ID and have to give the group another name (usually with
 // the team's id behind it), so the name is looked up in the signing profile that
 // iOS keeps inside the installed app. If the app was signed without any App
 // Group, the extension hands the share over on the clipboard instead.
-enum ConnectShareHandoff {
+public enum ConnectShareHandoff {
   /// Where expo-sharing's extension writes the list of shared things.
   static let defaultsKey = "expo-sharing"
   static let infoType = "com.connect.app.share.info"
@@ -21,7 +22,7 @@ enum ConnectShareHandoff {
   static let maxClipboardBytes = 60_000_000
 
   /// The App Groups that really open, the one from app.json first.
-  static func groups(configured: String) -> [String] {
+  public static func groups(configured: String) -> [String] {
     let own = profileGroups(at: Bundle.main.bundleURL)
     let app = profileGroups(at: appURL)
     let renamed = (own ?? app ?? []).sorted { first, second in

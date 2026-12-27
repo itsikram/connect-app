@@ -14,6 +14,7 @@ const everything = availableAppSearchItems('android', {
   walletEnabled: true,
   recoveryEnabled: true,
   subscriptionEnabled: true,
+  assistantWidgets: true,
 });
 const find = (query: string) => searchAppItems(everything, query).map((item) => item.label);
 
@@ -77,6 +78,8 @@ it('leaves out what this phone or the admin panel has switched off', () => {
   expect(labels('android')).not.toContain('Wallet');
   expect(labels('android')).not.toContain('Craving SOS');
   expect(labels('android', { walletEnabled: true })).toContain('Wallet');
+  expect(labels('ios')).not.toContain('Home screen widgets');
+  expect(labels('ios', { assistantWidgets: true })).toContain('Home screen widgets');
 });
 
 it('marks everything about recovery as private', () => {
@@ -89,6 +92,7 @@ it.each([
   ['dark mode', 'Theme'],
   ['how to change my password', 'Password'],
   ['ringtone', 'Ringtone'],
+  ['widget', 'Home screen widgets'],
   ['log out', 'Log out'],
   ['sign out', 'Log out'],
   ['bp', 'Blood pressure'],

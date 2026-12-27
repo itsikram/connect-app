@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ask bar when it is narrow: type on the left, talk on the right. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@android:id/background"
+        android:layout_width="wrap_content"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:background="@drawable/assistant_pill"
+        android:clipToOutline="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:clipToPadding="false">
+
+        <FrameLayout
+            android:id="@+id/assistant_ask"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@string/assistant_ask">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/assistant_mark_bg"
+                android:importantForAccessibility="no"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_sparkles"
+                android:tint="@color/assistant_on_gradient" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/assistant_voice"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/assistant_mic_bg"
+            android:contentDescription="@string/assistant_talk"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/assistant_ic_mic"
+            android:tint="@color/assistant_on_accent" />
+    </LinearLayout>
+</FrameLayout>

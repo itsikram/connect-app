@@ -8,6 +8,7 @@ import android.os.Process
 import android.util.Log
 import android.os.Build
 import com.connect.app.CallNotificationPackage
+import com.connect.app.assistant.AssistantWidgetPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
@@ -88,6 +89,7 @@ class MainApplication : Application(), ReactApplication {
     packages.addAll(StoreFeatures.packages())
     packages.add(CallNotificationPackage())
     packages.add(ShareIntentPackage())
+    packages.add(AssistantWidgetPackage())
     packages.add(DirectUnlockPackage())
     packages.add(DownloadPackage())
     packages.add(NearbySharePackage())
