@@ -14,6 +14,8 @@ export interface AgentMessage {
   timestamp: string;
   streaming?: boolean;
   success?: boolean;
+  /** This request opened a new session (a new topic): see agentSession. */
+  newSession?: boolean;
   profileChoices?: Array<{ id: string; name: string; username?: string; profilePic?: string }>;
   /** Action that a profile choice will run (drives the choice icon). */
   choiceAction?: string;

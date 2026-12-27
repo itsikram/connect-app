@@ -111,6 +111,11 @@ import {
   resolveAgentSetting,
 } from '../services/agentSettings';
 import { AgentActionIntent } from '../services/agentActionCatalog';
+import {
+  currentSessionMessages,
+  decideSessionChange,
+  splitNewTopicRequest,
+} from '../services/agentSession';
 import { RootState } from '../store';
 import api, { connectAPI, profileAPI, userAPI } from '../lib/api';
 import { emitStartAudioCall, emitStartVideoCall } from '../lib/callEvents';
@@ -1971,12 +1976,64 @@ const AIAgentModal: React.FC<Props> = ({
     }
     // Anything else is a new request: the question is dropped.
     ambiguityRef.current = null;
+    // A new topic gets a new session: the agent stops carrying the earlier
+    // conversation along (see agentSession). The chat itself stays on screen.
+    const sessionSoFar = currentSessionMessages(messages).filter(
+      item => !item.streaming && item.content.trim(),
+    );
+    const newTopic = splitNewTopicRequest(text);
+    if (newTopic.asked && !newTopic.rest) {
+      // Only "new topic" / "start over": nothing to ask the model.
+      voiceInputBaseRef.current = '';
+      setInput('');
+      setVoiceTranscript('');
+      agentMemoryRef.current = {};
+      setPendingActions([]);
+      const ready =
+        replyLanguage === 'bn-BD'
+          ? 'ঠিক আছে, নতুন করে শুরু করছি। কী নিয়ে কথা বলবেন?'
+          : 'Okay, starting fresh. What would you like to talk about?';
+      const at = new Date().toISOString();
+      setMessages(previous => [
+        ...previous,
+        { id: id(), type: 'user', content: text, timestamp: at, newSession: true },
+        { id: id(), type: 'agent', content: ready, timestamp: at },
+      ]);
+      await speakLine(ready);
+      if (
+        voiceConversationRef.current &&
+        visibleRef.current &&
+        !isVoiceBusy() &&
+        !listeningRef.current
+      ) {
+        const started = await startListening(listenLanguage);
+        if (!started) setVoiceConversationMode(false);
+      }
+      return;
+    }
     const fastPlan = planFastCommand(text, replyLanguage === 'bn-BD');
+    // App commands ("open messages") are not topics: they leave the session
+    // alone, so a conversation can go on after one.
+    const sessionChange = newTopic.asked
+      ? 'asked'
+      : fastPlan
+      ? null
+      : decideSessionChange({
+          text,
+          session: sessionSoFar,
+          awaitingAnswer: Boolean(waiting) || pendingActions.length > 0,
+        });
+    // Asked for, or back after a long pause: who and what was being talked
+    // about is forgotten too. A drift to another topic keeps it, so "message
+    // him" still works a moment later.
+    if (sessionChange === 'asked' || sessionChange === 'idle')
+      agentMemoryRef.current = {};
     const user: AgentMessage = {
       id: id(),
       type: 'user',
       content: text,
       timestamp: new Date().toISOString(),
+      ...(sessionChange ? { newSession: true } : null),
     };
     const stream: AgentMessage = {
       id: id(),
@@ -2023,8 +2080,9 @@ const AIAgentModal: React.FC<Props> = ({
         ? ''
         : await streamAgentReply(
             text,
-            // `text` is appended by streamAgentReply itself; send only prior turns.
-            messages.filter(item => !item.streaming && item.content.trim()),
+            // `text` is appended by streamAgentReply itself; send only the
+            // earlier turns of this session (none when it has just begun).
+            sessionChange ? [] : sessionSoFar,
             next => {
               if (!isCurrent()) return;
               // For JSON plans, show and speak the "message" as it streams so the
@@ -2923,6 +2981,28 @@ const AIAgentModal: React.FC<Props> = ({
         ? 'sports-esports'
         : 'arrow-forward';
     return (
+      <>
+      {item.newSession ? (
+        <View style={styles.sessionDivider} accessibilityRole="text">
+          <View
+            style={[
+              styles.sessionDividerLine,
+              { backgroundColor: glassHairline(colors) },
+            ]}
+          />
+          <Text
+            style={[styles.sessionDividerText, { color: colors.text.secondary }]}
+          >
+            {settings.language === 'bn' ? 'নতুন বিষয়' : 'New topic'}
+          </Text>
+          <View
+            style={[
+              styles.sessionDividerLine,
+              { backgroundColor: glassHairline(colors) },
+            ]}
+          />
+        </View>
+      ) : null}
       <View style={[styles.messageRow, isUser && styles.userMessageRow]}>
         {!isUser && (
           <LinearGradient
@@ -3086,6 +3166,7 @@ const AIAgentModal: React.FC<Props> = ({
           </View>
         </Pressable>
       </View>
+      </>
     );
   };
 
@@ -4561,6 +4642,17 @@ const styles = StyleSheet.create({
   },
   messagesEmpty: { flexGrow: 1, justifyContent: 'center' },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  // Marks where the agent started a new session (a new topic).
+  sessionDivider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 6,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+  },
+  sessionDividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  sessionDividerText: { fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
   userMessageRow: { justifyContent: 'flex-end' },
   avatar: {
     width: 28,
