@@ -4,7 +4,7 @@ const AGAIN_MS = 4000;
  * Asks the game server for something a screen can't do without, and again while
  * it refuses for the moment or doesn't answer. Returns the function that stops it.
  */
-export const keepAskingGameServer = (ask: () => Promise<{ ok?: boolean; error?: string } | undefined>) => {
+export const keepAskingGameServer = (ask: () => Promise<any>) => {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const run = async () => {

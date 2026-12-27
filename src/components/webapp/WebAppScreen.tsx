@@ -93,6 +93,17 @@ export type WebAppScreenProps = {
   reloadRef?: React.RefObject<(() => void) | null>;
 };
 
+/**
+ * Google Maps, for one, tries to jump to its own app (intent://…). A page can't
+ * show such an address: it became an error in place of the map. Left alone,
+ * the site goes on in the page.
+ */
+function staysInPage({ url }: { url: string }): boolean {
+  if (/^(https?|about|blob|data):/i.test(url)) return true;
+  if (/^(tel|mailto|sms):/i.test(url)) Linking.openURL(url).catch(() => {});
+  return false;
+}
+
 function hostOf(url: string): string {
   const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(url);
   return match ? match[1].replace(/^www\./i, '') : url;
@@ -377,6 +388,7 @@ export default function WebAppScreen({
             contentInsetAdjustmentBehavior="never"
             userAgent={userAgent}
             originWhitelist={['*']}
+            onShouldStartLoadWithRequest={staysInPage}
             onFileDownload={({ nativeEvent }) => {
               if (nativeEvent.downloadUrl) {
                 Linking.openURL(nativeEvent.downloadUrl).catch(() => {});

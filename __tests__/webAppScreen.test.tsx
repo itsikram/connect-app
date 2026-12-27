@@ -80,7 +80,7 @@ jest.mock('react-native-webview', () => {
   return { __esModule: true, default: WebView, WebView };
 });
 
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Linking, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import {
   PaddedEdgesInsetsProvider,
@@ -402,6 +402,20 @@ describe('web app screens', () => {
 
     await press(tree, 'Gmail');
     expect(mockNavigation.replace).toHaveBeenCalledWith('GoogleMail');
+  });
+
+  it('a site that jumps to another app stays in its page; phone numbers still open', async () => {
+    const opened = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+    await mount(<GoogleMapsScreen />);
+    const loads = (url: string) => mockWebView.props.onShouldStartLoadWithRequest({ url });
+
+    expect(['https://www.google.com/maps', 'http://a.test', 'about:blank', 'blob:https://a.test/1'].map(loads)).toEqual([true, true, true, true]);
+    expect(loads('intent://www.google.com/maps#Intent;scheme=https;package=com.google.android.apps.maps;end;')).toBe(false);
+    expect(loads('market://details?id=com.google.android.apps.maps')).toBe(false);
+    expect(opened).not.toHaveBeenCalled();
+    expect(loads('tel:+8801700000000')).toBe(false);
+    expect(opened).toHaveBeenCalledWith('tel:+8801700000000');
+    opened.mockRestore();
   });
 
   it('the browser keeps its address bar inside the menu', async () => {
