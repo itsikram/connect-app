@@ -54,14 +54,15 @@ Object.assign(phone, {
   finger,
   state: (gameId) => phone.mock.socket.states[gameId],
   myTurn: () => phone.until(() => phone.all((props) => props.testID === 'carrom-touch' && props.pointerEvents === 'auto')[0], 'my turn', 20000),
-  /** A pull of (dx, dy) points from the middle of the board, and the shot. */
-  async pull(dx, dy) {
+  /** A pull of (dx, dy) points from the middle of the board, held for a while, and the shot. */
+  async pull(dx, dy, hold = 0) {
     await phone.myTurn();
     const hand = finger('carrom-touch', { x: 300, y: 300 });
     if (!hand.wants()) throw new Error('The board does not take the finger');
     await hand.down();
     await hand.to(300 + dx / 2, 300 + dy / 2);
     await hand.to(300 + dx, 300 + dy);
+    if (hold) await act(() => new Promise((done) => setTimeout(done, hold)));
     await hand.up();
   },
   /** Width of the board without its frame. */

@@ -97,7 +97,7 @@ const shootOnce = async (gameId: string) => {
   if (players[turnSeat].profileId === BO.profileId) {
     const dy = turnSeat === 0 ? -10000 : 10000;
     expect((await bo.ask('carrom:shoot', { gameId, shots, x: 204, dx: 0, dy, power: 80 })).ok).toBe(true);
-  } else await phone.pull(0, phone.boardWidth() * 0.05);
+  } else await phone.pull(0, phone.boardWidth() * 0.05, 200); // long enough for the aim to be sent
   await phone.until(() => bo.last().shots === shots + 1, 'the shot on both phones');
   return players[turnSeat].profileId as string;
 };
