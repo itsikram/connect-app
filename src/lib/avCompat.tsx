@@ -13,6 +13,11 @@ import AudioModuleNative from 'expo-audio/build/AudioModule';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { isExpoGo } from './expoGo';
 import { isCallBusy } from './callSession';
+import {
+  isRecordingLive,
+  recordingStarted,
+  recordingStopped,
+} from './liveRecordings';
 import type { NowPlaying } from './mediaCover';
 
 const toLegacyStatus = (status: any) => ({
@@ -177,7 +182,14 @@ class LegacyRecording {
     recording.setOnRecordingStatusUpdate(onStatusUpdate || null);
     await recording.recorder.prepareToRecordAsync();
     recording.recorder.record();
+    recording.markLive();
     return { recording, status: recording.getStatus() };
+  }
+
+  // While this records, nothing may switch the audio session to playback
+  // (see liveRecordings).
+  private markLive() {
+    recordingStarted(this, () => Boolean(this.recorder.getStatus()?.isRecording));
   }
 
   getStatus() {
@@ -195,8 +207,12 @@ class LegacyRecording {
     return this.getStatus();
   }
 
-  async startAsync() { this.recorder.record(); return this.getStatus(); }
-  async stopAndUnloadAsync() { await this.recorder.stop(); return this.getStatus(); }
+  async startAsync() { this.recorder.record(); this.markLive(); return this.getStatus(); }
+  async stopAndUnloadAsync() {
+    recordingStopped(this);
+    await this.recorder.stop();
+    return this.getStatus();
+  }
   getURI() { return this.recorder.uri; }
   setOnRecordingStatusUpdate(callback: ((status: any) => void) | null) {
     this.recorder.removeAllListeners?.('recordingStatusUpdate');
@@ -227,6 +243,14 @@ export const Audio = {
     // audio session away from recording mid-call, so the other side heard
     // nothing. Ignore them until the call ends.
     if (isCallBusy() && allowsRecording === false) {
+      return;
+    }
+    // The same for our own recordings: on iPhone a playback-only mode stops
+    // every running recorder without telling it. A sound, a spoken message
+    // or the AI agent then cut a voice message that went on counting, or
+    // left "Listening…" over a dead microphone. Whoever records switches
+    // back to playback itself when it stops.
+    if (allowsRecording === false && isRecordingLive()) {
       return;
     }
     return setExpoAudioModeAsync({
