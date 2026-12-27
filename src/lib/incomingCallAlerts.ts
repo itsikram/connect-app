@@ -93,6 +93,8 @@ function playInAppRingtone(payload: RingingPayload): void {
   }
   playIncomingRingtone(payload.ringtoneId)
     .then(() => {
+      // Left again while the ringtone was starting: the native ring goes on.
+      if (AppState.currentState !== 'active') return undefined;
       if (ringingPayload && sameCall(ringingPayload, payload)) {
         return stopNativeIncomingCallRing();
       }
@@ -176,6 +178,13 @@ function ensureAppStateWatch() {
   if (appStateSub) return;
   appStateSub = AppState.addEventListener('change', (state: AppStateStatus) => {
     if (appStateTimer) clearTimeout(appStateTimer);
+    appStateTimer = null;
+    if (Platform.OS === 'android' && state !== 'active') {
+      // At once: Android stops our timers while the app is off the screen, so
+      // a timer here only ran once the app was back, and the call went silent.
+      keepRingingOutsideApp();
+      return;
+    }
     appStateTimer = setTimeout(() => {
       const payload = ringingPayload;
       if (!payload) return;
@@ -200,16 +209,22 @@ function ensureAppStateWatch() {
           playIncomingRingtone(payload.ringtoneId).catch(stopAfterRingtoneError);
           presentIncomingCallNotification(payload).catch(() => {});
         });
-        return;
       }
-      // Left the ringing call screen (home button, screen locked): the in-app
-      // ringtone stops in the background, so keep ringing natively. No
-      // full-screen pop-up: that would turn the screen straight back on.
-      stopIncomingRingtone().catch(() => {});
-      showNativeIncomingCall(payload, false).then((shown) => {
-        if (!shown) displayAndroidCallForegroundNotification(payload).catch(() => {});
-      });
     }, 250);
+  });
+}
+
+/**
+ * Android, left the ringing call screen (home button, screen locked): the
+ * in-app ringtone stops in the background, so keep ringing natively. No
+ * full-screen pop-up: that would turn the screen straight back on.
+ */
+function keepRingingOutsideApp(): void {
+  const payload = ringingPayload;
+  if (!payload) return;
+  stopIncomingRingtone().catch(() => {});
+  showNativeIncomingCall(payload, false).then((shown) => {
+    if (!shown) displayAndroidCallForegroundNotification(payload).catch(() => {});
   });
 }
 
