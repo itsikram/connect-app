@@ -321,3 +321,25 @@ it('saves the sound only in audio mode, except where a full copy is here', async
   // The sound alone is no use once the picture is wanted.
   expect(preload.getPlayableUri(own('c'))).toBe(own('c'));
 });
+
+it('while saving data loads only the sound of the next track, never a whole video', async () => {
+  const saver = require('../src/lib/dataSaver') as typeof import('../src/lib/dataSaver');
+  mockNet = DATA;
+  saver.startDataSaver();
+  play('a', ['b', 'c']);
+  await flush();
+  expect(started()).toEqual([]);
+
+  preload.setPreloadPlan('player', { current: url('a'), upcoming: ['b', 'c'].map(url), playing: true, audioOnly: true });
+  await flush();
+  expect(started()).toEqual([url('b')]);
+  running().finish();
+  await flush();
+  expect(started()).toEqual([url('b')]);
+
+  // Turned off in Settings: the next video is loaded again
+  saver.setDataSaverMode('off');
+  play('b', ['c']);
+  await flush();
+  expect(started()).toEqual([url('b'), url('c')]);
+});

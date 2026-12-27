@@ -2,6 +2,7 @@ import React, { type ComponentRef, forwardRef, useCallback, useEffect, useImpera
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
+import { isSavingData, useDataSaver } from '../lib/dataSaver';
 import { emitCaptionAudio } from '../lib/callCaptions';
 import { writeChunk, type ChunkMessage } from '../lib/callRecordingFiles';
 import { handlePageGone, handlePageRecordingState } from '../lib/callRecordingSession';
@@ -173,8 +174,8 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   }, [run]);
 
   useImperativeHandle(ref, () => ({
-    join: (payload) => inject({ type: 'join', ...payload }),
-    preview: (audioOnly) => inject({ type: 'preview', isAudio: audioOnly }),
+    join: (payload) => inject({ type: 'join', lessData: isSavingData(), ...payload }),
+    preview: (audioOnly) => inject({ type: 'preview', isAudio: audioOnly, lessData: isSavingData() }),
     leave: () => inject({ type: 'leave' }),
     muteAudio: (muted) => inject({ type: 'muteAudio', muted }),
     enableAudio: () => inject({ type: 'enableAudio' }),
@@ -186,6 +187,13 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
     dragLocal: (phase, dx = 0, dy = 0) => inject({ type: 'dragLocal', phase, dx, dy }),
     send: (cmd) => inject(cmd),
   }), [inject]);
+
+  // On or off mobile data during a call. A page still loading hears it with
+  // the join or preview it waits for.
+  const lessData = useDataSaver();
+  useEffect(() => {
+    if (readyRef.current) inject({ type: 'lessData', lessData });
+  }, [lessData, inject]);
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     try {

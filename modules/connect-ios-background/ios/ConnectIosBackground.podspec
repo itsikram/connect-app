@@ -4,6 +4,8 @@
 #   ConnectCallKit: the system incoming call screen (CallKit).
 #   ConnectVoipPush: Apple call pushes, so a call rings after the app was closed
 #     (only in builds signed with a paid Apple Developer account).
+#   ConnectDataUse: says when the connection is mobile data, a hotspot or in Low
+#     Data Mode, and gives downloaded pictures more room on the phone.
 Pod::Spec.new do |s|
   s.name           = 'ConnectIosBackground'
   s.version        = '1.0.0'
@@ -18,7 +20,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'AVFoundation', 'CallKit', 'PushKit'
+  s.frameworks = 'AVFoundation', 'CallKit', 'Network', 'PushKit'
 
   s.source_files = '**/*.swift'
   s.pod_target_xcconfig = {

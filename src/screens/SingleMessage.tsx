@@ -1,4 +1,5 @@
-import { screenImage, sizedImage } from '../lib/imageUrl';
+import { screenImage, sizedImage, viewerImage } from '../lib/imageUrl';
+import { isSavingData } from '../lib/dataSaver';
 import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
@@ -620,6 +621,9 @@ const MessageImage = ({
     </TouchableOpacity>
   );
 };
+
+/** While saving data, the least time between two photos for the face service. */
+const SAVING_FACE_PHOTO_GAP_MS = 15000;
 
 const listHasId = (list: any, id: any) => {
   if (!id || !Array.isArray(list)) return false;
@@ -3431,6 +3435,14 @@ const SingleMessage = () => {
      * Capture frame and send to server
      */
     const captureFrameAndSend = async () => {
+      // Every look at the face uploads a photo here: far apart on mobile data.
+      if (
+        isSavingData() &&
+        lastFrameSentAtRef.current &&
+        Date.now() - lastFrameSentAtRef.current < SAVING_FACE_PHOTO_GAP_MS
+      ) {
+        return;
+      }
       // Check all prerequisites
       if (serverRequestInFlightRef.current) {
         console.log('[SingleMessage] ⏸️ Skipping frame - request in flight');
@@ -8040,7 +8052,7 @@ const SingleMessage = () => {
             >
               <Image
                 key={selectedImage}
-                source={{ uri: selectedImage }}
+                source={{ uri: viewerImage(selectedImage) }}
                 style={{
                   width: Dimensions.get('window').width * imageScale,
                   height: Dimensions.get('window').height * imageScale,

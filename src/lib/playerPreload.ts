@@ -2,7 +2,9 @@
  * Loads the media player's upcoming tracks ahead of time, so the next one
  * starts at once (also with the screen off or the connection gone).
  *
- * Wi-Fi: every track still to come. Mobile data: only the next one.
+ * Wi-Fi: every track still to come. Mobile data: only the next one. While
+ * saving data (dataSaver.ts): only the next one, and only its sound; a whole
+ * video that may never be played is too much.
  *
  * Tracks are saved as whole files in the app's cache folder and played from
  * there when their turn comes. The player keeps using the original URL as the
@@ -21,6 +23,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { isCallBusy } from './callSession';
+import { isSavingData, subscribeDataSaver } from './dataSaver';
 import { prepareCovers } from './mediaCover';
 import { saveThumbnails } from './mediaThumbnails';
 import { keyFor } from './urlKey';
@@ -206,7 +209,9 @@ function wantedUrls(): string[] {
   if (mode === 'none' || isCallBusy()) return [];
   const wanted = new Set<string>();
   plans.forEach(plan => {
-    const upcoming = mode === 'all' ? plan.upcoming : plan.upcoming.slice(0, 1);
+    const saving = isSavingData();
+    if (saving && !plan.audioOnly) return;
+    const upcoming = mode === 'all' && !saving ? plan.upcoming : plan.upcoming.slice(0, 1);
     upcoming.filter(canPreload).forEach(url => {
       // A full copy already here plays in audio mode too.
       wanted.add(plan.audioOnly && !cachedUri(url) ? audioOnlyUrl(url) : url);
@@ -368,8 +373,10 @@ function listen() {
     'communication-session-active',
     queuePump,
   );
+  const removeDataSaver = subscribeDataSaver(queuePump);
   stopListening = () => {
     removeNetInfo();
+    removeDataSaver();
     callSubscription.remove();
     stopListening = null;
     mode = 'none';

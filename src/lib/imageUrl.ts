@@ -1,4 +1,5 @@
 import { Dimensions, PixelRatio } from 'react-native';
+import { isSavingData } from './dataSaver';
 
 // Uploaded pictures live in Google Drive and are served by the API at
 // /api/media/<account>/<file>/<name> in their full upload size. Adding ?w=
@@ -35,10 +36,63 @@ export const imageAtWidth = <T extends string | null | undefined>(url: T, pixels
   return `${path}?${[...rest, `w=${bucket(pixels)}`].join('&')}` as T;
 };
 
+// While saving data (see dataSaver.ts) a picture is asked for a size smaller.
+const SAVING_DENSITY = 1.2;
+// Avatars and other pictures this small cost next to nothing.
+const ALWAYS_FULL_WIDTH = 192;
+// A photo opened on its own can be zoomed, so it stays larger.
+const SAVING_VIEWER_WIDTH = 1280;
+const VIEWER = 0;
+const MAX_REMEMBERED = 3000;
+
+// picture -> the width it would normally get -> the width it was given. Going
+// on or off Wi-Fi must not change a picture already shown: it would blink and
+// be downloaded a second time.
+const given = new Map<string, Map<number, number>>();
+
+const giveWidth = (url: string, normal: number, saving: number): number => {
+  const picture = url.split(/[?#]/)[0];
+  let widths = given.get(picture);
+  const before = widths?.get(normal);
+  if (before !== undefined) return before;
+  let width = normal;
+  if (isSavingData()) {
+    // A larger copy that is on the phone already is free.
+    const here = [...(widths?.values() || [])].filter(item => item >= saving);
+    width = here.length ? Math.min(...here) : saving;
+  }
+  if (!widths) {
+    if (given.size >= MAX_REMEMBERED) given.clear();
+    widths = new Map();
+    given.set(picture, widths);
+  }
+  widths.set(normal, width);
+  return width;
+};
+
 /** `url` sized for a box `dp` wide on this screen (above 2x nobody can see the difference). */
-export const sizedImage = <T extends string | null | undefined>(url: T, dp: number): T =>
-  imageAtWidth(url, Math.round(dp * Math.min(PixelRatio.get() || 1, 2)));
+export const sizedImage = <T extends string | null | undefined>(url: T, dp: number): T => {
+  const density = PixelRatio.get() || 1;
+  const pixels = Math.round(dp * Math.min(density, 2));
+  if (typeof url !== 'string' || !(pixels > 0) || !MEDIA_RE.test(url)) return url;
+  const normal = bucket(pixels);
+  if (normal <= ALWAYS_FULL_WIDTH) return imageAtWidth(url, normal);
+  const saving = bucket(Math.round(dp * Math.min(density, SAVING_DENSITY)));
+  return imageAtWidth(url, giveWidth(url, normal, saving));
+};
 
 /** `url` sized to fill the width of the screen. */
 export const screenImage = <T extends string | null | undefined>(url: T): T =>
   sizedImage(url, Dimensions.get('window').width || 400);
+
+/**
+ * A photo opened on its own: the uploaded original, which can be several MB.
+ * While saving data, a copy still sharp enough to zoom into. Saving or sharing
+ * the photo must keep using the original address.
+ */
+export const viewerImage = <T extends string | null | undefined>(url: T): T => {
+  if (typeof url !== 'string' || !MEDIA_RE.test(url)) return url;
+  // VIEWER stands for "the original", which has no width of its own.
+  const width = giveWidth(url, VIEWER, SAVING_VIEWER_WIDTH);
+  return width === VIEWER ? url : imageAtWidth(url, width);
+};

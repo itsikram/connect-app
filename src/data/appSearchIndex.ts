@@ -67,6 +67,7 @@ export interface AppSearchItem {
   /** Only while this feature is switched on in the admin panel. */
   flag?: AppSearchFlag;
   androidOnly?: boolean;
+  iosOnly?: boolean;
   /** Kept off the recent searches, where anyone glancing at the phone would see it. */
   private?: boolean;
   target?: AppSearchTarget;
@@ -74,7 +75,7 @@ export interface AppSearchItem {
 }
 
 type Extra = Partial<
-  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'private' | 'section' | 'action' | 'brand' | 'after'>
+  Pick<AppSearchItem, 'tile' | 'flag' | 'androidOnly' | 'iosOnly' | 'private' | 'section' | 'action' | 'brand' | 'after'>
 >;
 
 // The Menu tile shades. Only Log out is red, as a warning.
@@ -296,6 +297,7 @@ type SettingRow = [
 ];
 
 const ANDROID: Extra = { androidOnly: true };
+const IPHONE: Extra = { iosOnly: true };
 
 const SETTING_ROWS: SettingRow[] = [
   ['profile', 'First name', 'First name', 'name change নাম'],
@@ -357,6 +359,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['permissions', 'Background activity', 'Background activity', 'battery optimization unrestricted calls late missed not ringing', ANDROID],
 
   ['storage', 'Google Drive', 'Google Drive', 'backup chat files cloud keep connect disconnect'],
+  ['storage', 'Use less data', 'Use less data', 'mobile data saver internet usage mb megabytes cellular low save package ইন্টারনেট ডাটা এমবি', IPHONE],
   ['storage', 'Temporary files', 'Clear temporary files', 'cache free space stuck refresh reload slow old'],
 ];
 
@@ -407,5 +410,6 @@ export const availableAppSearchItems = (
     (item) =>
       !isLeftOutOfPlay(item) &&
       !(item.androidOnly && os !== 'android') &&
+      !(item.iosOnly && os !== 'ios') &&
       (!item.flag || Boolean(flags[item.flag])),
   );

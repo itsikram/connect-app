@@ -1,4 +1,4 @@
-import { isVideoFileUrl, screenImage, sizedImage } from '../lib/imageUrl';
+import { isVideoFileUrl, screenImage, sizedImage, viewerImage } from '../lib/imageUrl';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -2634,7 +2634,7 @@ const SinglePost = () => {
             accessibilityLabel="Close photo"
           />
           <Image
-            source={{ uri: selectedImage }}
+            source={{ uri: viewerImage(selectedImage) }}
             style={styles.modalImage}
             resizeMode="contain"
           />

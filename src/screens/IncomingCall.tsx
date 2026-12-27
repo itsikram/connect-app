@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { View, Text, TouchableOpacity, Image, StatusBar, Animated, Dimensions, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -474,7 +475,7 @@ const IncomingCall: React.FC = () => {
               ]}>
                 {callerProfilePic ? (
                   <Image
-                    source={{ uri: callerProfilePic }}
+                    source={{ uri: sizedImage(callerProfilePic, 160) }}
                     style={styles.profileImage}
                   />
                 ) : (

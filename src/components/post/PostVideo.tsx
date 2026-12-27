@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleProp,
   StyleSheet,
+  Text,
   View,
   ViewStyle,
   type ViewInstance,
@@ -13,6 +14,7 @@ import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useOneAudibleVideo } from '../../lib/avCompat';
 import { watchVideo, type WatchedVideo } from '../../lib/videosOnScreen';
+import { isSavingData, SAVING_BUFFER_SECONDS, useDataSaver } from '../../lib/dataSaver';
 
 /** Frames it takes Android to give a new view something to draw on. */
 const FRAMES_TO_SURFACE = 3;
@@ -128,7 +130,9 @@ const Player = ({
 
   useEffect(() => {
     if (!started) return;
-    player.bufferOptions = {};
+    player.bufferOptions = isSavingData()
+      ? { preferredForwardBufferDuration: SAVING_BUFFER_SECONDS }
+      : {};
     player.play();
   }, [player, started]);
 
@@ -161,7 +165,8 @@ const Player = ({
 /**
  * A post whose media is a video file. It shows the first frame and plays when
  * pressed; nothing is loaded until the post is on screen, and it stops when it
- * is scrolled away.
+ * is scrolled away. On mobile data not even the first frame is loaded before
+ * someone presses play: that alone can take a megabyte or more.
  */
 const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoProps) => {
   const focused = useIsFocused();
@@ -171,6 +176,7 @@ const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoPro
   const [live, setLive] = useState(false);
   const [started, setStarted] = useState(autoPlay);
   const [failed, setFailed] = useState(false);
+  const waits = useDataSaver() && !started;
   const [ratio, setRatio] = useState(() => shapes.get(uri) || 1);
 
   const watched = useRef<WatchedVideo>({
@@ -209,7 +215,7 @@ const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoPro
       pointerEvents={still ? 'none' : 'auto'}
       style={[styles.box, style || [styles.ownShape, { aspectRatio: ratio }]]}
     >
-      {live && !failed ? (
+      {live && !failed && !waits ? (
         <Player
           uri={uri}
           still={still}
@@ -251,6 +257,7 @@ const PostVideo = ({ uri, style, still = false, autoPlay = false }: PostVideoPro
           <View style={styles.badge}>
             <Icon name="play-arrow" size={38} color="#fff" />
           </View>
+          {waits && !still ? <Text style={styles.waits}>Tap to play</Text> : null}
         </Pressable>
       ) : null}
     </View>
@@ -275,6 +282,12 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  waits: {
+    marginTop: 10,
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 14,
+    fontWeight: '600',
   },
   badge: {
     width: 60,

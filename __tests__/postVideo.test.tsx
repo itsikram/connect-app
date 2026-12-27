@@ -70,6 +70,7 @@ jest.mock('@react-navigation/native', () => ({ useIsFocused: () => mockScreen.fo
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
 
 import PostVideo from '../src/components/post/PostVideo';
+import { resetDataSaver, SAVING_BUFFER_SECONDS, setDataSaverMode, startDataSaver } from '../src/lib/dataSaver';
 
 const SCREEN = 800;
 /** Where each video is on the page, and how far the page is scrolled. */
@@ -267,4 +268,20 @@ it('plays at once in a viewer, but not again by itself after another screen', as
   await act(async () => tree.update(page({ autoPlay: true })));
   await wait();
   expect(player().playing).toBe(false);
+});
+
+it('loads nothing on mobile data until someone presses play', async () => {
+  startDataSaver();
+  setDataSaverMode('always');
+  try {
+    await show([100, 450]);
+    expect(mockPlayers).toHaveLength(0);
+    await press('Play post video', 1);
+    await wait();
+    expect(mockPlayers.map(p => p.uri)).toEqual([uriOf(1)]);
+    expect(player(1).playing).toBe(true);
+    expect(player(1).bufferOptions).toEqual({ preferredForwardBufferDuration: SAVING_BUFFER_SECONDS });
+  } finally {
+    await act(async () => resetDataSaver());
+  }
 });

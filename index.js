@@ -7,6 +7,10 @@ import 'react-native-gesture-handler';
 import './src/lib/suppressExpoGoNotificationWarning';
 import { AppRegistry, AppState, ErrorUtils, Platform } from 'react-native';
 import { isExpoGo as runningInExpoGo } from './src/lib/expoGo';
+import { startDataSaver } from './src/lib/dataSaver';
+
+// Before the first screen: it decides how large the first pictures are.
+startDataSaver();
 
 const BACKGROUND_NOTIFICATION_TASK = 'BACKGROUND-NOTIFICATION-TASK';
 const isExpoGo = runningInExpoGo();
