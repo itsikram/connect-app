@@ -1048,7 +1048,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       const offset = getTokenOffset(at >= 0 ? at : group.length, group.length, CELL_SIZE);
       x += offset.x;
       y += offset.y;
-      if (group.length > 1) crowd = 0.8;
+      if (group.length > 1) crowd = 0.74;
     }
     const canMove = seat === current && myMovable.has(piece);
     const isMoving = Boolean(moving && moving.seat === seat && moving.piece === piece);

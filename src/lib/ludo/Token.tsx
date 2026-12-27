@@ -7,9 +7,14 @@ import { SEAT_THEME } from './constants';
 /** Where a token stands: waiting in its yard, on the track, or finished in the centre. */
 export type TokenPlace = 'yard' | 'track' | 'done';
 
-// The pin is drawn on a 100 x 130 grid with its tip at the bottom centre.
-const PIN_RATIO = 1.3;
-const PIN_PATH = 'M50 126 C 50 126 12 84 12 47 A 38 38 0 1 1 88 47 C 88 84 50 126 50 126 Z';
+// The pin is drawn on a 100 x 122 grid with its tip at the bottom centre. Its
+// head is wide, so the player's photo can fill it.
+const PIN_RATIO = 1.22;
+const HEAD_Y = 48;
+const PIN_PATH = 'M50 118 C 50 118 6 88 6 48 A 44 44 0 1 1 94 48 C 94 88 50 118 50 118 Z';
+// Across the photo, as a part of the pin's width. What is left of the head is a
+// white line and the player's colour around it.
+const FACE = 0.69;
 
 /** One token: a glossy map-pin in the player's colour. */
 export const TokenArt = memo(function TokenArt({
@@ -25,7 +30,7 @@ export const TokenArt = memo(function TokenArt({
   const theme = SEAT_THEME[seat] || SEAT_THEME[0];
   const id = `ludoPin${seat}`;
   return (
-    <Svg width={width} height={width * PIN_RATIO} viewBox="0 0 100 130">
+    <Svg width={width} height={width * PIN_RATIO} viewBox="0 0 100 122">
       <Defs>
         <LinearGradient id={id} x1="0.15" y1="0" x2="0.85" y2="1">
           <Stop offset="0" stopColor={theme.light} />
@@ -33,10 +38,14 @@ export const TokenArt = memo(function TokenArt({
           <Stop offset="1" stopColor={theme.dark} />
         </LinearGradient>
       </Defs>
-      <Path d={PIN_PATH} fill={`url(#${id})`} stroke="#FFFFFF" strokeWidth={6} strokeLinejoin="round" />
-      <Circle cx={50} cy={47} r={22} fill="#FFFFFF" />
-      {plain ? null : <Circle cx={50} cy={47} r={12.5} fill={theme.dark} />}
-      <Ellipse cx={34} cy={24} rx={13} ry={6.5} fill="rgba(255,255,255,0.5)" transform="rotate(-32 34 24)" />
+      {/* A soft edge, so the white outline shows on a white square and on another token. */}
+      <Path d={PIN_PATH} fill="none" stroke="rgba(10,16,28,0.22)" strokeWidth={7.5} strokeLinejoin="round" />
+      <Path d={PIN_PATH} fill={`url(#${id})`} stroke="#FFFFFF" strokeWidth={4} strokeLinejoin="round" />
+      <Circle cx={50} cy={HEAD_Y} r={plain ? 36.5 : 24} fill="#FFFFFF" />
+      {plain ? null : <Circle cx={50} cy={HEAD_Y} r={13.5} fill={theme.dark} />}
+      {plain ? null : (
+        <Ellipse cx={30} cy={23} rx={13} ry={6} fill="rgba(255,255,255,0.5)" transform="rotate(-38 30 23)" />
+      )}
     </Svg>
   );
 });
@@ -144,14 +153,14 @@ export const TokenView = memo(function TokenView({
 
   const done = place === 'done';
   // Taller than its square, so the head stands over the square above.
-  const pinW = size * (done ? 0.86 : 0.95) * scale;
+  const pinW = size * (done ? 0.88 : 1.1) * scale;
   const pinH = pinW * PIN_RATIO;
   // The tip stands a little below the middle of the square.
   const baseY = size * (done ? 0.95 : 0.9);
   const pinLeft = (size - pinW) / 2;
   const pinTop = baseY - pinH;
   const ring = size * 1.02;
-  const face = pinW * 0.4;
+  const face = pinW * FACE;
 
   return (
     <TouchableOpacity
@@ -159,7 +168,7 @@ export const TokenView = memo(function TokenView({
       activeOpacity={0.8}
       onPress={onSelect}
       disabled={!canMove}
-      hitSlop={canMove ? { top: size * 0.35, bottom: size * 0.2, left: size * 0.2, right: size * 0.2 } : undefined}
+      hitSlop={canMove ? { top: size * 0.45, bottom: size * 0.2, left: size * 0.2, right: size * 0.2 } : undefined}
       accessibilityLabel={canMove ? 'Move this token' : undefined}
       style={{ position: 'absolute', left: x, top: y, width: size, height: size, zIndex }}
     >
@@ -228,7 +237,7 @@ export const TokenView = memo(function TokenView({
               style={{
                 position: 'absolute',
                 left: (pinW - face) / 2,
-                top: pinH * (47 / 130) - face / 2,
+                top: pinW * (HEAD_Y / 100) - face / 2,
                 width: face,
                 height: face,
                 borderRadius: face / 2,
