@@ -29,6 +29,7 @@ object LanHttp {
   const val PORT = 53317
   const val PREFIX = "/cs/v1/"
   const val APP = "connect-share"
+  private const val MAX_ANSWER = 1024 * 1024
 
   class Head(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>) {
     val contentLength: Long get() = headers["content-length"]?.toLongOrNull() ?: -1L
@@ -182,7 +183,19 @@ object LanHttp {
     val (status, headers) = readHead(input) ?: throw java.io.IOException("No answer")
     val code = status.split(' ').getOrNull(1)?.toIntOrNull() ?: throw java.io.IOException("Bad answer")
     val length = headers["content-length"]?.toLongOrNull() ?: -1L
-    val text = if (length >= 0) readBody(input, length, 1024 * 1024) ?: "" else input.readBytes().toString(Charsets.UTF_8)
+    val text = if (length >= 0) readBody(input, length, MAX_ANSWER) ?: "" else readToEnd(input)
     return Response(code, text)
+  }
+
+  /** An answer without a length: all until the other phone closes, within reason. */
+  private fun readToEnd(input: InputStream): String {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    while (true) {
+      val n = input.read(buffer)
+      if (n < 0) return out.toString("UTF-8")
+      out.write(buffer, 0, n)
+      if (out.size() > MAX_ANSWER) throw java.io.IOException("Answer too long")
+    }
   }
 }

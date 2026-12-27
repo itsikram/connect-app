@@ -25,6 +25,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import Icon from 'react-native-vector-icons/Ionicons';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import FaceCapture from '../components/FaceCapture';
+import { faceDeviceTokens } from '../lib/faceDevices';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import AddAccountBar from '../components/accounts/AddAccountBar';
 import SavedAccounts from '../components/accounts/SavedAccounts';
@@ -61,6 +62,7 @@ const LoginScreen = ({ route }: { route?: { params?: { email?: string } } }) => 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [faceLoginMode, setFaceLoginMode] = useState(false);
+  const [faceKnown, setFaceKnown] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -405,6 +407,10 @@ const LoginScreen = ({ route }: { route?: { params?: { email?: string } } }) => 
                   <Text style={[styles.loginButtonText, { color: themeColors.onPrimary }]}>Log in</Text>
                 )}
               </TouchableOpacity>
+            ) : !faceKnown ? (
+              <Text style={[styles.faceHint, { color: themeColors.text.secondary }]}>
+                Your face works on this phone once you have logged in here with your password or Google.
+              </Text>
             ) : (
               <FaceCapture
                 mode="login"
@@ -438,8 +444,9 @@ const LoginScreen = ({ route }: { route?: { params?: { email?: string } } }) => 
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity
-              onPress={() => {
+              onPress={async () => {
                 setError('');
+                setFaceKnown((await faceDeviceTokens()).length > 0);
                 setFaceLoginMode(value => !value);
               }}
               disabled={isLoading}
@@ -609,6 +616,11 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth * 2,
+  },
+  faceHint: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
   },
   dividerText: {
     marginHorizontal: 12,

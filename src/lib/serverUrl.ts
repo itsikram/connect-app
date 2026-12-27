@@ -37,10 +37,27 @@ let hasAdminConfig = false;
 const SERVER_URL_PATTERN =
   /^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[A-Za-z0-9._~\/-]*)?$/;
 
+// The app sends its login to whichever server it is told to use, so it only
+// takes our own domains (and their subdomains) and the servers of this build.
+// Someone who got into the admin panel or the website's files cannot point the
+// phones at a server of theirs. A new domain needs an app update first.
+const OWN_DOMAINS = ['onlinestorefrontsigns.com', 'connect-bd.online'];
+const hostOf = (url: string): string =>
+  url.replace(/^https?:\/\//i, '').split(/[/:]/)[0].toLowerCase();
+const BUILD_HOSTS = [...builtInLiveServerUrls, FALLBACK_SERVER_URL].map(hostOf);
+
+const isOwnServer = (url: string): boolean => {
+  const host = hostOf(url);
+  return (
+    BUILD_HOSTS.includes(host) ||
+    OWN_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
+  );
+};
+
 const normalizeServerUrl = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
   const url = value.trim().replace(/\/+$/, '');
-  return SERVER_URL_PATTERN.test(url) ? url : null;
+  return SERVER_URL_PATTERN.test(url) && isOwnServer(url) ? url : null;
 };
 
 const normalizeServerList = (value: unknown): string[] | null => {

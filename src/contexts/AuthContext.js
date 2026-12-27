@@ -46,6 +46,7 @@ import {
   updateAccount,
 } from '../lib/accountVault';
 import { claimAccountData, forgetAccountCaches } from '../lib/accountData';
+import { faceDeviceTokens, rememberFaceDevice } from '../lib/faceDevices';
 import { endAccountNotifications } from '../lib/accountSessions';
 import { restartApp, saveSwitchNotice, takeSwitchNotice } from '../lib/accountOpen';
 import { findAccountToOpen } from '../lib/accountStart';
@@ -91,7 +92,7 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Invalid login response: no access token received.');
     }
 
-    const userData = { ...responseData };
+    const { faceDevice, ...userData } = responseData;
     const { userId } = sessionIds(userData, token);
     await loadAccounts();
     if (!hasRoomFor(userId)) {
@@ -101,6 +102,7 @@ export const AuthProvider = ({ children }) => {
       });
     }
     await rememberAccount(userData, token);
+    await rememberFaceDevice(userId, faceDevice);
     // Signing in to another account while one is in use adds it and opens it;
     // the one in use stays signed in.
     const inUse = getAccounts().active;
@@ -207,11 +209,8 @@ export const AuthProvider = ({ children }) => {
     try {
       console.log('Fetching profile data for profileId:', profileId);
       const response = await userAPI.getProfile(profileId);
-      console.log('Profile API response:', response);
-      
       if (response.data) {
         // Update stored user data with fresh profile
-        console.log('Profile data received:', response.data);
         const currentUser = await AsyncStorage.getItem('user');
         if (currentUser) {
           const userData = JSON.parse(currentUser);
@@ -224,8 +223,7 @@ export const AuthProvider = ({ children }) => {
         console.log('No profile data in response');
       }
     } catch (error) {
-      console.error('Error fetching profile data:', error);
-      console.error('Error response:', error.response);
+      console.warn('Error fetching profile data:', error?.response?.status || error?.message);
       // If API call fails, we still have the stored data
     }
   };
@@ -233,11 +231,7 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     try {
       setIsLoading(true);
-      console.log('🔐 Attempting login with email:', email);
       const response = await authAPI.login(email, password);
-      console.log('✅ Login response received');
-      console.log('📊 Login response data:', response.data);
-      
       const userData = await persistAuthResponse(response.data);
       const { profile, user_id } = userData;
       
@@ -255,8 +249,8 @@ export const AuthProvider = ({ children }) => {
       
       return { success: true, user: userData };
     } catch (error) {
-      console.error('❌ Login failed:', error);
-      console.error('📡 Error response:', error.response);
+      // Not the error itself: it carries the email and password that were typed.
+      console.warn('Login failed:', error?.response?.status || error?.message);
       const errorMessage = error.response?.data?.message || error.message || 'Login failed. Please try again.';
       return { success: false, error: errorMessage };
     } finally {
@@ -267,7 +261,7 @@ export const AuthProvider = ({ children }) => {
   const faceLogin = async (frames) => {
     try {
       setIsLoading(true);
-      const response = await authAPI.faceLogin({ frames });
+      const response = await authAPI.faceLogin({ frames, faceDevices: await faceDeviceTokens() });
       const userData = await persistAuthResponse(response.data);
       const { profile, user_id } = userData;
 
@@ -315,7 +309,7 @@ export const AuthProvider = ({ children }) => {
       
       return { success: true, user: newUser };
     } catch (error) {
-      console.error('Registration failed:', error);
+      console.warn('Registration failed:', error?.response?.status || error?.message);
       const errorMessage = error.response?.data?.message || 'Registration failed. Please try again.';
       return { success: false, error: errorMessage };
     } finally {

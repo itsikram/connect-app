@@ -47,6 +47,13 @@ jest.mock('expo-file-system', () => {
     textSync() {
       return Buffer.from(mockFs.files.get(this.uri) || new Uint8Array(0)).toString('utf8');
     }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
+    moveSync(to: MockFile) {
+      mockFs.files.set(to.uri, mockFs.files.get(this.uri)!);
+      mockFs.files.delete(this.uri);
+    }
     copySync(to: MockFile) {
       mockFs.files.set(to.uri, new Uint8Array(mockFs.files.get(this.uri)!));
     }
@@ -71,13 +78,22 @@ jest.mock('expo-file-system', () => {
     get exists() {
       return mockFs.dirs.has(this.uri);
     }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
     create() {
       mockFs.dirs.add(this.uri);
     }
+    delete() {
+      for (const uri of [...mockFs.files.keys()]) if (uri.startsWith(`${this.uri}/`)) mockFs.files.delete(uri);
+      for (const uri of [...mockFs.dirs]) if (`${uri}/`.startsWith(`${this.uri}/`)) mockFs.dirs.delete(uri);
+    }
     list() {
-      return [...mockFs.files.keys()]
-        .filter(uri => uri.startsWith(`${this.uri}/`) && !uri.slice(this.uri.length + 1).includes('/'))
-        .map(uri => new MockFile(uri));
+      const inside = (uri: string) => uri.startsWith(`${this.uri}/`) && !uri.slice(this.uri.length + 1).includes('/');
+      return [
+        ...[...mockFs.dirs].filter(inside).map(uri => new MockDirectory(uri)),
+        ...[...mockFs.files.keys()].filter(inside).map(uri => new MockFile(uri)),
+      ];
     }
   }
   return {
@@ -85,7 +101,7 @@ jest.mock('expo-file-system', () => {
     Directory: MockDirectory,
     FileMode: { ReadWrite: 'rw' },
     Paths: {
-      document: { uri: 'file:///doc' },
+      document: { uri: 'file:///app/Documents', parentDirectory: { uri: 'file:///app' } },
       cache: { uri: 'file:///cache' },
       get availableDiskSpace() {
         return mockFs.free;
@@ -205,6 +221,19 @@ test('nothing recorded leaves nothing; a crash leaves what was written; delete r
   deleteRecording(row);
   expect(listRecordings('7')).toEqual([]);
   expect(mockFs.files.size).toBe(0);
+});
+
+test('iPhone: recordings stay out of the folder other apps and computers can open', () => {
+  const at = 'file:///app/Documents/call-recordings/me';
+  const old = { id: 'rec-old', ownerId: 'me', ext: 'm4a', kind: 'audio', status: 'done', startedAt: 5 };
+  mockFs.dirs.add('file:///app/Documents/call-recordings').add(at);
+  mockFs.files.set(`${at}/rec-old.m4a`, new Uint8Array([1, 2, 3]));
+  mockFs.files.set(`${at}/rec-old.json`, new Uint8Array(Buffer.from(JSON.stringify(old))));
+  // Recordings of an older version are still in the list, from the new place.
+  expect(listRecordings('me').map(meta => meta.id)).toEqual(['rec-old']);
+  expect(recordingFile(old).uri).toBe('file:///app/Library/Application Support/call-recordings/me/rec-old.m4a');
+  expect(recordingFile(old).size).toBe(3);
+  expect([...mockFs.files.keys(), ...mockFs.dirs].filter(uri => uri.includes('/Documents/'))).toEqual([]);
 });
 
 test('file names people can read', () => {

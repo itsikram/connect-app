@@ -141,6 +141,7 @@ export default function ScreenShareRequests({ myId }: { myId: string }) {
     const onResponse = ({ from, status }: any = {}) => {
       if (!from) return;
       const peerId = String(from);
+      if (!outgoingRef.current[peerId]) return; // I did not ask
       const name = nameOf(peerId);
       removeOutgoing(peerId);
       if (status === 'accepted') {

@@ -25,6 +25,9 @@ on:
         type: choice
         options: [production, preview, playstore]
 
+permissions:
+  contents: read
+
 concurrency:
   group: eas-android-main
   cancel-in-progress: false
@@ -50,15 +53,18 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - uses: expo/expo-github-action@v8
+      # A fixed commit (v8): a tag can be moved to other code. The token goes to
+      # the last step only, after the packages ran their install scripts.
+      - uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e
         with:
           eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
       - name: Start EAS build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           eas build --platform android \
             --profile "${{ github.event.inputs.profile || 'production' }}" \

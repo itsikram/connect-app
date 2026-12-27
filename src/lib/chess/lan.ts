@@ -1,9 +1,10 @@
 // Chess on the local network: the session Ludo uses (../ludo/lan), with chess's
 // own rules on the hosting phone. Those are the server's (core.js is a copy of
 // server/sockets/chess/core.js), so a nearby game plays exactly like an online one.
-import { Chess } from 'chess.js';
+import { Chess, validateFen } from 'chess.js';
 import { createChessCore } from './core';
 import { lanSessionOf, useGameLink } from '../ludo/lan';
+import { isChessState } from '../ludo/lan/checkState';
 import type { LanGame } from '../ludo/lan/session';
 
 const PREFIX = 'lanc-';
@@ -16,6 +17,7 @@ export const CHESS_LAN: LanGame = {
   prefix: 'chess',
   title: 'Chess',
   isGameId: isNearbyChess,
+  isState: (state) => isChessState(state, (fen) => validateFen(fen).ok),
   createHost: ({ emit, now, timings }) => {
     const core = createChessCore({ Chess, emit, now, newGameId, ...(timings ? { timings: timings as Record<string, number> } : {}) });
     // Notices players whose phone went quiet.

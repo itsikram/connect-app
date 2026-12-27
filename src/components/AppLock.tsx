@@ -2,8 +2,9 @@
 // own lock (Face ID, fingerprint, PIN) when it opens and when it comes back
 // after a while in the background. Off by default.
 //
-// Calls are never blocked: while a call rings or is in progress the lock
-// steps aside, and comes back once the call ends.
+// Calls are never blocked: while the screen of a call shows, the lock steps
+// aside. It comes back once the call ends or is made small, with a way back to
+// the call: otherwise calling a locked phone would open it.
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +13,7 @@ import {
   DeviceEventEmitter,
   Keyboard,
   Modal,
+  NativeModules,
   Platform,
   StyleSheet,
   Text,
@@ -20,6 +22,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { AuthContext } from '../contexts/AuthContext';
+import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import { getAppLockEnabled, subscribeAppLock } from '../lib/appLockSettings';
 import { setAppLockDecided, setAppLockShown } from '../lib/appLockState';
 import { isCallBusy } from '../lib/callSession';
@@ -44,6 +47,8 @@ export default function AppLock() {
   // How often it was put up: a new number reports the decision to the rest.
   const [lockCount, setLockCount] = useState(0);
   const [inCall, setInCall] = useState(isCallBusy);
+  const { minimizedCalls, restoreCall } = useCallMinimize();
+  const smallCall = minimizedCalls[0];
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState('');
   const unlockingRef = useRef(false);
@@ -73,6 +78,12 @@ export default function AppLock() {
       unsubscribe();
     };
   }, []);
+
+  // Android's list of recent apps shows no picture of the last chat.
+  const hidden = Boolean(enabled && signedIn);
+  useEffect(() => {
+    if (Platform.OS === 'android') NativeModules.DirectUnlock?.hideInRecents?.(hidden);
+  }, [hidden]);
 
   // Lock once on start (cold open) when it's on and someone is signed in.
   // Someone who just signed in has already proved who they are.
@@ -127,7 +138,7 @@ export default function AppLock() {
     return () => sub.remove();
   }, []);
 
-  const show = Boolean(enabled && signedIn && locked && !inCall);
+  const show = Boolean(enabled && signedIn && locked && (!inCall || smallCall));
 
   const unlock = useCallback(async () => {
     if (unlockingRef.current) return;
@@ -186,6 +197,18 @@ export default function AppLock() {
           <Text style={styles.buttonText}>Unlock</Text>
         )}
       </TouchableOpacity>
+      {smallCall ? (
+        <TouchableOpacity
+          style={styles.callButton}
+          onPress={() => {
+            if (unlockingRef.current) dismissDevicePrompt();
+            restoreCall(smallCall.id);
+          }}
+          accessibilityRole="button"
+        >
+          <Text style={styles.callButtonText}>Back to the call</Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 
@@ -252,4 +275,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   buttonText: { color: '#0b1220', fontSize: 15, fontWeight: '800' },
+  callButton: { marginTop: 12, paddingVertical: 12, paddingHorizontal: 24 },
+  callButtonText: { color: '#9be6f6', fontSize: 15, fontWeight: '700' },
 });

@@ -10,10 +10,12 @@ import {
   formatEta,
   formatSpeed,
   isFinished,
+  isVouched,
   makeTicket,
   mergeNearby,
   newKey,
   newTid,
+  offeredFiles,
   orderAddresses,
   parseTicket,
   statusText,
@@ -67,6 +69,9 @@ test('ids, keys and first names', () => {
   expect(tid).toMatch(/^cs[A-Za-z0-9]{18}$/);
   expect(newTid()).not.toBe(tid);
   expect(newKey(16)).toHaveLength(16);
+  // The phone's own secure random source is used when it is handed in.
+  expect(newTid((n) => 'z'.repeat(n))).toBe(`cs${'z'.repeat(18)}`);
+  expect(newKey(16, (n) => 'y'.repeat(n))).toBe('y'.repeat(16));
   expect(firstName('  Md Ikram ')).toBe('Md');
   expect(firstName('')).toBe('Someone');
 });
@@ -92,6 +97,8 @@ test('the NFC card goes there and back, and junk is refused', () => {
   expect(parseTicket({ v: 2, k: 'x', i: [], o: 1 })).toBeNull();
   expect(parseTicket({ v: 1, k: 'x', i: [], o: 0 })).toBeNull();
   expect(parseTicket({ v: 1, k: 'x', i: 'nope', o: 1 })).toBeNull();
+  expect(parseTicket({ v: 1, k: 'x', i: [], o: 70000 })).toBeNull();
+  expect(parseTicket({ v: 1, k: 'x'.repeat(65), i: [], o: 1 })).toBeNull();
 });
 
 const server = (over: Partial<ServerDevice> = {}): ServerDevice => ({
@@ -120,11 +127,83 @@ const lan = (over: Partial<LanPeer> = {}): LanPeer => ({
 });
 
 test('the same phone found by the server and the Wi-Fi is one entry', () => {
-  const list = mergeNearby({ myProfileId: 'me', server: [server({ connect: true })], lan: [lan()], nfc: [], probes: {}, now: 2000 });
+  const both = server({ connect: true, lan: { ips: ['192.168.1.20', '192.168.1.21'], port: 53317, key: 'key2' } });
+  const list = mergeNearby({ myProfileId: 'me', server: [both], lan: [lan()], nfc: [], probes: {}, now: 2000 });
   expect(list).toHaveLength(1);
   expect(list[0]).toMatchObject({ key: 'key2', connect: true, sources: ['server', 'lan'], reach: 'checking' });
   // The address the broadcast came from is tried first.
   expect(list[0].lan?.ips).toEqual(['192.168.1.21', '192.168.1.20']);
+});
+
+test('a broadcast that repeats a friend\'s key from another address does not get their files', () => {
+  const list = mergeNearby({
+    myProfileId: 'me',
+    server: [server({ connect: true })],
+    lan: [lan({ ip: '192.168.1.66' }), lan({ ip: '192.168.1.20', port: 4444 })],
+    nfc: [],
+    probes: {},
+    now: 2000,
+  });
+  // Bina as the server knows her, at her own address only.
+  expect(list[0]).toMatchObject({ key: 'key2', connect: true, sources: ['server'], lan: { ips: ['192.168.1.20'], port: 53317 } });
+  // The others are phones of their own that nobody vouches for.
+  expect(list.slice(1).map((d) => [d.lan?.ips, d.lan?.port, d.connect, isVouched(d)])).toEqual([
+    [['192.168.1.66'], 53317, false, false],
+    [['192.168.1.20'], 4444, false, false],
+  ]);
+  expect(new Set(list.map((d) => d.key)).size).toBe(3);
+});
+
+test('a phone that only says it is mine is not "your other phone"', () => {
+  const nfc = { profileId: 'me', name: 'Me', deviceName: 'Fake', lan: { ips: ['10.0.0.3'], port: 1, key: 'key3' }, seenAt: 1000 };
+  const list = mergeNearby({ myProfileId: 'me', server: [], lan: [lan({ profileId: 'me', name: 'Me' })], nfc: [nfc], probes: {}, now: 2000 });
+  expect(list.map((d) => [d.own, d.connect, isVouched(d)])).toEqual([
+    [false, false, false],
+    [false, false, false],
+  ]);
+});
+
+test('a tapped phone keeps the address it gave, whatever is broadcast', () => {
+  const nfc = { profileId: 'p2', name: 'Bina', deviceName: 'Galaxy', lan: { ips: ['192.168.1.20'], port: 53317, key: 'key2' }, seenAt: 1000 };
+  const at = (input: { server?: ServerDevice[]; lan: LanPeer[] }) =>
+    mergeNearby({ myProfileId: 'me', server: [], nfc: [nfc], probes: {}, now: 2000, ...input }).find((d) => d.sources.includes('nfc'));
+  expect(at({ lan: [lan({ ip: '192.168.1.66' })] })).toMatchObject({ key: 'key2', sources: ['nfc'], lan: { ips: ['192.168.1.20'] } });
+  expect(at({ lan: [lan({ ip: '192.168.1.20' })] })).toMatchObject({ sources: ['nfc', 'lan'], lan: { ips: ['192.168.1.20'] } });
+  expect(at({ server: [server()], lan: [] })).toMatchObject({ key: 'key2', sources: ['server', 'nfc'] });
+  // The server still has the address of the network they left.
+  const moved = at({ server: [server({ lan: { ips: ['10.9.9.9'], port: 53317, key: 'key2' } })], lan: [lan({ ip: '192.168.1.20' })] });
+  expect(moved).toMatchObject({ key: 'key2@nfc', sources: ['nfc', 'lan'], lan: { ips: ['192.168.1.20'], key: 'key2' } });
+});
+
+test('an app cannot be dressed up as a photo in an offer', () => {
+  const apk = 'application/vnd.android.package-archive';
+  expect(offeredFiles([{ name: 'beach.jpg', size: 5, mime: apk }])).toEqual([{ name: 'beach.jpg.apk', size: 5, mime: apk }]);
+  expect(offeredFiles([{ name: 'beach.APK ', size: 5, mime: 'image/jpeg' }])).toEqual([{ name: 'beach.apk', size: 5, mime: apk }]);
+  // Right-to-left override: shown as "photo_kpa.jpg" without the cleaning.
+  expect(offeredFiles([{ name: 'photo_\u202egpj.apk', size: 5, mime: 'image/jpeg' }])).toEqual([{ name: 'photo_gpj.apk', size: 5, mime: apk }]);
+  const long = offeredFiles([{ name: `${'a'.repeat(500)}.apk`, size: 5, mime: 'image/jpeg' }]);
+  expect(long?.[0].name).toMatch(/^a{200}\.apk$/);
+  // Ordinary files stay as they are, also in Bangla and Arabic.
+  const normal = [
+    { name: 'notes.pdf', size: 5000, mime: 'application/pdf' },
+    { name: '\u099b\u09ac\u09bf \u09e7.jpg', size: 0, mime: 'image/jpeg' },
+    { name: '\u0635\u0648\u0631\u0629.png', size: 7, mime: 'image/png' },
+  ];
+  expect(offeredFiles(normal)).toEqual(normal);
+});
+
+test('an offer that is not a sane list of files is refused', () => {
+  const file = { name: 'a.jpg', size: 1, mime: 'image/jpeg' };
+  expect(offeredFiles(undefined)).toBeNull();
+  expect(offeredFiles([])).toBeNull();
+  expect(offeredFiles({ length: 1, 0: file })).toBeNull();
+  expect(offeredFiles(Array(501).fill(file))).toBeNull();
+  expect(offeredFiles([{ ...file, size: -1 }])).toBeNull();
+  expect(offeredFiles([{ ...file, size: 9e18 }])).toBeNull();
+  expect(offeredFiles([null, { name: 7, size: 'x', mime: {} }])).toEqual([
+    { name: 'file', size: 0, mime: '' },
+    { name: 'file', size: 0, mime: '' },
+  ]);
 });
 
 test('old broadcasts and NFC taps are dropped', () => {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useReduceMotion } from '../glass/motion';
-import { firstName, type NearbyDevice, type Person } from '../../lib/connectShare/model';
+import { firstName, isVouched, type NearbyDevice, type Person } from '../../lib/connectShare/model';
 import { Avatar, useShareColors } from './ui';
 
 /** More fit on the list below; the radar stays readable. */
@@ -142,7 +142,8 @@ function RadarPerson({ device, x, y, onPress }: { device: NearbyDevice; x: numbe
   }, [appear]);
   const ring = device.reach === 'yes' ? c.primary : device.reach === 'no' ? c.warning : c.border;
   const label = device.own ? device.deviceName : firstName(device.name);
-  const note = device.reach === 'no' ? 'Other network' : device.own ? 'Your device' : device.deviceName;
+  const vouched = isVouched(device);
+  const note = device.reach === 'no' ? 'Other network' : !vouched ? 'Not verified' : device.own ? 'Your device' : device.deviceName;
   return (
     <Animated.View
       style={[
@@ -154,7 +155,7 @@ function RadarPerson({ device, x, y, onPress }: { device: NearbyDevice; x: numbe
         onPress={onPress}
         style={({ pressed }) => [styles.personTap, pressed && { opacity: 0.7 }]}
         accessibilityRole="button"
-        accessibilityLabel={`Send to ${device.name}, ${device.deviceName}${device.reach === 'no' ? ', on another network' : ''}`}
+        accessibilityLabel={`Send to ${device.name}, ${device.deviceName}${device.reach === 'no' ? ', on another network' : ''}${vouched ? '' : ', not verified'}`}
         hitSlop={6}
       >
         <View>
@@ -168,7 +169,7 @@ function RadarPerson({ device, x, y, onPress }: { device: NearbyDevice; x: numbe
         <Text style={[styles.personName, { color: c.text }]} numberOfLines={1}>
           {label}
         </Text>
-        <Text style={[styles.personNote, { color: device.reach === 'no' ? c.warning : c.muted }]} numberOfLines={1}>
+        <Text style={[styles.personNote, { color: device.reach === 'no' || !vouched ? c.warning : c.muted }]} numberOfLines={1}>
           {note}
         </Text>
       </Pressable>

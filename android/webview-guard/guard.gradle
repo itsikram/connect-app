@@ -1,0 +1,53 @@
+// react-native-webview gives every website the camera, microphone and position
+// that Connect itself may use, without asking. This builds the library from a
+// copy of its sources in which SitePermissions.java (next to this file) is
+// asked first. The files in node_modules stay as they are.
+def guardDir = file("$rootDir/webview-guard")
+
+def guardedSources = { File original ->
+    def copy = new File(guardDir, "generated")
+    project.delete(copy)
+    project.copy {
+        from original
+        into copy
+    }
+    def client = new File(copy, "com/reactnativecommunity/webview/RNCWebChromeClient.java")
+    def text = client.getText("UTF-8")
+    def activity = "this.mWebView.getThemedReactContext().getCurrentActivity()"
+    [
+        ["public void onPermissionRequest(final PermissionRequest request) {",
+         """public void onPermissionRequest(final PermissionRequest request) {
+        SitePermissions.check($activity, request, () -> onSiteAllowed(request));
+    }
+
+    private void onSiteAllowed(final PermissionRequest request) {"""],
+        ["public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {",
+         """public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+        SitePermissions.checkPosition($activity, origin, callback, () -> onPositionAllowed(origin, callback));
+    }
+
+    private void onPositionAllowed(String origin, GeolocationPermissions.Callback callback) {"""],
+    ].each { pair ->
+        if (text.split(java.util.regex.Pattern.quote(pair[0]), -1).length != 2) {
+            throw new GradleException("webview-guard: react-native-webview changed, look at RNCWebChromeClient.java and adapt guard.gradle")
+        }
+        text = text.replace(pair[0], pair[1].toString())
+    }
+    client.setText(text, "UTF-8")
+    return copy
+}
+
+subprojects { sub ->
+    if (sub.name != "react-native-webview") return
+    sub.plugins.withId("com.android.library") {
+        sub.androidComponents.finalizeDsl { android ->
+            def original = sub.file("src/main/java")
+            def replacement = [guardedSources(original), new File(guardDir, "java")]
+            def main = android.sourceSets.getByName("main")
+            [main.java, main.kotlin].each { set ->
+                def dirs = set.srcDirs
+                if (dirs.contains(original)) set.setSrcDirs((dirs - original) + replacement)
+            }
+        }
+    }
+}

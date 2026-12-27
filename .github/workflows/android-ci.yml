@@ -7,29 +7,27 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# Only reads the code: the packages it installs run with these rights.
+permissions:
+  contents: read
+
 jobs:
   android:
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v5
+      with:
+        persist-credentials: false
 
     - name: Set up Node.js
       uses: actions/setup-node@v5
       with:
         node-version: '22'
 
-    - name: Cache node modules
-      uses: actions/cache@v4
-      id: node-cache
-      with:
-        path: node_modules
-        key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-        restore-keys: |
-          ${{ runner.os }}-node-
-
+    # Exactly what package-lock.json names, never a newer version
     - name: Install dependencies
-      run: npm install --legacy-peer-deps
+      run: npm ci --legacy-peer-deps --no-audit --no-fund
 
     - name: Set up Java
       uses: actions/setup-java@v5

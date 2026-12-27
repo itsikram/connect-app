@@ -40,8 +40,9 @@ const SHORTCUTS: WebAppShortcut[] = [
   { key: 'translate', label: 'Translate', icon: 'translate', url: 'https://translate.google.com' },
 ];
 
-// WebRTC asks for the phone's own address outside the proxy. This covers the
-// page itself, not frames inside it (the WebView only runs it in the page).
+// WebRTC asks for the phone's own address outside the proxy. On the iPhone this
+// runs in the frames inside a page too. Android's WebView library runs it only
+// in the page itself.
 const HIDE_WEBRTC = `
   ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'].forEach(function (name) {
     try { Object.defineProperty(window, name, { value: undefined, configurable: false }); } catch (e) {}
@@ -202,6 +203,7 @@ const VpnBrowserScreen = () => {
         // A page could otherwise ask for the real position.
         geolocationEnabled: !vpnOn,
         injectedJavaScriptBeforeContentLoaded: vpnOn ? HIDE_WEBRTC : undefined,
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly: !vpnOn,
         onError: ({ nativeEvent }) => {
           const { url, description, code, domain } = nativeEvent;
           const connection = isConnectionError(description, code, domain);

@@ -129,6 +129,7 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction_rules"
       android:theme="@style/AppTheme"
       android:supportsRtl="true"
       android:requestLegacyExternalStorage="true"
@@ -163,19 +164,6 @@
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
-        </intent-filter>
-        <!-- Intent filter for incoming call notifications -->
-        <intent-filter>
-            <action android:name="android.intent.action.VIEW" />
-            <category android:name="android.intent.category.DEFAULT" />
-            <data android:scheme="connect" android:host="incoming_call" />
-        </intent-filter>
-        <!-- Intent filter for full-screen call notifications -->
-        <intent-filter>
-            <action android:name="android.intent.action.VIEW" />
-            <category android:name="android.intent.category.DEFAULT" />
-            <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="incoming_call" />
         </intent-filter>
         <!-- Show Connect in the system share sheet for any text, link or file
              (see share/ShareIntentModule.kt) -->
@@ -397,6 +385,12 @@
         android:exported="false"
         android:foregroundServiceType="dataSync" />
 
+      <!-- Notifee leaves this open to other apps, which could then "press" the
+           Accept button of a call. Our notifications start it as Connect. -->
+      <activity
+        android:name="app.notifee.core.NotificationReceiverActivity"
+        android:exported="false"
+        tools:replace="android:exported" />
       <service
         android:name="app.notifee.core.ForegroundService"
         android:exported="false"
@@ -424,7 +418,7 @@
       <receiver
         android:name="com.connect.app.BootReceiver"
         android:enabled="true"
-        android:exported="true">
+        android:exported="false">
         <intent-filter android:priority="1000">
           <action android:name="android.intent.action.BOOT_COMPLETED" />
           <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -437,7 +431,7 @@
       <receiver
         android:name="com.connect.app.AppRestartReceiver"
         android:enabled="true"
-        android:exported="true">
+        android:exported="false">
         <intent-filter android:priority="1000">
           <action android:name="android.intent.action.PACKAGE_REPLACED" />
           <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

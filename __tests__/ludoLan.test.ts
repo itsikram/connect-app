@@ -6,7 +6,8 @@
 import path from 'path';
 import { createLanSession, ipsFromRoomCode, neighbourIps, roomCodeFor, LAN_PORT } from '../src/lib/ludo/lan/session';
 import { rulesFor, turnOrderFor } from '../src/lib/ludo/lan/rules';
-import { isLanGameId } from '../src/lib/ludo/lan/gameHost';
+import { createLanGameHost, isLanGameId } from '../src/lib/ludo/lan/gameHost';
+import { isLudoState } from '../src/lib/ludo/lan/checkState';
 
 const { createFakeLanNative } = require('./ludo/fakeLanNative');
 
@@ -223,6 +224,189 @@ describe('Ludo on the local network', () => {
     expect(host.session.getStatus().role).toBe('none');
     await sleep(500);
     expect((await guest.session.findRooms(guest.me)).rooms).toHaveLength(0);
+  });
+});
+
+describe('someone else on the same Wi-Fi', () => {
+  // A network the test drives by hand: connections come from any address.
+  const wire = () => {
+    const listeners = new Set<(event: any) => void>();
+    const sent: [string, any][] = [];
+    const closed: string[] = [];
+    let replies: any[] = [];
+    const native: any = {
+      supported: true,
+      listen: async () => LAN_PORT,
+      stopListening: () => {},
+      connect: async () => 'to-host',
+      send: async (conn: string, text: string) => {
+        sent.push([conn, JSON.parse(text)]);
+        return true;
+      },
+      close: (conn: string) => closed.push(conn),
+      scan: async () => replies.map((room, i) => ({ ip: `192.168.1.${50 + i}`, reply: JSON.stringify({ t: 'room', app: 'connect-ludo', v: 1, room }) })),
+      onEvent: (fn: any) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+    };
+    const event = (one: any) => listeners.forEach((fn) => fn(one));
+    const open = (conn: string, ip: string) => event({ type: 'open', conn, ip });
+    const line = (conn: string, message: any) => event({ type: 'line', conn, text: JSON.stringify(message) });
+    let id = 0;
+    const ask = (conn: string, pid: string, key: string | undefined, name: string, payload: any = {}) => {
+      id += 1;
+      line(conn, { t: 'req', id, pid, key, event: name, payload });
+      return sent.find(([to, message]) => to === conn && message.t === 'res' && message.id === id)?.[1].result;
+    };
+    const session = createLanSession({ native, addresses: async () => [{ ip: '192.168.1.10', prefix: 24 }], timings: TIMINGS });
+    return { session, native, sent, closed, event, open, line, ask, answerScans: (rooms: any[]) => (replies = rooms) };
+  };
+  const seatsOf = (w: ReturnType<typeof wire>) => w.session.getStatus().lastState.players.map((p: any) => [p.kind, p.profileId]);
+  let w: ReturnType<typeof wire>;
+  let gameId = '';
+  const host = async () => {
+    w = wire();
+    gameId = (await w.session.hostGame({ profileId: 'host-1', name: 'Asha' }, { playerCount: 3 })).gameId!;
+  };
+  afterEach(async () => {
+    w.session.leave();
+    await sleep(500);
+  });
+
+  test('cannot act as the host', async () => {
+    await host();
+    w.open('bad', '192.168.1.66');
+    for (const event of ['ludo:leave', 'ludo:start', 'ludo:join']) {
+      expect(w.ask('bad', 'host-1', undefined, event, { gameId })).toMatchObject({ ok: false, error: 'other_phone' });
+    }
+    expect(w.session.getStatus()).toMatchObject({ role: 'host', gameId });
+    expect(w.session.getStatus().lastState.status).toBe('lobby');
+  });
+
+  test('cannot act for a player who is in the game, but that player can come back', async () => {
+    await host();
+    w.open('g1', '192.168.1.20');
+    expect(w.ask('g1', 'guest-1', 'secret', 'ludo:accept', { gameId })).toMatchObject({ ok: true, seat: 1 });
+    w.open('bad', '192.168.1.66');
+    expect(w.ask('bad', 'guest-1', undefined, 'ludo:leave', { gameId }).error).toBe('other_phone');
+    w.open('bad2', '192.168.1.66');
+    expect(w.ask('bad2', 'guest-1', 'guess', 'ludo:join', { gameId }).error).toBe('other_phone');
+    // Also not while the player's connection is gone.
+    w.event({ type: 'close', conn: 'g1' });
+    w.open('bad3', '192.168.1.66');
+    expect(w.ask('bad3', 'guest-1', 'guess', 'ludo:leave', { gameId }).error).toBe('other_phone');
+    await sleep(5);
+    expect(seatsOf(w)[1]).toEqual(['human', 'guest-1']);
+    // Same phone, new address (another Wi-Fi band): the key says who it is.
+    w.open('g2', '192.168.1.21');
+    expect(w.ask('g2', 'guest-1', 'secret', 'ludo:join', { gameId })).toMatchObject({ ok: true, seat: 1 });
+    w.event({ type: 'close', conn: 'g2' });
+    // Same address, the app was started again: a new key.
+    w.open('g3', '192.168.1.21');
+    expect(w.ask('g3', 'guest-1', 'newer', 'ludo:join', { gameId })).toMatchObject({ ok: true, seat: 1 });
+    // The player gives the seat up: it is free for anyone again.
+    expect(w.ask('g3', 'guest-1', 'newer', 'ludo:leave', { gameId }).ok).toBe(true);
+    w.open('other', '192.168.1.30');
+    expect(w.ask('other', 'guest-1', 'mine', 'ludo:accept', { gameId })).toMatchObject({ ok: true, seat: 1 });
+  });
+
+  test('a player whose key and address both changed gets the seat back after half a minute', async () => {
+    await host();
+    w.open('g1', '192.168.1.20');
+    expect(w.ask('g1', 'guest-1', 'secret', 'ludo:accept', { gameId })).toMatchObject({ ok: true, seat: 1 });
+    const clock = jest.spyOn(Date, 'now');
+    const start = Date.now();
+    clock.mockImplementation(() => start + 40000);
+    w.open('g2', '192.168.43.7');
+    expect(w.ask('g2', 'guest-1', 'newer', 'ludo:join', { gameId }).error).toBe('other_phone'); // still here
+    w.event({ type: 'close', conn: 'g1' });
+    clock.mockImplementation(() => start + 60000);
+    expect(w.ask('g2', 'guest-1', 'newer', 'ludo:join', { gameId }).error).toBe('other_phone');
+    clock.mockImplementation(() => start + 71000);
+    expect(w.ask('g2', 'guest-1', 'newer', 'ludo:join', { gameId })).toMatchObject({ ok: true, seat: 1 });
+    clock.mockRestore();
+  });
+
+  test('a connection that named a player before they sat down does not get their seat', async () => {
+    await host();
+    w.open('bad', '192.168.1.66');
+    expect(w.ask('bad', 'guest-1', 'x', 'ludo:join', { gameId }).ok).toBe(true);
+    w.open('g1', '192.168.1.20');
+    expect(w.ask('g1', 'guest-1', 'secret', 'ludo:accept', { gameId }).ok).toBe(true);
+    expect(w.ask('bad', 'guest-1', 'x', 'ludo:leave', { gameId }).error).toBe('other_phone');
+  });
+
+  test('a player with an older app keeps their seat while connected, and can come back', async () => {
+    await host();
+    w.open('g1', '192.168.1.20');
+    expect(w.ask('g1', 'guest-1', undefined, 'ludo:accept', { gameId }).ok).toBe(true);
+    w.open('bad', '192.168.1.66');
+    expect(w.ask('bad', 'guest-1', undefined, 'ludo:leave', { gameId }).error).toBe('other_phone');
+    w.event({ type: 'close', conn: 'g1' });
+    w.open('g2', '192.168.1.21');
+    expect(w.ask('g2', 'guest-1', undefined, 'ludo:join', { gameId })).toMatchObject({ ok: true, seat: 1 });
+  });
+
+  test('cannot use up the host with connections', async () => {
+    await host();
+    for (let i = 0; i < 20; i += 1) w.open(`same${i}`, '192.168.1.66');
+    expect(w.session._guests()).toBe(12);
+    for (let i = 0; i < 90; i += 1) w.open(`c${i}`, `10.0.0.${i}`);
+    expect(w.session._guests()).toBe(64);
+    expect(w.closed).toHaveLength(8 + 38);
+  });
+
+  test('a phone that only pretends to host cannot end the app of who joins', async () => {
+    w = wire();
+    const real = createLanGameHost({ emit: () => {}, timings: TIMINGS });
+    const good = real.handle('create', 'host-1', { playerCount: 2, host: { name: 'Asha' } }).state!;
+    real.shutdown();
+    gameId = good.gameId;
+    expect(isLudoState(JSON.parse(JSON.stringify(good)))).toBe(true);
+    const states: any[] = [];
+    w.session.on('ludo:state', (state: any) => states.push(state));
+    await w.session.joinRoom({ profileId: 'guest-1' }, { ip: '192.168.1.66', port: LAN_PORT, gameId });
+    const player = good.players[0];
+    const broken = [
+      null,
+      'text',
+      { gameId },
+      { ...good, players: null },
+      { ...good, players: [player] },
+      { ...good, players: [player, { ...player, name: { toString: 1 } }] },
+      { ...good, players: [player, { ...player, color: {} }] },
+      { ...good, players: [player, { ...player, pieces: [1, 2, 3, 4] }] },
+      { ...good, movable: 'all' },
+      { ...good, currentPlayer: 9 },
+      // Would draw a thousand million steps.
+      { ...good, lastAction: { id: 1, type: 'move', seat: 0, piece: 0, from: 0, to: 1e9 } },
+    ];
+    broken.forEach((payload) => w.line('to-host', { t: 'ev', event: 'ludo:state', payload }));
+    expect(states).toHaveLength(0);
+    expect(w.session.getStatus().lastState).toBeNull();
+    const answer = new Promise<any>((resolve) => w.session.emit('ludo:join', { gameId }, resolve));
+    const request = w.sent[w.sent.length - 1][1];
+    expect(request.key).toMatch(/^[0-9a-f]{32}$/);
+    w.line('to-host', { t: 'res', id: request.id, result: { ok: true, state: broken[3] } });
+    expect(await answer).toMatchObject({ ok: false, error: 'bad_answer' });
+    w.line('to-host', { t: 'ev', event: 'ludo:state', payload: good });
+    expect(states).toHaveLength(1);
+  });
+
+  test('the list of nearby games shows only what makes sense', async () => {
+    w = wire();
+    const room = { gameId: 'lan-1', status: 'lobby', playerCount: 2, joined: 1, open: 1, hostName: 'Asha', players: [{ kind: 'human', name: 'Asha', color: '#E53935' }] };
+    w.answerScans([
+      room,
+      { ...room, status: 'party' },
+      { ...room, gameId: { a: 1 } },
+      { ...room, gameId: 'lan-2', hostName: { a: 1 }, hostAvatar: ['x'], open: 1, joined: 1e9, players: [null, 'x', { kind: {}, name: [], color: { a: 1 } }] },
+    ]);
+    const { rooms } = await w.session.findRooms({ profileId: 'me' });
+    expect(rooms).toHaveLength(2);
+    expect(rooms[0]).toMatchObject({ gameId: 'lan-1', hostName: 'Asha', member: false, players: room.players });
+    expect(rooms[1]).toMatchObject({ hostName: 'Player', hostAvatar: null, joined: 0, players: [{ kind: '', name: '', color: '#888888' }] });
   });
 });
 

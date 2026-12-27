@@ -58,6 +58,7 @@ describe('the Reply button', () => {
     expect(actions[0].textInput).toBeTruthy();
     // Sent in the background: the app does not come to the front.
     expect(actions[0].options.opensAppToForeground).toBe(false);
+    expect(actions[0].options.isAuthenticationRequired).toBe(true);
   });
 
   it('is left to the native side on Android', async () => {

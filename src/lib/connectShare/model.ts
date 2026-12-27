@@ -99,6 +99,8 @@ export type Incoming = {
   nfc?: boolean;
   /** null while the server is asked; false when it could not vouch for the sender. */
   verified: boolean | null;
+  /** The address the offer came from (nearby only). */
+  ip?: string;
   at: number;
 };
 
@@ -163,14 +165,61 @@ export function summarizeFiles(files: { mime: string; name: string }[]): string 
   return files.length === 1 ? files[0].name : `${files.length} ${noun}s`;
 }
 
-export function newTid(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  let out = 'cs';
-  for (let i = 0; i < 18; i += 1) out += chars[Math.floor(Math.random() * chars.length)];
+const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+/** Random letters and digits, from the system's secure source where JavaScript has one. */
+export function randomText(length: number): string {
+  const source = (globalThis as any).crypto;
+  const bytes = new Uint8Array(length);
+  let out = '';
+  while (out.length < length) {
+    if (source?.getRandomValues) source.getRandomValues(bytes);
+    else for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    for (const byte of bytes) {
+      // Bytes past the last full round of letters would make some letters likelier.
+      if (byte < 256 - (256 % ID_CHARS.length) && out.length < length) out += ID_CHARS[byte % ID_CHARS.length];
+    }
+  }
   return out;
 }
 
-export const newKey = (length = 16) => newTid().slice(2, 2 + length).padEnd(length, 'x');
+export const newTid = (random: (length: number) => string = randomText) => `cs${random(18)}`;
+
+export const newKey = (length = 16, random: (length: number) => string = randomText) => random(length);
+
+export const APP_FILE_MIME = 'application/vnd.android.package-archive';
+
+/** An Android app, by its name or its type: either one makes a phone offer to install it. */
+export const isAppFile = (name: string, mime: string) =>
+  /\.apk$/i.test(String(name).trim()) || /android\.package-archive/i.test(String(mime));
+
+/** Offers waiting for an answer at once; more are declined. */
+export const MAX_INCOMING = 5;
+const MAX_OFFER_FILES = 500;
+const MAX_FILE_BYTES = 2 ** 40;
+
+/**
+ * A word from another phone, made safe to show: not too long, and without the
+ * characters that turn text around ("photo_gpj.apk" would read "photo_kpa.jpg").
+ */
+export const plainText = (value: unknown, max: number): string =>
+  typeof value === 'string' ? value.slice(0, 2000).replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '';
+
+/** The file list of an offer; an app always ends in .apk. Null when it is not a list of files. */
+export function offeredFiles(raw: unknown): TransferFile[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_OFFER_FILES) return null;
+  const files: TransferFile[] = [];
+  for (const item of raw) {
+    const size = Number(item?.size) || 0;
+    if (size < 0 || size > MAX_FILE_BYTES) return null;
+    const mime = plainText(item?.mime, 120);
+    const name = plainText(item?.name, 2000);
+    if (isAppFile(name, mime)) {
+      files.push({ name: `${name.replace(/\.apk$/i, '').slice(0, 200) || 'app'}.apk`, size, mime: APP_FILE_MIME });
+    } else files.push({ name: name.slice(0, 200) || 'file', size, mime });
+  }
+  return files;
+}
 
 export const firstName = (name: string) => String(name || '').trim().split(/\s+/)[0] || 'Someone';
 
@@ -190,20 +239,35 @@ export function makeTicket(input: { profileId: string; name: string; deviceName:
 export function parseTicket(ticket: any): NfcPeer | null {
   if (!ticket || ticket.v !== 1 || typeof ticket.k !== 'string' || !Array.isArray(ticket.i)) return null;
   const port = Number(ticket.o);
-  if (!Number.isInteger(port) || port <= 0) return null;
+  if (!Number.isInteger(port) || port <= 0 || port > 65535 || !ticket.k || ticket.k.length > 64) return null;
   return {
-    profileId: String(ticket.p || ''),
-    name: String(ticket.n || 'Someone'),
-    deviceName: String(ticket.d || 'Phone'),
+    profileId: plainText(ticket.p, 64),
+    name: plainText(ticket.n, 80) || 'Someone',
+    deviceName: plainText(ticket.d, 48) || 'Phone',
     lan: { ips: ticket.i.map(String).slice(0, 3), port, key: ticket.k },
     seenAt: Date.now(),
   };
 }
 
+/** The server knows whose phone this is. The Wi-Fi and NFC only repeat what a phone says about itself. */
+export const isVouched = (device: Pick<NearbyDevice, 'sources'>) => device.sources.includes('server');
+
+/** The same phone again: one of its known addresses goes first. False when the claim names another address. */
+function confirmAddress(device: NearbyDevice, claim: LanInfo, source: Source): boolean {
+  const known = device.lan;
+  const ip = known && known.port === claim.port ? claim.ips.find((one) => known.ips.includes(one)) : undefined;
+  if (!known || !ip) return false;
+  device.lan = { ...known, ips: [ip, ...known.ips.filter((one) => one !== ip)] };
+  if (!device.sources.includes(source)) device.sources.push(source);
+  return true;
+}
+
 /**
  * One list from the three ways phones find each other. The same phone (same
- * receiver key) found twice is one entry; the server's knowledge of who is a
- * connect wins, the Wi-Fi broadcast adds the address it came from.
+ * receiver key) found twice is one entry. Anyone on the Wi-Fi can read a key
+ * and repeat it, so a broadcast never adds an address to a phone the server
+ * or a tap told us about: from another address it is an entry of its own,
+ * known only by what it says about itself.
  */
 export function mergeNearby(input: {
   myProfileId: string;
@@ -237,50 +301,50 @@ export function mergeNearby(input: {
       reach: 'checking',
     });
   }
-  for (const p of input.lan) {
-    if (now - p.seenAt > LAN_PEER_TTL_MS || !p.key) continue;
-    const existing = byKey.get(p.key);
-    if (existing) {
-      if (!existing.sources.includes('lan')) existing.sources.push('lan');
-      const ips = existing.lan?.ips || [];
-      existing.lan = { ips: [p.ip, ...ips.filter((ip) => ip !== p.ip)], port: p.port || existing.lan?.port || 0, key: p.key };
-      existing.sameSubnet = true;
-      continue;
-    }
-    byKey.set(p.key, {
-      profileId: p.profileId,
-      name: p.name || 'Someone',
-      profilePic: p.profilePic,
-      key: p.key,
-      deviceName: p.deviceName || 'Phone',
-      platform: p.platform || '',
-      own: p.profileId === input.myProfileId,
-      connect: false,
-      sameSubnet: true,
-      lan: { ips: [p.ip], port: p.port, key: p.key },
-      sources: ['lan'],
-      reach: 'checking',
-    });
-  }
+  // The tapped phone before the broadcasts: its address came from the phone itself.
   for (const n of input.nfc) {
     if (now - n.seenAt > NFC_PEER_TTL_MS) continue;
     const existing = byKey.get(n.lan.key);
-    if (existing) {
-      if (!existing.sources.includes('nfc')) existing.sources.push('nfc');
-      continue;
-    }
-    byKey.set(n.lan.key, {
+    if (existing && confirmAddress(existing, n.lan, 'nfc')) continue;
+    const key = existing ? `${n.lan.key}@nfc` : n.lan.key;
+    byKey.set(key, {
       profileId: n.profileId,
       name: n.name,
       profilePic: n.profilePic,
-      key: n.lan.key,
+      key,
       deviceName: n.deviceName,
       platform: 'android',
-      own: n.profileId === input.myProfileId,
+      own: false,
       connect: false,
       sameSubnet: false,
       lan: n.lan,
       sources: ['nfc'],
+      reach: 'checking',
+    });
+  }
+  for (const p of input.lan) {
+    if (now - p.seenAt > LAN_PEER_TTL_MS || !p.key) continue;
+    const claim: LanInfo = { ips: [p.ip], port: p.port, key: p.key };
+    const tapped = byKey.get(`${p.key}@nfc`);
+    if (tapped && confirmAddress(tapped, claim, 'lan')) continue;
+    const existing = byKey.get(p.key);
+    if (existing && confirmAddress(existing, claim, 'lan')) {
+      existing.sameSubnet = true;
+      continue;
+    }
+    const key = existing ? `${p.key}@${p.ip}:${p.port}` : p.key;
+    byKey.set(key, {
+      profileId: p.profileId,
+      name: p.name || 'Someone',
+      profilePic: p.profilePic,
+      key,
+      deviceName: p.deviceName || 'Phone',
+      platform: p.platform || '',
+      own: false,
+      connect: false,
+      sameSubnet: true,
+      lan: claim,
+      sources: ['lan'],
       reach: 'checking',
     });
   }
@@ -296,6 +360,7 @@ export function mergeNearby(input: {
       rank(a) - rank(b) ||
       Number(b.own) - Number(a.own) ||
       Number(b.connect) - Number(a.connect) ||
+      Number(isVouched(b)) - Number(isVouched(a)) ||
       a.name.localeCompare(b.name),
   );
 }

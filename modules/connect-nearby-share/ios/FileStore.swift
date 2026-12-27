@@ -116,7 +116,10 @@ enum FileStore {
   }
 
   static func cleanName(_ raw: String) -> String {
-    var name = raw.replacingOccurrences(of: "[\\\\/:*?\"<>|\\u0000-\\u001f]", with: "_", options: .regularExpression)
+    // Characters that turn text around: "photo_gpj.apk" would read "photo_kpa.jpg".
+    let plain = raw.replacingOccurrences(
+      of: "[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]", with: "", options: .regularExpression)
+    var name = plain.replacingOccurrences(of: "[\\\\/:*?\"<>|\\u0000-\\u001f]", with: "_", options: .regularExpression)
       .trimmingCharacters(in: .whitespacesAndNewlines)
     while name.hasPrefix(".") { name.removeFirst() }
     if name.isEmpty { name = "file" }
