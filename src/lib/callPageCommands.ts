@@ -1,3 +1,4 @@
+import type { ComponentRef } from 'react';
 import { findNodeHandle, NativeModules, Platform, type View } from 'react-native';
 
 /**
@@ -11,7 +12,7 @@ import { findNodeHandle, NativeModules, Platform, type View } from 'react-native
  * `inject` is React Native's own way: on iPhone, and when the native side does
  * not know this command or cannot find the page.
  */
-export function runInCallPage(holder: View | null, js: string, inject: () => void): void {
+export function runInCallPage(holder: ComponentRef<typeof View> | null, js: string, inject: () => void): void {
   const native = Platform.OS === 'android' ? NativeModules.CallNotificationModule : null;
   const tag = native?.runInCallPage && holder ? findNodeHandle(holder) : null;
   if (!tag) {

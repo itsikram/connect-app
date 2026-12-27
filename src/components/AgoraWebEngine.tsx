@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { type ComponentRef, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
@@ -119,7 +119,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   ref,
 ) {
   const webViewRef = useRef<WebView<{}>>(null);
-  const holderRef = useRef<View>(null);
+  const holderRef = useRef<ComponentRef<typeof View>>(null);
   const readyRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const onEventRef = useRef(onEvent);
