@@ -2,7 +2,7 @@
 // fake socket plays the server, a fake call page (AgoraWebEngine) records what
 // the app joins. Covers the ways a call used to get stuck or lost.
 import React from 'react';
-import { DeviceEventEmitter } from 'react-native';
+import { AppState, DeviceEventEmitter } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 const mockHandlers: Record<string, Set<(data?: any) => void>> = {};
@@ -313,6 +313,35 @@ describe.each(['audio', 'video'] as const)('%s call', (kind) => {
     await deliver(`${kind}-call-cancelled`, { channelName: channel, reason: 'answered_elsewhere' });
     await wait(20);
     expect(header()?.status).toBe('Answered on another device');
+  });
+
+  test('"Call ignored" only when they really leave, and "Call seen" when they come back', async () => {
+    const listeners: any[] = [];
+    const real = AppState.addEventListener;
+    (AppState as any).addEventListener = (_event: string, fn: any) => { listeners.push(fn); return { remove: () => {} }; };
+    const was = AppState.currentState;
+    (AppState as any).currentState = 'active';
+    try {
+      await act(async () => { tree.unmount(); });
+      await act(async () => { tree = renderer.create(<><AudioCall myId={ME} /><VideoCall myId={ME} /></>); });
+      const go = (state: string) => act(async () => { listeners.forEach((fn) => fn(state)); });
+      const statuses = () => sent('update-call-status').map((s) => s.status).filter((s) => s !== 'Ringing...');
+      await ring(kind, newChannel());
+      expect(statuses()).toEqual(['Call seen']);
+      // The app is still starting for this call: it leaves the screen for a moment.
+      await go('background');
+      await go('active');
+      expect(statuses()).toEqual(['Call seen']);
+      await wait(3000);
+      await go('background');
+      expect(statuses()).toEqual(['Call seen', 'Call ignored']);
+      await go('active');
+      expect(statuses()).toEqual(['Call seen', 'Call ignored', 'Call seen']);
+      await deliver(`${kind}-call-cancelled`, { channelName: sent('update-call-status')[0]?.channelName });
+    } finally {
+      (AppState as any).addEventListener = real;
+      (AppState as any).currentState = was;
+    }
   });
 
   test('a status that belongs to an earlier call is not shown', async () => {

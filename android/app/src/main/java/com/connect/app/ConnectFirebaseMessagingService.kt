@@ -76,6 +76,10 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
       IncomingCallNotifier.cancelIfRingingFor(
         applicationContext, data["callerId"] ?: data["senderId"], data["channelName"]
       )
+      // Connect is open here and showed the call itself: nothing to add.
+      if (!AccountStore.isOther(applicationContext, data["accountId"]) &&
+        IncomingCallStore.reactRunning && IncomingCallStore.appInForeground
+      ) return
     }
 
     // Notifications from a person arrive data-only with their avatar in

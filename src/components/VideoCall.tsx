@@ -170,6 +170,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const callStartTime = useRef<number | null>(null);
   const callSeenStatusSentRef = useRef(false);
   const callIgnoredStatusSentRef = useRef(false);
+  const callSeenAtRef = useRef(0);
   // Channel of a call accepted from its notification before it was on screen.
   const pendingAutoAcceptRef = useRef<string | null>(null);
   const answerCallRef = useRef<(() => void) | null>(null);
@@ -549,7 +550,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
 
   const markCallSeenIfNeeded = useCallback(() => {
     if (
-      callSeenStatusSentRef.current ||
+      // Seen once more after "Call ignored": they came back to the call.
+      (callSeenStatusSentRef.current && !callIgnoredStatusSentRef.current) ||
       !receivingCallRef.current ||
       callAcceptedRef.current
     ) {
@@ -558,6 +560,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const to = callerRef.current;
     if (!to) return;
     callSeenStatusSentRef.current = true;
+    callIgnoredStatusSentRef.current = false;
+    callSeenAtRef.current = Date.now();
     emit('update-call-status', { to: String(to), status: 'Call seen', channelName: currentChannelRef.current });
   }, [emit]);
 
@@ -565,6 +569,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     if (
       callIgnoredStatusSentRef.current ||
       !callSeenStatusSentRef.current ||
+      // A closed app that opens for a call leaves the screen for a moment while
+      // it starts; the caller read "Call ignored" while the phone was ringing.
+      Date.now() - callSeenAtRef.current < 2000 ||
       !receivingCallRef.current ||
       callAcceptedRef.current
     ) {
