@@ -3,6 +3,9 @@ import { createBoardFeed } from './boardFeed';
 import { useLudoRequest } from '../ludo/useServerGame';
 import type { ChessAnswer, ChessInvite, ChessLevel, ChessState, ChessStep } from './types';
 
+// How long to wait before asking again for a game that did not open.
+const JOIN_AGAIN_MS = 4000;
+
 /** What a game talks to: the Connect server, or the phone that hosts a nearby game. */
 export interface ChessLink {
   emit: (event: string, data: any, ack?: (...args: any[]) => void) => void;
@@ -88,7 +91,20 @@ export const useChessMatch = ({
   // Join when the board opens and after every reconnect (a new socket is not
   // in the game's room yet, and the game may have moved on meanwhile).
   useEffect(() => {
-    if (isConnected) join();
+    if (!isConnected) return undefined;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const open = async () => {
+      const result = await join();
+      // Refused for the moment, or no answer at all: ask again until it opens.
+      if (closed || result?.ok || result?.error === 'not_found') return;
+      timer = setTimeout(open, JOIN_AGAIN_MS);
+    };
+    open();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
   }, [isConnected, join]);
 
   // Leaving the board keeps the seat; the host marks this player away.

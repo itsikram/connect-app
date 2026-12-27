@@ -2,6 +2,9 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createStateFeed, type FeedEvent } from './stateFeed';
 import type { LudoInvite, LudoResult, ServerState } from './types';
 
+// How long to wait before asking again for a game that did not open.
+const JOIN_AGAIN_MS = 4000;
+
 type Emit = (event: string, data: any, ack?: (...args: any[]) => void) => void;
 type On = (event: string, callback: (...args: any[]) => void) => void;
 type Off = (event: string, callback?: (...args: any[]) => void) => void;
@@ -129,8 +132,20 @@ export const useServerGame = ({
 
   // Join when the board opens and after every reconnect.
   useEffect(() => {
-    if (!gameId || !isConnected) return;
-    join();
+    if (!gameId || !isConnected) return undefined;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const open = async () => {
+      const result = await join();
+      // Refused for the moment, or no answer at all: ask again until it opens.
+      if (closed || result?.ok || result?.error === 'not_found') return;
+      timer = setTimeout(open, JOIN_AGAIN_MS);
+    };
+    open();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
   }, [gameId, isConnected, join]);
 
   // Leaving the board keeps the seat; the server marks this player away.

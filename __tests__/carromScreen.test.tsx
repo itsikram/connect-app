@@ -331,3 +331,15 @@ test('somebody who is not signed in is asked to', async () => {
     phone.mock.auth.user = { user_id: 'u1' };
   }
 });
+
+test('a game the server refuses for a moment is asked for again until it opens', async () => {
+  const { gameId } = await friend.ask('carrom:create', { opponent: { kind: 'open' }, color: 'w', variant: 'classic', host: { name: 'Bo Friend' } });
+  // The same person has just asked for more than anybody may in ten seconds.
+  const greedy = await connect(PORT, ME);
+  const answers = await Promise.all(Array.from({ length: 40 }, () => greedy.ask('carrom:state:get', { gameId })));
+  expect(answers.some((answer: any) => answer.error === 'too_fast')).toBe(true);
+  greedy.close();
+  await phone.open(PORT, ME, { gameId });
+  await phone.until(() => phone.text().includes('Still trying to open the game'), 'the refusal');
+  await phone.until(() => phone.get('carrom-join-no'), 'the question', 20000);
+});
