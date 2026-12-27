@@ -50,7 +50,7 @@ import { getStoredRingtoneId, normalizeRingtoneId, persistRingtonePreference } f
 import { getConnectRingtoneId, persistConnectSoundsMap } from '../src/lib/connectSounds';
 import { claimAccountData } from '../src/lib/accountData';
 
-const native = { ring: null as string | null, starts: [] as string[], fail: false };
+const native = { ring: null as string | null, starts: [] as string[], fail: false, service: null as null | { channel: string; fullScreen: boolean } };
 const module = {
   startCallRingtone: async (id: string) => {
     if (native.fail) throw new Error('no player');
@@ -58,16 +58,22 @@ const module = {
     native.starts.push(id);
   },
   stopCallRingtone: async () => { native.ring = null; },
-  cancelNativeIncomingCall: async () => true,
+  cancelNativeIncomingCall: async () => { native.service = null; return true; },
+  showNativeIncomingCall: async (payload: any, fullScreen: boolean) => { native.service = { channel: payload.channelName, fullScreen }; return true; },
 };
 const setPlatform = (os: string) => Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
-Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => 'active' });
+const screen = { state: 'active', listeners: [] as ((state: string) => void)[] };
+Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => screen.state });
+(AppState as any).addEventListener = (_: string, listener: any) => { screen.listeners.push(listener); return { remove: () => {} }; };
+const goTo = (state: string) => { screen.state = state; screen.listeners.forEach((listener) => listener(state)); };
+const settle = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
 const call = (extra = {}) => ({ callerId: 'peer', channelName: `c${Math.random()}`, isAudio: true, ...extra });
 
 beforeEach(async () => {
   Object.keys(mockStore).forEach((key) => delete mockStore[key]);
   mockSounds.length = 0;
-  Object.assign(native, { ring: null, starts: [], fail: false });
+  Object.assign(native, { ring: null, starts: [], fail: false, service: null });
+  screen.state = 'active';
   NativeModules.CallNotificationModule = module;
   setPlatform('android');
   await persistConnectSoundsMap({});
@@ -113,6 +119,64 @@ describe('Android', () => {
     expect(mockSounds.filter((s) => s.playing)).toHaveLength(1);
     await stopIncomingRingtone();
     expect(mockSounds.filter((s) => s.playing)).toHaveLength(0);
+  });
+});
+
+describe('Android, leaving the app while it rings', () => {
+  // Android stops JavaScript timers off the screen: nothing here may need one.
+  const frozen = () => jest.spyOn(global, 'setTimeout').mockImplementation((() => 0) as any);
+  afterEach(() => jest.restoreAllMocks());
+
+  test('home button: the phone rings on with a notification, without opening the screen again', async () => {
+    const ringing = call();
+    await startIncomingCallAlert(ringing);
+    await settle();
+    expect(native.ring).not.toBe(null);
+    expect(native.service).toBe(null);
+    frozen();
+    goTo('background');
+    await settle();
+    expect(native.service).toEqual({ channel: ringing.channelName, fullScreen: false });
+    expect(native.ring).toBe(null);
+  });
+
+  test('home button while the ringtone is only starting', async () => {
+    let started = () => {};
+    const start = module.startCallRingtone;
+    module.startCallRingtone = (id: string) => { native.ring = id; return new Promise((resolve) => { started = resolve; }); };
+    try {
+      const ringing = call();
+      await startIncomingCallAlert(ringing);
+      await settle();
+      frozen();
+      goTo('background');
+      await settle();
+      started();
+      await settle();
+      expect(native.service?.channel).toBe(ringing.channelName);
+      expect(native.ring).toBe(null);
+    } finally {
+      module.startCallRingtone = start;
+    }
+  });
+
+  test('back in the app: the app rings itself and the notification goes', async () => {
+    await startIncomingCallAlert(call());
+    await settle();
+    goTo('background');
+    await settle();
+    goTo('active');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(native.ring).not.toBe(null);
+    expect(native.service).toBe(null);
+  });
+
+  test('no call: nothing rings', async () => {
+    await startIncomingCallAlert(call());
+    await stopIncomingCallAlert();
+    goTo('background');
+    await settle();
+    expect(native.service).toBe(null);
   });
 });
 
