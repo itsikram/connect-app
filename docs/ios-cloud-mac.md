@@ -66,15 +66,17 @@ any of them, ask for macOS Tahoe 26.2 or newer.
 You can do all of this from Windows in a browser.
 
 1. **Bundle ID.** The app uses `com.connect.app`, its share extension uses
-   `com.connect.app.share` and both share the app group
+   `com.connect.app.share`, the Connect AI widgets use
+   `com.connect.app.assistant` and all three share the app group
    `group.com.connect.app`. On the first signed build, Xcode registers them
    itself with Push Notifications and App Groups turned on. Apple's bundle IDs
    are unique across *all* developers, and `com.connect.app` is a common name:
    if Apple says it is not available, choose another, for example
    `com.connectbd.app`, and change it in `app.json` in three places:
    `ios.bundleIdentifier`, `expo-sharing` -> `extensionBundleIdentifier`
-   (add `.share`) and `appGroupId` (`group.` + the new id). The Android
-   package can stay `com.connect.app`.
+   (add `.share`) and `appGroupId` (`group.` + the new id). Put the new group
+   in `plugins/withAssistantWidget.js` (`APP_GROUP`) too; the widgets' own ID
+   follows by itself. The Android package can stay `com.connect.app`.
 2. **App record.** App Store Connect -> Apps -> **+** -> New App: platform iOS,
    the bundle ID from step 1, any SKU (for example `connect-ios`). App names
    are unique on the App Store too; if "Connect" is taken, use something like

@@ -37,6 +37,7 @@ import AppTileIcon from './AppTileIcon';
 import UserPP from './UserPP';
 import VoiceTextInput from './VoiceTextInput';
 import { glassFill, glassHairline } from '../theme/glass';
+import { hasAssistantWidgets } from '../lib/assistantWidget';
 import { keepAliveAvailable } from '../lib/iosBackground';
 
 interface SearchModalProps {
@@ -253,6 +254,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
         recoveryEnabled,
         subscriptionEnabled,
         iosStayConnected: keepAliveAvailable(),
+        assistantWidgets: hasAssistantWidgets(),
       }),
     [recoveryEnabled, subscriptionEnabled, walletEnabled],
   );

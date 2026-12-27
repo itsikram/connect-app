@@ -33,8 +33,16 @@ export type AppSearchAction =
   | 'switch-account'
   | 'logout';
 
-/** iosStayConnected: the iPhone app installed with Sideloadly (no Apple push). */
-export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled' | 'iosStayConnected';
+/**
+ * iosStayConnected: the iPhone app installed with Sideloadly (no Apple push).
+ * assistantWidgets: a build that has the Connect AI home screen widgets.
+ */
+export type AppSearchFlag =
+  | 'walletEnabled'
+  | 'recoveryEnabled'
+  | 'subscriptionEnabled'
+  | 'iosStayConnected'
+  | 'assistantWidgets';
 
 /** What navigation.navigate() gets. */
 export type AppSearchTarget = [route: string, params?: Record<string, unknown>];
@@ -336,6 +344,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],
   ['preference', 'Voice language', 'Voice language', 'language bangla bengali english speech typing ভাষা বাংলা'],
   ['preference', 'Ringtone', 'Ringtone', 'ring tone sound call music রিংটোন'],
+  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk shortcut add phone launcher উইজেট', { flag: 'assistantWidgets' }],
 
   ['permissions', 'Microphone', 'Microphone permission', 'mic allow blocked voice not working মাইক্রোফোন'],
   ['permissions', 'Camera', 'Camera permission', 'allow blocked video not working ক্যামেরা'],

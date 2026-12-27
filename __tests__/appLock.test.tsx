@@ -57,7 +57,7 @@ import AppLock from '../src/components/AppLock';
 import { AuthContext } from '../src/contexts/AuthContext';
 import { forgetRecentUnlock } from '../src/lib/deviceSecurity';
 import { setAppLockEnabled } from '../src/lib/appLockSettings';
-import { useAppLockShown } from '../src/lib/appLockState';
+import { isAppLockClear, subscribeAppLockState, useAppLockShown } from '../src/lib/appLockState';
 
 jest.setTimeout(30000);
 const OS = Platform.OS;
@@ -232,6 +232,68 @@ it('does not ask over a call that is already ringing', async () => {
   await mount(true);
   expect(lockShown()).toBe(false);
   expect(mockLock.prompts).toHaveLength(0);
+});
+
+describe('tells the rest of the app when the way is clear', () => {
+  // Every moment something could open by itself (a widget tap, for one).
+  let clear: boolean[];
+  let stop: () => void;
+  beforeEach(() => {
+    clear = [];
+    stop = subscribeAppLockState(() => clear.push(isAppLockClear()));
+  });
+  afterEach(() => stop());
+  // The state outlives a test: put it back to that of an app that just started.
+  const justStarted = async () => {
+    await mount(false);
+    await go('background');
+    await act(async () => tree.unmount());
+    clear = [];
+  };
+
+  it('at once without the lock, and not while the app is away', async () => {
+    await mount(false);
+    expect(isAppLockClear()).toBe(true);
+    await go('background');
+    expect(isAppLockClear()).toBe(false);
+    await go('active');
+    expect(isAppLockClear()).toBe(true);
+  });
+
+  it('only after the unlock, without a gap before the lock is up', async () => {
+    await mount(true);
+    await go('background');
+    clock += 100_000;
+    clear = [];
+    mockLock.hold = true;
+    await go('active');
+    expect(lockShown()).toBe(true);
+    expect(clear).not.toContain(true);
+    await act(async () => mockLock.settle!({ success: true }));
+    expect(isAppLockClear()).toBe(true);
+  });
+
+  it('not on a cold start that is about to lock', async () => {
+    await justStarted();
+    mockLock.hold = true;
+    await mount(true);
+    expect(clear).not.toContain(true);
+    await act(async () => mockLock.settle!({ success: true }));
+    expect(isAppLockClear()).toBe(true);
+  });
+
+  it('not while the lock waits for a call to end', async () => {
+    await justStarted();
+    mockBusy = true;
+    mockLock.hold = true;
+    await mount(true);
+    expect(lockShown()).toBe(false);
+    expect(isAppLockClear()).toBe(false);
+    mockBusy = false;
+    await act(async () => { DeviceEventEmitter.emit('communication-session-active', false); });
+    expect(lockShown()).toBe(true);
+    expect(isAppLockClear()).toBe(false);
+  });
 });
 
 describe('on Android', () => {

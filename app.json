@@ -2,7 +2,7 @@
   "expo": {
     "name": "Connect",
     "slug": "connect",
-    "version": "2.4.33",
+    "version": "2.4.35",
     "scheme": "connect",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -236,6 +236,7 @@
       "./plugins/withIosLibraryFixes",
       "./plugins/withVpnWebViewStore",
       "./plugins/withShareExtensionDetails",
+      "./plugins/withAssistantWidget",
       [
         "expo-sharing",
         {

@@ -46,7 +46,6 @@ import { RootState } from '../store';
 import { addPost } from '../reducers/postsReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useWatchPip } from '../contexts/WatchPipContext';
-import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useGlassHeaderInset } from '../components/glass';
 import { useReport } from '../components/report/useReport';
 import { FeedMenuSheet, FeedSheets, usePostFeed } from '../components/post/PostFeedControls';
@@ -749,7 +748,6 @@ const VideoItem = React.memo(VideoItemBase);
 export { VideoItem };
 
 const Videos = () => {
-  const tabBarScroll = useTabBarScroll({ paged: true });
   const t = useWatchTokens();
   const headerInset = useGlassHeaderInset();
   const [videos, setVideos] = useState<Video[]>([]);
@@ -974,8 +972,8 @@ const Videos = () => {
       }}
     >
       <StatusBar barStyle={t.statusBar} />
+      {/* No useTabBarScroll here: the tab bar stays put on Videos. */}
       <FlatList
-        {...tabBarScroll}
         style={{ flex: 1 }}
         data={videos}
         keyExtractor={videoKey}

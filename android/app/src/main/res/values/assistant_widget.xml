@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Connect AI home screen widgets (assistant/AssistantWidgets.kt). The
+     colours are the app's own: src/theme/colors.ts and the assistant's screen.
+     Dark ones are in values-night, Bangla words in values-bn. -->
+<resources>
+    <color name="assistant_surface">#FFFFFF</color>
+    <color name="assistant_outline">#14062D3B</color>
+    <color name="assistant_field">#E9F4F7</color>
+    <color name="assistant_chip">#F1F6F8</color>
+    <color name="assistant_text">#151C1F</color>
+    <color name="assistant_hint">#4F6169</color>
+    <color name="assistant_accent">#057A97</color>
+    <color name="assistant_on_accent">#FFFFFF</color>
+    <color name="assistant_ripple">#1F057A97</color>
+    <!-- On the cyan gradient, the same by day and night. -->
+    <color name="assistant_gradient_start">#0790B0</color>
+    <color name="assistant_gradient_end">#075F78</color>
+    <color name="assistant_on_gradient">#FFFFFF</color>
+    <color name="assistant_talk_icon">#075F78</color>
+
+    <dimen name="assistant_radius">24dp</dimen>
+    <dimen name="assistant_inner_radius">16dp</dimen>
+
+    <string name="assistant_name">Connect AI</string>
+    <string name="assistant_hero">What can I do for you?</string>
+    <string name="assistant_ask">Ask Connect AI</string>
+    <string name="assistant_talk">Tap to talk</string>
+    <string name="assistant_message">Message</string>
+    <string name="assistant_call">Call</string>
+    <string name="assistant_updates">What\'s new</string>
+    <string name="assistant_tasks">My tasks</string>
+    <string name="assistant_message_long">Message someone</string>
+    <string name="assistant_call_long">Call someone</string>
+    <string name="assistant_updates_long">What\'s new for me?</string>
+    <string name="assistant_tasks_long">Show my open tasks</string>
+
+    <!-- In the phone's list of widgets. -->
+    <string name="assistant_widget_bar">Ask bar</string>
+    <string name="assistant_widget_bar_about">Type or talk to Connect AI in one tap.</string>
+    <string name="assistant_widget_panel">Connect AI</string>
+    <string name="assistant_widget_panel_about">Ask anything, or start with a shortcut. Make it taller to see more.</string>
+    <string name="assistant_widget_talk">Talk to Connect AI</string>
+    <string name="assistant_widget_talk_about">Starts listening right away, in Bangla or English.</string>
+</resources>
