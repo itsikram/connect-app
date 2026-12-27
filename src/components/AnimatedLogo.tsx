@@ -1,20 +1,39 @@
 import React from 'react';
-import {
-  Animated,
-  AppState,
-  Easing,
-  StyleSheet,
-  View,
-} from 'react-native';
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  Path,
-  RadialGradient,
-  Stop,
-} from 'react-native-svg';
+import { Animated, AppState, Easing, StyleSheet, View } from 'react-native';
 import { useReduceMotion } from './glass/motion';
+import {
+  BALL_R,
+  BALL_ROOM,
+  Ball,
+  Comet,
+  FAR,
+  Face,
+  LETTERS,
+  LINK_WIDTH,
+  LinkBar,
+  MAIN,
+  PaleRing,
+  Ring,
+  SIGNAL,
+  STUB,
+  Shine,
+  Signal,
+  Trail,
+  Word,
+} from './logo/logoArt';
+import {
+  BUSY_INTRO_S,
+  BUSY_LOOP,
+  BUSY_LOOP_S,
+  INTRO,
+  INTRO_S,
+  LOOP,
+  LOOP_S,
+  SWEEP_FROM,
+  TO_FAR,
+  TO_STUB,
+  type Track,
+} from './logo/logoMotion';
 
 interface AnimatedLogoProps {
   size?: number;
@@ -22,52 +41,112 @@ interface AnimatedLogoProps {
   active?: boolean;
   /** Plays the entrance every time this logo appears, not once per app start. */
   replay?: boolean;
-  /** Loading screens: repeats the movement without a rest. */
+  /** Loading screens: the ring spins and the movement repeats without a rest. */
   busy?: boolean;
 }
 
-// The original logo.png on a 100 x 100 grid (ring, white centre, symbol and
-// name), redrawn sharp. Same drawing as BrandLogo.js on the website.
-const WORD =
-  'M19.92 74.56C22.45 74.27 24.42 72.53 24.90 70.16C24.93 70.00 24.98 69.77 25.00 69.66C25.06 69.42 25.06 69.20 25.02 69.09C24.99 69.02 24.81 69.01 23.51 69.01C21.96 69.01 21.91 69.01 21.91 69.22C21.91 69.45 21.62 70.22 21.40 70.59C19.88 73.12 16.25 72.11 15.43 68.93C14.59 65.65 15.62 62.78 17.85 62.18C19.67 61.69 21.37 62.63 21.80 64.37C21.93 64.87 21.79 64.84 23.51 64.82L25.02 64.81L25.04 64.62C25.20 62.74 22.80 60.24 20.38 59.78C20.23 59.75 20.00 59.71 19.85 59.68C19.53 59.61 17.75 59.61 17.47 59.67C17.36 59.70 17.13 59.74 16.97 59.78C14.93 60.19 13.08 61.85 12.47 63.82C12.10 64.98 11.95 66.11 12.00 67.22C12.04 68.06 12.10 68.49 12.27 69.31C12.80 71.74 14.82 73.87 17.10 74.41C17.23 74.44 17.43 74.48 17.55 74.51C17.94 74.60 19.29 74.63 19.92 74.56ZM32.12 74.48C33.20 74.35 33.78 74.15 34.50 73.66C35.58 72.93 36.35 71.80 36.59 70.56C36.62 70.39 36.67 70.17 36.69 70.05C36.75 69.77 36.75 68.37 36.69 68.08C36.66 67.96 36.61 67.74 36.58 67.61C36.18 65.73 34.70 64.24 32.91 63.91C32.20 63.77 32.02 63.75 31.52 63.75C28.73 63.75 26.82 65.25 26.17 67.93C26.08 68.34 26.09 69.77 26.20 70.26C26.83 73.19 29.17 74.86 32.12 74.48ZM65.71 74.39C67.27 74.18 68.48 73.40 69.24 72.12C69.51 71.65 69.77 71.04 69.71 71.00C69.66 70.97 67.00 70.94 66.98 70.97C66.97 70.99 66.90 71.10 66.83 71.23C65.89 72.87 63.21 72.43 62.63 70.53C62.37 69.68 62.06 69.75 66.20 69.75C70.35 69.74 69.84 69.84 69.84 69.06C69.84 68.48 69.82 68.27 69.69 67.58C69.35 65.85 68.40 64.57 67.03 64.01C66.27 63.70 64.78 63.55 64.06 63.70C63.93 63.73 63.72 63.78 63.58 63.81C61.97 64.15 60.59 65.42 60.03 67.07C59.94 67.35 59.90 67.51 59.78 68.12C59.05 71.77 62.00 74.88 65.71 74.39ZM76.55 74.41C78.24 74.18 79.34 73.51 80.18 72.18C80.47 71.73 80.61 71.35 80.78 70.61C80.89 70.10 80.99 70.14 79.50 70.14C78.08 70.14 78.09 70.13 78.09 70.43C78.09 72.40 74.70 72.78 73.85 70.91C73.53 70.21 73.38 68.96 73.53 68.28C73.56 68.15 73.60 67.94 73.63 67.80C74.13 65.49 77.11 65.27 77.99 67.49L78.13 67.85L79.42 67.87C80.90 67.88 80.80 67.92 80.65 67.36C79.81 64.22 76.31 62.77 73.34 64.32C71.41 65.33 70.25 67.98 70.77 70.19C71.47 73.14 73.73 74.79 76.55 74.41ZM87.21 74.38C87.77 74.25 87.72 74.36 87.71 73.22C87.70 72.22 87.70 72.22 87.57 72.24C86.38 72.38 85.81 72.21 85.55 71.64C85.46 71.42 85.44 69.55 85.50 67.12L85.54 66.04L86.52 66.01L87.50 65.99L87.52 65.03C87.56 63.84 87.66 63.95 86.52 63.94L85.58 63.92L85.56 62.38L85.54 60.84L84.18 60.84L82.83 60.83L82.81 62.38L82.78 63.92L81.97 63.95L81.16 63.97L81.16 64.98L81.16 65.99L81.97 66.01L82.78 66.04L82.80 67.04C82.81 67.60 82.79 68.76 82.76 69.63C82.64 72.73 83.15 73.96 84.72 74.31C84.87 74.35 85.05 74.39 85.12 74.41C85.35 74.49 86.86 74.47 87.21 74.38ZM40.82 71.12C40.86 67.79 40.87 67.68 41.11 67.19C41.64 66.12 43.53 65.74 44.29 66.55C44.76 67.04 44.79 67.36 44.79 71.03C44.79 73.57 44.81 74.16 44.86 74.21C44.93 74.27 47.29 74.25 47.39 74.19C47.47 74.15 47.47 67.47 47.39 66.92C47.13 65.01 46.40 64.13 44.80 63.82C43.34 63.54 41.89 64.05 41.10 65.11C40.83 65.49 40.81 65.46 40.83 64.75C40.87 63.87 40.99 63.95 39.55 63.95C38.88 63.95 38.31 63.97 38.28 63.99C38.15 64.07 38.02 74.11 38.15 74.23C38.17 74.25 38.77 74.26 39.49 74.25L40.79 74.24L40.82 71.12ZM58.39 74.20C58.47 74.15 58.47 68.21 58.40 67.39C58.22 65.44 57.60 64.42 56.31 63.98C54.73 63.44 53.05 63.88 52.16 65.07C51.81 65.55 51.80 65.54 51.83 64.76C51.88 63.87 52.00 63.94 50.47 63.96L49.24 63.97L49.24 69.08L49.24 74.19L50.52 74.19L51.79 74.19L51.83 71.17C51.87 67.85 51.88 67.73 52.18 67.17C52.74 66.10 54.72 65.76 55.38 66.62C55.77 67.14 55.79 67.35 55.76 70.99C55.74 73.69 55.74 74.10 55.80 74.17C55.88 74.24 58.27 74.27 58.39 74.20ZM30.87 72.15C30.82 72.13 30.72 72.11 30.66 72.11C29.67 72.08 28.88 70.68 28.88 68.98C28.88 67.01 29.85 65.98 31.61 66.08C33.25 66.17 34.02 67.15 34.01 69.16C34.00 69.89 33.99 70.00 33.80 70.62C33.47 71.68 31.81 72.55 30.87 72.15ZM62.59 67.82C62.45 67.59 62.82 66.69 63.22 66.30C64.21 65.33 66.19 65.60 66.73 66.76C66.89 67.12 67.01 67.72 66.94 67.81C66.86 67.91 62.65 67.91 62.59 67.82Z';
-const MAIN = { x: 37.4, y: 44, r: 8.7 };
-const FAR = { x: 61.9, y: 24.8, r: 8.7 };
-const STUB = { x: 55.1, y: 56.3 };
-const LINK_WIDTH = 4.6;
-const SIGNAL_R = 2.6;
-// Empty room around each drawn dot, so rounding never cuts its edge off.
-const BALL_ROOM = 1.4;
-
-const INTRO_MS = 1200;
-const LOOP_MS = 3600;
 const REST_MS = 1200;
-const BUSY_LOOP_MS = 2200;
 
 // Every tab has its own header; their entrance plays once per app start.
 let introPlayed = false;
 
-const clamp = { extrapolate: 'clamp' as const };
+const follow = (value: Animated.Value, track: Track, unit = 1) =>
+  value.interpolate({
+    inputRange: track.inputRange,
+    outputRange: unit === 1 ? track.outputRange : track.outputRange.map(v => v * unit),
+    extrapolate: 'clamp',
+  });
 
-/** One of the two dots, lit from the top left. */
-const Ball = () => (
-  <Svg width="100%" height="100%" viewBox="0 0 100 100">
-    <Defs>
-      <RadialGradient id="connectLogoBall" cx="0.34" cy="0.28" r="0.8">
-        <Stop offset="0" stopColor="#86e9fb" />
-        <Stop offset="0.45" stopColor="#0bb6dc" />
-        <Stop offset="1" stopColor="#05698a" />
-      </RadialGradient>
-    </Defs>
-    <Circle cx="50" cy="50" r={50 / BALL_ROOM} fill="url(#connectLogoBall)" />
-  </Svg>
-);
+const turn = (value: Animated.Value, track: Track, toDegrees = (v: number) => v) =>
+  value.interpolate({
+    inputRange: track.inputRange,
+    outputRange: track.outputRange.map(v => `${toDegrees(v)}deg`),
+    extrapolate: 'clamp',
+  });
+
+/** Everything that only moves during the entrance. */
+const introStyles = (intro: Animated.Value, u: number) => ({
+  face: {
+    opacity: follow(intro, INTRO.faceOpacity),
+    transform: [{ scale: follow(intro, INTRO.faceScale) }],
+  },
+  ring: { opacity: follow(intro, INTRO.ringOpacity) },
+  // The loading ring fades in while its trail spins up.
+  busyRing: {
+    opacity: follow(intro, INTRO.faceOpacity),
+    transform: [
+      { rotate: intro.interpolate({ inputRange: [0, 1], outputRange: ['-360deg', '0deg'] }) },
+    ],
+  },
+  comet: {
+    opacity: follow(intro, INTRO.cometOpacity),
+    transform: [{ rotate: turn(intro, INTRO.cometRotate) }],
+  },
+  recoilX: follow(intro, INTRO.recoilX, u),
+  recoilY: follow(intro, INTRO.recoilY, u),
+  mainOpacity: follow(intro, INTRO.mainOpacity),
+  mainScale: follow(intro, INTRO.mainScale),
+  farOpacity: follow(intro, INTRO.farOpacity),
+  farX: follow(intro, INTRO.farX, u),
+  farY: follow(intro, INTRO.farY, u),
+  farScale: follow(intro, INTRO.farScale),
+  link: {
+    opacity: follow(intro, INTRO.linkOpacity),
+    transform: [{ scaleX: follow(intro, INTRO.linkScale) }],
+  },
+  stub: {
+    opacity: follow(intro, INTRO.stubOpacity),
+    transform: [{ scaleX: follow(intro, INTRO.stubScale) }],
+  },
+  ripple: {
+    opacity: follow(intro, INTRO.rippleOpacity),
+    transform: [{ scale: follow(intro, INTRO.rippleScale) }],
+  },
+  letters: INTRO.letters.map(letter => ({
+    opacity: follow(intro, letter.opacity),
+    transform: [{ translateY: follow(intro, letter.y, u) }],
+  })),
+  shineX: follow(intro, INTRO.shine, u),
+});
+
+/** The movement that repeats: signals between the dots, ripples, light. */
+const loopStyles = (loop: Animated.Value, u: number, busy: boolean) => {
+  const track = busy ? BUSY_LOOP : LOOP;
+  const run = (signal: { x: Track; opacity: Track }) => ({
+    opacity: follow(loop, signal.opacity),
+    transform: [{ translateX: follow(loop, signal.x, u) }],
+  });
+  const ripple = (r: { scale: Track; opacity: Track }) => ({
+    opacity: follow(loop, r.opacity),
+    transform: [{ scale: follow(loop, r.scale) }],
+  });
+  return {
+    mainBeat: follow(loop, track.mainBeat),
+    farBeat: follow(loop, track.farBeat),
+    signalOut: run(track.signalOut),
+    signalBack: run(track.signalBack),
+    signalStub: run(track.signalStub),
+    farRipple: ripple(track.farRipple),
+    mainRipple: ripple(track.mainRipple),
+    stubRipple: ripple(track.stubRipple),
+    float: follow(loop, track.float, u),
+    sway: turn(loop, track.sway),
+    shimmer: track.shimmer,
+    trail: { transform: [{ rotate: turn(loop, track.trail) }] },
+    comet: {
+      opacity: follow(loop, track.cometOpacity),
+      transform: [{ rotate: turn(loop, track.cometRotate) }],
+    },
+  };
+};
 
 /**
- * The animated Connect logo: the dots and lines draw themselves when the app
- * opens, then one dot beats and sends a signal, the other answers, and a light
- * runs round the ring.
+ * The animated Connect logo. Entrance: light draws the ring, the first dot pops
+ * in and throws out the second, the name rises letter by letter. Then the dots
+ * keep sending each other signals; while loading, the ring spins as well.
  *
- * Only transforms and opacity move, all on the native driver.
+ * Only transforms and opacity move, all on the native driver, so it stays
+ * smooth while the app itself is busy.
  */
 const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
   size = 40,
@@ -78,9 +157,8 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
   const reduceMotion = useReduceMotion();
   const ownIntro = replay || busy;
   const ownIntroPlayed = React.useRef(false);
-  const intro = React.useRef(
-    new Animated.Value(introPlayed && !ownIntro ? 1 : 0),
-  ).current;
+  const [hasIntro] = React.useState(!introPlayed || ownIntro);
+  const intro = React.useRef(new Animated.Value(hasIntro ? 0 : 1)).current;
   const loop = React.useRef(new Animated.Value(0)).current;
   const [foreground, setForeground] = React.useState(
     AppState.currentState !== 'background',
@@ -115,12 +193,19 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
 
     const runLoop = () => {
       loop.setValue(0);
-      Animated.timing(loop, {
+      const turnOnce = {
         toValue: 1,
-        duration: busy ? BUSY_LOOP_MS : LOOP_MS,
+        duration: (busy ? BUSY_LOOP_S : LOOP_S) * 1000,
         easing: Easing.linear,
         useNativeDriver: true,
-      }).start(({ finished }) => {
+      };
+      // While loading, the native side repeats by itself: a busy app cannot make
+      // the spinner stutter. Without the native driver it ends after one turn
+      // and starts again below.
+      Animated.timing(
+        loop,
+        busy ? { ...turnOnce, iterations: -1 } : turnOnce,
+      ).start(({ finished }) => {
         if (finished && !stopped) timer = setTimeout(runLoop, rest);
       });
     };
@@ -132,7 +217,7 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
       markIntroDone();
       Animated.timing(intro, {
         toValue: 1,
-        duration: INTRO_MS,
+        duration: (busy ? BUSY_INTRO_S : INTRO_S) * 1000,
         easing: Easing.linear,
         useNativeDriver: true,
       }).start(({ finished }) => {
@@ -152,131 +237,140 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
   }, [active, busy, foreground, intro, loop, ownIntro, reduceMotion]);
 
   const u = size / 100;
+  const enter = React.useMemo(() => introStyles(intro, u), [intro, u]);
+  const live = React.useMemo(() => loopStyles(loop, u, busy), [loop, u, busy]);
 
-  const dot = (x: number, y: number, r: number) => ({
-    position: 'absolute' as const,
-    left: (x - r) * u,
-    top: (y - r) * u,
+  const full = [styles.piece, { width: size, height: size }];
+
+  const circle = (at: { x: number; y: number }, r: number) => ({
+    left: (at.x - r) * u,
+    top: (at.y - r) * u,
     width: r * 2 * u,
     height: r * 2 * u,
     borderRadius: r * u,
   });
 
-  // Twice as long as the line and centred on the main dot, with only the outer
-  // half painted: scaling it then grows the line outwards from that dot.
-  const link = (to: { x: number; y: number }) => {
-    const dx = to.x - MAIN.x;
-    const dy = to.y - MAIN.y;
-    const length = Math.hypot(dx, dy) + LINK_WIDTH / 2;
-    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  // The ring as light draws it: a half window turns while the ring inside it is
+  // turned back, so its colours stay still. Two of them make the whole circle;
+  // the second is a pixel wider, or a hairline would show where they meet.
+  const sweepHalf = (side: 'right' | 'left') => {
+    const track = side === 'right' ? INTRO.firstHalf : INTRO.secondHalf;
+    const half = {
+      left: side === 'right' ? size / 2 : 0,
+      width: side === 'right' ? size / 2 : size / 2 + 1,
+      height: size,
+    };
+    const back = { left: side === 'right' ? -size / 2 : 0 };
     return (
       <Animated.View
         style={[
-          styles.link,
-          {
-            left: (MAIN.x - length) * u,
-            top: (MAIN.y - LINK_WIDTH / 2) * u,
-            width: length * 2 * u,
-            height: LINK_WIDTH * u,
-            opacity: linkOpacity,
-            transform: [{ rotate: `${angle}deg` }, { scaleX: linkScale }],
-          },
+          styles.piece,
+          styles.window,
+          half,
+          side === 'left' && { opacity: follow(intro, INTRO.secondOpacity) },
         ]}
       >
-        <View
-          style={[
-            styles.linkFill,
-            { width: length * u, height: '100%', borderRadius: (LINK_WIDTH / 2) * u },
-          ]}
-        />
+        <Animated.View
+          style={[full, back, { transform: [{ rotate: turn(intro, track) }] }]}
+        >
+          <View style={[styles.piece, styles.window, half]}>
+            <Animated.View
+              style={[
+                full,
+                back,
+                { transform: [{ rotate: turn(intro, track, a => -a - SWEEP_FROM) }] },
+              ]}
+            >
+              <Ring size={size} />
+            </Animated.View>
+          </View>
+        </Animated.View>
       </Animated.View>
     );
   };
 
-  const mainScale = intro.interpolate({
-    inputRange: [0, 0.25, 0.4],
-    outputRange: [0.001, 1.12, 1],
-    ...clamp,
-  });
-  const linkScale = intro.interpolate({
-    inputRange: [0.25, 0.65],
-    outputRange: [0.001, 1],
-    ...clamp,
-  });
-  const linkOpacity = intro.interpolate({
-    inputRange: [0.25, 0.3],
-    outputRange: [0, 1],
-    ...clamp,
-  });
-  const farScale = intro.interpolate({
-    inputRange: [0.58, 0.85, 1],
-    outputRange: [0.001, 1.12, 1],
-    ...clamp,
-  });
-  // Scaled to almost nothing it would still show as a speck.
-  const farOpacity = intro.interpolate({
-    inputRange: [0.58, 0.6],
-    outputRange: [0, 1],
-    ...clamp,
-  });
-
-  // The main dot beats as it sends the signal; the far dot answers.
-  const mainBeat = loop.interpolate({
-    inputRange: [0, 0.06, 0.18],
-    outputRange: [1, 1.16, 1],
-    ...clamp,
-  });
-  const farBeat = loop.interpolate({
-    inputRange: [0.32, 0.4, 0.54],
-    outputRange: [1, 1.2, 1],
-    ...clamp,
-  });
-
-  const signalMove = { inputRange: [0.08, 0.34], ...clamp };
-  const signalOpacity = loop.interpolate({
-    inputRange: [0, 0.08, 0.34, 0.42],
-    outputRange: [0, 1, 1, 0],
-    ...clamp,
-  });
-  const signalX = loop.interpolate({
-    ...signalMove,
-    outputRange: [0, (FAR.x - MAIN.x) * u],
-  });
-  const signalY = loop.interpolate({
-    ...signalMove,
-    outputRange: [0, (FAR.y - MAIN.y) * u],
-  });
-  const rippleStyle = {
-    opacity: loop.interpolate({
-      inputRange: [0.32, 0.36, 0.62],
-      outputRange: [0, 0.85, 0],
-      ...clamp,
-    }),
-    transform: [
-      {
-        scale: loop.interpolate({
-          inputRange: [0.32, 0.62],
-          outputRange: [1, 1.6],
-          ...clamp,
-        }),
-      },
-    ],
+  // Twice as long as the line and centred on the main dot, with only the outer
+  // half painted: scaling it then grows the line outwards from that dot.
+  const link = (
+    to: typeof TO_FAR,
+    grow: typeof enter.link,
+    signals: Array<{ style: typeof live.signalOut; reverse?: boolean }>,
+    open = false,
+  ) => {
+    const reach = (to.length + LINK_WIDTH / 2) * u;
+    const half = { left: reach, width: reach, height: LINK_WIDTH * u };
+    return (
+      <View
+        style={[
+          styles.piece,
+          {
+            left: MAIN.x * u - reach,
+            top: (MAIN.y - LINK_WIDTH / 2) * u,
+            width: reach * 2,
+            height: LINK_WIDTH * u,
+            transform: [{ rotate: `${to.angle}deg` }],
+          },
+        ]}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, grow]}>
+          <View style={[styles.piece, half]}>
+            <LinkBar length={to.length} open={open} unit={u} />
+          </View>
+        </Animated.View>
+        <View
+          style={[styles.piece, styles.window, half, { borderRadius: (LINK_WIDTH / 2) * u }]}
+        >
+          {signals.map(({ style, reverse }, i) => (
+            <Animated.View
+              key={i}
+              style={[
+                styles.piece,
+                {
+                  left: (-SIGNAL.width / 2) * u,
+                  top: ((LINK_WIDTH - SIGNAL.height) / 2) * u,
+                },
+                style,
+              ]}
+            >
+              <View style={reverse && styles.reverse}>
+                <Signal unit={u} />
+              </View>
+            </Animated.View>
+          ))}
+        </View>
+      </View>
+    );
   };
-  const wordOpacity = intro.interpolate({
-    inputRange: [0.4, 0.8],
-    outputRange: [0, 1],
-    ...clamp,
-  });
-  const glintOpacity = loop.interpolate({
-    inputRange: [0.6, 0.68, 0.9, 1],
-    outputRange: [0, 0.9, 0.9, 0],
-    ...clamp,
-  });
-  const glintRotate = loop.interpolate({
-    inputRange: [0.6, 1],
-    outputRange: ['-60deg', '300deg'],
-    ...clamp,
-  });
+
+  // The light in the name: windows that slide over a brighter copy, which slides
+  // the other way and so stays in place. The narrow one adds a bright middle.
+  const shimmer = (width: number, opacity: number) => {
+    const at = {
+      inputRange: live.shimmer.inputRange,
+      outputRange: live.shimmer.outputRange.map(x => x - width / 2),
+    };
+    return (
+      <Animated.View
+        style={[
+          styles.piece,
+          styles.window,
+          {
+            top: 56 * u,
+            width: width * u,
+            height: 24 * u,
+            opacity,
+            transform: [{ translateX: follow(loop, at, u) }],
+          },
+        ]}
+      >
+        <Animated.View
+          style={[full, { top: -56 * u, transform: [{ translateX: follow(loop, at, -u) }] }]}
+        >
+          <Word size={size} color="#58d8f0" />
+        </Animated.View>
+      </Animated.View>
+    );
+  };
 
   return (
     <View
@@ -284,103 +378,147 @@ const AnimatedLogo: React.FC<AnimatedLogoProps> = ({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.badge, { width: size, height: size, borderRadius: size / 2 }]}
+      style={[styles.window, { width: size, height: size, borderRadius: size / 2 }]}
     >
-      <Svg width={size} height={size} viewBox="0 0 100 100" style={styles.fill}>
-        <Defs>
-          <LinearGradient id="connectLogoRing" x1="0.1" y1="0" x2="0.9" y2="1">
-            <Stop offset="0" stopColor="#2bd9f9" />
-            <Stop offset="0.5" stopColor="#06acce" />
-            <Stop offset="1" stopColor="#057a97" />
-          </LinearGradient>
-          <RadialGradient id="connectLogoFace" cx="0.5" cy="0.38" r="0.65">
-            <Stop offset="0.55" stopColor="#ffffff" />
-            <Stop offset="1" stopColor="#e4f7fd" />
-          </RadialGradient>
-        </Defs>
-        <Circle cx="50" cy="50" r="50" fill="url(#connectLogoRing)" />
-        <Circle cx="50" cy="50" r="45.6" fill="url(#connectLogoFace)" />
-      </Svg>
+      <Animated.View style={[full, enter.face]}>
+        <Face size={size} />
+      </Animated.View>
 
-      {/* A light that travels around the ring. */}
+      {busy ? (
+        <Animated.View style={[full, enter.busyRing]}>
+          <PaleRing size={size} />
+          <Animated.View style={[full, live.trail]}>
+            <Trail size={size} />
+          </Animated.View>
+        </Animated.View>
+      ) : (
+        <>
+          {hasIntro ? (
+            <Animated.View
+              style={[
+                full,
+                {
+                  opacity: follow(intro, INTRO.sweepOpacity),
+                  transform: [{ rotate: `${SWEEP_FROM}deg` }],
+                },
+              ]}
+            >
+              {sweepHalf('right')}
+              {sweepHalf('left')}
+            </Animated.View>
+          ) : null}
+          <Animated.View style={[full, enter.ring]}>
+            <Ring size={size} />
+          </Animated.View>
+          {hasIntro ? (
+            <Animated.View style={[full, enter.comet]}>
+              <Comet size={size} />
+            </Animated.View>
+          ) : null}
+          <Animated.View style={[full, live.comet]}>
+            <Comet size={size} width={3} />
+          </Animated.View>
+        </>
+      )}
+
       <Animated.View
         style={[
-          styles.fill,
+          full,
           {
-            width: size,
-            height: size,
-            opacity: glintOpacity,
-            transform: [{ rotate: glintRotate }],
+            transform: [
+              { translateX: enter.recoilX },
+              { translateY: Animated.add(enter.recoilY, live.float) },
+              { rotate: live.sway },
+            ],
           },
         ]}
       >
-        <Svg width={size} height={size} viewBox="0 0 100 100">
-          <Path
-            d="M50 2.2 A47.8 47.8 0 0 1 86.8 19.5"
-            stroke="#d4f7fe"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            fill="none"
+        {busy ? null : (
+          <Animated.View
+            style={[styles.piece, styles.ripple, circle(STUB, 2.4), live.stubRipple]}
           />
-        </Svg>
+        )}
+        <Animated.View style={[styles.piece, styles.ripple, circle(FAR, BALL_R), live.farRipple]} />
+        <Animated.View style={[styles.piece, styles.ripple, circle(MAIN, BALL_R), live.mainRipple]} />
+        {hasIntro ? (
+          <Animated.View style={[styles.piece, styles.ripple, circle(FAR, BALL_R), enter.ripple]} />
+        ) : null}
+        {link(TO_STUB, enter.stub, busy ? [] : [{ style: live.signalStub }], true)}
+        {link(TO_FAR, enter.link, [
+          { style: live.signalOut },
+          { style: live.signalBack, reverse: true },
+        ])}
+        <Animated.View
+          style={[
+            styles.piece,
+            circle(FAR, BALL_R * BALL_ROOM),
+            {
+              opacity: enter.farOpacity,
+              transform: [
+                { translateX: enter.farX },
+                { translateY: enter.farY },
+                { scale: Animated.multiply(enter.farScale, live.farBeat) },
+              ],
+            },
+          ]}
+        >
+          <Ball size={BALL_R * BALL_ROOM * 2 * u} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.piece,
+            circle(MAIN, BALL_R * BALL_ROOM),
+            {
+              opacity: enter.mainOpacity,
+              transform: [{ scale: Animated.multiply(enter.mainScale, live.mainBeat) }],
+            },
+          ]}
+        >
+          <Ball size={BALL_R * BALL_ROOM * 2 * u} />
+        </Animated.View>
       </Animated.View>
 
-      <Animated.View style={[styles.fill, { opacity: wordOpacity }]}>
-        <Svg width={size} height={size} viewBox="0 0 100 100">
-          <Path
-            d={WORD}
-            fill="#0a465a"
-            fillRule="evenodd"
-            transform="translate(2.5 5.6) scale(0.95)"
-          />
-        </Svg>
-      </Animated.View>
+      {hasIntro ? (
+        // Cut off just under the name, so the letters rise from behind its line.
+        <View style={[styles.piece, styles.window, { width: size, height: 75.6 * u }]}>
+          {LETTERS.map((_, i) => (
+            <Animated.View key={i} style={[full, enter.letters[i]]}>
+              <Word size={size} letter={i} />
+            </Animated.View>
+          ))}
+        </View>
+      ) : (
+        <View style={full}>
+          <Word size={size} />
+        </View>
+      )}
+      {shimmer(26, 0.45)}
+      {shimmer(12, 1)}
 
-      {link(FAR)}
-      {link(STUB)}
-      <Animated.View
-        style={[dot(FAR.x, FAR.y, FAR.r), styles.ripple, rippleStyle]}
-      />
-      <Animated.View
-        style={[
-          dot(MAIN.x, MAIN.y, MAIN.r * BALL_ROOM),
-          { transform: [{ scale: Animated.multiply(mainScale, mainBeat) }] },
-        ]}
-      >
-        <Ball />
-      </Animated.View>
-      <Animated.View
-        style={[
-          dot(FAR.x, FAR.y, FAR.r * BALL_ROOM),
-          {
-            opacity: farOpacity,
-            transform: [{ scale: Animated.multiply(farScale, farBeat) }],
-          },
-        ]}
-      >
-        <Ball />
-      </Animated.View>
-      <Animated.View
-        style={[
-          dot(MAIN.x, MAIN.y, SIGNAL_R),
-          styles.signal,
-          {
-            opacity: signalOpacity,
-            transform: [{ translateX: signalX }, { translateY: signalY }],
-          },
-        ]}
-      />
+      {hasIntro ? (
+        <Animated.View
+          style={[
+            styles.piece,
+            {
+              top: -20 * u,
+              width: 30 * u,
+              height: 140 * u,
+              transform: [{ translateX: enter.shineX }, { rotate: '20deg' }],
+            },
+          ]}
+        >
+          <Shine width={30 * u} height={140 * u} />
+        </Animated.View>
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  badge: { overflow: 'hidden' },
-  fill: { position: 'absolute', left: 0, top: 0 },
-  link: { position: 'absolute', alignItems: 'flex-end' },
-  linkFill: { backgroundColor: '#0899BB' },
-  ripple: { borderWidth: 1, borderColor: '#0BB6DC' },
-  signal: { backgroundColor: '#C2F4FD' },
+  piece: { position: 'absolute', left: 0, top: 0 },
+  window: { overflow: 'hidden' },
+  ripple: { borderWidth: 1, borderColor: '#12C8EA' },
+  reverse: { transform: [{ scaleX: -1 }] },
 });
 
 export default AnimatedLogo;

@@ -27,4 +27,10 @@ white. Placed inline in a page, the SVGs stay still for people who turn on Reduc
 
 Lettering: Inter Bold (SIL Open Font License), converted to outlines, so no font is needed.
 
-The app still uses its earlier drawing (`assets/`, `src/components/AnimatedLogo.tsx`).
+## In the app
+
+`src/components/AnimatedLogo.tsx` plays the same three animations natively (drawing in
+`src/components/logo/logoArt.tsx`, timing in `logoMotion.ts`). Icons, favicon and splash come
+from `assets/logo-master.png`, `logo-mono.png` and `logo-small.png`: export those from `svg/`,
+then run `python scripts/generate-app-icons.py`. The notification icon is drawn by hand in
+`android/app/src/main/res/drawable/ic_notification.xml`.
