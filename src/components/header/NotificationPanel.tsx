@@ -21,7 +21,12 @@ import { useSheetSpring } from '../glass/motion';
 import ProfileImage from '../ProfileImage';
 import Modal, { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { ReactIcon } from '../post/ReactIcons';
+import { isFresh } from '../../lib/motion';
 import { getNotificationInfo } from './notificationInfo';
+
+// New reactions near the top bounce once as the panel opens, not again for a while.
+const bounceOnOpen = (item: any, index: number) =>
+  isFresh(`notif:${item?._id || index}`, !item?.isSeen && index < 6) ? 1 : 0;
 
 type Props = {
   visible: boolean;
@@ -101,7 +106,8 @@ export default function NotificationPanel({
     </View>
   );
 
-  const renderItem = ({ item }: { item: any }) => {
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
+    const burst = bounceOnOpen(item, index);
     const info = getNotificationInfo(item);
     return (
       <Pressable
@@ -121,7 +127,7 @@ export default function NotificationPanel({
           ) : (
             <View style={[styles.avatar, styles.center, { backgroundColor: withAlpha(colors.primary, 0.16) }]}>
               {info.react ? (
-                <ReactIcon type={info.react} size={26} />
+                <ReactIcon type={info.react} size={26} burst={burst} />
               ) : (
                 <Icon name={info.icon} size={22} color={colors.primary} />
               )}
@@ -139,7 +145,7 @@ export default function NotificationPanel({
               ]}
             >
               {info.react ? (
-                <ReactIcon type={info.react} size={18} />
+                <ReactIcon type={info.react} size={18} burst={burst} />
               ) : (
                 <Icon name={info.icon} size={11} color="#FFFFFF" />
               )}

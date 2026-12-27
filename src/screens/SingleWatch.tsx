@@ -21,7 +21,7 @@ import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/nativ
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from 'react-native-vector-icons/Ionicons';
-import { ReactIcon } from '../components/post/ReactIcons';
+import { LikeReactIcon } from '../components/post/ReactIcons';
 import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
 import { useNowPlaying } from '../lib/mediaCover';
 import { useDispatch, useSelector } from 'react-redux';
@@ -547,11 +547,11 @@ const SingleWatch = () => {
             <View style={styles.actions}>
               <TouchableOpacity onPress={handleLike} style={styles.action}>
                 <View style={chromeBtn}>
-                  {liked ? (
-                    <ReactIcon type="like" size={26} />
-                  ) : (
-                    <Icon name="thumbs-up-outline" size={22} color={t.chromeText} />
-                  )}
+                  <LikeReactIcon
+                    liked={!!liked}
+                    size={26}
+                    off={<Icon name="thumbs-up-outline" size={22} color={t.chromeText} />}
+                  />
                 </View>
                 <Text style={[styles.actionLabel, { color: t.chromeMuted }]}>{liked ? 'Liked' : 'Like'}</Text>
               </TouchableOpacity>

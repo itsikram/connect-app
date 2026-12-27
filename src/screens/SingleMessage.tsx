@@ -116,7 +116,8 @@ import EditConnectionModal from '../components/EditConnectionModal';
 import SearchModal from '../components/SearchModal';
 import LoveEmojiRain from '../components/LoveEmojiRain';
 import MoodRainbow from '../components/MoodRainbow';
-import { EmojiReact } from '../components/post/ReactIcons';
+import { EmojiReact, PopIn } from '../components/post/ReactIcons';
+import { firstSeenAt, isFresh, takeOnce } from '../lib/motion';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   upsertConfirmedMessage,
@@ -264,16 +265,35 @@ const EXPO_CAMERA_DEVICE = { id: 'expo-camera', position: 'front' as const };
 const messageTokenPattern =
   /(^|[^\p{L}\p{N}_])#([\p{L}\p{N}_]{1,50})|\b((?:https?:\/\/|www\.)[^\s<>"']+)/giu;
 
+// A message of only emoji (up to five), as typed: a picture, its skin tone and
+// joined pictures, or a flag, with spaces between.
+const EMOJI_ONLY =
+  /^(?:\s*(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*|\p{Regional_Indicator}{2})){1,5}\s*$/u;
+const EMOJI_POP: [number, { s?: number }][] = [[0, { s: 0.4 }], [0.55, { s: 1.3 }], [0.8, { s: 0.94 }], [1, {}]];
+
 const MessageText = ({
   children,
   style,
   numberOfLines,
+  popKey,
 }: {
   children: string;
   style: any;
   numberOfLines?: number;
+  /** Set for a message that just came or was sent: emoji-only text pops once. */
+  popKey?: string;
 }) => {
   const value = String(children || '');
+  const [pop] = useState(() => !!popKey && EMOJI_ONLY.test(value) && takeOnce(popKey));
+  if (pop) {
+    return (
+      <PopIn frames={EMOJI_POP} ms={420} style={{ alignSelf: 'flex-start' }}>
+        <Text style={style} numberOfLines={numberOfLines}>
+          {value}
+        </Text>
+      </PopIn>
+    );
+  }
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -5523,6 +5543,14 @@ const SingleMessage = () => {
 
   const renderMessage = ({ item }: { item: Message }) => {
     const isMyMessage = item.senderId === myProfile?._id;
+    // What came while the chat is open moves once (see lib/motion isFresh).
+    const motionId = String(item.tempId || item._id);
+    const shownFor = Date.now() - firstSeenAt(`msg:${motionId}`);
+    const isNewMessage = isFresh(
+      `new:${motionId}`,
+      Boolean(item.isOptimistic) ||
+        Date.now() - new Date(item.timestamp || 0).getTime() < 15000,
+    );
     const hasLongText =
       typeof item.message === 'string' && item.message.trim().length > 200;
     const isExpanded = Boolean(expandedMessageIds[item._id]);
@@ -5834,6 +5862,7 @@ const SingleMessage = () => {
                         lineHeight: 20,
                       }}
                       numberOfLines={hasLongText && !isExpanded ? 5 : undefined}
+                      popKey={isNewMessage ? `text:${motionId}` : undefined}
                     >
                       {item.message}
                     </MessageText>
@@ -5996,7 +6025,12 @@ const SingleMessage = () => {
                             marginHorizontal: 2,
                           }}
                         >
-                          <EmojiReact emoji={emoji} size={18} />
+                          <EmojiReact
+                            emoji={emoji}
+                            size={18}
+                            fresh={isFresh(`react:${motionId}:${emoji}`, shownFor > 600)}
+                            freshKey={`react:${motionId}:${emoji}`}
+                          />
                           {count > 1 ? (
                             <Text
                               style={{
@@ -7025,7 +7059,7 @@ const SingleMessage = () => {
                   borderBottomColor: glassHairline(themeColors),
                 }}
               >
-                {QUICK_REACTION_PRESETS.slice(0, 8).map(emoji => {
+                {QUICK_REACTION_PRESETS.slice(0, 8).map((emoji, index) => {
                   const selected = normalizeMessageReactions(
                     selectedMessage?.reacts,
                   ).some(
@@ -7055,7 +7089,9 @@ const SingleMessage = () => {
                         borderColor: chatTheme.colors.accent,
                       }}
                     >
-                      <EmojiReact emoji={emoji} size={26} />
+                      <PopIn delay={index * 35}>
+                        <EmojiReact emoji={emoji} size={26} live />
+                      </PopIn>
                     </TouchableOpacity>
                   );
                 })}
