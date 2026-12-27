@@ -19,6 +19,7 @@ const INFO: Record<string, NotificationInfo> = {
   message: { icon: 'chat-bubble', color: CYAN, label: 'Message' },
   ludo_invite: { icon: 'casino', color: DARK, label: 'Ludo invite' },
   chess_invite: { icon: 'extension', color: DARK, label: 'Chess invite' },
+  carrom_invite: { icon: 'carrom', color: DARK, label: 'Carrom invite' },
 };
 const GENERAL: NotificationInfo = { icon: 'notifications', color: DARK, label: 'Update' };
 

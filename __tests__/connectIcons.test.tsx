@@ -69,6 +69,12 @@ test('every name leads to a drawing', () => {
   );
 });
 
+test('carrom has its drawing in every set the app asks', () => {
+  [APP_NAMES, COMMUNITY_NAMES, FA_NAMES].forEach(names => expect(names.carrom).toBe('carrom'));
+  // The board, the piece in the middle, and the four pockets.
+  expect(Object.keys(CONNECT_ICONS.carrom)).toEqual(['b', 's', 'f']);
+});
+
 test('an icon takes its size and colour from its props or its style', () => {
   const byProps = draw(<MaterialIcons name="home" size={22} color="#fff" style={{ marginLeft: 4, textAlign: 'center' }} />);
   expect(byProps.findByType(Svg).props).toMatchObject({ width: 22, height: 22, style: { marginLeft: 4 } });

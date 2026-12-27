@@ -26,6 +26,11 @@ const MIN_AAC_BYTES = 64;
 // After "stop" the server sends the checked text of the last sentence,
 // normally within a second; wait this long for it before closing.
 const REFINED_FINAL_WAIT_MS = 4500;
+// iOS: a recording whose file has not grown for this long has been stopped
+// under us (see restoreChatPlaybackAudioMode); it is started again.
+const RECORDER_STALL_MS = 2000;
+const MAX_RECORDER_REVIVALS = 3;
+const REVIVAL_SETTLED_MS = 6000;
 
 type ActiveTranscription = {
   token: object;
@@ -57,7 +62,31 @@ export async function setChatRecordingAudioMode() {
   });
 }
 
+/** True while some live transcription holds the microphone. */
+export const isLiveTranscriptionActive = () => activeTranscription !== null;
+
+/**
+ * Ends the live transcription that holds the microphone, if any (the AI
+ * agent listening, voice typing). A voice message calls this first: its
+ * words are for the friend, not a command or text for someone else.
+ */
+export const stopLiveTranscription = async () => {
+  const current = activeTranscription;
+  if (!current) return;
+  try {
+    await current.stop({ discard: true });
+  } catch {
+    /* ignore */
+  }
+};
+
 export async function restoreChatPlaybackAudioMode() {
+  // iOS stops every running recorder, without a word, the moment recording
+  // is switched off. A late "back to playback" (from a transcriber that had
+  // already been replaced, a second AI agent, a sound about to play) left
+  // the screen saying "Listening…" over a dead microphone. Whoever holds the
+  // microphone switches back itself when it stops.
+  if (activeTranscription) return;
   try {
     await Audio.setAudioModeAsync({
       allowsRecordingIOS: false,
@@ -341,6 +370,12 @@ export default function useComposerLiveTranscribe({
   // The server sends a checked text for each sentence.
   const refineRef = useRef(false);
   const finalWaiterRef = useRef<(() => void) | null>(null);
+  // start() and stop() of one transcriber run one after another: the end of
+  // an unfinished stop() used to close the recording and the socket of the
+  // start() that followed it.
+  const opChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const stopCallsRef = useRef(0);
+  const abortStartRef = useRef<(() => void) | null>(null);
 
   onFinalRef.current = onFinal;
   onInterimRef.current = onInterim;
@@ -601,6 +636,9 @@ export default function useComposerLiveTranscribe({
       let grew = false;
       const startedAt = Date.now();
       const pcm = usePcmStream();
+      let lastGrewAt = startedAt;
+      let revivals = 0;
+      let revivedAt = 0;
 
       while (wantListenRef.current) {
         await sleep(STREAM_POLL_MS);
@@ -610,6 +648,9 @@ export default function useComposerLiveTranscribe({
           pcm && !headerSkipped ? 64 : pcm ? MIN_PCM_BYTES : MIN_AAC_BYTES;
         if (size > offset + minBytes) {
           grew = true;
+          lastGrewAt = Date.now();
+          if (revivals && lastGrewAt - revivedAt > REVIVAL_SETTLED_MS)
+            revivals = 0;
           const slice = await readFileSlice(liveUri, offset, size - offset);
           offset = size;
           if (!slice) continue;
@@ -626,6 +667,34 @@ export default function useComposerLiveTranscribe({
           }
         } else if (!grew && Date.now() - startedAt > STREAM_GROW_WAIT_MS) {
           return false;
+        } else if (
+          grew &&
+          pcm &&
+          !preserveAudioSession &&
+          Date.now() - lastGrewAt > RECORDER_STALL_MS
+        ) {
+          // iOS: the recording stopped although nobody here stopped it (the
+          // audio session was switched to playback, or the system took the
+          // microphone for a moment). Take the microphone back; if that
+          // keeps failing, stop listening rather than pretend to.
+          if (revivals >= MAX_RECORDER_REVIVALS) {
+            wantListenRef.current = false;
+            break;
+          }
+          revivals += 1;
+          try {
+            await setChatRecordingAudioMode();
+            if (!wantListenRef.current) break;
+            await startFreshRecording();
+          } catch (error) {
+            if (__DEV__) console.warn('Recorder could not restart:', error);
+            wantListenRef.current = false;
+            break;
+          }
+          offset = 0;
+          headerSkipped = false;
+          revivedAt = Date.now();
+          lastGrewAt = revivedAt;
         }
       }
 
@@ -658,6 +727,7 @@ export default function useComposerLiveTranscribe({
       return true;
     },
     [
+      preserveAudioSession,
       sendAudioBytes,
       sendJson,
       startFreshRecording,
@@ -668,6 +738,9 @@ export default function useComposerLiveTranscribe({
 
   const streamPipelinedChunks = useCallback(
     async (language: string) => {
+      // This path is taken when the first recording wrote nothing; on iOS
+      // that is a recorder that was not allowed to record.
+      if (!preserveAudioSession) await setChatRecordingAudioMode();
       await startFreshRecording();
       while (wantListenRef.current) {
         await sleep(CHUNK_DURATION_MS);
@@ -687,11 +760,27 @@ export default function useComposerLiveTranscribe({
         await starting;
       }
     },
-    [sendRecordedUri, startFreshRecording, stopCurrentRecording],
+    [
+      preserveAudioSession,
+      sendRecordedUri,
+      startFreshRecording,
+      stopCurrentRecording,
+    ],
   );
 
-  const stop = useCallback(
+  const enqueue = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = opChainRef.current.then(task, task);
+    opChainRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }, []);
+
+  const stopNow = useCallback(
     async (opts?: { discard?: boolean }) => {
+      // A start that is still connecting gives up at once.
+      abortStartRef.current?.();
       if (
         ownerTokenRef.current &&
         activeTranscription?.token === ownerTokenRef.current
@@ -752,6 +841,7 @@ export default function useComposerLiveTranscribe({
       closeSocket();
       setListening(false);
       if (!preserveAudioSession) {
+        // Skipped by itself while another transcriber holds the microphone.
         await restoreChatPlaybackAudioMode();
       }
     },
@@ -764,7 +854,17 @@ export default function useComposerLiveTranscribe({
     ],
   );
 
-  const start = useCallback(
+  const stop = useCallback(
+    (opts?: { discard?: boolean }) => {
+      stopCallsRef.current += 1;
+      // Do not wait behind a start that is still connecting.
+      abortStartRef.current?.();
+      return enqueue(() => stopNow(opts));
+    },
+    [enqueue, stopNow],
+  );
+
+  const startNow = useCallback(
     async (langCode?: string, options?: { skipStop?: boolean }) => {
       if (!captureEnabled) return false;
       // Agora owns the microphone during calls. Only call captions
@@ -772,23 +872,47 @@ export default function useComposerLiveTranscribe({
       if (isCallBusy() && !preserveAudioSession) return false;
       // Never beside the walkie-talkie: the friend's voice would be typed.
       if (isWalkieActive()) return false;
-      if (!options?.skipStop) await stop();
+      // This transcriber is already listening (the caller could not know):
+      // end that turn first, or the new one would be torn down with it.
+      const alreadyMine =
+        ownerTokenRef.current !== null &&
+        activeTranscription?.token === ownerTokenRef.current;
+      if (!options?.skipStop) await stopNow();
+      else if (alreadyMine) await stopNow({ discard: true });
       const ownerToken = {};
       const previous = activeTranscription;
       ownerTokenRef.current = ownerToken;
-      activeTranscription = { token: ownerToken, stop };
+      activeTranscription = { token: ownerToken, stop: stopNow };
+      const stillMine = () => activeTranscription?.token === ownerToken;
+      let aborted = false;
+      let signalAbort: () => void = () => {};
+      const abortSignal = new Promise<null>(resolve => {
+        signalAbort = () => resolve(null);
+      });
+      const abort = () => {
+        aborted = true;
+        signalAbort();
+      };
+      /** Gives the microphone up without having started. */
+      const leave = async () => {
+        if (abortStartRef.current === abort) abortStartRef.current = null;
+        if (stillMine()) activeTranscription = null;
+        if (ownerTokenRef.current === ownerToken) ownerTokenRef.current = null;
+        // The transcriber replaced above could not switch the audio session
+        // back while this one held the microphone.
+        if (!preserveAudioSession) await restoreChatPlaybackAudioMode();
+      };
       if (previous && previous.token !== ownerToken) {
         await previous.stop({ discard: true });
       }
+      abortStartRef.current = abort;
       ignoreResultsRef.current = false;
       refineRef.current = false;
       lastPartialRef.current = '';
       lastFinalRef.current = '';
       const granted = await requestChatMicPermission();
-      if (!granted || activeTranscription?.token !== ownerToken) {
-        if (activeTranscription?.token === ownerToken)
-          activeTranscription = null;
-        ownerTokenRef.current = null;
+      if (!granted || aborted || !stillMine()) {
+        await leave();
         return false;
       }
 
@@ -807,18 +931,27 @@ export default function useComposerLiveTranscribe({
           return null;
         });
         setListening(true);
-        const ws = await openSpeechSocket(
+        const opening = openSpeechSocket(
           speechSocketUrl(storedToken || ''),
           handleSocketMessage,
         );
-        if (activeTranscription?.token !== ownerToken) {
-          ws.close();
-          ownerTokenRef.current = null;
+        const ws = await Promise.race([opening, abortSignal]);
+        if (!ws || aborted || !stillMine()) {
+          // Stopped, or replaced by another transcriber, while connecting.
+          if (ws) ws.close();
+          else
+            opening.then(
+              late => late.close(),
+              () => {},
+            );
+          wantListenRef.current = false;
           await earlyRecording;
           await stopCurrentRecording();
           setListening(false);
+          await leave();
           return false;
         }
+        abortStartRef.current = null;
         wsRef.current = ws;
         ws.onerror = () => {
           wantListenRef.current = false;
@@ -882,7 +1015,8 @@ export default function useComposerLiveTranscribe({
         // Let a recording that was still starting finish, so stop() can
         // release it instead of leaving the microphone running.
         if (earlyRecording) await earlyRecording.catch(() => null);
-        await stop();
+        if (abortStartRef.current === abort) abortStartRef.current = null;
+        await stopNow();
         return false;
       }
     },
@@ -893,7 +1027,7 @@ export default function useComposerLiveTranscribe({
       sendJson,
       startSpeechSession,
       settings.language,
-      stop,
+      stopNow,
       startFreshRecording,
       stopCurrentRecording,
       streamGrowingFile,
@@ -901,9 +1035,22 @@ export default function useComposerLiveTranscribe({
     ],
   );
 
+  const start = useCallback(
+    (langCode?: string, options?: { skipStop?: boolean }) => {
+      const stopsSeen = stopCallsRef.current;
+      return enqueue(async () => {
+        // stop() was asked for after this start: the later wish wins.
+        if (stopCallsRef.current !== stopsSeen) return false;
+        return startNow(langCode, options);
+      });
+    },
+    [enqueue, startNow],
+  );
+
   useEffect(
     () => () => {
       wantListenRef.current = false;
+      abortStartRef.current?.();
       if (
         ownerTokenRef.current &&
         activeTranscription?.token === ownerTokenRef.current

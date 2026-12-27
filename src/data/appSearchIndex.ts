@@ -25,7 +25,6 @@ export type AppSearchKind = 'Screen' | 'Feature' | 'Settings' | 'Setting';
 
 /** Features that are not a page: SearchModal carries them out. */
 export type AppSearchAction =
-  | 'chess'
   | 'create-post'
   | 'create-story'
   | 'notifications'
@@ -34,8 +33,16 @@ export type AppSearchAction =
   | 'switch-account'
   | 'logout';
 
-/** iosStayConnected: the iPhone app installed with Sideloadly (no Apple push). */
-export type AppSearchFlag = 'walletEnabled' | 'recoveryEnabled' | 'subscriptionEnabled' | 'iosStayConnected';
+/**
+ * iosStayConnected: the iPhone app installed with Sideloadly (no Apple push).
+ * assistantWidgets: a build that has the Connect AI home screen widgets.
+ */
+export type AppSearchFlag =
+  | 'walletEnabled'
+  | 'recoveryEnabled'
+  | 'subscriptionEnabled'
+  | 'iosStayConnected'
+  | 'assistantWidgets';
 
 /** What navigation.navigate() gets. */
 export type AppSearchTarget = [route: string, params?: Record<string, unknown>];
@@ -123,7 +130,8 @@ const TILES: AppSearchItem[] = [
   tile('gallery', APP.gallery, 'Photos and videos on this phone', 'album গ্যালারি ছবি', home('Gallery')),
   tile('youtube', WEB.youtube, 'Watch and download', 'mp3 mp4 save ইউটিউব', menu('YouTube')),
   tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones', menu('LudoGame', { gameId: null })),
-  tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা', undefined, { action: 'chess' }),
+  tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChessGame', { gameId: null })),
+  tile('carrom', WEB.carrom, 'Flick, bounce and pocket the pieces', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CarromGame', { gameId: null })),
   tile('cricbuzz', APP.cricbuzz, 'Live scores', 'match ক্রিকেট খেলা', menu('Cricbuzz')),
   tile('notes', WEB.notes, 'Quickly write down ideas', 'note নোট', menu('Notes')),
   tile('tasks', WEB.tasks, 'Plan your day', 'task work plan কাজ', menu('Tasks')),
@@ -337,6 +345,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],
   ['preference', 'Voice language', 'Voice language', 'language bangla bengali english speech typing ভাষা বাংলা'],
   ['preference', 'Ringtone', 'Ringtone', 'ring tone sound call music রিংটোন'],
+  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk shortcut add phone launcher উইজেট', { flag: 'assistantWidgets' }],
 
   ['permissions', 'Microphone', 'Microphone permission', 'mic allow blocked voice not working মাইক্রোফোন'],
   ['permissions', 'Camera', 'Camera permission', 'allow blocked video not working ক্যামেরা'],

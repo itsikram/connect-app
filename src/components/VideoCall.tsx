@@ -39,10 +39,16 @@ import {
   clearActiveCallKind,
   forgetHandledCall,
   isCallBusy,
+  isCallClosing,
+  isCallingPeer,
+  markCallAnswered,
   markCallHandled,
+  markCalling,
   setActiveCallKind,
+  setCallClosing,
   wasCallHandled,
 } from '../lib/callSession';
+import useCallGuard from '../hooks/useCallGuard';
 import { clearPendingIncomingCall } from '../lib/pendingIncomingCall';
 import { startOngoingCallService } from '../lib/ongoingCall';
 import { configureInCallAudio } from '../lib/callRingtone';
@@ -164,12 +170,18 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   const callStartTime = useRef<number | null>(null);
   const callSeenStatusSentRef = useRef(false);
   const callIgnoredStatusSentRef = useRef(false);
+  const callSeenAtRef = useRef(0);
   // Channel of a call accepted from its notification before it was on screen.
   const pendingAutoAcceptRef = useRef<string | null>(null);
   const answerCallRef = useRef<(() => void) | null>(null);
   const pendingJoinRef = useRef<{ appId: string; token: string; channelName: string; uid: number } | null>(null);
   const startCallRef = useRef<(channelName: string, opts?: { answered?: Promise<AnswerOutcome> }) => Promise<void>>(async () => {});
   const applyIncomingRef = useRef<(args: any) => void>(() => {});
+  const askWhenShownRef = useRef<(() => void) | null>(null);
+  // Counts the calls joined or closed here: work started for an earlier call
+  // (a permission question can stay open for long) finds its number is old
+  // and stops, instead of joining a call that is over.
+  const callAttemptRef = useRef(0);
   // "Microphone unavailable" is said once per call.
   const micAlertShownRef = useRef(false);
   // The channel I (the caller) joined while it rang: my camera is already in
@@ -272,6 +284,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     // and busy state alone.
     const hadCall = !!channel || isJoiningOrJoined.current || receivingCallRef.current || callAcceptedRef.current;
     isTerminating.current = true;
+    callAttemptRef.current += 1;
+    // First of all: the microphone and camera go off before anything slower.
+    try { engineRef.current?.leave(); } catch (_) {}
+    if (hadCall) setCallClosing('video', true);
     clearPeerGone();
     if (channel) {
       // Over: a late push or a replayed notification must not ring it again.
@@ -283,7 +299,6 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       DeviceEventEmitter.emit('video-call-active', false);
       await stopIncomingCallAlert();
     }
-    try { engineRef.current?.leave(); } catch (_) {}
     // The native engine stops showing their video (a screen I share is
     // stopped by the screen-share hook as the call ends).
     stopNativeRemoteVideo(channel);
@@ -347,7 +362,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     callSeenStatusSentRef.current = false;
     callIgnoredStatusSentRef.current = false;
     pendingAutoAcceptRef.current = null;
-    setTimeout(() => { isTerminating.current = false; }, 400);
+    setTimeout(() => {
+      isTerminating.current = false;
+      setCallClosing('video', false);
+    }, 400);
   }, [clearPeerGone, endMinimizedCall, logTiming]);
 
   // Join failed or the peer dropped out of the media channel: close the call
@@ -365,12 +383,15 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   // answer (see lib/answerGate). Permissions and the in-call service are set
   // up meanwhile.
   const startCall = useCallback(async (channelName: string, { answered }: { answered?: Promise<AnswerOutcome> } = {}) => {
+    if (isTerminating.current) return;
+    // A duplicate "call-accepted" or a second answer must not start a
+    // second join.
+    if (isJoiningOrJoined.current) return;
+    const attempt = ++callAttemptRef.current;
+    const isStale = () => attempt !== callAttemptRef.current;
     try {
-      if (isTerminating.current) return;
-      // A duplicate "call-accepted" or a second answer must not start a
-      // second join.
-      if (isJoiningOrJoined.current) return;
       isJoiningOrJoined.current = true;
+      markCallAnswered('video');
       callAcceptedRef.current = true;
       currentChannelRef.current = channelName;
       setCallAccepted(true);
@@ -387,13 +408,13 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       // and the engine's own camera/microphone request was then denied, so
       // the join failed and the call ended for both sides.
       const mic = await Audio.requestPermissionsAsync();
-      if (isTerminating.current) return;
+      if (isStale()) return;
       if (!mic?.granted) {
         throw new Error('Connect needs microphone access for video calls. Allow it in Settings and try again.');
       }
       // No camera: the engine joins with the microphone only.
       await Camera.requestCameraPermissionsAsync().catch(() => null);
-      if (isTerminating.current) return;
+      if (isStale()) return;
       // Keeps the call audio going if the screen is turned off mid-call.
       startOngoingCallService({ isVideo: true, peerName: callerNameRef.current || undefined });
       configureInCallAudio(true).catch(() => {});
@@ -402,7 +423,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       // while it rang already has it).
       if (!early && !previewReadyRef.current) {
         await new Promise(resolve => setTimeout(resolve, 150));
-        if (isTerminating.current) return;
+        if (isStale()) return;
       }
       if (answered && (await answered) === 'cancelled') {
         // Answered on another of my devices first (or the call ended): the
@@ -411,7 +432,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         console.log('VideoCall: answered on another device; not joining', channelName);
         return;
       }
-      if (isTerminating.current || currentChannelRef.current !== channelName) return;
+      if (isStale()) return;
       // Android: their video comes through the native engine, which joins
       // alongside the page (see RemoteVideoMode). The caller's early join
       // started it already.
@@ -422,11 +443,13 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         setRemoteVideoMode(mode);
       }
       const creds = await prefetchAgoraJoin(channelName, numericUid);
-      if (isTerminating.current) return;
+      if (isStale()) return;
       pendingJoinRef.current = creds;
       // Early-joined: the page is in the channel and now sends my voice too.
       engineRef.current?.join({ ...creds, isAudio: false, remoteVideo: remoteVideoModeRef.current });
     } catch (error: any) {
+      // The call was closed meanwhile; another one may be on screen by now.
+      if (isStale()) return;
       console.error('VideoCall: failed to start', error);
       await stopIncomingCallAlert();
       Alert.alert('Call failed', error?.message || 'Could not start the video call.');
@@ -528,7 +551,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
 
   const markCallSeenIfNeeded = useCallback(() => {
     if (
-      callSeenStatusSentRef.current ||
+      // Seen once more after "Call ignored": they came back to the call.
+      (callSeenStatusSentRef.current && !callIgnoredStatusSentRef.current) ||
       !receivingCallRef.current ||
       callAcceptedRef.current
     ) {
@@ -537,13 +561,18 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const to = callerRef.current;
     if (!to) return;
     callSeenStatusSentRef.current = true;
-    emit('update-call-status', { to: String(to), status: 'Call seen' });
+    callIgnoredStatusSentRef.current = false;
+    callSeenAtRef.current = Date.now();
+    emit('update-call-status', { to: String(to), status: 'Call seen', channelName: currentChannelRef.current });
   }, [emit]);
 
   const markCallIgnoredIfNeeded = useCallback(() => {
     if (
       callIgnoredStatusSentRef.current ||
       !callSeenStatusSentRef.current ||
+      // A closed app that opens for a call leaves the screen for a moment while
+      // it starts; the caller read "Call ignored" while the phone was ringing.
+      Date.now() - callSeenAtRef.current < 2000 ||
       !receivingCallRef.current ||
       callAcceptedRef.current
     ) {
@@ -552,7 +581,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const to = callerRef.current;
     if (!to) return;
     callIgnoredStatusSentRef.current = true;
-    emit('update-call-status', { to: String(to), status: 'Call ignored' });
+    emit('update-call-status', { to: String(to), status: 'Call ignored', channelName: currentChannelRef.current });
   }, [emit]);
 
   // My camera behind the incoming-call screen, when the app may already use
@@ -572,14 +601,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   // `fromPush`: a push, a notification tap or a replay of one, which can
   // arrive late or twice; otherwise the server's incoming-call event.
   const applyIncomingVideoCall = useCallback((args: any) => {
-    const { from, channelName, callerName: name, callerProfilePic: pic, ringtoneId, fromPush, deferred = 0 } = args || {};
+    const { from, channelName, callerName: name, callerProfilePic: pic, ringtoneId, fromPush, autoAccept, deferred = 0 } = args || {};
     if (!from || !channelName) return;
     // The server rings every call once (older apps reuse one channel per pair).
     if (!fromPush && !deferred) forgetHandledCall(channelName);
-    if (isTerminating.current) {
+    if (isTerminating.current || isCallClosing()) {
       // Still closing the previous call (e.g. the caller redialled at once):
       // ring once that is done instead of dropping this call.
-      if (deferred < 3) {
+      if (deferred < 20) {
         setTimeout(() => applyIncomingRef.current({ ...args, deferred: deferred + 1 }), 450);
       }
       return;
@@ -590,6 +619,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     // Answered, declined or over (a late push, an old notification, or the
     // caller hung up while this call waited above).
     if ((fromPush || deferred) && wasCallHandled(channelName)) return;
+    // We are calling each other at this very moment. The server closes my
+    // call and rings theirs here next.
+    if (isCallingPeer(from)) return;
     const placingOwnCall = !!currentChannelRef.current;
     if (isJoiningOrJoined.current || callAcceptedRef.current || receivingCallRef.current || placingOwnCall || isCallBusy()) {
       emit('video-call-reject', { to: String(from), channelName, reason: 'busy' });
@@ -600,8 +632,8 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     const callerId = String(from);
     // I asked this person to share their screen and they are calling to do
     // it: answer straight away.
-    if (consumeExpectedScreenShareCall(callerId)) pendingAutoAcceptRef.current = String(channelName);
-    emit('update-call-status', { to: callerId, status: 'Ringing...' });
+    if (consumeExpectedScreenShareCall(callerId) || autoAccept) pendingAutoAcceptRef.current = String(channelName);
+    emit('update-call-status', { to: callerId, status: 'Ringing...', channelName });
     if (!isAppFocused()) {
       notifyCallerRinging(callerId);
     }
@@ -635,6 +667,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     // Android: their video's engine (token and set-up) while it rings.
     prepareNativeRemoteVideo({ channelName, myUid: numericUid });
     previewWhileRinging(channelName);
+    // A push can arrive after its call has ended: ask the server.
+    if (fromPush) askWhenShownRef.current?.();
+    // About to be answered by itself: nothing to ring.
+    if (pendingAutoAcceptRef.current === channelName) return;
     startIncomingCallAlert({
       callerId,
       callerName: name,
@@ -651,9 +687,10 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   useEffect(() => { applyIncomingRef.current = applyIncomingVideoCall; }, [applyIncomingVideoCall]);
 
   useEffect(() => {
-    const onIncoming = ({ from, channelName, isAudio, callerName: name, callerProfilePic: pic }: any) => {
+    const onIncoming = ({ from, channelName, isAudio, callerName: name, callerProfilePic: pic, crossed }: any) => {
       if (isAudio) return;
-      applyIncomingVideoCall({ from, channelName, callerName: name, callerProfilePic: pic });
+      // `crossed`: I was calling them as well, so we both want this call.
+      applyIncomingVideoCall({ from, channelName, callerName: name, callerProfilePic: pic, autoAccept: crossed === true });
     };
     // Ignore events that belong to a different call than the one on screen,
     // and all of them while no call is on screen.
@@ -684,12 +721,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       if (callAcceptedRef.current) showEnded('Call ended');
       cleanupVideoCall();
     };
-    const onCancelled = ({ channelName }: any = {}) => {
+    const onCancelled = ({ channelName, reason }: any = {}) => {
       if (!isForActiveCall(channelName)) {
         markOtherCallOver(channelName);
         return;
       }
       stopIncomingCallAlert();
+      // I had already pressed Accept: say why there is no call.
+      if (callAcceptedRef.current) showEnded(endedLabelFor(reason));
       cleanupVideoCall();
     };
     const onRejected = ({ channelName, reason }: any = {}) => {
@@ -711,8 +750,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       if (!receivingCallRef.current) showEnded('No answer');
       cleanupVideoCall();
     };
-    const onStatus = ({ from, status }: any) => {
+    const onStatus = ({ from, status, channelName }: any) => {
       if (
+        isForActiveCall(channelName) &&
         !receivingCallRef.current &&
         !callAcceptedRef.current &&
         callerRef.current &&
@@ -729,6 +769,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       const to = String(detail.to);
       clearEnded();
       setActiveCallKind('video');
+      markCalling('video', to);
       // Place the call from here, so the other side never rings for a call
       // this device refused to start (e.g. already on another call).
       emit('video-call', { to, channelName: detail.channelName, isAudio: false });
@@ -798,7 +839,6 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
           if (receivingCallRef.current && !callAcceptedRef.current) answerCallRef.current?.();
           return;
         }
-        pendingAutoAcceptRef.current = channel;
       }
       applyIncomingVideoCall({
         from: detail.from,
@@ -806,6 +846,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
         callerName: detail.callerName,
         callerProfilePic: detail.callerProfilePic,
         ringtoneId: detail.ringtoneId,
+        autoAccept: detail.autoAccept,
         fromPush: true,
       });
     };
@@ -862,15 +903,13 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     }
     const replayIncoming = takeLastIncomingCallFromPush();
     if (replayIncoming && replayIncoming.isAudio === false) {
-      if (replayIncoming.autoAccept && replayIncoming.channelName) {
-        pendingAutoAcceptRef.current = String(replayIncoming.channelName);
-      }
       applyIncomingVideoCall({
         from: replayIncoming.from,
         channelName: replayIncoming.channelName,
         callerName: replayIncoming.callerName,
         callerProfilePic: replayIncoming.callerProfilePic,
         ringtoneId: replayIncoming.ringtoneId,
+        autoAccept: replayIncoming.autoAccept,
         fromPush: true,
       });
     }
@@ -1237,6 +1276,26 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   if (phase === 'incoming') statusText = 'Incoming video call';
   else if (phase === 'connecting') statusText = 'Connecting…';
   else if (phase === 'connected') statusText = formatCallDuration(callDuration);
+
+  // Closes this call if the message that should close it never arrives.
+  askWhenShownRef.current = useCallGuard({
+    channelName: currentChannel,
+    peerId: caller,
+    phase: currentChannel ? phase : null,
+    onAnswered: () => {
+      if (currentChannelRef.current) outgoingAnsweredRef.current(currentChannelRef.current);
+    },
+    onOver: (reason) => {
+      if (!currentChannelRef.current || isTerminating.current) return;
+      if (reason === 'not_connected') {
+        endCallForPeer();
+      } else if (reason === 'no_answer' && !receivingCallRef.current) {
+        emit('video-call-cancel', { to: String(callerRef.current), channelName: currentChannelRef.current });
+      }
+      if (callAcceptedRef.current || !receivingCallRef.current) showEnded(endedLabelFor(reason));
+      cleanupVideoCall();
+    },
+  });
 
   const showEndedScreen = !!endedInfo && !isVideoCall;
 

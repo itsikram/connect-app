@@ -4,9 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  Dimensions,
   Easing,
-  ScrollView,
   Share,
   StatusBar,
   StyleSheet,
@@ -14,12 +12,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import GamePage from '../components/GamePage';
 import { useSelector } from 'react-redux';
 import { useLudoGame } from '../contexts/LudoGameContext';
 import { useSocket } from '../contexts/SocketContext';
-import api, { connectAPI } from '../lib/api';
-import config from '../lib/config';
+import api from '../lib/api';
+import { SITE } from '../config/legalLinks';
 import { RootState } from '../store';
 import ProfileImage from '../components/ProfileImage';
 import {
@@ -52,10 +50,12 @@ import { PlayerSelectionModal } from '../lib/ludo/PlayerSelectionModal';
 import { PlayerEditorModal } from '../lib/ludo/PlayerEditorModal';
 import { useLudoAudio, type PlayOptions } from '../lib/ludo/useLudoAudio';
 import { useConnectionHealth } from '../lib/ludo/useConnectionHealth';
+import { useConnectSearch } from '../lib/ludo/useConnectSearch';
 import { useLudoRequest, useServerGame } from '../lib/ludo/useServerGame';
 import { FunFxLayer, createBurst, type FxBurst } from '../lib/ludo/FunFxLayer';
 import { LudoIcon } from '../lib/ludo/LudoIcons';
 import { NearbySheet } from '../lib/ludo/NearbySheet';
+import { useBoardRoom } from '../lib/ludo/useBoardRoom';
 import { SeatPanel } from '../lib/ludo/SeatPanel';
 import { TokenView, type TokenPlace } from '../lib/ludo/Token';
 import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
@@ -66,6 +66,9 @@ const DICE_TUMBLE_MS = 450;
 const NOTICE_MS = 3500;
 // The dark tray the board sits in.
 const FRAME = 7;
+// Height of a row of name plates, and of a lower one on a short screen.
+const PLATES = 61;
+const SLIM_PLATES = 53;
 const PLACES = ['1st', '2nd', '3rd', '4th'];
 
 export interface LudoGameSVGProps {
@@ -73,6 +76,8 @@ export interface LudoGameSVGProps {
   gameId?: string | null;
   /** Opened from an invite: take the seat once the game is loaded. */
   acceptInvite?: { slotIndex?: number } | null;
+  /** The screen in front. The menu stays open underneath a game. */
+  focused?: boolean;
   /** Show another game (or a new one). */
   onOpenGame?: (gameId: string, options?: { acceptInvite?: { slotIndex?: number }; replace?: boolean }) => void;
   /** Back to the Ludo menu. */
@@ -181,49 +186,6 @@ const useInvites = (me: string) => {
   return { invites, latest, decline, forget };
 };
 
-// ------------------------------------------------------- connect search
-
-const useConnectSearch = (me: string, active: boolean) => {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<ConnectUser[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [list, setList] = useState<ConnectUser[]>([]);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (!active || !me) return;
-    connectAPI
-      .getConnectList(me)
-      .then((res) => setList(Array.isArray(res.data) ? res.data : []))
-      .catch(() => setList([]));
-  }, [active, me]);
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    [],
-  );
-  const onChange = useCallback((text: string) => {
-    setQuery(text);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (!text || text.trim().length < 2) {
-      setResults([]);
-      return;
-    }
-    timerRef.current = setTimeout(async () => {
-      try {
-        setLoading(true);
-        const res = await api.get(`/search?input=${encodeURIComponent(text)}`);
-        setResults(res.data?.users || []);
-      } catch {
-        setResults([]);
-      } finally {
-        setLoading(false);
-      }
-    }, 300);
-  }, []);
-  return { query, results, loading, list, onChange };
-};
-
 // =================================================================== menu
 
 interface ScreenProps extends LudoGameSVGProps {
@@ -235,7 +197,7 @@ interface ScreenProps extends LudoGameSVGProps {
   setNotice: (text: string) => void;
 }
 
-const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, setNotice, onOpenGame, onExit }) => {
+const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, setNotice, focused = true, onOpenGame, onExit }) => {
   const { emit, on, off, isConnected } = useSocket();
   const request = useLudoRequest(emit);
   const { pendingLudoInvite, consumeLudoInvite } = useLudoGame();
@@ -263,9 +225,10 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
     return result;
   }, [request]);
 
+  // Also on the way back from a game: it may be saved, or over.
   useEffect(() => {
-    if (isConnected) refreshGames();
-  }, [isConnected, refreshGames]);
+    if (isConnected && focused) refreshGames();
+  }, [isConnected, focused, refreshGames]);
 
   // A live invite opens its own dialog; two modals at once don't show on iOS.
   useEffect(() => {
@@ -472,8 +435,8 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   };
 
   return (
-    <SafeAreaView style={styles.root} edges={['bottom']}>
-      <StatusBar barStyle="light-content" />
+    <GamePage style={styles.root}>
+      {focused && <StatusBar barStyle="light-content" />}
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
       <GameHeader
@@ -490,29 +453,28 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
           {notice}
         </Text>
       ) : null}
-      <ScrollView contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 }}>
-        <GamesPanel
-          games={games}
-          invites={invites.invites}
-          connected={isConnected}
-          onStartNew={() => pickMode('local')}
-          onPickMode={pickMode}
-          nearbyGame={nearbyGame}
-          onResumeNearby={() => nearbyGame && onOpenGame?.(nearbyGame.gameId)}
-          onEndNearby={endNearbyGame}
-          onResume={(game) => onOpenGame?.(game.gameId)}
-          onRemove={removeGame}
-          onRefresh={refreshGames}
-          onAcceptInvite={(invite) => {
-            invites.forget(invite.gameId);
-            onOpenGame?.(invite.gameId, { acceptInvite: { slotIndex: invite.slotIndex } });
-          }}
-          onDeclineInvite={invites.decline}
-        />
+      <GamesPanel
+        games={games}
+        invites={invites.invites}
+        connected={isConnected}
+        onStartNew={() => pickMode('local')}
+        onPickMode={pickMode}
+        nearbyGame={nearbyGame}
+        onResumeNearby={() => nearbyGame && onOpenGame?.(nearbyGame.gameId)}
+        onEndNearby={endNearbyGame}
+        onResume={(game) => onOpenGame?.(game.gameId)}
+        onRemove={removeGame}
+        onRefresh={refreshGames}
+        onAcceptInvite={(invite) => {
+          invites.forget(invite.gameId);
+          onOpenGame?.(invite.gameId, { acceptInvite: { slotIndex: invite.slotIndex } });
+        }}
+        onDeclineInvite={invites.decline}
+      >
         <TouchableOpacity style={styles.closeLink} onPress={() => onExit?.()} testID="ludo-close">
           <Text style={styles.closeLinkText}>Close Ludo</Text>
         </TouchableOpacity>
-      </ScrollView>
+      </GamesPanel>
 
       <NearbySheet
         visible={showNearby}
@@ -588,7 +550,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
           </View>
         </View>
       )}
-    </SafeAreaView>
+    </GamePage>
   );
 };
 
@@ -603,6 +565,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   invites,
   notice,
   setNotice,
+  focused = true,
   onOpenGame,
   onShowMenu,
   onExit,
@@ -610,14 +573,17 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   // The Connect server for an online game, the host's phone for a nearby one.
   const link = useLudoLink(gameId);
   const { emit, on, off, isConnected, nearby } = link;
-  const win = Dimensions.get('window');
-  const isCompact = win.width <= 768;
-  const padding = Math.min(20, Math.max(10, win.width * 0.035));
-  // Header, two rows of name plates, the hint bar and the tools.
-  const chrome = 356;
-  const availableW = Math.max(200, win.width - padding * 2 - FRAME * 2);
-  const availableH = Math.max(200, win.height - chrome);
-  const BOARD_SIZE = Math.round(Math.min(availableW, isCompact ? 520 : 600, Math.max(280, availableH)));
+  // The page never scrolls, so the board takes what the name plates, the hint
+  // and the tools leave. On a short screen those get lower (`slim`) first.
+  const room = useBoardRoom();
+  const padding = Math.min(20, Math.max(10, room.width * 0.035));
+  const wide = Math.min(room.width - padding * 2 - FRAME * 2, room.width <= 768 ? 520 : 600);
+  const slim = room.height - PLATES - (PLATES + 48 + 36) - 4 * 10 - 2 * 12 - FRAME * 2 < wide;
+  const gap = slim ? 6 : 10;
+  const edge = slim ? 6 : 12;
+  const plates = slim ? SLIM_PLATES : PLATES;
+  const tall = room.heightLeft({ above: plates, below: plates + (slim ? 42 + 34 : 48 + 36) + 2 * gap }, 2 * gap + 2 * edge) - FRAME * 2;
+  const BOARD_SIZE = Math.floor(Math.max(150, Math.min(wide, tall)));
   const CELL_SIZE = BOARD_SIZE / BOARD_CELLS;
   const tokenSize = Math.max(14, Math.round(CELL_SIZE));
   const finishedTokenSize = Math.max(10, Math.round(CELL_SIZE * 0.6));
@@ -924,8 +890,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
 
   const copyInviteLink = async () => {
     try {
-      const origin = String(config.SOCKET_BASE_URL || '').replace(/\/$/, '');
-      const url = `${origin}/ludo-game/${encodeURIComponent(gameId)}`;
+      const url = `${SITE}/ludo-game/${encodeURIComponent(gameId)}`;
       const result = await Share.share({
         message: `${myProfile?.fullName || 'A connect'} invited you to play Ludo on Connect.\n${url}`,
         url,
@@ -980,7 +945,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             ? "This nearby game is over, or the host's phone is out of reach."
             : 'This game has ended or no longer exists.';
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <GamePage style={styles.root}>
         <View style={styles.centered} testID="ludo-game-gone">
           <View style={styles.goneBadge}>
             <LudoIcon name="dice" size={30} color={THEME.muted} />
@@ -991,7 +956,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <Text style={styles.primaryBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
@@ -1001,16 +966,16 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       id: getBoardSeatIndex(w.seat ?? w.id, playerCount),
     }));
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        <StatusBar barStyle="light-content" />
+      <GamePage style={styles.root}>
+        {focused && <StatusBar barStyle="light-content" />}
         <GameEndedScreen winners={standings as unknown as Player[]} onResetGame={() => onShowMenu?.()} />
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
   if (!state) {
     return (
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <GamePage style={styles.root}>
         <View style={styles.centered}>
           <ActivityIndicator color={THEME.accent} size="large" />
           <Text style={styles.cardBody}>
@@ -1020,7 +985,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <Text style={styles.ghostBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
 
@@ -1097,6 +1062,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         seat={corner}
         place={place}
         avatar={player?.avatar}
+        board={BOARD_SIZE}
         canMove={canMove}
         // Tokens lower on the board stand in front of the ones above.
         zIndex={(isMoving ? 4000 : canMove ? 2000 : 10) + Math.round(y)}
@@ -1179,16 +1145,19 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         rank={player.rank}
         right={right}
         reduceMotion={fx.reduceMotion}
+        slim={slim}
         onPress={() => openEditor(index)}
       />
     );
   };
 
   const outerWidth = BOARD_SIZE + FRAME * 2;
+  // The names stay readable beside a small board.
+  const rowWidth = Math.max(outerWidth, Math.min(340, room.width - padding * 2));
 
   return (
-    <SafeAreaView style={styles.root} edges={['bottom']}>
-      <StatusBar barStyle="light-content" />
+    <GamePage style={styles.root}>
+      {focused && <StatusBar barStyle="light-content" />}
       <View style={styles.bgBlobA} />
       <View style={styles.bgBlobB} />
 
@@ -1266,41 +1235,37 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
         }}
       />
 
-      <ScrollView contentContainerStyle={[styles.stage, { paddingHorizontal: padding }]}>
-        {notice ? (
-          <Text style={[styles.notice, { width: outerWidth }]} testID="ludo-notice">
-            {notice}
-          </Text>
-        ) : null}
-        {!isMember && !showJoinPrompt && (
-          <View style={[styles.peerBanner, { width: outerWidth }]}>
-            <Text style={styles.peerBannerText}>You're watching this game.</Text>
+      <View style={[styles.stage, { gap, paddingVertical: edge }]} onLayout={room.on.page} testID="ludo-stage">
+        <View style={[styles.part, { width: rowWidth, gap }]} onLayout={room.on.above}>
+          {!isMember && !showJoinPrompt && (
+            <View style={[styles.peerBanner, slim && styles.slimBanner]}>
+              <Text style={styles.peerBannerText}>You're watching this game.</Text>
+            </View>
+          )}
+          {offlinePeers.length > 0 && (
+            <View style={[styles.peerBanner, slim && styles.slimBanner]} testID="ludo-peer-offline">
+              <ActivityIndicator color={THEME.warn} size="small" />
+              <Text style={styles.peerBannerText} numberOfLines={3}>
+                {offlinePeers.map(({ seat }) => seat.name || 'A player').join(', ')}{' '}
+                {offlinePeers.length === 1 ? 'is' : 'are'} away. Their turns are skipped{slim ? '' : " until they're back"}.
+              </Text>
+              {isHost &&
+                offlinePeers.map(({ index }) => (
+                  <TouchableOpacity
+                    key={`peer-bot-${index}`}
+                    testID={`peer-replace-bot-${index}`}
+                    style={styles.peerBannerBtn}
+                    onPress={() => replaceWithComputer(index)}
+                  >
+                    <Text style={styles.peerBannerBtnText}>Use computer</Text>
+                  </TouchableOpacity>
+                ))}
+            </View>
+          )}
+          <View style={styles.plates}>
+            {seatPlate(0, false)}
+            {seatPlate(1, true)}
           </View>
-        )}
-        {offlinePeers.length > 0 && (
-          <View style={[styles.peerBanner, { width: outerWidth }]} testID="ludo-peer-offline">
-            <ActivityIndicator color={THEME.warn} size="small" />
-            <Text style={styles.peerBannerText} numberOfLines={3}>
-              {offlinePeers.map(({ seat }) => seat.name || 'A player').join(', ')}{' '}
-              {offlinePeers.length === 1 ? 'is' : 'are'} away. Their turns are skipped until they're back.
-            </Text>
-            {isHost &&
-              offlinePeers.map(({ index }) => (
-                <TouchableOpacity
-                  key={`peer-bot-${index}`}
-                  testID={`peer-replace-bot-${index}`}
-                  style={styles.peerBannerBtn}
-                  onPress={() => replaceWithComputer(index)}
-                >
-                  <Text style={styles.peerBannerBtnText}>Use computer</Text>
-                </TouchableOpacity>
-              ))}
-          </View>
-        )}
-
-        <View style={[styles.plates, { width: outerWidth }]}>
-          {seatPlate(0, false)}
-          {seatPlate(1, true)}
         </View>
 
         <Animated.View
@@ -1322,7 +1287,8 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             },
           ]}
         >
-          <View style={{ width: BOARD_SIZE, height: BOARD_SIZE }}>
+          {/* The drawn board never mirrors, so the tokens on it must not either. */}
+          <View style={{ width: BOARD_SIZE, height: BOARD_SIZE, direction: 'ltr' }}>
             <View style={styles.boardClip}>
               <GameBoard boardSize={BOARD_SIZE} cellSize={CELL_SIZE} players={players} selectedPlayerCount={playerCount} />
             </View>
@@ -1496,13 +1462,13 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           </View>
         </Animated.View>
 
-        <View style={[styles.plates, { width: outerWidth }]}>
-          {seatPlate(2, false)}
-          {seatPlate(3, true)}
-        </View>
-
-        <View style={{ width: outerWidth, maxWidth: '100%' }}>
+        <View style={[styles.part, { width: rowWidth, gap }]} onLayout={room.on.below}>
+          <View style={styles.plates}>
+            {seatPlate(2, false)}
+            {seatPlate(3, true)}
+          </View>
           <PlayerDock
+            slim={slim}
             currentPlayer={currentSeat as unknown as Player}
             seat={getBoardSeatIndex(current, playerCount)}
             turnHint={turnHint}
@@ -1514,55 +1480,62 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             onToggleSounds={fx.toggleSounds}
             onOpenPlayerEditor={openEditor}
           />
-        </View>
-        <View style={[styles.toolbar, { width: outerWidth }]}>
-          <TouchableOpacity
-            style={styles.tool}
-            onPress={async () => {
-              fx.playSound('buttonClick');
-              report(await actions.reload());
-            }}
-            testID="ludo-reload"
-          >
-            <LudoIcon name="refresh" size={14} color={THEME.muted} />
-            <Text style={styles.toolText}>Reload</Text>
-          </TouchableOpacity>
-          {isHost && isOnlineGame && !nearby && (
+          <View style={styles.toolbar}>
             <TouchableOpacity
               style={styles.tool}
-              testID="ludo-reinvite"
               onPress={async () => {
                 fx.playSound('buttonClick');
-                const result = report(await actions.reinvite());
-                if (result?.ok) {
-                  setNotice(result.sent ? `Re-invited ${result.sent} player${result.sent === 1 ? '' : 's'}.` : 'Everyone is already here.');
-                }
+                report(await actions.reload());
               }}
+              testID="ludo-reload"
             >
-              <LudoIcon name="share" size={14} color={THEME.muted} />
-              <Text style={styles.toolText}>Re-invite</Text>
+              <LudoIcon name="refresh" size={14} color={THEME.muted} />
+              <Text style={styles.toolText}>Reload</Text>
             </TouchableOpacity>
-          )}
-          <TouchableOpacity style={styles.tool} onPress={() => onShowMenu?.()} testID="ludo-menu">
-            <LudoIcon name="game-list" size={14} color={THEME.muted} />
-            <Text style={styles.toolText}>Your games</Text>
-          </TouchableOpacity>
-          {connectionHealth !== 'ok' || nearby ? (
-          <View style={styles.conn}>
-            <View
-              style={[
-                styles.connDot,
-                { backgroundColor: connectionHealth === 'ok' ? THEME.success : connectionHealth === 'slow' ? THEME.warn : THEME.danger },
-              ]}
-            />
-            <Text style={styles.connText}>
-              {connectionHealth === 'ok' ? 'On Wi-Fi' : connectionHealth === 'slow' ? 'Slow…' : 'Reconnecting…'}
-            </Text>
+            {isHost && isOnlineGame && !nearby && (
+              <TouchableOpacity
+                style={styles.tool}
+                testID="ludo-reinvite"
+                onPress={async () => {
+                  fx.playSound('buttonClick');
+                  const result = report(await actions.reinvite());
+                  if (result?.ok) {
+                    setNotice(result.sent ? `Re-invited ${result.sent} player${result.sent === 1 ? '' : 's'}.` : 'Everyone is already here.');
+                  }
+                }}
+              >
+                <LudoIcon name="share" size={14} color={THEME.muted} />
+                <Text style={styles.toolText}>Re-invite</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.tool} onPress={() => onShowMenu?.()} testID="ludo-menu">
+              <LudoIcon name="game-list" size={14} color={THEME.muted} />
+              <Text style={styles.toolText}>Your games</Text>
+            </TouchableOpacity>
+            {connectionHealth !== 'ok' || nearby ? (
+            <View style={styles.conn}>
+              <View
+                style={[
+                  styles.connDot,
+                  { backgroundColor: connectionHealth === 'ok' ? THEME.success : connectionHealth === 'slow' ? THEME.warn : THEME.danger },
+                ]}
+              />
+              <Text style={styles.connText}>
+                {connectionHealth === 'ok' ? 'On Wi-Fi' : connectionHealth === 'slow' ? 'Slow…' : 'Reconnecting…'}
+              </Text>
+            </View>
+            ) : null}
           </View>
-          ) : null}
         </View>
-      </ScrollView>
-    </SafeAreaView>
+
+        {/* Over the page, so a passing message never moves the board. */}
+        {notice ? (
+          <Text style={[styles.notice, styles.overNotice]} onPress={() => setNotice('')} testID="ludo-notice">
+            {notice}
+          </Text>
+        ) : null}
+      </View>
+    </GamePage>
   );
 };
 
@@ -1589,11 +1562,13 @@ const LudoGameSVG: React.FC<LudoGameSVGProps> = (props) => {
 
   if (!me) {
     return (
-      <SafeAreaView style={styles.root}>
-        <View style={styles.centered}>
-          <Text style={styles.cardTitle}>Sign in to play Ludo.</Text>
+      <GamePage style={styles.root}>
+        <GameHeader gameStarted={false} playWithComputer={false} gameId={null} onStartGame={() => {}} onExitGame={() => props.onExit?.()} />
+        <View style={styles.centered} testID="ludo-no-profile">
+          <Text style={styles.cardTitle}>Your profile hasn’t loaded yet</Text>
+          <Text style={styles.cardBody}>Check your internet, then close Connect and open it again.</Text>
         </View>
-      </SafeAreaView>
+      </GamePage>
     );
   }
   const shared = { ...props, me, myProfile, fx, invites, notice, setNotice };
@@ -1647,8 +1622,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.border,
   },
-  stage: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 12, paddingBottom: 24, gap: 10 },
-  plates: { flexDirection: 'row', justifyContent: 'space-between', maxWidth: '100%' },
+  // Fixed: nothing around the board scrolls.
+  stage: { flex: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  part: { maxWidth: '100%' },
+  // Each name stays by its own corner of the board, which never mirrors.
+  plates: { flexDirection: 'row', justifyContent: 'space-between', direction: 'ltr' },
   // Same width as a name plate (SeatPanel), so a lone plate keeps its side.
   plateGap: { width: '48.6%' },
   // The dark tray the board sits in.
@@ -1783,6 +1761,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
+  slimBanner: { paddingVertical: 5 },
   peerBannerText: { flex: 1, color: THEME.text, fontSize: 12.5, lineHeight: 17 },
   peerBannerBtn: { backgroundColor: THEME.warn, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
   peerBannerBtnText: { color: '#1b1300', fontWeight: '800', fontSize: 12 },
@@ -1803,7 +1782,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 8,
   },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', maxWidth: '100%' },
+  overNotice: { position: 'absolute', top: 0, zIndex: 200, elevation: 24, backgroundColor: '#13303F' },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   tool: {
     flexDirection: 'row',
     alignItems: 'center',

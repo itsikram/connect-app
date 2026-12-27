@@ -146,6 +146,21 @@ test('search finds tools by other names and opens the best match', async () => {
   expect(texts()).toContain('Messages');
 });
 
+test.each([['Ludo', 'LudoGame'], ['Chess', 'ChessGame'], ['Carrom', 'CarromGame']])('%s opens its own screen', async (tile, screen) => {
+  await open();
+  await tap(tile);
+  expect(mockNavigate).toHaveBeenCalledWith(screen, { gameId: null });
+});
+
+test('carrom is found by its other spellings, also by a guest', async () => {
+  mockUser = null;
+  await open();
+  for (const word of ['karom', 'caram', 'striker', 'ক্যারম', 'ক্যারাম']) {
+    await search(word);
+    expect(texts()).toContain('Carrom');
+  }
+});
+
 test('Recent shows the last four opened tiles, never Recovery', async () => {
   await open();
   for (const label of ['Notes', 'Ludo', 'Recovery', 'Tasks', 'Maps', 'Notes', 'Gmail']) await tap(label);

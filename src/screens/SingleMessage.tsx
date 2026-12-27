@@ -73,6 +73,7 @@ import useComposerLiveTranscribe, {
   requestChatMicPermission,
   restoreChatPlaybackAudioMode,
   setChatRecordingAudioMode,
+  stopLiveTranscription,
 } from '../hooks/useComposerLiveTranscribe';
 
 // Audio recording functionality uses the local SDK 57 compatibility adapter.
@@ -924,6 +925,8 @@ const SingleMessage = () => {
     if (isCallBusy()) return;
 
     try {
+      // The AI agent (or voice typing) may be listening: it lets go first.
+      await stopLiveTranscription();
       await setChatRecordingAudioMode();
       isRecordingRef.current = true;
       setIsRecording(true);

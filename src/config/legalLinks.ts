@@ -1,4 +1,5 @@
-const SITE = 'https://connect-bd.online';
+/** The website. (config.SOCKET_BASE_URL is the server: it has no pages.) */
+export const SITE = 'https://connect-bd.online';
 
 /** Pages on the website. Google Play Console links to the same ones. */
 export const LEGAL_LINKS = {

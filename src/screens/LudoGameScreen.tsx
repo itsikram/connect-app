@@ -1,7 +1,8 @@
 import React, { useCallback } from 'react';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import LudoGameSVG from './LudoGameSVG';
 import { useLudoGame } from '../contexts/LudoGameContext';
+import { leaveGame } from '../lib/leaveGame';
 
 /**
  * Ludo in the Menu stack. Route params:
@@ -15,6 +16,7 @@ const LudoGameScreen = () => {
   const { setLudoGameActive } = useLudoGame();
   const gameId: string | null = route.params?.gameId || null;
   const acceptInvite = route.params?.acceptInvite || null;
+  const focused = useIsFocused();
 
   // Full screen while Ludo is focused: the tab bar hides.
   useFocusEffect(
@@ -43,15 +45,13 @@ const LudoGameScreen = () => {
     navigation.replace('LudoGame', { gameId: null });
   }, [navigation]);
 
-  const onExit = useCallback(() => {
-    if (navigation.canGoBack?.()) navigation.popToTop();
-    else navigation.navigate('MenuHome');
-  }, [navigation]);
+  const onExit = useCallback(() => leaveGame(navigation), [navigation]);
 
   return (
     <LudoGameSVG
       gameId={gameId}
       acceptInvite={acceptInvite}
+      focused={focused}
       onOpenGame={onOpenGame}
       onShowMenu={onShowMenu}
       onExit={onExit}

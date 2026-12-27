@@ -107,6 +107,7 @@ export const pickCatchUpProvider = (status: {
   const order: AIProvider[] = [
     ...(status.defaultProvider ? [status.defaultProvider] : []),
     'gemini',
+    'claude',
     'openai',
     'groq',
     'grok',

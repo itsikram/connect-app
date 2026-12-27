@@ -3,8 +3,9 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { isAndroidExpoGo } from './expoGo';
+import { PUSH_TOKEN_STORAGE_KEY } from './pushTokenStorage';
 
-export const PUSH_TOKEN_STORAGE_KEY = 'fcmToken';
+export { PUSH_TOKEN_STORAGE_KEY };
 
 const EXPO_PROJECT_ID =
   Constants.expoConfig?.extra?.eas?.projectId;

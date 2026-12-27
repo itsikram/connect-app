@@ -19,13 +19,17 @@ if (Notifications) {
   handleNotification: async (notification) => {
     const data = notification?.request?.content?.data || {};
     const isCall = data?.type === 'incoming_call';
+    // The open app showed the call itself; this push is for the other phones.
+    const isMissedCall = data?.type === 'missed_call';
     const inForeground = AppState.currentState === 'active';
     // Nothing on screen shows what another account signed in on this phone
     // gets, so it always needs its notification.
     const { isForOtherAccount, loadAccounts } = require('./src/lib/accountVault');
     await loadAccounts();
     const forOtherAccount = isForOtherAccount(data);
-    if (isCall && inForeground && !forOtherAccount) {
+    // I answered or declined it on another device: it only had to stop ringing.
+    const isHandledCall = isMissedCall && !!data?.callHandled;
+    if (isHandledCall || ((isCall || isMissedCall) && inForeground && !forOtherAccount)) {
       return {
         shouldShowAlert: false,
         shouldPlaySound: false,

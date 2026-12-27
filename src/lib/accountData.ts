@@ -5,6 +5,7 @@
 // the new one's are put back.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAppCacheKey } from '../utils/cacheManager';
+import { accountDataChanged } from './accountDataVersion';
 
 const PREFIX = 'connect.accountData.';
 const OWNER_KEY = `${PREFIX}owner`;
@@ -28,6 +29,7 @@ const ACCOUNT_KEYS = new Set([
   '@app_settings',
   '@chat_background_image',
   '@connect_sounds_map',
+  '@incoming_call_ringtone_id',
   '@connect/ai-provider',
   'appMenuOrder',
   '@connect/call-captions',
@@ -101,6 +103,7 @@ export const claimAccountData = async (userId: string): Promise<boolean> => {
       [OWNER_KEY, id],
     ]);
     if (returning.length) await AsyncStorage.multiRemove(returning);
+    accountDataChanged();
     return true;
   } catch (error) {
     console.warn("Could not separate this account's data:", (error as Error)?.message);

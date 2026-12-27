@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The voice line of the Talk widget. The iPhone widget draws the same bars
+     (VoiceLine in modules/connect-assistant-widget/widget/AssistantViews.swift). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="116dp"
+    android:height="48dp"
+    android:viewportWidth="116"
+    android:viewportHeight="48">
+    <path android:pathData="M2,23V25" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.35" />
+    <path android:pathData="M10,20V28" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.51" />
+    <path android:pathData="M18,16V32" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.67" />
+    <path android:pathData="M26,21V27" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.83" />
+    <path android:pathData="M34,13V35" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.99" />
+    <path android:pathData="M42,7V41" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.00" />
+    <path android:pathData="M50,14V34" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.00" />
+    <path android:pathData="M58,4V44" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.00" />
+    <path android:pathData="M66,11V37" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.00" />
+    <path android:pathData="M74,18V30" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.00" />
+    <path android:pathData="M82,9V39" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.99" />
+    <path android:pathData="M90,15V33" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.83" />
+    <path android:pathData="M98,20V28" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.67" />
+    <path android:pathData="M106,17V31" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.51" />
+    <path android:pathData="M114,22V26" android:strokeWidth="4" android:strokeLineCap="round" android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.35" />
+</vector>

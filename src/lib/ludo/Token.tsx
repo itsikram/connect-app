@@ -59,6 +59,8 @@ interface TokenViewProps {
   scale?: number;
   /** Shared 0..1 loop that makes movable tokens breathe together. */
   pulse: Animated.Value;
+  /** Size of the board: when it changes, tokens are simply put in their new place. */
+  board?: number;
   reduceMotion?: boolean;
   onSelect: () => void;
 }
@@ -80,6 +82,7 @@ export const TokenView = memo(function TokenView({
   stepMs,
   scale = 1,
   pulse,
+  board = 0,
   reduceMotion = false,
   onSelect,
 }: TokenViewProps) {
@@ -88,13 +91,19 @@ export const TokenView = memo(function TokenView({
   const leap = useRef(new Animated.Value(0)).current; // leaving or returning to the yard: big arc
   const spin = useRef(new Animated.Value(0)).current; // captured: tumbles home
   const squash = useRef(new Animated.Value(0)).current; // landing
-  const last = useRef({ x, y, place });
+  const last = useRef({ x, y, place, board });
 
   useEffect(() => {
     const previous = last.current;
     const dx = previous.x - x;
     const dy = previous.y - y;
-    last.current = { x, y, place };
+    last.current = { x, y, place, board };
+    if (previous.board !== board) {
+      [offset, hop, leap, spin, squash].forEach((value) => value.stopAnimation());
+      offset.setValue({ x: 0, y: 0 });
+      [hop, leap, spin, squash].forEach((value) => value.setValue(0));
+      return;
+    }
     if (!dx && !dy) return;
     const captured = place === 'yard' && previous.place === 'track';
     const leaving = place === 'track' && previous.place === 'yard';
@@ -131,7 +140,7 @@ export const TokenView = memo(function TokenView({
       squash.setValue(1);
       Animated.spring(squash, { toValue: 0, friction: 4, tension: 240, useNativeDriver: true }).start();
     });
-  }, [x, y, place, stepMs, reduceMotion, offset, hop, leap, spin, squash]);
+  }, [x, y, place, board, stepMs, reduceMotion, offset, hop, leap, spin, squash]);
 
   const done = place === 'done';
   // Taller than its square, so the head stands over the square above.

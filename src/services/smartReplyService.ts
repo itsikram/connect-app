@@ -21,7 +21,7 @@ const CONTEXT_MESSAGES = 8;
 const CONTEXT_CHARS_PER_MESSAGE = 300;
 const REQUEST_TIMEOUT_MS = 30000;
 
-const PROVIDER_ORDER: AIProvider[] = ['gemini', 'openai', 'groq', 'grok', 'ollama', 'cursor'];
+const PROVIDER_ORDER: AIProvider[] = ['gemini', 'claude', 'openai', 'groq', 'grok', 'ollama', 'cursor'];
 
 const SYSTEM_PROMPT = [
   'You suggest short replies for a person chatting in the Connect messaging app.',

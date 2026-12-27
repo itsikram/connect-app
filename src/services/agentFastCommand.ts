@@ -227,15 +227,18 @@ const PROFILE_PATTERNS = [
   rx(`^(.+?)(?:ের|র)\\s*প্রোফাইল(?:ে|টা)?\\s*(?:${BANGLA_OPEN}|দেখাও|দেখান)$`),
 ];
 
+// Carrom is spelled in many ways, and often called by its board.
+const CARROM = '(?:carr?[ao]m|k[ae]rr?om)(?:\\s+board)?';
+const CARROM_BANGLA = '(?:ক্যারা?ম|কেরা?ম)(?:\\s*বোর্ড)?';
 const GAME_PATTERNS = [
   rx(
-    "^(?:open|play|start|launch|let['’]?s play)\\s+(?:a\\s+|the\\s+)?(?:game of\\s+)?(ludo|chess)(?:\\s+game)?$",
+    `^(?:open|play|start|launch|let['’]?s play)\\s+(?:a\\s+|the\\s+)?(?:game of\\s+)?(ludo|chess|${CARROM})(?:\\s+game)?$`,
   ),
   rx(
-    '^(ludo|chess|daba)(?:\\s+(?:game|khela))?\\s+(?:khelbo|khelte chai|kheli|shuru\\s+(?:koro|korun)|start\\s+(?:koro|korun)|chalu\\s+(?:koro|korun)|kholo|open\\s+(?:koro|korun))$',
+    `^(ludo|chess|daba|${CARROM})(?:\\s+(?:game|khela))?\\s+(?:khelbo|khelte chai|kheli|shuru\\s+(?:koro|korun)|start\\s+(?:koro|korun)|chalu\\s+(?:koro|korun)|kholo|open\\s+(?:koro|korun))$`,
   ),
   rx(
-    '^(লুডো|লুডু|দাবা|চেস)\\s*(?:খেলা|গেম)?\\s*(?:খেলবো|খেলব|খেলতে চাই|খেলি|খোলো|শুরু\\s*(?:করো|করুন)|চালু\\s*(?:করো|করুন))$',
+    `^(লুডো|লুডু|দাবা|চেস|${CARROM_BANGLA})\\s*(?:খেলা|গেম)?\\s*(?:খেলবো|খেলব|খেলতে চাই|খেলি|খোলো|শুরু\\s*(?:করো|করুন)|চালু\\s*(?:করো|করুন))$`,
   ),
 ];
 
@@ -321,8 +324,8 @@ const matchFastCommand = (text: string): FastCommand | null => {
 
   const game = firstMatch(GAME_PATTERNS, clean);
   if (game) {
-    const isLudo = /^(?:ludo|লুড)/iu.test(game[1]);
-    return command(isLudo ? 'start_ludo' : 'start_chess');
+    if (/^(?:ludo|লুড)/iu.test(game[1])) return command('start_ludo');
+    return command(/^(?:chess|daba|দাবা|চেস)/iu.test(game[1]) ? 'start_chess' : 'start_carrom');
   }
 
   const theme = firstMatch(THEME_PATTERNS, clean);

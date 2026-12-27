@@ -38,11 +38,9 @@ const descriptors = { Home: { options: {} }, Menu: { options: {} } };
 let tree: ReactTestRenderer.ReactTestRenderer;
 let visibility: ReturnType<typeof useHeaderVisibility>;
 let list: ReturnType<typeof useTabBarScroll>;
-let paged: ReturnType<typeof useTabBarScroll>;
 const Page = () => {
   visibility = useHeaderVisibility();
   list = useTabBarScroll();
-  paged = useTabBarScroll({ paged: true });
   return null;
 };
 
@@ -124,27 +122,9 @@ it('stays hidden through the bounce at the end of a list', () => {
   expect(barOffset()).toBeGreaterThan(0);
 });
 
-it('on snapping pages only the finger counts', () => {
-  scroll(paged, 0);
-  paged.onScrollBeginDrag?.(event(0));
-  scroll(paged, 90, 200);
-  paged.onScrollEndDrag?.(event(200));
-  scroll(paged, 500, 800);
-  expect(barOffset()).toBeGreaterThan(0);
-  // A short pull down, and the page snaps back.
-  paged.onScrollBeginDrag?.(event(800));
-  scroll(paged, 795, 770);
-  expect(barOffset()).toBe(0);
-  paged.onScrollEndDrag?.(event(770));
-  scroll(paged, 780, 800);
-  expect(barOffset()).toBe(0);
-  // Snapping back to the first page always shows it.
-  paged.onScrollBeginDrag?.(event(800));
-  scroll(paged, 805, 830);
-  expect(barOffset()).toBeGreaterThan(0);
-  paged.onScrollEndDrag?.(event(830));
-  scroll(paged, 0);
-  expect(barOffset()).toBe(0);
+it('stays put on Videos, which does not follow the scroll', () => {
+  const source = require('fs').readFileSync('src/screens/Videos.tsx', 'utf8');
+  expect(source).not.toMatch(/useTabBarScroll\(|useHeaderVisibility\(/);
 });
 
 it('clears the Android navigation bar under the app', async () => {

@@ -42,7 +42,7 @@ Email: your contact address. Category: **Social or communication**. Then:
 | Can users share their location with others? | No (left out of this version) |
 | Does it let people buy digital goods? | No |
 | Violence, blood, sexual content, bad language, drugs made by us | No |
-| Gambling or simulated gambling | No (Ludo and chess have no bets) |
+| Gambling or simulated gambling | No (Ludo, chess and carrom have no bets) |
 | Can users block and report? Is content moderated? | Yes |
 | Does it have AI that makes text or pictures? | Yes |
 

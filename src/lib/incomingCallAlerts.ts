@@ -446,7 +446,9 @@ export function parseIncomingCallNotificationData(data: any) {
     callerProfilePic: data.callerProfilePic || '',
     isAudio: data.isAudio === true || data.isAudio === 'true',
     autoAccept: Boolean(data.autoAccept),
-    ringtoneId: normalizeRingtoneId(data.ringtoneId),
+    // Not in the push: left out, so this caller's own ringtone (or my default)
+    // is looked up when it rings. It used to become ringtone 1 here.
+    ringtoneId: data.ringtoneId ? normalizeRingtoneId(data.ringtoneId) : undefined,
     ...(data.accountId ? { accountId: String(data.accountId) } : {}),
   };
 }

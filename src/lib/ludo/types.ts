@@ -1,3 +1,5 @@
+import type { GameId } from '../games';
+
 export interface Position {
   x: number;
   y: number;
@@ -39,6 +41,9 @@ export interface ConnectUser {
   cover?: string;
   profileCover?: string;
 }
+
+/** An invitation in the header's bell; without a game it is one to Ludo. */
+export type GameInvite = LudoInvite & { game?: GameId };
 
 export interface LudoInvite {
   gameId: string;

@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthContext } from '../contexts/AuthContext';
 import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { useChessGame } from '../contexts/ChessGameContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
@@ -25,7 +24,7 @@ import VoiceTextInput from '../components/VoiceTextInput';
 import SortableGrid from '../components/SortableGrid';
 import ProfileImage from '../components/ProfileImage';
 import VerifiedName from '../components/VerifiedName';
-import AIAgentModal from '../components/AIAgentModal';
+import { openAiAgent } from '../lib/aiAgentEvents';
 import MenuTile, { type MenuTileItem } from '../components/MenuTile';
 import MenuRowGroup, { type MenuRowItem } from '../components/MenuRow';
 import { type AgentSpeechLanguage } from '../services/agentSpeechService';
@@ -89,7 +88,7 @@ const SECTIONS: SectionDef[] = [
     ids: [
       'videos', 'mediaPlayer', 'downloads',
       'camera', 'gallery', 'youtube',
-      'Ludu', 'Chess', 'cricbuzz',
+      'Ludu', 'Chess', 'carrom', 'cricbuzz',
     ],
   },
   {
@@ -129,6 +128,7 @@ const GUEST_IDS = new Set([
   'downloads',
   'Ludu',
   'Chess',
+  'carrom',
   'youtube',
   'cricbuzz',
   'facebook',
@@ -168,14 +168,10 @@ const Menu = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
-  const { isChessGameActive, setChessGameActive } = useChessGame();
   const { width: windowWidth } = useWindowDimensions();
   const columns = columnsFor(windowWidth);
   const [query, setQuery] = useState('');
   const [showComingSoon, setShowComingSoon] = useState(false);
-  const [aiAgentVisible, setAiAgentVisible] = useState(false);
-  const [aiAgentRestoreRequest, setAiAgentRestoreRequest] = useState(0);
-  const [pendingAiVoiceLanguage, setPendingAiVoiceLanguage] = useState<AgentSpeechLanguage | null>(null);
   const [appOrder, setAppOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const quickApps = useQuickApps();
@@ -227,7 +223,8 @@ const Menu = () => {
       downloads: menu('Downloads'),
       camera: () => go('Home', { screen: 'Camera' }),
       Ludu: () => go('LudoGame', { gameId: null }),
-      Chess: () => setChessGameActive(true),
+      Chess: () => go('ChessGame', { gameId: null }),
+      carrom: () => go('CarromGame', { gameId: null }),
       youtube: menu('YouTube'),
       notes: menu('Notes'),
       tasks: menu('Tasks'),
@@ -256,7 +253,7 @@ const Menu = () => {
       permissions: () => go('Settings', { tab: 'permissions' }),
       about: menu('About'),
     };
-  }, [go, setChessGameActive]);
+  }, [go]);
 
   const isAvailable = useCallback(
     (id: string) => {
@@ -397,10 +394,9 @@ const Menu = () => {
     if (active && Platform.OS === 'android') Vibration.vibrate(15);
   }, []);
 
+  // The app's one agent (App.tsx): a second one here fought it for the microphone.
   const openAiAgentWithVoice = (voiceLanguage: AgentSpeechLanguage | null = null) => {
-    setPendingAiVoiceLanguage(voiceLanguage);
-    setAiAgentRestoreRequest(request => request + 1);
-    setAiAgentVisible(true);
+    openAiAgent(voiceLanguage);
   };
 
   const chooseAiVoiceLanguage = () => {
@@ -574,11 +570,6 @@ const Menu = () => {
     </View>
   );
 
-  if (isChessGameActive) {
-    const ChessGame = require('./ChessGame').default;
-    return <ChessGame />;
-  }
-
   return (
     <GlassBackground>
     <SafeAreaView style={styles.safe} edges={[]}>
@@ -721,15 +712,6 @@ const Menu = () => {
           </>
         )}
       </ScrollView>
-      <AIAgentModal
-        visible={aiAgentVisible}
-        autoStartVoiceLanguage={pendingAiVoiceLanguage}
-        restoreRequest={aiAgentRestoreRequest}
-        onClose={() => {
-          setAiAgentVisible(false);
-          setPendingAiVoiceLanguage(null);
-        }}
-      />
     </SafeAreaView>
     </GlassBackground>
   );

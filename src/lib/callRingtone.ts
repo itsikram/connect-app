@@ -1,5 +1,5 @@
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from './avCompat';
-import { Vibration, Platform } from 'react-native';
+import { NativeModules, Vibration, Platform } from 'react-native';
 import {
   RINGTONE_SOURCES,
   getStoredRingtoneId,
@@ -13,6 +13,7 @@ let ringtoneStopTimer: ReturnType<typeof setTimeout> | null = null;
 let ringtoneStartedAt: number | null = null;
 let playToken = 0;
 let playingRingtoneId: string | null = null;
+let ringingNatively = false;
 // How long an incoming call rings at most: the server's ring timeout
 // (CALL_RING_TIMEOUT_MS, 60 s), like the native ring (IncomingCallRingService)
 // and the web app. Only a backstop: the server's timeout event normally stops
@@ -25,6 +26,17 @@ function clearRingStopTimer(): void {
     ringtoneStopTimer = null;
   }
 }
+
+/**
+ * Android: rings with the phone's ring volume and is silent when the phone is
+ * (CallRingPlayer.kt), like any phone call. The player below uses the media
+ * volume, so a call used to be silent in the app for anyone who had turned
+ * their media volume down. Null where that is not available (iPhone, Expo Go).
+ */
+const nativeRing = () => {
+  const native = Platform.OS === 'android' ? NativeModules.CallNotificationModule : null;
+  return native?.startCallRingtone && native?.stopCallRingtone ? native : null;
+};
 
 // Replaces or stops the sound. It leaves the ring's stop timer alone: playing
 // the ringtone again (e.g. back from the background) used to clear the timer
@@ -42,6 +54,12 @@ async function unloadCurrentSound(): Promise<void> {
   const sound = ringtoneSound;
   ringtoneSound = null;
   playingRingtoneId = null;
+  if (ringingNatively) {
+    ringingNatively = false;
+    try {
+      await nativeRing()?.stopCallRingtone();
+    } catch (_) {}
+  }
   if (!sound) return;
 
   try {
@@ -85,7 +103,7 @@ export async function configureInCallAudio(speakerOn: boolean): Promise<void> {
 }
 
 export function isIncomingRingtonePlaying(): boolean {
-  return ringtoneSound != null;
+  return ringingNatively || ringtoneSound != null;
 }
 
 export async function playIncomingRingtone(ringtoneId?: string): Promise<void> {
@@ -104,6 +122,7 @@ export async function playIncomingRingtone(ringtoneId?: string): Promise<void> {
     }, remainingMs);
   }
   const id = ringtoneId ? normalizeRingtoneId(ringtoneId) : await getStoredRingtoneId();
+  if (ringingNatively && playingRingtoneId === id) return;
   if (ringtoneSound && playingRingtoneId === id) {
     try {
       const status = await ringtoneSound.getStatusAsync();
@@ -116,6 +135,23 @@ export async function playIncomingRingtone(ringtoneId?: string): Promise<void> {
   const token = ++playToken;
   await unloadCurrentSound();
   await stopRingtonePreview();
+  if (token !== playToken) return;
+
+  const native = nativeRing();
+  if (native) {
+    // Set first: stopping while it starts must reach it.
+    ringingNatively = true;
+    playingRingtoneId = id;
+    try {
+      await native.startCallRingtone(id);
+      return;
+    } catch (error) {
+      console.warn('callRingtone: native ring failed, using the app player', error);
+      ringingNatively = false;
+      playingRingtoneId = null;
+      if (token !== playToken) return;
+    }
+  }
   await configurePlayback();
 
   const source = RINGTONE_SOURCES[id] || RINGTONE_SOURCES['1'];

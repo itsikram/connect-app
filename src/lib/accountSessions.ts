@@ -6,7 +6,7 @@ import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearTokenCache } from './api';
 import { resolveApiBaseUrl } from './serverUrl';
-import { PUSH_TOKEN_STORAGE_KEY } from './pushToken';
+import { PUSH_TOKEN_STORAGE_KEY, thisPhonesPushToken } from './pushTokenStorage';
 import { VOIP_TOKEN_STORAGE_KEY } from './iosVoipPush';
 import {
   findAccountByProfile,
@@ -171,5 +171,6 @@ export const declineCallFor = async (data: any) => {
     callerId: String(data.callerId || data.from || ''),
     channelName: String(data.channelName || ''),
     isAudio: data.isAudio === true || data.isAudio === 'true' ? 'true' : 'false',
+    pushToken: await thisPhonesPushToken(),
   }).catch(() => {});
 };

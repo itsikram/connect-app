@@ -73,7 +73,7 @@ object IncomingCallNotifier {
   fun cancel(context: Context, channelName: String? = null) {
     val ringingChannel = activeChannelName
     clearActive()
-    IncomingCallRingService.stop(context)
+    IncomingCallRingService.stop()
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     listOf(channelName, ringingChannel)
       .filterNot { it.isNullOrEmpty() }
@@ -82,13 +82,21 @@ object IncomingCallNotifier {
     manager.cancel(IncomingCallRingService.DEFAULT_NOTIFICATION_ID)
   }
 
-  /** Caller hung up or the call timed out: stop ringing if it is this caller's call. */
-  fun cancelIfRingingFor(context: Context, callerId: String?) {
+  /**
+   * Caller hung up or the call timed out: stop ringing if it is this call. The
+   * push may come late, when the same person is already calling again.
+   */
+  fun cancelIfRingingFor(context: Context, callerId: String?, channelName: String?) {
     if (callerId.isNullOrEmpty() || activeCallerId != callerId) return
-    IncomingCallStore.discardPendingOpenFor(context, callerId)
+    if (!isSameCall(channelName, activeChannelName)) return
+    IncomingCallStore.discardPendingOpenFor(context, callerId, channelName)
     cancel(context, null)
     LockScreenCallMode.releaseIfNoCall()
   }
+
+  /** Pushes from an older server do not say which call they are about. */
+  internal fun isSameCall(channelName: String?, other: String?): Boolean =
+    channelName.isNullOrEmpty() || other.isNullOrEmpty() || channelName == other
 
   internal fun clearActive() {
     activeCallerId = null

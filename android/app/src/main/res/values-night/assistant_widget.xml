@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="assistant_surface">#192225</color>
+    <color name="assistant_outline">#1FFFFFFF</color>
+    <color name="assistant_field">#26353B</color>
+    <color name="assistant_chip">#222F34</color>
+    <color name="assistant_text">#E0EAEE</color>
+    <color name="assistant_hint">#A8B9C0</color>
+    <color name="assistant_accent">#12C8EA</color>
+    <color name="assistant_on_accent">#062D3B</color>
+    <color name="assistant_ripple">#2912C8EA</color>
+</resources>
