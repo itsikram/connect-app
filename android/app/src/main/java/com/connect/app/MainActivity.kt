@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import com.connect.app.assistant.AssistantLaunch
 import com.connect.app.share.ShareIntentModule
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -31,6 +32,7 @@ class MainActivity : ReactActivity() {
     super.onCreate(null)
     LockScreenCallMode.attach(this)
     ShareIntentModule.onShareIntent(this, intent, restored = savedInstanceState != null)
+    AssistantLaunch.onIntent(intent, restored = savedInstanceState != null)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
     com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
@@ -103,6 +105,7 @@ class MainActivity : ReactActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     ShareIntentModule.onShareIntent(this, intent)
+    AssistantLaunch.onIntent(intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
     com.connect.app.walkie.WalkieModule.onOpenIntent(intent)

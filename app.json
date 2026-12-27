@@ -236,6 +236,7 @@
       "./plugins/withIosLibraryFixes",
       "./plugins/withVpnWebViewStore",
       "./plugins/withShareExtensionDetails",
+      "./plugins/withAssistantWidget",
       [
         "expo-sharing",
         {

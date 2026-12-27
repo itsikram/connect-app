@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTheme, type ExtendedThemeType } from '../../contexts/ThemeContext';
 import { useSettings } from '../../contexts/SettingsContext';
+import AssistantWidgetsCard from './AssistantWidgetsCard';
 import RingtoneRow from './RingtoneRow';
 import { SettingsCard, SettingsChoiceRow } from './settingsUi';
 import { useSettingSaver } from './useSettingSaver';
@@ -27,28 +28,31 @@ const PreferenceSettings = () => {
   };
 
   return (
-    <SettingsCard>
-      <SettingsChoiceRow
-        label="Theme"
-        tip="Automatic follows your phone, so Connect turns dark when your phone does."
-        value={currentTheme}
-        status={statusOf('themeMode')}
-        options={THEMES}
-        onChange={value => void changeTheme(value)}
-      />
-      <SettingsChoiceRow
-        label="Voice language"
-        tip="The language Connect listens for in voice typing and the AI assistant. Menus stay in English."
-        value={settings.language === 'bn' ? 'bn' : 'eng'}
-        status={statusOf('language')}
-        options={[
-          { value: 'eng', label: 'English' },
-          { value: 'bn', label: 'বাংলা' },
-        ]}
-        onChange={language => void save({ language })}
-      />
-      <RingtoneRow />
-    </SettingsCard>
+    <>
+      <SettingsCard>
+        <SettingsChoiceRow
+          label="Theme"
+          tip="Automatic follows your phone, so Connect turns dark when your phone does."
+          value={currentTheme}
+          status={statusOf('themeMode')}
+          options={THEMES}
+          onChange={value => void changeTheme(value)}
+        />
+        <SettingsChoiceRow
+          label="Voice language"
+          tip="The language Connect listens for in voice typing and the AI assistant. Menus stay in English."
+          value={settings.language === 'bn' ? 'bn' : 'eng'}
+          status={statusOf('language')}
+          options={[
+            { value: 'eng', label: 'English' },
+            { value: 'bn', label: 'বাংলা' },
+          ]}
+          onChange={language => void save({ language })}
+        />
+        <RingtoneRow />
+      </SettingsCard>
+      <AssistantWidgetsCard />
+    </>
   );
 };
 

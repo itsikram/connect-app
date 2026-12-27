@@ -86,6 +86,12 @@ jest.mock('expo-file-system/legacy', () => ({
     mockDeleted.push(path);
   },
 }));
+const mockWidgets = { has: false, can: false, add: jest.fn(async (_kind: string) => true) };
+jest.mock('../src/lib/assistantWidget', () => ({
+  hasAssistantWidgets: () => mockWidgets.has,
+  canAddAssistantWidget: async () => mockWidgets.can,
+  addAssistantWidget: (kind: string) => mockWidgets.add(kind),
+}));
 const mockNav = { push: jest.fn(), navigate: jest.fn() };
 const mockRoute = { params: undefined as any };
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, useRoute: () => mockRoute }));
@@ -124,6 +130,7 @@ beforeEach(() => {
   mockDeleted.length = 0;
   Object.assign(mockPermission, { granted: true, canAskAgain: true });
   mockServer.fail = false;
+  Object.assign(mockWidgets, { has: false, can: false });
   mockServer.setting = { isShareLocation: true, postVisibility: 'public', connectRequestVisibility: 'public', themeMode: 'dark', language: 'eng', ringtone: 1, showIsTyping: true };
   mockServer.drive = { available: true, connected: true, enabled: false, email: 'ann@example.com' };
   mockProfile.value = { _id: 'p1', username: 'ann', nickname: '', schools: [{ name: 'Dhaka College', degree: 'HSC' }], user: { firstName: 'Ann', surname: 'Lee' } };
@@ -274,6 +281,32 @@ it('saves the voice language and the ringtone, playing a sample', async () => {
   expect(mockPreview).toHaveBeenCalledWith('2');
   await press('Stop ringtone');
   expect(find('Play ringtone')).toBeTruthy();
+});
+
+describe('home screen widgets', () => {
+  it('are left out of a build that has none', async () => {
+    await open('preference');
+    expect(shows('Home screen widgets')).toBe(false);
+  });
+
+  it('can be added one by one, and say how to when the phone does not take part', async () => {
+    Object.assign(mockWidgets, { has: true, can: true });
+    await open('preference');
+    await press('Add the Ask bar widget to the home screen');
+    expect(mockWidgets.add).toHaveBeenLastCalledWith('bar');
+    expect(mockToast.showInfo).not.toHaveBeenCalled();
+    mockWidgets.add.mockResolvedValueOnce(false);
+    await press('Add the Talk to Connect AI widget to the home screen');
+    expect(mockWidgets.add).toHaveBeenLastCalledWith('talk');
+    expect(mockToast.showInfo).toHaveBeenCalledWith(expect.stringContaining('Touch and hold'));
+  });
+
+  it('only explain themselves where the app cannot add them', async () => {
+    mockWidgets.has = true;
+    await open('preference');
+    expect(shows('Ask Connect AI from the home screen')).toBe(true);
+    expect(find('Add the Ask bar widget to the home screen')).toBeUndefined();
+  });
 });
 
 it('saves the chat switches', async () => {
