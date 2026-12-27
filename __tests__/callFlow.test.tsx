@@ -10,15 +10,26 @@ const mockSent: { event: string; data: any }[] = [];
 const mockEngine: { audio: any[]; video: any[]; onEvent: Record<string, any> } = { audio: [], video: [], onEvent: {} };
 const mockRinging = { channel: null as string | null };
 const mockServer = { state: 'ringing', micDelay: 0, stopDelay: 0 };
+const mockLink = { up: true, tell: new Set<() => void>() };
 
 jest.mock('../src/contexts/SocketContext', () => {
   const socket = {
     emit: (event: string, data: any) => { mockSent.push({ event, data }); },
     on: (event: string, fn: any) => { (mockHandlers[event] ||= new Set()).add(fn); },
     off: (event: string, fn: any) => { mockHandlers[event]?.delete(fn); },
-    isConnected: true,
   };
-  return { useSocket: () => socket };
+  const { useEffect, useState } = require('react');
+  return {
+    useSocket: () => {
+      const [isConnected, setIsConnected] = useState(mockLink.up);
+      useEffect(() => {
+        const tell = () => setIsConnected(mockLink.up);
+        mockLink.tell.add(tell);
+        return () => { mockLink.tell.delete(tell); };
+      }, []);
+      return { ...socket, isConnected };
+    },
+  };
 });
 jest.mock('../src/contexts/CallMinimizeContext', () => {
   const value = { minimizeCall: () => {}, endMinimizedCall: () => {}, updateMinimizedCall: () => {} };
@@ -231,6 +242,23 @@ describe.each(['audio', 'video'] as const)('%s call', (kind) => {
     await wait(50);
     expect(header()).toBeUndefined();
     expect(mockRinging.channel).toBe(null);
+  });
+
+  test('answered elsewhere while the app that this call started is still connecting', async () => {
+    const setLink = (up: boolean) => act(async () => { mockLink.up = up; mockLink.tell.forEach((tell) => tell()); });
+    await setLink(false);
+    try {
+      await act(async () => { emitIncomingCallFromPush({ from: PEER, channelName: newChannel(), isAudio }); });
+      await wait(100);
+      expect(mockRinging.channel).not.toBe(null);
+      mockServer.state = 'accepted';
+      await setLink(true);
+      await wait(100);
+      expect(header()).toBeUndefined();
+      expect(mockRinging.channel).toBe(null);
+    } finally {
+      await setLink(true);
+    }
   });
 
   test('they answered while this phone was offline: the call connects', async () => {

@@ -35,7 +35,7 @@ type Options = {
  */
 export default function useCallGuard(options: Options): () => void {
   const { channelName, phase } = options;
-  const { on, off } = useSocket();
+  const { on, off, isConnected } = useSocket();
   const live = useRef(options);
   live.current = options;
   const askRef = useRef(false);
@@ -77,6 +77,14 @@ export default function useCallGuard(options: Options): () => void {
       appState.remove();
     };
   }, [channelName, phase, checkNow, on, off]);
+
+  // The first connection of an app that this call started: it is up before
+  // on('connect') can hear of it, and what the server said until then is lost.
+  const wasConnected = useRef(isConnected);
+  useEffect(() => {
+    if (isConnected && !wasConnected.current) checkNow();
+    wasConnected.current = isConnected;
+  }, [isConnected, checkNow]);
 
   return askWhenShown;
 }

@@ -30,7 +30,7 @@ import {
   sameProfileId,
   uniqueReactCount,
 } from '../utils/reactTypes';
-import { ReactIcon } from './post/ReactIcons';
+import { ChosenReactIcon, PopIn } from './post/ReactIcons';
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 const ACCENT = '#12C8EA';
@@ -473,7 +473,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
 
           <View style={[styles.footer, !panel && { paddingBottom: Math.max(insets.bottom, 10) }]}>
             <View style={styles.reactRow}>
-              {REACT_LIST.map((react) => {
+              {REACT_LIST.map((react, index) => {
                 const selected = reactType === react.key;
                 return (
                   <TouchableOpacity
@@ -484,7 +484,9 @@ const StoryModal: React.FC<StoryModalProps> = ({
                     accessibilityRole="button"
                     accessibilityLabel={react.label}
                   >
-                    <ReactIcon type={react.key} size={30} />
+                    <PopIn delay={index * 35}>
+                      <ChosenReactIcon type={react.key} chosen={selected} size={30} />
+                    </PopIn>
                   </TouchableOpacity>
                 );
               })}

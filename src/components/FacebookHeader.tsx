@@ -24,6 +24,7 @@ import {
 } from '../contexts/HeaderVisibilityContext';
 import { RootState } from '../store';
 import api from '../lib/api';
+import { useConnectPlus } from '../hooks/useConnectPlus';
 import { GAMES, GAME_IDS, gameOfInviteType } from '../lib/games';
 import type { GameInvite } from '../lib/ludo/types';
 import { GLASS_SIZE, glassPalette, withAlpha } from '../theme/glass';
@@ -115,6 +116,9 @@ function HeaderButton({
   );
 }
 
+/** Whose notifications a header asked for just now, in this same redraw. */
+let askingFor = '';
+
 const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   title,
   blurTab,
@@ -135,30 +139,8 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = React.useState('');
   const [unreadCount, setUnreadCount] = React.useState(0);
-  const [isConnectPlus, setIsConnectPlus] = React.useState(false);
+  const isConnectPlus = useConnectPlus(myProfile?._id);
   const badgeAnimation = React.useRef(new Animated.Value(1)).current;
-
-  const loadSubscription = React.useCallback(async () => {
-    api.get('/wallet')
-      .then((response) => {
-        const wallet = response.data;
-        const active = wallet?.connectPlusActive === true ||
-          (wallet?.subscriptionStatus === 'active' &&
-            Boolean(wallet.subscriptionExpiresAt) &&
-            new Date(wallet.subscriptionExpiresAt).getTime() > Date.now());
-        setIsConnectPlus(active);
-      })
-      .catch((error) => {
-        setIsConnectPlus(false);
-        console.warn('Unable to load Connect+ status:', error);
-      });
-  }, []);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      void loadSubscription();
-    }, [loadSubscription]),
-  );
 
   // All tabs share one scroll state: always start a tab with its header
   // showing, and never leave the panel open behind another tab.
@@ -173,18 +155,6 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
     }, [showHeader]),
   );
   React.useEffect(() => showHeader(), [title, showHeader]);
-
-  React.useEffect(() => {
-    let mounted = true;
-    const refresh = () => {
-      if (mounted) void loadSubscription();
-    };
-    const interval = setInterval(refresh, 60000);
-    return () => {
-      mounted = false;
-      clearInterval(interval);
-    };
-  }, [loadSubscription]);
 
   React.useEffect(() => {
     const subscription = DeviceEventEmitter.addListener(
@@ -452,8 +422,16 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
 
   React.useEffect(() => {
     if (!myProfile?._id || !isConnected) return;
-    emit('fetchNotifications', myProfile._id);
-    GAME_IDS.forEach((game) => emit(`${game}:invites:get`, {}));
+    // Every tab's header hears the one answer. On a reconnect, common on
+    // mobile data, each of them used to ask for the whole list at once.
+    if (askingFor !== myProfile._id) {
+      askingFor = myProfile._id;
+      void Promise.resolve().then(() => {
+        askingFor = '';
+      });
+      emit('fetchNotifications', myProfile._id);
+      GAME_IDS.forEach((game) => emit(`${game}:invites:get`, {}));
+    }
 
     const inviteHandlers = GAME_IDS.map((game) => ({
       game,

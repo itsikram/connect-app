@@ -2,7 +2,9 @@
  * Loads the media player's upcoming tracks ahead of time, so the next one
  * starts at once (also with the screen off or the connection gone).
  *
- * Wi-Fi: every track still to come. Mobile data: only the next one.
+ * Wi-Fi: every track still to come. Mobile data: only the next one. While
+ * saving data (dataSaver.ts): only the next one, and only its sound; a whole
+ * video that may never be played is too much.
  *
  * Tracks are saved as whole files in the app's cache folder and played from
  * there when their turn comes. The player keeps using the original URL as the
@@ -21,6 +23,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { isCallBusy } from './callSession';
+import { isSavingData, subscribeDataSaver } from './dataSaver';
 import { prepareCovers } from './mediaCover';
 import { saveThumbnails } from './mediaThumbnails';
 import { keyFor } from './urlKey';
@@ -166,6 +169,27 @@ function tracks(): Map<string, CachedTrack> {
   return cached;
 }
 
+// Tracks the user also saved on the phone (Downloads), by their address on the
+// server. Kept up to date by the media player (videoPlayerLibrary.ts).
+let savedCopies = new Map<string, string>();
+
+export function setSavedCopies(copies: Map<string, string>) {
+  savedCopies = new Map(copies);
+}
+
+/** The user's own saved file of a track, when it is still there. */
+export function savedCopyOf(url: string): string | null {
+  const uri = savedCopies.get(url);
+  if (!uri) return null;
+  try {
+    if (new File(uri).exists) return uri;
+  } catch (_) {
+    // Treat an unreadable file as missing.
+  }
+  savedCopies.delete(url);
+  return null;
+}
+
 function cachedUri(url: string): string | null {
   const key = keyFor(url);
   const track = tracks().get(key);
@@ -179,12 +203,17 @@ function cachedUri(url: string): string | null {
   return null;
 }
 
-/** What can play a track, best first: copies already here, then streaming. */
+/**
+ * What can play a track, best first: the user's saved file, copies loaded
+ * ahead, then streaming. The first two also play without a connection.
+ */
 function sourcesFor(url: string, audioOnly: boolean): string[] {
   const light = audioOnly ? audioOnlyUrl(url) : url;
-  const saved =
-    Platform.OS === 'web' || !canPreload(url) ? [] : [cachedUri(light), cachedUri(url)];
-  return [...new Set([...saved, light, url].filter((uri): uri is string => !!uri))];
+  const here =
+    Platform.OS === 'web'
+      ? []
+      : [savedCopyOf(url), ...(canPreload(url) ? [cachedUri(light), cachedUri(url)] : [])];
+  return [...new Set([...here, light, url].filter((uri): uri is string => !!uri))];
 }
 
 /** The saved copy of a track when there is one, else its own URL. */
@@ -206,8 +235,11 @@ function wantedUrls(): string[] {
   if (mode === 'none' || isCallBusy()) return [];
   const wanted = new Set<string>();
   plans.forEach(plan => {
-    const upcoming = mode === 'all' ? plan.upcoming : plan.upcoming.slice(0, 1);
-    upcoming.filter(canPreload).forEach(url => {
+    const saving = isSavingData();
+    if (saving && !plan.audioOnly) return;
+    const upcoming = mode === 'all' && !saving ? plan.upcoming : plan.upcoming.slice(0, 1);
+    // A track saved on the phone needs no second copy.
+    upcoming.filter(url => canPreload(url) && !savedCopyOf(url)).forEach(url => {
       // A full copy already here plays in audio mode too.
       wanted.add(plan.audioOnly && !cachedUri(url) ? audioOnlyUrl(url) : url);
     });
@@ -368,8 +400,10 @@ function listen() {
     'communication-session-active',
     queuePump,
   );
+  const removeDataSaver = subscribeDataSaver(queuePump);
   stopListening = () => {
     removeNetInfo();
+    removeDataSaver();
     callSubscription.remove();
     stopListening = null;
     mode = 'none';
@@ -453,19 +487,28 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
   const [broken, setBroken] = useState<{ trackKey: string; uris: string[] }>({ trackKey, uris: [] });
   // Every track starts afresh: what failed may have been the connection.
   if (broken.trackKey !== trackKey) setBroken({ trackKey, uris: [] });
+  // Up when its saved file arrived while it was streaming, and it is needed.
+  const [savedLater, setSavedLater] = useState(0);
   const sources = useMemo(
     () => (url ? sourcesFor(url, audioOnly) : []),
-    [url, trackKey, audioOnly],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [url, trackKey, audioOnly, savedLater],
   );
   const failed = broken.trackKey === trackKey ? broken.uris : [];
   const uri = sources.find(item => !failed.includes(item)) || url;
 
   /**
    * Call when the player fails: a broken saved copy falls back to streaming,
-   * and a sound-only stream to the full video.
+   * and a sound-only stream to the full video. A stream that broke off goes on
+   * from the user's own saved file, when that has arrived in the meantime.
    */
   const onPlaybackError = useCallback(() => {
-    if (!url || !uri || uri === url) return;
+    if (!url || !uri) return;
+    if (uri === url) {
+      const copy = Platform.OS === 'web' ? null : savedCopyOf(url);
+      if (copy && !sources.includes(copy)) setSavedLater(count => count + 1);
+      return;
+    }
     [url, audioOnlyUrl(url)].forEach(key => {
       if (tracks().get(keyFor(key))?.uri === uri) discardPreloaded(key);
     });
@@ -473,7 +516,7 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
       trackKey,
       uris: previous.trackKey === trackKey ? [...previous.uris, uri] : [uri],
     }));
-  }, [url, uri, trackKey]);
+  }, [url, uri, trackKey, sources]);
 
   return { uri: uri || undefined, onPlaybackError };
 }

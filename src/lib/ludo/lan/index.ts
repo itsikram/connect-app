@@ -3,10 +3,11 @@
 // Chess builds its own with the same pieces (src/lib/chess/lan.ts).
 import { useMemo, useSyncExternalStore } from 'react';
 import { useSocket } from '../../../contexts/SocketContext';
+import { native as phone } from '../../connectShare/native';
 import { isLanGameId } from './gameHost';
 import { lanNative } from './native';
 import { lanAddresses } from './network';
-import { createLanSession, createLanTurn, type LanGame, type LanSession, type LanStatus } from './session';
+import { createLanSession, createLanTurn, plainRandomKey, type LanGame, type LanSession, type LanStatus } from './session';
 
 export { isLanGameId } from './gameHost';
 export { lanNetwork, type LanNetwork } from './network';
@@ -15,13 +16,14 @@ export { useGuestTap, useHostTap, type TapMode } from './useTap';
 
 // One match at a time on this phone, whichever game it is.
 const turn = createLanTurn();
+const randomKey = () => phone.randomText(24) || plainRandomKey();
 const sessions = new Map<LanGame | undefined, LanSession>();
 
 /** The app's one local-network session of a game (Ludo when none is named). */
 export const lanSessionOf = (game?: LanGame): LanSession => {
   let session = sessions.get(game);
   if (!session) {
-    session = createLanSession({ native: lanNative, addresses: lanAddresses, turn, ...(game ? { game } : {}) });
+    session = createLanSession({ native: lanNative, addresses: lanAddresses, turn, randomKey, ...(game ? { game } : {}) });
     sessions.set(game, session);
   }
   return session;

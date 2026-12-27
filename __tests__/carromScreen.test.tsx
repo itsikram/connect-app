@@ -331,3 +331,20 @@ test('somebody who is not signed in is asked to', async () => {
     phone.mock.auth.user = { user_id: 'u1' };
   }
 });
+
+test('a game the server refuses for a moment is asked for again until it opens', async () => {
+  const { gameId } = await friend.ask('carrom:create', { opponent: { kind: 'open' }, color: 'w', variant: 'classic', host: { name: 'Bo Friend' } });
+  let refusals = 0;
+  phone.mock.refuse = (event: string) => {
+    if (event !== 'carrom:join' || refusals === 2) return null;
+    refusals += 1;
+    return { ok: false, error: 'too_fast', message: 'Wait a moment and try again.' };
+  };
+  try {
+    await phone.open(PORT, ME, { gameId });
+    await phone.until(() => phone.get('carrom-join-no'), 'the question', 20000);
+    expect(refusals).toBe(2);
+  } finally {
+    phone.mock.refuse = null;
+  }
+});

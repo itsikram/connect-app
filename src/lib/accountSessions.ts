@@ -18,6 +18,7 @@ import {
   updateAccount,
   type Account,
 } from './accountVault';
+import { rememberFaceDevice } from './faceDevices';
 
 const REQUEST_TIMEOUT_MS = 15000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,6 +73,7 @@ export const renewAccounts = async (now = Date.now()) => {
       ) {
         clearTokenCache();
       }
+      await rememberFaceDevice(account.userId, data?.faceDevice);
       await updateAccount(account.userId, {
         renewedAt: now,
         ...(data?.account ? cardFrom(data.account, account) : {}),

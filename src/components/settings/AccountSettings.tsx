@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { glassAlert } from '../glass/GlassAlert';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -28,6 +28,8 @@ import {
 } from '../../lib/deviceSecurity';
 import { setBiometricUnlockEnabled } from '../../lib/biometricSettings';
 import { rememberSessionInUse } from '../../lib/accountVault';
+import { rememberFaceDevice } from '../../lib/faceDevices';
+import { registerTokenWithServer } from '../../lib/push';
 import AccountsCard from './AccountsCard';
 import { getAppLockEnabled, setAppLockEnabled, subscribeAppLock } from '../../lib/appLockSettings';
 
@@ -42,6 +44,10 @@ const isValidEmail = (email: string) =>
 
 const MIN_PASSWORD_LENGTH = 6;
 const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword: '' };
+// The server wants to see the owner before it changes the email or deletes the
+// account: the password, or a sign-in a few minutes ago.
+const OWNER_TIP =
+  "Shows that it's you. If you sign in with Google and never made a password, leave this empty.";
 
 const AccountSettings = () => {
   const { colors: themeColors } = useTheme();
@@ -184,7 +190,7 @@ const AccountSettings = () => {
   const [email, setEmail] = useState('');
   const [passwords, setPasswords] = useState(EMPTY_PASSWORDS);
   const [showPasswords, setShowPasswords] = useState(false);
-  const [editing, setEditing] = useState<'email' | 'password' | null>(null);
+  const [editing, setEditing] = useState<'email' | 'password' | 'delete' | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRegisteringFace, setIsRegisteringFace] = useState(false);
@@ -257,20 +263,25 @@ const AccountSettings = () => {
     (user as any)?.profile,
   ]);
 
+  const applyFaceLogin = async (faceLoginEnabled: boolean, faceDevice?: string) => {
+    setIsFaceRegistered(faceLoginEnabled);
+    await updateUser({ faceLoginEnabled });
+    await rememberFaceDevice(myUserId, faceDevice);
+    setShowFaceCapture(false);
+    dispatch(updateProfileField({
+      field: 'user',
+      value: {
+        ...(typeof currentProfile.user === 'object' ? currentProfile.user : {}),
+        faceLoginEnabled,
+      },
+    }));
+  };
+
   const handleFaceCapture = async (frames: string[]) => {
     setIsRegisteringFace(true);
     try {
-      await authAPI.faceRegister({ frames });
-      setIsFaceRegistered(true);
-      await updateUser({ faceLoginEnabled: true });
-      setShowFaceCapture(false);
-      dispatch(updateProfileField({
-        field: 'user',
-        value: {
-          ...(typeof currentProfile.user === 'object' ? currentProfile.user : {}),
-          faceLoginEnabled: true,
-        },
-      }));
+      const { data } = await authAPI.faceRegister({ frames });
+      await applyFaceLogin(true, data?.faceDevice);
       showSuccess('Face login registered successfully');
       return { success: true };
     } catch (error: any) {
@@ -304,16 +315,7 @@ const AccountSettings = () => {
           setIsRemovingFace(true);
           try {
             await authAPI.faceRemove();
-            setIsFaceRegistered(false);
-            await updateUser({ faceLoginEnabled: false });
-            setShowFaceCapture(false);
-            dispatch(updateProfileField({
-              field: 'user',
-              value: {
-                ...(typeof currentProfile.user === 'object' ? currentProfile.user : {}),
-                faceLoginEnabled: false,
-              },
-            }));
+            await applyFaceLogin(false);
             showSuccess('Face login removed');
           } catch (error: any) {
             showError(error?.response?.data?.message || 'Could not remove face login');
@@ -378,7 +380,7 @@ const AccountSettings = () => {
     );
   };
 
-  const edit = (what: 'email' | 'password' | null) => {
+  const edit = (what: 'email' | 'password' | 'delete' | null) => {
     setEmail(currentEmail);
     setPasswords(EMPTY_PASSWORDS);
     setShowPasswords(false);
@@ -398,7 +400,10 @@ const AccountSettings = () => {
     setIsSaving(true);
     try {
       if (!(await confirmWithDeviceLock('Unlock to change your email', 'Change email'))) return;
-      const response = await api.post('auth/changeEmail', { email: nextEmail });
+      const response = await api.post('auth/changeEmail', {
+        email: nextEmail,
+        currentPassword: passwords.currentPassword,
+      });
       const savedEmail = response.data?.email || nextEmail;
       await persistAuthPayload(response.data, savedEmail);
       applyEmailToProfile(savedEmail);
@@ -428,15 +433,24 @@ const AccountSettings = () => {
     setIsSaving(true);
     try {
       if (!(await confirmWithDeviceLock('Unlock to change your password', 'Change password'))) return;
-      const response = await api.post('auth/changePass', passwords);
+      // `pushAgain`: messages and calls stop on every phone, this one registers again.
+      const response = await api.post('auth/changePass', { ...passwords, pushAgain: true });
       await persistAuthPayload(response.data);
+      registerTokenWithServer().catch(() => {});
+      const faceWasOn = isFaceRegistered;
+      const faceIsOff = response.data?.faceLoginEnabled === false;
+      if (faceIsOff) await applyFaceLogin(false);
       // The server ends device sign-in on every phone when the password
       // changes; set it up again on this one, which the user is holding.
       if (deviceLoginOn) {
         enableDeviceLogin({ alreadyUnlocked: true }).catch(() => {});
       }
       edit(null);
-      showSuccess('Password changed');
+      showSuccess(
+        faceWasOn && faceIsOff
+          ? 'Password changed. Set up face login again if you want to keep using it.'
+          : 'Password changed',
+      );
     } catch (error: any) {
       showError(error?.response?.data?.message || "Your password didn't change. Please try again.");
     } finally {
@@ -444,35 +458,24 @@ const AccountSettings = () => {
     }
   };
 
-  const deleteAccount = useCallback(() => {
-    glassAlert(
-      'Delete Account',
-      'Delete your account permanently? This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            if (!(await confirmWithDeviceLock('Unlock to delete your account', 'Delete account'))) return;
-            setIsDeleting(true);
-            try {
-              const deletedAccountRes = await api.post('auth/delete');
-              if (deletedAccountRes.status === 200) {
-                showSuccess(deletedAccountRes.data?.message || 'Account deleted');
-                if (deviceLoginOn) await disableDeviceLogin();
-                await logout();
-              }
-            } catch (error: any) {
-              showError(error?.response?.data?.message || 'Failed to delete account');
-            } finally {
-              setIsDeleting(false);
-            }
-          },
-        },
-      ]
-    );
-  }, [deviceLoginOn, disableDeviceLogin, logout, showError, showSuccess]);
+  const deleteAccount = async () => {
+    if (!(await confirmWithDeviceLock('Unlock to delete your account', 'Delete account'))) return;
+    setIsDeleting(true);
+    try {
+      const { status, data } = await api.post('auth/delete', {
+        currentPassword: passwords.currentPassword,
+      });
+      if (status === 200) {
+        showSuccess(data?.message || 'Account deleted');
+        if (deviceLoginOn) await disableDeviceLogin();
+        await logout();
+      }
+    } catch (error: any) {
+      showError(error?.response?.data?.message || 'Failed to delete account');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const faceBusy = isRegisteringFace || isRemovingFace;
   const lockName = (deviceStatus?.label || 'screen lock').toLowerCase();
@@ -517,6 +520,7 @@ const AccountSettings = () => {
               keyboardType="email-address"
               autoCapitalize="none"
             />
+            {passwordRow('currentPassword', 'Current password', OWNER_TIP)}
             {formButtons('Save email', saveEmail)}
           </View>
         ) : (
@@ -653,15 +657,31 @@ const AccountSettings = () => {
         <SettingsRow
           label="Delete account"
           tip="Removes your profile, posts and chats for good. This can't be undone."
+          note={editing === 'delete' ? 'Your profile, posts and chats will be gone for good.' : undefined}
         >
-          <SettingsButton
-            title={isDeleting ? 'Deleting…' : 'Delete'}
-            accessibilityLabel="Delete account"
-            tone="danger"
-            onPress={deleteAccount}
-            disabled={isDeleting}
-          />
+          {editing === 'delete' ? null : (
+            <SettingsButton
+              title="Delete"
+              accessibilityLabel="Delete account"
+              tone="danger"
+              onPress={() => edit('delete')}
+            />
+          )}
         </SettingsRow>
+        {editing === 'delete' ? (
+          <View>
+            {passwordRow('currentPassword', 'Current password', OWNER_TIP)}
+            <SettingsButtons>
+              <SettingsButton title="Cancel" onPress={() => edit(null)} disabled={isDeleting} />
+              <SettingsButton
+                title={isDeleting ? 'Deleting…' : 'Delete my account'}
+                tone="danger"
+                onPress={() => void deleteAccount()}
+                disabled={isDeleting}
+              />
+            </SettingsButtons>
+          </View>
+        ) : null}
       </SettingsCard>
     </>
   );

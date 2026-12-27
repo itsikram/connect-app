@@ -79,7 +79,7 @@ export const getTokenOffset = (
   count: number,
   cellSize: number,
 ): Position => {
-  const delta = Math.round(cellSize * 0.35);
+  const delta = Math.round(cellSize * 0.44);
   if (count <= 1) return { x: 0, y: 0 };
   if (count === 2) {
     const dx = index === 0 ? -delta / 2 : delta / 2;

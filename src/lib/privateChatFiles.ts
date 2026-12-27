@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import api from './api';
+import { allowOwnFile } from './shareIntent';
 
 export const driveChatFile = (value?: string | null) =>
   typeof value === 'string' ? /^drive-chat:([a-f0-9]{32}):(image|file|voice)$/.exec(value) : null;
@@ -64,5 +65,6 @@ export async function shareDriveChatFile(file: { uri: string; name: string }) {
     link.click();
     return;
   }
+  await allowOwnFile(file.uri);
   await Sharing.shareAsync(file.uri, { dialogTitle: file.name });
 }

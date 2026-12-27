@@ -7,7 +7,7 @@ import {
 } from '../lib/avCompat';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import config from '../lib/config';
+import { connectToSpeech, speechServer, type SpeechServer } from '../lib/speechSocket';
 import { useSettings } from '../contexts/SettingsContext';
 import { isCallBusy } from '../lib/callSession';
 import { isWalkieActive } from '../lib/walkieSession';
@@ -121,19 +121,9 @@ const toDeepgramLang = (langCode?: string) => {
 
 const usePcmStream = () => Platform.OS === 'ios';
 
-const speechSocketUrl = (token: string) => {
-  const base = String(config.SOCKET_BASE_URL || '').replace(/\/+$/, '');
-  const url = new URL(base);
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.pathname = '/ws/speech';
-  const cleanToken = String(token || '').replace(/^Bearer\s+/i, '');
-  if (cleanToken) url.searchParams.set('token', cleanToken);
-  return url.toString();
-};
-
-const openSpeechSocket = (socketUrl: string, onMessage: (event: any) => void) =>
+const openSpeechSocket = (server: SpeechServer, onMessage: (event: any) => void) =>
   new Promise<WebSocket>((resolve, reject) => {
-    const ws = new WebSocket(socketUrl);
+    const ws = connectToSpeech(server);
     ws.binaryType = 'arraybuffer';
     ws.onmessage = onMessage;
     let settled = false;
@@ -932,7 +922,7 @@ export default function useComposerLiveTranscribe({
         });
         setListening(true);
         const opening = openSpeechSocket(
-          speechSocketUrl(storedToken || ''),
+          speechServer(storedToken || ''),
           handleSocketMessage,
         );
         const ws = await Promise.race([opening, abortSignal]);

@@ -93,8 +93,10 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     // `image` (see avatarMulticastPayload on the server), so the OS never
     // draws them with the app logo. Hand them to Expo as a notification
     // message: it shows the image as the large icon and keeps the JS
-    // foreground handler and tap navigation working.
-    if (remoteMessage.notification == null && !data["image"].isNullOrBlank() && !data["title"].isNullOrBlank()) {
+    // foreground handler and tap navigation working. Also without an image
+    // (somebody without a photo): a tap on the one drawn below opens the
+    // app, not the chat.
+    if (remoteMessage.notification == null && !data["title"].isNullOrBlank()) {
       super.onMessageReceived(withAvatarNotification(remoteMessage))
       return
     }
@@ -187,7 +189,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
     bundle.putString("gcm.n.e", "1")
     bundle.putString("gcm.n.title", data["title"])
     bundle.putString("gcm.n.body", data["body"] ?: data["message"] ?: "")
-    bundle.putString("gcm.n.image", data["image"])
+    data["image"]?.takeIf { it.isNotBlank() }?.let { bundle.putString("gcm.n.image", it) }
     val channelId = data["channelId"] ?: "messages_chat_peek_v3"
     // A sound picked for this sender has its own channel; make sure it exists.
     MessageSoundChannels.ensure(this, channelId)
@@ -228,6 +230,7 @@ class ConnectFirebaseMessagingService : ExpoFirebaseMessagingService() {
         Intent.FLAG_ACTIVITY_CLEAR_TOP or
         Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra("notificationData", HashMap(data))
+      OwnIntent.sign(this@ConnectFirebaseMessagingService, this)
     }
     val pendingIntent = PendingIntent.getActivity(
       this,

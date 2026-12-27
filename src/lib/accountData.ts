@@ -38,6 +38,7 @@ const ACCOUNT_KEYS = new Set([
   'videoPlayerCustomPlaylist',
   'videoPlayerPlaylistOrder',
   'videoPlayerPlayQueue',
+  'videoPlayerPendingDownloads',
   'videoPlayerPlaybackState',
   'cached_video_player_saved',
   'cached_video_player_watches',

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialIcon from 'react-native-vector-icons/MaterialIcons';
-import { ConnectGlyphView } from './icons/ConnectIcon';
-import { CONNECT_ICONS, FA_NAMES } from './icons/connectIcons';
+import { MovingGlyph } from './icons/ConnectIcon';
+import { FA_NAMES } from './icons/connectIcons';
 import { useHeaderVisibility } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import GlassSurface from './glass/GlassSurface';
@@ -62,14 +62,22 @@ const PALETTE = {
 const BADGE_BG = '#ff3b30';
 const IS_IOS = Platform.OS === 'ios';
 
-const ProTabIcon = ({ name, active, color }: { name: string; active: boolean; color: string }) => (
-  <ConnectGlyphView
-    icon={CONNECT_ICONS[FA_NAMES[name]]}
-    size={ICON_SIZE + 2}
-    color={color}
-    tint={active ? 0.45 : undefined}
-  />
-);
+// The chosen tab's icon moves once, in its own way (the house hops, the menu wiggles).
+const ProTabIcon = ({ name, active, color }: { name: string; active: boolean; color: string }) => {
+  const turns = useRef(0);
+  const wasActive = useRef(active);
+  if (active && !wasActive.current) turns.current += 1;
+  wasActive.current = active;
+  return (
+    <MovingGlyph
+      drawing={FA_NAMES[name]}
+      trigger={turns.current}
+      size={ICON_SIZE + 2}
+      color={color}
+      tint={active ? 0.45 : undefined}
+    />
+  );
+};
 
 const ProfessionalTabBar: React.FC<ProfessionalTabBarProps> = ({
   state,

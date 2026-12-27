@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import com.connect.app.OwnIntent
 import com.connect.app.SpokenMessageService
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -123,8 +124,9 @@ class WalkieModule(private val reactContext: ReactApplicationContext) :
     fun emitState(state: String?) = emit(EVENT_STATE, state)
 
     /** MainActivity was opened from a walkie-talkie notification. */
-    fun onOpenIntent(intent: Intent?) {
+    fun onOpenIntent(context: Context, intent: Intent?) {
       if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+      if (!OwnIntent.isOurs(context, intent)) return
       val open = intent.getStringExtra(WalkieService.EXTRA_OPEN) ?: return
       intent.removeExtra(WalkieService.EXTRA_OPEN)
       pendingOpen = open

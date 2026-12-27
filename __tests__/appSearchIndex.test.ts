@@ -72,6 +72,8 @@ it('knows every section of Settings', () => {
 it('leaves out what this phone or the admin panel has switched off', () => {
   const labels = (os: string, flags = {}) => availableAppSearchItems(os, flags).map((item) => item.label);
   expect(labels('ios')).not.toContain('Ad blocker');
+  expect(labels('ios')).toContain('Use less data');
+  expect(labels('android')).not.toContain('Use less data');
   expect(labels('ios')).not.toContain('Full-screen call');
   expect(labels('ios')).not.toContain('Unlock with fingerprint or face');
   expect(labels('android')).toContain('Ad blocker');

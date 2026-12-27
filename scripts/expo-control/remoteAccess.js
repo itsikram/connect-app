@@ -19,6 +19,7 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 const sys = require('./system');
 
@@ -83,7 +84,8 @@ function createRemoteAccess({ projectRoot }) {
       const url = new URL(clean);
       if (!/^https?:$/.test(url.protocol)) return false;
       const host = url.hostname.replace(/^\[|\]$/g, '');
-      return host === 'localhost' || host.endsWith('.localhost') || sys.isPrivateAddress(host);
+      // Only a real address: "10.example.com" is somebody's website.
+      return host === 'localhost' || host.endsWith('.localhost') || (net.isIP(host) !== 0 && sys.isPrivateAddress(host));
     } catch (_) {
       return false;
     }

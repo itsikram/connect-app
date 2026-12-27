@@ -17,6 +17,7 @@ import { Avatar, Btn, Rise } from './ui';
 import { useNewGame } from './useNewGame';
 import type { ChessInvites } from './useChessInvites';
 import type { ChessAnswer, ChessColor, ChessMode, ChessState, ChessSummary, PieceType } from './types';
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 export interface ChessScreenProps {
   me: string;
@@ -94,9 +95,10 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
   const refresh = useCallback(async () => {
     const result = await request('chess:games:get', {});
     if (result?.ok) setGames(Array.isArray(result.games) ? result.games : []);
+    return result;
   }, [request]);
   useEffect(() => {
-    if (isConnected && focused) refresh();
+    return isConnected && focused ? keepAskingGameServer(refresh) : undefined;
   }, [isConnected, focused, refresh]);
   useEffect(() => {
     const onGames = (payload: any) => setGames(Array.isArray(payload?.games) ? payload.games : []);

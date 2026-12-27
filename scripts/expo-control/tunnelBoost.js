@@ -16,6 +16,8 @@
  *   console can show sizes and timings in real time.
  */
 
+const { installTunnelGuard } = require('./tunnelGuard');
+
 const REPORT_MARKER = '[expo-control:bundle]';
 const BUNDLE_PATH = /\.(bundle|map)(\?|$)/;
 
@@ -106,6 +108,8 @@ function createBoostMiddleware(metroMiddleware, compression) {
 
 /** Enable the tunnel boost on a Metro config when running under expo-control. */
 function withTunnelBoost(config) {
+  // Also without compression: the daemon sets this for every start.
+  if (process.env.EXPO_TUNNEL_GUARD === '1') installTunnelGuard();
   if (process.env.EXPO_TUNNEL_BOOST !== '1') return config;
 
   let compression;

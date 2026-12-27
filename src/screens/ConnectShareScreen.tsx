@@ -22,7 +22,7 @@ import ScreenHeader from '../components/ScreenHeader';
 import GlassIconButton from '../components/glass/GlassIconButton';
 import useConnectShare from '../hooks/useConnectShare';
 import {
-  addSharedUris,
+  addSharedFiles,
   cancelTransfer,
   clearFinished,
   clearHistory,
@@ -42,7 +42,7 @@ import {
   shareNative,
 } from '../lib/connectShare/engine';
 import { firstName, formatBytes, type NearbyDevice, type Person } from '../lib/connectShare/model';
-import { isIphone } from '../lib/connectShare/native';
+import { isIphone, type PickedFile } from '../lib/connectShare/native';
 import { Avatar, Button, useShareColors } from '../components/connectShare/ui';
 import FileTray from '../components/connectShare/FileTray';
 import ShareRadar from '../components/connectShare/ShareRadar';
@@ -121,14 +121,14 @@ export default function ConnectShareScreen() {
     }, []),
   );
 
-  // Shared to Connect from another app ("Send nearby").
-  const sharedUris: string[] | undefined = route.params?.uris;
+  // Shared from another app (components/ShareTargetSheet.tsx).
+  const sharedFiles: PickedFile[] | undefined = route.params?.files;
   useEffect(() => {
-    if (Array.isArray(sharedUris) && sharedUris.length) {
-      addSharedUris(sharedUris);
-      navigation.setParams?.({ uris: undefined });
+    if (Array.isArray(sharedFiles) && sharedFiles.length) {
+      addSharedFiles(sharedFiles);
+      navigation.setParams?.({ files: undefined });
     }
-  }, [sharedUris, navigation]);
+  }, [sharedFiles, navigation]);
 
   const onSendNearby = useCallback(async (device: NearbyDevice) => {
     setBusy((keys) => [...keys, device.key]);

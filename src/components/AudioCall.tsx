@@ -484,7 +484,8 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
     setActiveCallKind('audio');
     const callerId = String(from);
     // I asked this person to share their screen and they are calling to do
-    // it: answer straight away.
+    // it: answer straight away. Screens come in voice calls; a video call
+    // rings, because answering it would switch my camera on.
     if (consumeExpectedScreenShareCall(callerId) || autoAccept) pendingAutoAcceptRef.current = String(channelName);
     emit('update-call-status', { to: callerId, status: 'Ringing...', channelName });
     if (!isAppFocused()) {

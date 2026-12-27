@@ -3,6 +3,7 @@ import type { ChessLink, JoinInfo } from '../chess/useChessMatch';
 import { useLudoRequest } from '../ludo/useServerGame';
 import { createTableFeed } from './tableFeed';
 import type { AimEvent, CarromAnswer, CarromLevel, CarromShot, CarromState } from './types';
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 const BREATH_MS = 40;
 
@@ -85,7 +86,8 @@ export const useCarromMatch = ({
   // Join when the table opens and after every reconnect (a new socket is not
   // in the game's room yet, and the game may have moved on meanwhile).
   useEffect(() => {
-    if (isConnected) join();
+    if (!isConnected) return undefined;
+    return keepAskingGameServer(join);
   }, [isConnected, join]);
 
   // Leaving the table keeps the seat; the host marks this player away.

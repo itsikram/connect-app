@@ -31,6 +31,8 @@ export type BackgroundDownloadJob = {
   source?: 'youtube' | 'facebook';
   /** Saved to the phone's gallery when the job finishes. */
   savedToDevice?: boolean;
+  /** The copy on the phone, once it is saved there. */
+  localUri?: string;
   /** Set when the job is done: where the server keeps the video, and its Watch. */
   fileUrl?: string;
   watchId?: string;
@@ -158,6 +160,7 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
     if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
     if (!fileUrl) throw new Error('Download finished but no file URL was returned');
 
+    let localUri: string | undefined;
     if (saveToDevice) {
       patchJob(job.id, {
         title: finalTitle,
@@ -165,9 +168,11 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
         progress: Math.max(jobs.get(job.id)?.progress || 0, 5),
       });
 
-      await downloadVideoAndSave(fileUrl, finalTitle, {
+      localUri = await downloadVideoAndSave(fileUrl, finalTitle, {
         extension: job.audioOnly ? 'mp3' : 'mp4',
         thumbnail: `https://i.ytimg.com/vi/${job.videoId}/hqdefault.jpg`,
+        // The media player finds the file again by these (videoPlayerLibrary.ts).
+        details: { title: finalTitle, youtubeId: job.videoId },
         isCancelled,
         onProgress: (pct) => {
           patchJob(job.id, { stage: 'saving', progress: pct });
@@ -182,6 +187,8 @@ async function runJob(job: BackgroundDownloadJob, saveToDevice: boolean, retry =
       title: finalTitle,
       // A video that was in Watch already comes back with its id only.
       watchPosted: !!watchPosted || (job.postAsWatch && !!watchId),
+      savedToDevice: !!localUri,
+      localUri,
       fileUrl,
       watchId,
     });

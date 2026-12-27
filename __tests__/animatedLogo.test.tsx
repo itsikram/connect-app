@@ -65,13 +65,13 @@ describe('AnimatedLogo', () => {
   it('replays the entrance on screens that ask for it, but not on return', () => {
     const tree = render(<AnimatedLogo replay />);
     expect(timing).toHaveBeenCalledTimes(1);
-    expect(timing.mock.calls[0][1].duration).toBe(1200);
+    expect(timing.mock.calls[0][1].duration).toBe(2800);
     act(() => finishers[0]({ finished: true }));
     act(() => tree.update(<AnimatedLogo replay active={false} />));
     act(() => tree.update(<AnimatedLogo replay active />));
     act(() => jest.advanceTimersByTime(3500));
     expect(timing).toHaveBeenCalledTimes(2);
-    expect(timing.mock.calls[1][1].duration).toBe(3600);
+    expect(timing.mock.calls[1][1].duration).toBe(5400);
     act(() => tree.unmount());
   });
 
@@ -83,6 +83,22 @@ describe('AnimatedLogo', () => {
     }
     expect(timing).toHaveBeenCalledTimes(5);
     act(() => tree.unmount());
+  });
+
+  it('lets the native side repeat the loading loop, and only that one', () => {
+    const loading = render(<AnimatedLogo busy />);
+    expect(timing.mock.calls[0][1].iterations).toBeUndefined();
+    act(() => finishers[0]({ finished: true }));
+    act(() => jest.advanceTimersByTime(1));
+    expect(timing.mock.calls[1][1]).toMatchObject({ iterations: -1, useNativeDriver: true });
+    act(() => loading.unmount());
+
+    const idle = render(<AnimatedLogo replay />);
+    act(() => finishers[2]({ finished: true }));
+    act(() => jest.advanceTimersByTime(500));
+    expect(timing).toHaveBeenCalledTimes(4);
+    expect(timing.mock.calls[3][1].iterations).toBeUndefined();
+    act(() => idle.unmount());
   });
 
   it('stays still with Reduce Motion on', async () => {

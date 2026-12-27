@@ -33,6 +33,17 @@ final class TransferFile {
   let source: String?
   @Guarded var done: Int64 = 0
   @Guarded var savedUri: String? = nil
+  private let takeLock = NSLock()
+  private var taken = false
+
+  /// True once: for the one upload that brings this file.
+  func take() -> Bool {
+    takeLock.lock()
+    defer { takeLock.unlock() }
+    if taken { return false }
+    taken = true
+    return true
+  }
 
   init(name: String, size: Int64, mime: String, source: String?) {
     self.name = name
@@ -68,7 +79,11 @@ final class Transfer {
     self.via = via
     self.files = files
     self.peerName = peerName
-    self.total = files.reduce(0) { $0 + max(0, $1.size) }
+    // Sizes come from the other phone: a plain + ends the app when it overflows.
+    self.total = files.reduce(Int64(0)) { sum, file in
+      let next = sum.addingReportingOverflow(max(0, file.size))
+      return next.overflow ? Int64.max : next.partialValue
+    }
   }
 
   var bytes: Int64 {

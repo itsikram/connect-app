@@ -135,13 +135,18 @@ afterAll(() => {
   Platform.OS = initialOS;
   jest.useRealTimers();
 });
-afterEach(() => act(async () => tree?.unmount()));
+afterEach(async () => {
+  await act(async () => tree?.unmount());
+  Platform.OS = 'android';
+});
 
 const rows = APP_SEARCH_ITEMS.filter((item) => item.kind === 'Setting');
 // The rows whose own label changes with the phone.
 const SAYS: Record<string, string> = { Unlock: 'Unlock with', 'Phone lock sign-in': 'Sign in with' };
 
 it.each(rows.map((item) => [item.hint, item.label, item] as const))('%s: %s', async (_hint, _label, item) => {
+  // An iPhone-only setting is hidden on Android, so it is opened as on an iPhone.
+  Platform.OS = item.iosOnly ? 'ios' : 'android';
   const { params } = item.target![1] as any;
   mockRoute.params = { ...params, focusAt: 1 };
   await act(async () => { tree = renderer.create(element()); });

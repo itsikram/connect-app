@@ -172,6 +172,8 @@ describe('VPN browser on iPhone', () => {
     expect(mockNative.start).toHaveBeenCalledWith([JP.key]);
     expect(mockWebView.props.source).toEqual({ uri: 'https://www.google.com' });
     expect(mockWebView.props.injectedJavaScriptBeforeContentLoaded).toContain('RTCPeerConnection');
+    // In frames too: a page could take WebRTC from an empty one.
+    expect(mockWebView.props.injectedJavaScriptBeforeContentLoadedForMainFrameOnly).toBe(false);
     expect(texts()).toContain('🇯🇵  Japan');
     // A private store of its own, which the iPhone part gives the proxy.
     expect(mockWebView.props.incognito).toBe(true);

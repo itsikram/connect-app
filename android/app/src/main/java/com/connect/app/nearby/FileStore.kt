@@ -134,15 +134,27 @@ object FileStore {
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
   }
 
-  /** No folders, no control characters, not too long. */
+  /**
+   * No folders, no control characters, not too long. Without the characters
+   * that turn text around: "photo_gpj.apk" would read "photo_kpa.jpg".
+   */
   fun cleanName(raw: String): String {
-    var name = raw.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim().trimStart('.')
+    var name = raw.replace(Regex("[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]"), "")
+      .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim().trimStart('.')
     if (name.isEmpty()) name = "file"
     if (name.length > 120) {
       val ext = name.substringAfterLast('.', "")
       name = if (ext.isNotEmpty() && ext.length <= 10) name.take(110 - ext.length) + "." + ext else name.take(120)
     }
     return name
+  }
+
+  /** A clean name and type. An app always looks like one: ending in .apk and typed as an app. */
+  fun honest(rawName: String, rawMime: String): Pair<String, String> {
+    val name = cleanName(rawName)
+    val named = name.endsWith(".apk", ignoreCase = true)
+    if (!named && !rawMime.contains("android.package-archive", ignoreCase = true)) return name to rawMime
+    return (if (named) name else "$name.apk") to APP_FILE_MIME
   }
 
   /**
@@ -152,8 +164,8 @@ object FileStore {
    * Download/Connect Share.
    */
   fun create(context: Context, rawName: String, rawMime: String): SavedFile {
-    val name = cleanName(rawName)
-    val mime = rawMime.takeIf { it.contains('/') && it != "application/octet-stream" } ?: mimeOf(name) ?: "application/octet-stream"
+    val (name, givenMime) = honest(rawName, rawMime)
+    val mime = givenMime.takeIf { it.contains('/') && it != "application/octet-stream" } ?: mimeOf(name) ?: "application/octet-stream"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val resolver = context.contentResolver
       val (collection, dir) = when {

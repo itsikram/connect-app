@@ -7,6 +7,8 @@ const { phone, startServer, connect } = require('./helpers/chessPhone');
 const PORT = 4930 + Number(process.env.JEST_WORKER_ID || 0);
 const ME = { _id: 'a'.repeat(24), fullName: 'Ada Player', profilePic: '', coverPic: '' };
 const FRIEND = 'b'.repeat(24);
+// Somebody who has not asked the server for anything yet (it limits how often one person may).
+const GUEST = { ...ME, _id: 'd'.repeat(24), fullName: 'Gia Player' };
 
 jest.setTimeout(60000);
 
@@ -187,13 +189,13 @@ test('a free seat: the question goes when somebody else takes it, and comes back
 
 test('invited from the assistant, a live invitation during a game, and a game that is gone', async () => {
   phone.mock.pendingInvite = { id: FRIEND, name: 'Bo' };
-  await phone.open(PORT, ME);
+  await phone.open(PORT, GUEST);
   await phone.until(() => front().params?.gameId, 'the game started for the assistant');
   const mine = front().params.gameId;
   await phone.until(() => phone.get('chess-lobby'), 'the waiting room');
   expect((await friend.ask('chess:invites:get')).ok).not.toBe(false);
 
-  const theirs = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: ME._id }, color: 'b', host: { name: 'Bo Friend' } });
+  const theirs = await friend.ask('chess:create', { opponent: { kind: 'invite', profileId: GUEST._id }, color: 'b', host: { name: 'Bo Friend' } });
   await phone.until(() => phone.get('chess-live-invite'), 'the invitation over the game');
   await phone.press('chess-live-accept');
   await phone.until(() => front().params.gameId === theirs.gameId, 'their game instead');
@@ -201,8 +203,24 @@ test('invited from the assistant, a live invitation during a game, and a game th
   expect(mine).not.toBe(theirs.gameId);
 
   await phone.close();
-  await phone.open(PORT, ME, { gameId: 'no-such-game' });
+  await phone.open(PORT, GUEST, { gameId: 'no-such-game' });
   await phone.until(() => phone.get('chess-gone'), 'the message');
   await phone.press('chess-to-menu');
   await phone.until(() => phone.get('chess-your-games'), 'the menu');
+});
+
+test('a list of games the server refuses for a moment is asked for again', async () => {
+  let refused = 0;
+  phone.mock.refuse = (event: string) => {
+    if (event !== 'chess:games:get' || refused >= 2) return null;
+    refused += 1;
+    return { ok: false, error: 'too_fast', games: [] };
+  };
+  try {
+    await phone.open(PORT, { ...ME, _id: 'e'.repeat(24) });
+    await phone.until(() => phone.text().includes('Games you start are saved here'), 'the list of games', 15000);
+    expect(refused).toBe(2);
+  } finally {
+    phone.mock.refuse = null;
+  }
 });

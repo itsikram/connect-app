@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../lib/api';
-import { listDownloads } from '../lib/downloads';
+import { currentDownloadUri, listDownloads, mediaKindFromName } from '../lib/downloads';
 import { saveThumbnails } from '../lib/mediaThumbnails';
 import { getWatchSavedMetaMap, parseWatchIdFromFileName } from '../lib/saveWatchVideo';
+import { extractYouTubeVideoId, isYouTubeVideoUrl } from '../lib/ytDownload';
 
 const PLAYLIST_STORAGE_KEY = 'videoPlayerCustomPlaylist';
 const PLAYLIST_ORDER_KEY = 'videoPlayerPlaylistOrder';
@@ -42,6 +43,8 @@ export type PlaylistItem = {
   thumbnail: string;
   sourceId: string;
   youtubeId?: string;
+  /** A saved file: the address on the server it is a copy of. */
+  remoteUrl?: string;
   online: boolean;
 };
 
@@ -84,16 +87,21 @@ const writeJson = async (key: string, value: unknown) => {
   } catch (_) {}
 };
 
+/** `saved-<file>` ids hold the file's address: see currentDownloadUri. */
+const currentSavedId = (id: string) =>
+  id.startsWith('saved-file:') ? `saved-${currentDownloadUri(id.slice(6))}` : id;
+
 export const normalizePlaylistItem = (item: any): PlaylistItem | null => {
   if (!item?.url) return null;
   return {
-    id: String(item.id),
-    url: item.url,
+    id: currentSavedId(String(item.id)),
+    url: currentDownloadUri(item.url),
     title: item.title || 'Untitled video',
     type: item.type || 'url',
     thumbnail: item.thumbnail || '',
-    sourceId: item.sourceId || item.savedVideoId || item.watchId || '',
+    sourceId: currentDownloadUri(item.sourceId || item.savedVideoId || item.watchId || ''),
     youtubeId: item.youtubeId || undefined,
+    remoteUrl: item.remoteUrl || undefined,
     online: item.online !== false,
   };
 };
@@ -250,18 +258,20 @@ export const loadWatchPlaylistItems = async (profileId?: string): Promise<Playli
 export const loadSavedPlaylistItems = async (): Promise<PlaylistItem[]> => {
   try {
     const [files, metaMap] = await Promise.all([listDownloads(), getWatchSavedMetaMap()]);
+    // Songs saved as sound only (MP3) belong in a music player too.
     const items = files
-      .filter((f) => f.kind === 'video' || /\.(mp4|mov|webm|m4v)$/i.test(f.name))
       .map((f) => {
         const watchId = parseWatchIdFromFileName(f.name);
         const saved = watchId ? metaMap[watchId] : undefined;
         return normalizePlaylistItem({
           id: watchId ? `saved-${watchId}` : `saved-${f.path}`,
           url: f.uri,
-          title: saved?.title || f.name.replace(/\.[^.]+$/, '') || f.name,
+          title: saved?.title || f.title || f.name.replace(/\.[^.]+$/, '') || f.name,
           type: 'saved',
           thumbnail: saved?.thumbnail || f.thumbnail || '',
           sourceId: watchId || f.path,
+          youtubeId: f.youtubeId,
+          remoteUrl: saved?.videoUrl,
           online: false,
         });
       })
@@ -275,6 +285,154 @@ export const loadSavedPlaylistItems = async (): Promise<PlaylistItem[]> => {
     return (await getCachedSavedPlaylist()) || [];
   }
 };
+
+/**
+ * Which tracks on the server the user also has as a saved file, by their
+ * address there. The player then plays the file (playerPreload.ts), which
+ * also works without a connection.
+ */
+export const savedCopiesByUrl = (saved: PlaylistItem[], watches: PlaylistItem[]) => {
+  const copies = new Map<string, string>();
+  const watchUrlById = new Map(watches.map((watch) => [watch.sourceId, watch.url]));
+  saved.forEach((file) => {
+    if (file.type !== 'saved' || !file.url) return;
+    if (file.remoteUrl) copies.set(file.remoteUrl, file.url);
+    // A Watch saved by another account on this phone has no notes here.
+    const watchUrl = watchUrlById.get(file.sourceId);
+    if (watchUrl) copies.set(watchUrl, file.url);
+  });
+  // A YouTube video saved with the download sheet is the same film as its Watch.
+  watches.forEach((watch) => {
+    if (!watch.youtubeId || copies.has(watch.url)) return;
+    const file = saved.find(
+      (item) => item.youtubeId === watch.youtubeId && mediaKindFromName(item.url) === 'video',
+    );
+    if (file) copies.set(watch.url, file.url);
+  });
+  return copies;
+};
+
+// A YouTube song in Up next starts as its YouTube page, which nothing can
+// play: it stands for the download. Sound-only requests carry this mark, so
+// the same song can be there as a video and as an MP3.
+const AUDIO_MARK = '#audio';
+
+// By its site too: a video file on another site may well have ?v= in its link.
+const YOUTUBE_SITE = /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i;
+export const isYoutubeEntry = (url?: string) =>
+  !!url && YOUTUBE_SITE.test(url) && isYouTubeVideoUrl(url);
+export const wantsAudioOnly = (url?: string) => !!url && url.endsWith(AUDIO_MARK);
+
+/** The entry that stands for a YouTube video until it is on the phone. */
+export const youtubeEntry = (video: {
+  youtubeId: string;
+  url?: string;
+  title?: string;
+  thumbnail?: string;
+  audioOnly?: boolean;
+}): PlaylistItem | null => {
+  const page = (video.url || `https://www.youtube.com/watch?v=${video.youtubeId}`).split('#')[0];
+  return normalizePlaylistItem({
+    id: `youtube-${video.audioOnly ? 'audio-' : ''}${video.youtubeId}`,
+    url: video.audioOnly ? `${page}${AUDIO_MARK}` : page,
+    title: video.title || 'YouTube video',
+    thumbnail: video.thumbnail || '',
+    type: 'url',
+    online: true,
+    youtubeId: video.youtubeId,
+  });
+};
+
+/** The saved file of a YouTube entry, once the download is on the phone. */
+export const savedCopyOfYoutube = (url: string, saved: PlaylistItem[]): PlaylistItem | null => {
+  const youtubeId = isYoutubeEntry(url) ? extractYouTubeVideoId(url) : null;
+  if (!youtubeId) return null;
+  const kind = wantsAudioOnly(url) ? 'audio' : 'video';
+  return (
+    saved.find(
+      (item) =>
+        item.type === 'saved' && item.youtubeId === youtubeId && mediaKindFromName(item.url) === kind,
+    ) || null
+  );
+};
+
+/**
+ * Up next with every YouTube entry whose file has arrived turned into that
+ * file, so it plays from the phone. `index` is the entry playing; it follows
+ * its song. Null when nothing changes.
+ */
+export const settleYoutubeEntries = (
+  queue: QueueItem[],
+  saved: PlaylistItem[],
+  index: number,
+): { queue: QueueItem[]; index: number } | null => {
+  const arrived = new Set<string>();
+  const settled = queue.map((item) => {
+    const copy = savedCopyOfYoutube(item.url, saved);
+    if (!copy) return item;
+    arrived.add(copy.id);
+    return {
+      ...item,
+      videoId: copy.id,
+      url: copy.url,
+      title: copy.title || item.title,
+      thumbnail: copy.thumbnail || item.thumbnail,
+      type: copy.type,
+    };
+  });
+  if (!arrived.size) return null;
+
+  // A song is in Up next once: when the file was there already, the entry
+  // that just became it goes. The one playing is the one that stays.
+  const playing = settled[index];
+  const kept: QueueItem[] = [];
+  let nextIndex = index;
+  settled.forEach((item, at) => {
+    const twin = arrived.has(item.videoId)
+      ? kept.findIndex((other) => other.videoId === item.videoId)
+      : -1;
+    if (twin < 0) {
+      kept.push(item);
+      if (at === index) nextIndex = kept.length - 1;
+      return;
+    }
+    if (item === playing) {
+      kept[twin] = item;
+      nextIndex = twin;
+    }
+  });
+  return { queue: kept, index: Math.max(0, Math.min(nextIndex, kept.length - 1)) };
+};
+
+/**
+ * Up next as it is saved to the account, for the user's other devices: a file
+ * on this phone is nothing there, so its Watch or its YouTube video goes in
+ * its place. Loaded here again, it plays from the phone again.
+ */
+export const portableQueue = (
+  queue: QueueItem[],
+  saved: PlaylistItem[],
+  watches: PlaylistItem[],
+): QueueItem[] =>
+  queue.map((item) => {
+    if (item.type !== 'saved') return item;
+    const file = saved.find((other) => other.id === item.videoId || other.url === item.url);
+    if (!file) return item;
+    const isVideo = mediaKindFromName(file.url) === 'video';
+    const watch = watches.find(
+      (other) =>
+        other.sourceId === file.sourceId ||
+        (isVideo && !!file.youtubeId && other.youtubeId === file.youtubeId),
+    );
+    if (watch) return { ...item, videoId: watch.id, url: watch.url, type: watch.type };
+    if (file.remoteUrl) {
+      return { ...item, videoId: `watch-${file.sourceId}`, url: file.remoteUrl, type: 'watch' };
+    }
+    const entry = file.youtubeId
+      ? youtubeEntry({ youtubeId: file.youtubeId, audioOnly: !isVideo })
+      : null;
+    return entry ? { ...item, videoId: entry.id, url: entry.url, type: entry.type } : item;
+  });
 
 export const mergePlaylist = (...groups: PlaylistItem[][]): PlaylistItem[] => {
   const seen = new Set<string>();
@@ -320,14 +478,14 @@ export const clampPlayCount = (value: unknown) => {
 
 export const normalizeQueueItem = (item: any): QueueItem | null => {
   if (!item?.url) return null;
-  const videoId = String(item.videoId || item.id || '');
+  const videoId = currentSavedId(String(item.videoId || item.id || ''));
   if (!videoId) return null;
   return {
     queueId: String(
       item.queueId || `${videoId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     ),
     videoId,
-    url: item.url,
+    url: currentDownloadUri(item.url),
     title: item.title || 'Untitled video',
     thumbnail: item.thumbnail || '',
     type: item.type || 'url',
@@ -386,8 +544,8 @@ export const loadPlaybackState = async (): Promise<PlaybackState | null> => {
   if (!state || !state.videoId || !state.url) return null;
   return {
     queueId: state.queueId ? String(state.queueId) : undefined,
-    videoId: String(state.videoId),
-    url: String(state.url),
+    videoId: currentSavedId(String(state.videoId)),
+    url: currentDownloadUri(String(state.url)),
     queueIndex: Math.max(0, Number(state.queueIndex) || 0),
     currentVideoIndex: Math.max(0, Number(state.currentVideoIndex) || 0),
     playPass: clampPlayCount(state.playPass),

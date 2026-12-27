@@ -129,6 +129,9 @@ test('asking: one request at a time, wait + Cancel, accepted -> their call is au
   act(() => { DeviceEventEmitter.emit(SCREEN_SHARE_EVENTS.REQUEST, { peerId: 'u8', peerName: 'Tanu' }); });
   act(() => handlers['screen-share-request-response']({ from: 'u8', status: 'accepted' }));
   expect(consumeExpectedScreenShareCall('u8')).toBe(true);
+  // Said by someone I did not ask.
+  act(() => handlers['screen-share-request-response']({ from: 'u5', status: 'accepted' }));
+  expect(consumeExpectedScreenShareCall('u5')).toBe(false);
 
   act(() => { DeviceEventEmitter.emit(SCREEN_SHARE_EVENTS.REQUEST, { peerId: 'u9', peerName: 'Ria' }); });
   act(() => handlers['screen-share-request-response']({ from: 'u9', status: 'declined' }));

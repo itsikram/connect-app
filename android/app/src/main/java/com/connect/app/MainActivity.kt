@@ -35,7 +35,7 @@ class MainActivity : ReactActivity() {
     AssistantLaunch.onIntent(intent, restored = savedInstanceState != null)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
-    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(this, intent)
     StoreFeatures.onActivityCreate(this)
   }
 
@@ -47,10 +47,11 @@ class MainActivity : ReactActivity() {
   private fun handleIncomingCallIntent(intent: Intent?) {
     val callType = intent?.getStringExtra("type")
     val callAction = intent?.getStringExtra("callAction") ?: intent?.getStringExtra("action")
-    val isCall = callType == "incoming_call" ||
+    val isCall = OwnIntent.isOurs(this, intent) && (
+        callType == "incoming_call" ||
         callAction == "incoming_call" ||
         callAction == "accept_call" ||
-        callAction == "decline_call"
+        callAction == "decline_call")
     if (intent == null || !isCall) {
       // Not a call: keep the app behind the lock screen (asks to unlock if locked).
       LockScreenCallMode.onNonCallIntent(this)
@@ -89,11 +90,12 @@ class MainActivity : ReactActivity() {
   private fun handleNotificationTap(intent: Intent?) {
     // Reopened from the recent apps list: Android hands over the old intent.
     if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    if (!OwnIntent.isOurs(this, intent)) return
     @Suppress("DEPRECATION")
     val extra = try {
       intent.getSerializableExtra("notificationData") as? Map<*, *>
     } catch (_: RuntimeException) {
-      null // Any app can start this screen, with anything in its intent.
+      null
     } ?: return
     val data = extra.entries
       .filter { it.value != null }
@@ -108,7 +110,7 @@ class MainActivity : ReactActivity() {
     AssistantLaunch.onIntent(intent)
     handleIncomingCallIntent(intent)
     handleNotificationTap(intent)
-    com.connect.app.walkie.WalkieModule.onOpenIntent(intent)
+    com.connect.app.walkie.WalkieModule.onOpenIntent(this, intent)
   }
 
   override fun invokeDefaultOnBackPressed() {

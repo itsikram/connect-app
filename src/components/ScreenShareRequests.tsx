@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -141,6 +142,7 @@ export default function ScreenShareRequests({ myId }: { myId: string }) {
     const onResponse = ({ from, status }: any = {}) => {
       if (!from) return;
       const peerId = String(from);
+      if (!outgoingRef.current[peerId]) return; // I did not ask
       const name = nameOf(peerId);
       removeOutgoing(peerId);
       if (status === 'accepted') {
@@ -250,7 +252,7 @@ export default function ScreenShareRequests({ myId }: { myId: string }) {
             <View style={styles.card} accessibilityRole="alert">
               <View style={styles.row}>
                 {current.fromProfilePic ? (
-                  <Image source={{ uri: current.fromProfilePic }} style={styles.avatar} />
+                  <Image source={{ uri: sizedImage(current.fromProfilePic, 48) }} style={styles.avatar} />
                 ) : (
                   <View style={[styles.avatar, styles.avatarEmpty]} />
                 )}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createStateFeed, type FeedEvent } from './stateFeed';
 import type { LudoInvite, LudoResult, ServerState } from './types';
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 type Emit = (event: string, data: any, ack?: (...args: any[]) => void) => void;
 type On = (event: string, callback: (...args: any[]) => void) => void;
@@ -129,8 +130,8 @@ export const useServerGame = ({
 
   // Join when the board opens and after every reconnect.
   useEffect(() => {
-    if (!gameId || !isConnected) return;
-    join();
+    if (!gameId || !isConnected) return undefined;
+    return keepAskingGameServer(join);
   }, [gameId, isConnected, join]);
 
   // Leaving the board keeps the seat; the server marks this player away.

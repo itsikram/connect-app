@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { createBoardFeed } from './boardFeed';
 import { useLudoRequest } from '../ludo/useServerGame';
 import type { ChessAnswer, ChessInvite, ChessLevel, ChessState, ChessStep } from './types';
+import { keepAskingGameServer } from '../keepAskingGameServer';
 
 /** What a game talks to: the Connect server, or the phone that hosts a nearby game. */
 export interface ChessLink {
@@ -88,7 +89,8 @@ export const useChessMatch = ({
   // Join when the board opens and after every reconnect (a new socket is not
   // in the game's room yet, and the game may have moved on meanwhile).
   useEffect(() => {
-    if (isConnected) join();
+    if (!isConnected) return undefined;
+    return keepAskingGameServer(join);
   }, [isConnected, join]);
 
   // Leaving the board keeps the seat; the host marks this player away.

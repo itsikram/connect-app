@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 
 /*
@@ -7,6 +8,9 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
  *
  *   <documents>/call-recordings/<ownerId>/<id>.<ext>    the recording
  *   <documents>/call-recordings/<ownerId>/<id>.json     what it is
+ *
+ * On iPhone they are in Library/Application Support instead: the Files app and
+ * a computer can open the documents folder, also while Connect is locked.
  *
  * The call page (lib/agoraWebHtml.ts) sends a chunk every second; each is
  * appended to the file the moment it arrives, so memory stays flat and a
@@ -59,7 +63,37 @@ export const MIN_FREE_BYTES = 80 * 1024 * 1024;
 
 const safeName = (value: string) => String(value || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'x';
 
-const ownerFolder = (ownerId: string) => new Directory(Paths.document, ROOT, safeName(ownerId));
+let movedOut = false;
+/** Recordings made before they left the documents folder (iPhone). */
+const moveOutOfDocuments = (to: Directory) => {
+  if (movedOut) return;
+  movedOut = true;
+  try {
+    const from = new Directory(Paths.document, ROOT);
+    if (!from.exists) return;
+    for (const owner of from.list()) {
+      if (!(owner instanceof Directory)) continue;
+      const target = new Directory(to, owner.name);
+      if (!target.exists) target.create({ intermediates: true, idempotent: true });
+      for (const file of owner.list()) {
+        if (file instanceof File) file.moveSync(new File(target, file.name));
+      }
+    }
+    from.delete();
+  } catch (error) {
+    // What is left is moved the next time the app starts.
+    console.warn('callRecordingFiles: could not move old recordings', error);
+  }
+};
+
+const rootFolder = () => {
+  if (Platform.OS !== 'ios') return new Directory(Paths.document, ROOT);
+  const root = new Directory(Paths.document.parentDirectory, 'Library', 'Application Support', ROOT);
+  moveOutOfDocuments(root);
+  return root;
+};
+
+const ownerFolder = (ownerId: string) => new Directory(rootFolder(), safeName(ownerId));
 const metaFile = (ownerId: string, id: string) => new File(ownerFolder(ownerId), `${safeName(id)}.json`);
 export const recordingFile = (meta: Pick<CallRecordingMeta, 'ownerId' | 'id' | 'ext'>) =>
   new File(ownerFolder(meta.ownerId), `${safeName(meta.id)}.${safeName(meta.ext || 'webm')}`);
@@ -288,4 +322,5 @@ export function freeSpace(): number | null {
 /** Tests only. */
 export const _resetForTests = () => {
   active.clear();
+  movedOut = false;
 };

@@ -61,6 +61,7 @@ import { TokenView, type TokenPlace } from '../lib/ludo/Token';
 import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
 import type { FeedEvent } from '../lib/ludo/stateFeed';
 import type { ConnectUser, GameSummary, LudoInvite, Player, ServerPlayer, ServerState } from '../lib/ludo/types';
+import { keepAskingGameServer } from '../lib/keepAskingGameServer';
 
 const DICE_TUMBLE_MS = 450;
 const NOTICE_MS = 3500;
@@ -227,7 +228,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
 
   // Also on the way back from a game: it may be saved, or over.
   useEffect(() => {
-    if (isConnected && focused) refreshGames();
+    return isConnected && focused ? keepAskingGameServer(refreshGames) : undefined;
   }, [isConnected, focused, refreshGames]);
 
   // A live invite opens its own dialog; two modals at once don't show on iOS.
@@ -1048,7 +1049,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
       const offset = getTokenOffset(at >= 0 ? at : group.length, group.length, CELL_SIZE);
       x += offset.x;
       y += offset.y;
-      if (group.length > 1) crowd = 0.8;
+      if (group.length > 1) crowd = 0.74;
     }
     const canMove = seat === current && myMovable.has(piece);
     const isMoving = Boolean(moving && moving.seat === seat && moving.piece === piece);

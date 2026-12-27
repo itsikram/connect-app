@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -31,6 +32,10 @@ import kotlin.concurrent.thread
  * [getPendingShare]: shared files are copied into the app cache there (off the
  * UI thread), because the content:// grant from the sending app does not last
  * and JS upload code needs a plain file:// path.
+ *
+ * "Connect Share" is a second entry in the share sheet (the activity-alias
+ * ConnectShareTarget). It sends the files on to another phone, so nothing is
+ * copied: it reads the originals, of any size and as they are.
  *
  * A share stays here until JS calls [finishShare], so it is offered again when
  * the JS code restarts (switching accounts) or Android closed the app halfway.
@@ -79,6 +84,28 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
+  /**
+   * Connect opens the phone's share sheet for one of its own files (expo-sharing
+   * does, with this same address). Connect is in that sheet too, and must be able
+   * to read the file it gets back, see [mayRead].
+   */
+  @ReactMethod
+  fun allowOwnFile(uri: String, promise: Promise) {
+    try {
+      val file = File(Uri.parse(uri).path!!)
+      val address = FileProvider.getUriForFile(reactContext, "${reactContext.packageName}.SharingFileProvider", file)
+      synchronized(ownFiles) {
+        ownFiles.remove(address)
+        ownFiles.add(address)
+        while (ownFiles.size > MAX_OWN_FILES) ownFiles.remove(ownFiles.first())
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      Log.w(TAG, "Not a file this app can share", e)
+      promise.resolve(false)
+    }
+  }
+
   /** The chats offered as people in the share sheet; none when signed out. */
   @ReactMethod
   fun setPeople(people: ReadableArray, accountId: String) {
@@ -99,6 +126,9 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
   private class Share(val id: String, val intent: Intent, val fingerprint: String) {
     @Volatile var cancelled = false
     var content: Content? = null
+
+    /** "Connect Share" was picked in the share sheet, not "Connect". */
+    val nearby = intent.component?.className == NEARBY_TARGET
   }
 
   private class CopiedFile(
@@ -107,6 +137,8 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
     val mime: String,
     val size: Long,
     val preview: File?,
+    /** Where the file really is; null for one of our own, which may be deleted soon. */
+    val original: Uri? = null,
   )
 
   private class Content(val text: String?, val subject: String?, val files: List<CopiedFile>, val skipped: Int) {
@@ -115,6 +147,7 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       putString("text", text)
       putString("subject", subject)
       putInt("skipped", skipped)
+      if (share.nearby) putString("target", "nearby")
       SharePeople.parse(share.intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID))?.let {
         putString("personId", it.first)
         putString("accountId", it.second)
@@ -127,6 +160,7 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
             putString("mimeType", copy.mime)
             putDouble("size", copy.size.toDouble())
             copy.preview?.let { putString("preview", Uri.fromFile(it).toString()) }
+            copy.original?.let { putString("original", it.toString()) }
           })
         }
       })
@@ -152,7 +186,14 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
     private const val MAX_BYTES = 99_000_000L
     private const val MAX_PICTURE_SIDE = 4096
 
+    /** The activity-alias in AndroidManifest.xml. */
+    private const val NEARBY_TARGET = "com.connect.app.ConnectShareTarget"
+    private const val MAX_OWN_FILES = 20
+
     private val shares = LinkedHashMap<String, Share>()
+
+    /** Files the user is sharing out of Connect itself. */
+    private val ownFiles = LinkedHashSet<Uri>()
 
     @Volatile
     private var instance: ShareIntentModule? = null
@@ -241,7 +282,7 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       val uris = streamUris(intent)
       val total = uris.sumOf { sizeOf(context, it) ?: 0L }
       val progress = Progress(total)
-      if (uris.isNotEmpty()) progress.report(0)
+      if (uris.isNotEmpty() && !share.nearby) progress.report(0)
 
       val files = mutableListOf<CopiedFile>()
       var skipped = 0
@@ -318,10 +359,11 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
     /**
      * Never let another app make us read our own private files: not by path,
      * and not through one of our own content providers, which this app may open
-     * even though the other one may not.
+     * even though the other one may not. Except for the very file that the user
+     * is sharing out of Connect.
      */
     private fun mayRead(context: Context, uri: Uri): Boolean = when (uri.scheme) {
-      "content" -> {
+      "content" -> if (isOwnFile(uri)) true else {
         val authority = uri.authority?.substringAfterLast('@').orEmpty()
         val owner = context.packageManager.resolveContentProvider(authority, 0)?.packageName
         authority.isNotEmpty() && owner != context.packageName && !authority.startsWith(context.packageName)
@@ -333,6 +375,8 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       }
       else -> false
     }
+
+    private fun isOwnFile(uri: Uri) = synchronized(ownFiles) { uri in ownFiles }
 
     private fun sizeOf(context: Context, uri: Uri): Long? = try {
       if (!mayRead(context, uri)) null
@@ -366,6 +410,7 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       progress: Progress,
     ): CopiedFile? {
       if (!mayRead(context, uri)) return null
+      val original = uri.takeUnless { isOwnFile(it) }
       val resolver = context.contentResolver
       val name = nameOf(context, uri)
 
@@ -382,7 +427,13 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       }
       val shownName = name ?: safeName
 
-      sizeOf(context, uri)?.let { if (it > MAX_BYTES) return CopiedFile(null, shownName, mime, it, null) }
+      val knownSize = sizeOf(context, uri)
+      if (share.nearby && original != null) {
+        return CopiedFile(null, shownName, mime, knownSize ?: 0L, null, original)
+      }
+      if (knownSize != null && knownSize > MAX_BYTES) {
+        return CopiedFile(null, shownName, mime, knownSize, null, original)
+      }
 
       val out = File(dir, "${share.id}_${index}_$safeName")
       try {
@@ -404,7 +455,7 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
         }
         if (size > MAX_BYTES) {
           out.delete()
-          return CopiedFile(null, shownName, mime, size, null)
+          return CopiedFile(null, shownName, mime, size, null, original)
         }
         if (size == 0L) {
           out.delete()
@@ -418,10 +469,11 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
       if (mime == "image/heic" || mime == "image/heif") {
         asJpeg(out)?.let { jpeg ->
           out.delete()
-          return CopiedFile(jpeg, shownName.substringBeforeLast('.') + ".jpg", "image/jpeg", jpeg.length(), null)
+          return CopiedFile(jpeg, shownName.substringBeforeLast('.') + ".jpg", "image/jpeg", jpeg.length(), null, original)
         }
       }
-      return CopiedFile(out, shownName, mime, out.length(), if (mime.startsWith("video/")) frameOf(out) else null)
+      val preview = if (mime.startsWith("video/")) frameOf(out) else null
+      return CopiedFile(out, shownName, mime, out.length(), preview, original)
     }
 
     /** Phone cameras save HEIC, which browsers and older phones cannot show. */

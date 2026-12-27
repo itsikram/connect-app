@@ -1,3 +1,4 @@
+import { sizedImage } from '../lib/imageUrl';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -3084,7 +3085,7 @@ const AIAgentModal: React.FC<Props> = ({
                 >
                   {choice.profilePic ? (
                     <Image
-                      source={{ uri: choice.profilePic }}
+                      source={{ uri: sizedImage(choice.profilePic, 48) }}
                       style={styles.profileChoiceImage}
                     />
                   ) : (

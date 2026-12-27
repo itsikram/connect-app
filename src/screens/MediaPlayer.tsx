@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
 } from 'react-native';
 import Modal from '../components/SystemBarsModal';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import NetInfo from '@react-native-community/netinfo';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import { useFocusEffect } from '@react-navigation/native';
@@ -43,14 +45,19 @@ import { useWatchPipOptional } from '../contexts/WatchPipContext';
 import { buildLibraryPipPayloadFromVideo } from '../utils/watchPipHelpers';
 import { useWatchTokens } from '../theme/watchTokens';
 import VoiceTextInput from '../components/VoiceTextInput';
-import { subscribeWatchDownloads } from '../utils/watchDownloadProgress';
+import {
+  WatchDownloadJob,
+  isWatchDownloadActive,
+  subscribeWatchDownloads,
+} from '../utils/watchDownloadProgress';
 import {
   configurePipAudioMode,
   createPipBackgroundSound,
   unloadPipBackgroundSound,
   isAppBackgrounded,
 } from '../lib/pipBackgroundPlayback';
-import { usePlayableUri, useTrackPreload } from '../lib/playerPreload';
+import { setSavedCopies, usePlayableUri, useTrackPreload } from '../lib/playerPreload';
+import { mediaKindFromName } from '../lib/downloads';
 import { usePlayerMode } from '../lib/playerMode';
 import { setRepeatPlaylist, useRepeatPlaylist } from '../lib/playerRepeat';
 import {
@@ -59,6 +66,7 @@ import {
   makeShuffleOrder,
   setPlayerSettings,
   stepIndex,
+  stepToPlayable,
   usePlayerSettings,
 } from '../lib/playerSettings';
 import PlayerOptionSheet, { PlayerOption } from '../components/PlayerOptionSheet';
@@ -72,10 +80,24 @@ import { PLAY_STORE } from '../config/store';
 import {
   extractYouTubeVideoId,
   getStageLabel,
-  isYouTubeVideoUrl,
   searchYoutube,
 } from '../lib/ytDownload';
-import { startBackgroundYoutubeDownload, waitForBackgroundDownload } from '../lib/ytDownloadManager';
+import {
+  BackgroundDownloadJob,
+  StartBackgroundDownloadOptions,
+  getBackgroundDownloadJobs,
+  isBackgroundDownloadActive,
+  startBackgroundYoutubeDownload,
+  subscribeBackgroundDownloads,
+} from '../lib/ytDownloadManager';
+import {
+  downloadYoutubeEntry,
+  followPlayerDownload,
+  keepWatchOnPhone,
+  pendingPlayerDownload,
+  rememberPlayerDownload,
+  takeDownloadsToResume,
+} from '../lib/playerDownloads';
 import {
   YoutubeDownloadBanner,
   YoutubeDownloadSheet,
@@ -108,11 +130,18 @@ import {
   MAX_PLAY_COUNT,
   FILTER_OPTIONS,
   SORT_OPTIONS,
-  getCachedSavedPlaylist,
   getCachedWatchPlaylist,
   loadSavedPlaylists,
   saveNamedPlaylist,
   deleteNamedPlaylist,
+  isYoutubeEntry,
+  normalizeQueueItem,
+  portableQueue,
+  savedCopiesByUrl,
+  savedCopyOfYoutube,
+  settleYoutubeEntries,
+  wantsAudioOnly,
+  youtubeEntry,
   PlaylistItem,
   QueueItem,
   SavedPlaylist,
@@ -165,6 +194,10 @@ const SEARCH_SCOPES = PLAY_STORE
       { id: 'youtube', label: 'YouTube' },
     ] as const);
 
+/** "Watch", "Saved"… A YouTube song on its way has the type of a plain link. */
+const typeLabelOf = (item: { url: string; type?: string }) =>
+  !PLAY_STORE && isYoutubeEntry(item.url) ? 'YouTube' : getTypeLabel(item.type);
+
 const MediaPlayer = ({ route, navigation }: any) => {
   const t = useWatchTokens();
   const myProfileId = useSelector((state: RootState) => (state.profile as any)?._id);
@@ -200,8 +233,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [searchScope, setSearchScope] = useState<'all' | 'watch' | 'youtube'>('all');
   const [libraryQuery, setLibraryQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'queue' | 'library' | 'saved' | 'add'>('queue');
-  // Up next entry -> its download, shown under it.
-  const [youtubeDownloads, setYoutubeDownloads] = useState<Record<string, string>>({});
+  // Watches being saved on the phone, shown under their song.
+  const [watchDownloads, setWatchDownloads] = useState<WatchDownloadJob[]>([]);
   // Video picked for the YouTube download sheet (same flow as the YouTube screen).
   const [downloadTarget, setDownloadTarget] = useState<{
     videoId: string;
@@ -332,6 +365,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const handingOffRef = useRef(false);
   const wantPlayingRef = useRef(false);
   const libraryRefreshRef = useRef<Promise<void> | null>(null);
+  const savedRequestRef = useRef(0);
+  const savedJobsRef = useRef(new Set<string>());
+  const canPlayCurrentRef = useRef(true);
+  const adoptYoutubeRef = useRef<(url: string, title?: string, thumbnail?: string) => void>(() => {});
   const htmlVideoRef = useRef<HTMLMediaElement | null>(null);
   const scrubbingRef = useRef(false);
   const lastPersistRef = useRef(0);
@@ -350,31 +387,36 @@ const MediaPlayer = ({ route, navigation }: any) => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [custom, order, queue, cachedWatch, cachedSaved, playbackState, remotePlaylists] = await Promise.all([
+      // Only what is on the phone: the player must also open, and play the
+      // saved songs, without a connection. The files there are now, too: a
+      // download may have finished while the player was closed.
+      const [custom, order, queue, cachedWatch, saved, playbackState] = await Promise.all([
         loadCustomPlaylist(),
         loadPlaylistOrder(),
         loadPlayQueue(),
         getCachedWatchPlaylist(),
-        getCachedSavedPlaylist(),
+        loadSavedPlaylistItems(),
         loadPlaybackState(),
-        myProfileId
-          ? loadSavedPlaylists().catch((error) => {
-              console.error('Failed to load saved playlists:', error);
-              return [];
-            })
-          : Promise.resolve([]),
       ]);
       if (cancelled) return;
+      const lastPlayed = queue.findIndex((item) => item.queueId === playbackState?.queueId);
+      const settled = settleYoutubeEntries(queue, saved, Math.max(0, lastPlayed));
       setCustomVideos(custom);
       setPlaylistOrder(order);
-      setPlayQueue(queue);
+      setPlayQueue(settled?.queue || queue);
       if (cachedWatch?.length) setWatchVideos(cachedWatch);
-      if (cachedSaved?.length) setSavedVideos(cachedSaved);
+      setSavedVideos(saved);
       savedPlaybackRef.current = playbackState;
-      setSavedPlaylists(remotePlaylists);
       setHydrated(true);
-      setLibraryLoading(!(cachedWatch?.length || cachedSaved?.length || custom.length));
+      setLibraryLoading(!(cachedWatch?.length || saved.length || custom.length));
     })();
+    if (myProfileId) {
+      loadSavedPlaylists()
+        .then((playlists) => {
+          if (!cancelled) setSavedPlaylists(playlists);
+        })
+        .catch((error) => console.warn('Failed to load saved playlists:', error?.message));
+    }
     return () => {
       cancelled = true;
     };
@@ -383,6 +425,62 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const allVideos = useMemo(
     () => mergePlaylist(watchVideos, savedVideos, customVideos),
     [watchVideos, savedVideos, customVideos],
+  );
+
+  // Watches that are also a file on this phone. The player and the pop-out
+  // play the file (playerPreload.ts), so they need no connection. Set while
+  // drawing: the source of the current song is decided further down.
+  const savedCopies = useMemo(() => {
+    const copies = savedCopiesByUrl(savedVideos, watchVideos);
+    setSavedCopies(copies);
+    return copies;
+  }, [savedVideos, watchVideos]);
+  const savedUrls = useMemo(() => new Set(savedVideos.map((video) => video.url)), [savedVideos]);
+
+  /** Off for a YouTube song still on its way, and for a file that is gone. */
+  const canPlayItem = useCallback(
+    (item?: { url: string; type?: string } | null) =>
+      !!item && !isYoutubeEntry(item.url) && (item.type !== 'saved' || savedUrls.has(item.url)),
+    [savedUrls],
+  );
+
+  /** How far the file of a song in Up next is, while it is not here yet. */
+  const downloadOf = useCallback(
+    (item?: { url: string; type?: string; videoId?: string } | null) => {
+      if (!item) return null;
+      if (isYoutubeEntry(item.url)) {
+        const youtubeId = extractYouTubeVideoId(item.url);
+        const job = backgroundDownloads.find(
+          (other) =>
+            other.source !== 'facebook' &&
+            other.status !== 'cancelled' &&
+            other.videoId === youtubeId &&
+            other.audioOnly === wantsAudioOnly(item.url),
+        );
+        if (!job) return null;
+        const error = job.status === 'failed' ? job.error || 'Download failed' : '';
+        return {
+          active: isBackgroundDownloadActive(job),
+          waiting: job.status === 'waiting',
+          progress: job.progress,
+          error,
+          label: getStageLabel(job.stage),
+        };
+      }
+      const job =
+        item.type === 'watch'
+          ? watchDownloads.find((other) => `watch-${other.id}` === item.videoId)
+          : null;
+      if (!job || job.status === 'completed') return null;
+      return {
+        active: isWatchDownloadActive(job),
+        waiting: job.status === 'waiting',
+        progress: job.percent,
+        error: job.status === 'failed' ? 'Could not save it on this phone' : '',
+        label: job.status === 'waiting' ? getStageLabel('waiting') : 'Saving on this phone…',
+      };
+    },
+    [backgroundDownloads, watchDownloads],
   );
 
   const filteredVideos = useMemo(() => {
@@ -447,7 +545,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
   // YouTube link), so it can be downloaded like on the YouTube screen.
   const currentYoutubeId = PLAY_STORE
     ? null
-    : currentVideo?.youtubeId || extractYouTubeVideoId(currentVideo?.url || '');
+    : currentVideo?.youtubeId ||
+      (isYoutubeEntry(currentVideo?.url) ? extractYouTubeVideoId(currentVideo?.url || '') : null);
+  const canPlayCurrent = canPlayItem(currentVideo);
+  canPlayCurrentRef.current = canPlayCurrent;
 
   const currentTrackKey = currentPlayback
     ? `${currentPlayback.queueId}:${currentPlayback.url}`
@@ -462,7 +563,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const libraryPipPlaylist = useMemo(
     () =>
-      playbackList.map((item) => ({
+      playbackList.filter(canPlayItem).map((item) => ({
         id: item.queueId,
         videoId: item.videoId,
         url: item.url,
@@ -470,7 +571,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
         thumbnail: item.thumbnail || '',
         playCount: clampPlayCount(item.playCount),
       })),
-    [playbackList],
+    [playbackList, canPlayItem],
   );
   playlistPipRef.current = libraryPipPlaylist;
 
@@ -526,7 +627,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
     audioOnly: audioMode,
   });
   const { uri: playableUri, onPlaybackError } = usePlayableUri(
-    currentVideo?.url,
+    canPlayCurrent ? currentVideo?.url : undefined,
     currentTrackKey,
     audioMode,
   );
@@ -542,6 +643,16 @@ const MediaPlayer = ({ route, navigation }: any) => {
     });
   }, [allVideos]);
 
+  // The phone's own list, without the server. Several can run at once, and the
+  // one that was asked for last has seen every file.
+  const refreshSaved = useCallback(async () => {
+    savedRequestRef.current += 1;
+    const request = savedRequestRef.current;
+    const saved = await loadSavedPlaylistItems();
+    if (request === savedRequestRef.current) setSavedVideos(saved);
+    return saved;
+  }, []);
+
   const refreshLibrary = useCallback(
     async ({ showSpinner = false } = {}) => {
       if (libraryRefreshRef.current) {
@@ -551,12 +662,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
       setLibraryError('');
       const refreshPromise = (async () => {
         try {
-          const [watches, saved] = await Promise.all([
-            loadWatchPlaylistItems(myProfileId),
-            loadSavedPlaylistItems(),
+          // Each shows as soon as it is there: the server may take its time.
+          await Promise.all([
+            loadWatchPlaylistItems(myProfileId).then(setWatchVideos),
+            refreshSaved(),
           ]);
-          setWatchVideos(watches);
-          setSavedVideos(saved);
         } catch (err) {
           console.error(err);
           setLibraryError('Could not refresh some video sources.');
@@ -568,7 +678,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
       libraryRefreshRef.current = refreshPromise;
       return refreshPromise;
     },
-    [myProfileId],
+    [myProfileId, refreshSaved],
   );
 
   useEffect(() => {
@@ -578,11 +688,76 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   useEffect(() => {
     return subscribeWatchDownloads((list) => {
-      if (list.some((job) => job.status === 'completed')) {
-        refreshLibrary();
-      }
+      setWatchDownloads(list);
+      if (list.some((job) => job.status === 'completed')) refreshSaved();
     });
-  }, [refreshLibrary]);
+  }, [refreshSaved]);
+
+  // A download arrived on the phone (from this screen or any other).
+  useEffect(() => {
+    return subscribeBackgroundDownloads((jobs) => {
+      const arrived = jobs.filter(
+        (job) => job.status === 'completed' && !savedJobsRef.current.has(job.id),
+      );
+      if (!arrived.length) return;
+      arrived.forEach((job) => savedJobsRef.current.add(job.id));
+      refreshSaved();
+      if (arrived.some((job) => job.watchPosted)) refreshLibrary();
+    });
+  }, [refreshSaved, refreshLibrary]);
+
+  // A YouTube song in Up next becomes its file as soon as that is on the phone.
+  // Before the screen is drawn, so nothing can change Up next in between.
+  useLayoutEffect(() => {
+    if (!hydrated) return;
+    const settled = settleYoutubeEntries(playQueue, savedVideos, queueIndexRef.current);
+    if (settled) {
+      const before = playQueue[queueIndexRef.current];
+      const after = settled.queue[settled.index];
+      // The song waited for: it starts, unless the user pressed pause meanwhile.
+      if (before?.url !== after?.url) skipTrackAutoplayRef.current = true;
+      setPlayQueue(settled.queue);
+      setQueueIndex(settled.index);
+    }
+    setCustomVideos((prev) => {
+      const left = prev.filter((video) => !savedCopyOfYoutube(video.url, savedVideos));
+      return left.length === prev.length ? prev : left;
+    });
+  }, [hydrated, playQueue, savedVideos]);
+
+  // Downloads that were cut off (the app was closed) start again, once there
+  // is a connection.
+  useEffect(() => {
+    if (!hydrated) return undefined;
+    let done = false;
+    const resume = async () => {
+      const saved = await refreshSaved();
+      const copies = savedCopiesByUrl(saved, []);
+      const missing = playQueueRef.current.filter((item) =>
+        isYoutubeEntry(item.url)
+          ? !savedCopyOfYoutube(item.url, saved)
+          : item.type === 'watch' && !copies.has(item.url),
+      );
+      const downloads = await takeDownloadsToResume(missing.map((item) => item.url));
+      downloads.forEach((download) => {
+        try {
+          if (download.watchId) keepWatchOnPhone({ ...download, watchId: download.watchId }, true);
+          else downloadYoutubeEntry(download, true);
+        } catch (error: any) {
+          console.warn('Could not start the download again:', error?.message);
+        }
+      });
+    };
+    const unsubscribe = NetInfo.addEventListener((net) => {
+      if (done || !net.isConnected) return;
+      done = true;
+      resume().catch((error) => console.warn('Could not start the downloads again:', error?.message));
+    });
+    return () => {
+      done = true;
+      unsubscribe();
+    };
+  }, [hydrated, refreshSaved]);
 
   useEffect(() => {
     if (hydrated) saveCustomPlaylist(customVideos);
@@ -729,12 +904,16 @@ const MediaPlayer = ({ route, navigation }: any) => {
       if (idx >= 0) setCurrentVideoIndex(idx);
       return;
     }
-    if (libraryLoading) return;
     if (playUrlHandledRef.current === playUrl) return;
+    // A YouTube page link is not a playable file. The AI agent already
+    // started its download: the song goes into Up next and plays from there.
+    if (isYoutubeEntry(playUrl)) {
+      playUrlHandledRef.current = playUrl;
+      if (!PLAY_STORE) adoptYoutubeRef.current(playUrl, params.playTitle, params.playPoster);
+      return;
+    }
+    if (libraryLoading) return;
     playUrlHandledRef.current = playUrl;
-    // A YouTube page link is not a playable file; the AI agent already
-    // started its background download, whose progress banner shows here.
-    if (isYouTubeVideoUrl(playUrl)) return;
     ingestPlayable(
       playUrl,
       params.playTitle || paramsSource?.title,
@@ -852,7 +1031,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const startLibraryPip = useCallback(
     (forcePlay = false) => {
-      if (!watchPip?.startPip || !currentVideoRef.current) return false;
+      if (!watchPip?.startPip || !currentVideoRef.current || !canPlayCurrentRef.current) return false;
       const playback = currentPlaybackRef.current;
       const playing = forcePlay || isPlayingRef.current;
       const payload = buildLibraryPipPayloadFromVideo(
@@ -989,19 +1168,33 @@ const MediaPlayer = ({ route, navigation }: any) => {
       }
       return;
     }
-    const nextIndex = stepIndex(playbackList.length, playbackIndex, 1, isLooping, shuffleOrder);
+    const step = (canPlay: (item: QueueItem) => boolean) =>
+      stepToPlayable(playbackList.length, playbackIndex, 1, isLooping, shuffleOrder, (index) =>
+        canPlay(playbackList[index]),
+      );
+    let nextIndex = step(canPlayItem);
+    // Nothing left to play but a song on its way: wait there, it starts when
+    // it is on the phone.
+    if (nextIndex < 0) nextIndex = step((item) => !!downloadOf(item)?.active);
     if (nextIndex < 0) {
       stopPlayback();
+      return;
+    }
+    if (nextIndex === playbackIndex) {
+      setPlayPass(1);
+      replayCurrent();
       return;
     }
     setPlaybackIndex(nextIndex);
   }, [
     playPass,
-    playbackList.length,
+    playbackList,
     playbackIndex,
     isLooping,
     repeatOne,
     shuffleOrder,
+    canPlayItem,
+    downloadOf,
     replayCurrent,
     stopPlayback,
     setPlaybackIndex,
@@ -1046,7 +1239,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const startBackgroundSound = useCallback(async () => {
     const video = currentVideoRef.current;
-    if (!video?.url || handingOffRef.current || !wantPlayingRef.current) return;
+    if (!video?.url || !canPlayCurrentRef.current) return;
+    if (handingOffRef.current || !wantPlayingRef.current) return;
     handingOffRef.current = true;
     try {
       let positionMillis = Math.max(0, currentTimeRef.current * 1000);
@@ -1142,6 +1336,19 @@ const MediaPlayer = ({ route, navigation }: any) => {
     [watchPip],
   );
 
+  // The buttons pass over songs that can't play yet; tapping one goes to it.
+  const stepManually = useCallback(
+    (step: 1 | -1) => {
+      const next = stepToPlayable(playbackList.length, playbackIndex, step, true, shuffleOrder, (index) =>
+        canPlayItem(playbackList[index]),
+      );
+      if (next >= 0 && next !== playbackIndex) setPlaybackIndex(next);
+      else if (canPlayItem(playbackList[playbackIndex])) replayCurrent();
+      else setPlaybackIndex(stepIndex(playbackList.length, playbackIndex, step, true, shuffleOrder));
+    },
+    [playbackList, playbackIndex, shuffleOrder, canPlayItem, setPlaybackIndex, replayCurrent],
+  );
+
   const handlePrev = useCallback(() => {
     // Past the first seconds, "previous" goes back to the start of this song.
     if (!isThisPip && currentTimeRef.current > 3) {
@@ -1156,16 +1363,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
       switchLibraryPipByOffset(-1);
       return;
     }
-    setPlaybackIndex(stepIndex(playbackList.length, playbackIndex, -1, true, shuffleOrder));
-  }, [
-    playbackList.length,
-    playbackIndex,
-    shuffleOrder,
-    isThisPip,
-    switchLibraryPipByOffset,
-    setPlaybackIndex,
-    replayCurrent,
-  ]);
+    stepManually(-1);
+  }, [playbackList.length, isThisPip, switchLibraryPipByOffset, stepManually, replayCurrent]);
 
   const handleNext = useCallback(() => {
     if (playbackList.length <= 1) {
@@ -1176,16 +1375,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
       switchLibraryPipByOffset(1);
       return;
     }
-    setPlaybackIndex(stepIndex(playbackList.length, playbackIndex, 1, true, shuffleOrder));
-  }, [
-    playbackList.length,
-    playbackIndex,
-    shuffleOrder,
-    isThisPip,
-    switchLibraryPipByOffset,
-    setPlaybackIndex,
-    replayCurrent,
-  ]);
+    stepManually(1);
+  }, [playbackList.length, isThisPip, switchLibraryPipByOffset, stepManually, replayCurrent]);
 
   // A song is in Up next once. Adding it again plays it more times in a row
   // (its play count goes up, 2×, 3×, ...) instead of adding a second copy.
@@ -1270,9 +1461,137 @@ const MediaPlayer = ({ route, navigation }: any) => {
     addToPlayQueue(video);
   }, [addToPlayQueue]);
 
-  const handleSelectYoutubeResult = useCallback(async (result: any) => {
-    if (!result?.url) return;
-    const youtubeId = result.videoId;
+  /** Puts a YouTube song in Up next and downloads it to the phone. */
+  const queueYoutubeVideo = useCallback(
+    (
+      video: { youtubeId: string; title?: string; thumbnail?: string },
+      how: { quality?: number; audioOnly?: boolean; postAsWatch?: boolean },
+    ): BackgroundDownloadJob => {
+      const audioOnly = !!how.audioOnly;
+      const entry = youtubeEntry({ ...video, audioOnly });
+      if (!entry) throw new Error('Could not add the video to the playlist.');
+      const listed = playQueueRef.current.find(
+        (item) =>
+          isYoutubeEntry(item.url) &&
+          extractYouTubeVideoId(item.url) === video.youtubeId &&
+          wantsAudioOnly(item.url) === audioOnly,
+      );
+      if (!listed) addToPlayQueue(entry);
+      const request = {
+        url: listed?.url || entry.url,
+        title: entry.title,
+        thumbnail: entry.thumbnail,
+        quality: how.quality || 1080,
+        audioOnly,
+        postAsWatch: !!how.postAsWatch,
+      };
+      // On its way already (started on the YouTube screen, or by the AI agent).
+      const running = getBackgroundDownloadJobs().find(
+        (job) =>
+          job.source !== 'facebook' &&
+          job.videoId === video.youtubeId &&
+          job.audioOnly === audioOnly &&
+          isBackgroundDownloadActive(job),
+      );
+      if (!running) return downloadYoutubeEntry(request);
+      rememberPlayerDownload(request);
+      followPlayerDownload(request.url, running.id);
+      return running;
+    },
+    [addToPlayQueue],
+  );
+
+  /** Downloads a song that is in Up next but not on the phone (again). */
+  const downloadQueuedSong = useCallback(
+    async (item: { url: string; title: string; thumbnail?: string }) => {
+      const youtubeId = PLAY_STORE ? null : extractYouTubeVideoId(item.url);
+      if (!youtubeId) return;
+      try {
+        const asked = await pendingPlayerDownload(item.url);
+        queueYoutubeVideo(
+          { youtubeId, title: item.title, thumbnail: item.thumbnail },
+          {
+            quality: asked?.quality,
+            audioOnly: wantsAudioOnly(item.url),
+            postAsWatch: asked?.postAsWatch,
+          },
+        );
+      } catch (error: any) {
+        Alert.alert('Download failed', error?.message || 'Could not start YouTube download.');
+      }
+    },
+    [queueYoutubeVideo],
+  );
+
+  // The AI agent started this download and opened the player for it.
+  adoptYoutubeRef.current = (url, title, thumbnail) => {
+    const youtubeId = extractYouTubeVideoId(url);
+    if (!youtubeId) return;
+    const job = getBackgroundDownloadJobs().find(
+      (other) => other.source !== 'facebook' && other.videoId === youtubeId,
+    );
+    const entry = youtubeEntry({
+      youtubeId,
+      title: title || job?.title,
+      thumbnail,
+      audioOnly: !!job?.audioOnly,
+    });
+    if (!entry) return;
+    const song = savedCopyOfYoutube(entry.url, savedVideos) || entry;
+    if (!playQueueRef.current.some((item) => item.videoId === song.id || item.url === song.url)) {
+      addToPlayQueue(song);
+    }
+    if (job && isBackgroundDownloadActive(job) && song === entry) {
+      const { quality, audioOnly, postAsWatch } = job;
+      rememberPlayerDownload({ url: entry.url, title: entry.title, quality, audioOnly, postAsWatch });
+      followPlayerDownload(entry.url, job.id);
+    }
+    setActiveTab('queue');
+  };
+
+  // The download sheet: what is downloaded here is in Up next too.
+  const startSheetDownload = useCallback(
+    (options: StartBackgroundDownloadOptions) => {
+      const youtubeId = extractYouTubeVideoId(options.url);
+      if (!youtubeId) throw new Error('Open a YouTube video first');
+      const audioOnly = !!options.audioOnly;
+      const listed = playQueueRef.current.some((item) => {
+        if (item.type === 'saved') {
+          const file = savedVideos.find((video) => video.url === item.url);
+          return (
+            file?.youtubeId === youtubeId &&
+            (mediaKindFromName(item.url) === 'audio') === audioOnly
+          );
+        }
+        // Its Watch plays the file once that is here (savedCopies).
+        return (
+          !audioOnly &&
+          watchVideos.some((video) => video.id === item.videoId && video.youtubeId === youtubeId)
+        );
+      });
+      if (listed) return startBackgroundYoutubeDownload(options);
+      return queueYoutubeVideo(
+        { youtubeId, title: options.title, thumbnail: downloadTarget?.thumbnail },
+        options,
+      );
+    },
+    [queueYoutubeVideo, savedVideos, watchVideos, downloadTarget?.thumbnail],
+  );
+
+  // A YouTube song picked here plays without a connection: it goes into Up
+  // next and is saved on the phone, whether it is on Watch already or not.
+  const handleSelectYoutubeResult = useCallback((result: any) => {
+    const youtubeId = result?.videoId || extractYouTubeVideoId(result?.url || '');
+    if (!youtubeId) return;
+    setSearchQuery('');
+    setActiveTab('queue');
+    const onPhone = savedVideos.find(
+      (video) => video.youtubeId === youtubeId && mediaKindFromName(video.url) === 'video',
+    );
+    if (onPhone) {
+      playVideoNow(onPhone);
+      return;
+    }
     const existingWatch =
       (result.localWatch?.videoUrl &&
         normalizePlaylistItem({
@@ -1287,71 +1606,31 @@ const MediaPlayer = ({ route, navigation }: any) => {
         })) ||
       watchVideos.find((video) => video.youtubeId === youtubeId);
     if (existingWatch) {
+      // Plays at once from the server, while its file is being saved.
       playVideoNow(existingWatch);
-      setSearchQuery('');
-      setActiveTab('queue');
+      if (!savedCopies.has(existingWatch.url)) {
+        keepWatchOnPhone({ ...existingWatch, watchId: existingWatch.sourceId });
+      }
       return;
     }
-    const existing = allVideos.find((video) => video.url === result.url);
-    const newVideo = normalizePlaylistItem({
-      id: `youtube-${result.videoId || Date.now()}`,
-      url: result.url,
-      title: result.title || 'YouTube video',
-      thumbnail: result.thumbnail || '',
-      type: 'url',
-      online: true,
-    });
-    if (!newVideo) return;
-    const selectedVideo = existing || newVideo;
-    if (!existing) {
-      setCustomVideos((prev) => [...prev, newVideo]);
-    }
-    const downloadQueueId = addToPlayQueue(selectedVideo);
-    setSearchQuery('');
-    setActiveTab('queue');
     try {
-      if (!downloadQueueId) {
-        throw new Error('Could not add the video to the playlist.');
-      }
       // Waits for its turn in the downloads queue, like every other download.
-      const job = startBackgroundYoutubeDownload({
-        url: result.url,
-        title: result.title || 'YouTube video',
-        quality: 1080,
-        postAsWatch: true,
-        saveToDevice: false,
-      });
-      setYoutubeDownloads((prev) => ({ ...prev, [downloadQueueId]: job.id }));
-      waitForBackgroundDownload(job.id).then(async (done) => {
-        if (done?.status !== 'completed' || !done.fileUrl) return;
-        const watchItem = normalizePlaylistItem({
-          id: done.watchId ? `watch-${done.watchId}` : selectedVideo.id,
-          sourceId: done.watchId || selectedVideo.sourceId,
-          url: done.fileUrl,
-          title: done.title || result.title || 'YouTube video',
-          thumbnail: result.thumbnail || '',
-          type: done.watchId ? 'watch' : selectedVideo.type,
-          online: true,
-          youtubeId,
-        });
-        if (watchItem) {
-          setCustomVideos((prev) => prev.filter((video) => video.id !== newVideo.id));
-          setPlayQueue((prev) => prev.map((item) => item.videoId === selectedVideo.id
-            ? { ...item, videoId: watchItem.id, url: watchItem.url, title: watchItem.title, thumbnail: watchItem.thumbnail, type: watchItem.type }
-            : item));
-        }
-        await refreshLibrary({ showSpinner: false });
-      }).catch((error) => console.warn('Could not update the playlist:', error?.message));
+      const job = queueYoutubeVideo(
+        { youtubeId, title: result.title, thumbnail: result.thumbnail },
+        { quality: 1080, postAsWatch: true },
+      );
       Alert.alert(
         job.status === 'waiting' ? 'Added to the queue' : 'Download started',
         job.status === 'waiting'
-          ? 'Added to your playlist. It downloads when the one before it is done.'
-          : 'Added to your playlist and posting to Watch in the background.',
+          ? 'Added to your playlist. It downloads when the one before it is done, and then plays without internet.'
+          : `Added to your playlist. It is being saved on this phone, so it plays without internet${
+              job.postAsWatch ? ', and posted to Watch' : ''
+            }.`,
       );
     } catch (error: any) {
       Alert.alert('Download failed', error?.message || 'Could not start YouTube download.');
     }
-  }, [addToPlayQueue, playVideoNow, allVideos, refreshLibrary, watchVideos]);
+  }, [playVideoNow, queueYoutubeVideo, savedCopies, savedVideos, watchVideos]);
 
   const updateQueuePlayCount = useCallback((queueId: string, nextCount: number) => {
     setPlayQueue((prev) =>
@@ -1385,7 +1664,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (!name || playQueue.length === 0 || savingPlaylist) return;
     setSavingPlaylist(true);
     try {
-      const saved = await saveNamedPlaylist(name, playQueue);
+      const saved = await saveNamedPlaylist(name, portableQueue(playQueue, savedVideos, watchVideos));
       if (saved) {
         setSavedPlaylists((prev) => [saved, ...prev.filter((item) => item._id !== saved._id)]);
         setPlaylistName('');
@@ -1396,11 +1675,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
     } finally {
       setSavingPlaylist(false);
     }
-  }, [playlistName, playQueue, savingPlaylist]);
+  }, [playlistName, playQueue, savedVideos, watchVideos, savingPlaylist]);
 
   const loadNamedPlaylist = useCallback((playlist: SavedPlaylist) => {
-    if (!playlist.items?.length) return;
-    setPlayQueue(playlist.items);
+    const items = (playlist.items || []).map(normalizeQueueItem).filter(Boolean) as QueueItem[];
+    if (!items.length) return;
+    setPlayQueue(items);
     setQueueIndex(0);
     setPlayPass(1);
   }, []);
@@ -1445,6 +1725,17 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const handleAddVideo = () => {
     const url = videoUrl.trim();
     if (!url) return;
+    const youtubeId = !PLAY_STORE && isYoutubeEntry(url) ? extractYouTubeVideoId(url) : null;
+    if (youtubeId) {
+      try {
+        queueYoutubeVideo({ youtubeId, title: videoTitle.trim() }, {});
+        setVideoUrl('');
+        setVideoTitle('');
+      } catch (error: any) {
+        Alert.alert('Download failed', error?.message || 'Could not start YouTube download.');
+      }
+      return;
+    }
     const newVideo = normalizePlaylistItem({
       id: `custom-${Date.now()}`,
       url,
@@ -1512,6 +1803,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const handlePlayVideo = (index: number) => {
     const video = filteredVideos[index];
+    if (video && !PLAY_STORE && isYoutubeEntry(video.url)) {
+      // Not on the phone yet: into Up next (once), and downloaded.
+      downloadQueuedSong(video);
+      setActiveTab('queue');
+      return;
+    }
     // Tapping a song plays it (from Up next, where it is added if needed);
     // the add button is for queueing it.
     if (usingQueue && video) {
@@ -1537,6 +1834,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const handlePlayQueueItem = (index: number) => {
     const item = playQueue[index];
     if (!item) return;
+    if (isYoutubeEntry(item.url) && !downloadOf(item)?.active) downloadQueuedSong(item);
+    // It can't play yet: the music that is playing goes on until it can.
+    const musicPlays = isThisPip || (isPlaying && canPlayCurrent);
+    if (!canPlayItem(item) && musicPlays) return;
     setQueueIndex(index);
     setPlayPass(1);
     if (isThisPip && watchPip?.updatePip) {
@@ -1556,6 +1857,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const togglePlayPause = () => {
     if (isThisPip) {
       watchPip?.updatePip?.({ playing: watchPip.pip?.playing === false });
+      return;
+    }
+    if (stageNote?.action) {
+      stageNote.action();
+      setIsPlaying(true);
       return;
     }
     // Stopped at the end of the list (repeat off): play starts it again.
@@ -1619,6 +1925,39 @@ const MediaPlayer = ({ route, navigation }: any) => {
       setCurrentVideoIndex((prev) => prev + 1);
     }
   };
+
+  // Why the current song does not play (yet), and what helps.
+  const stageNote = useMemo(() => {
+    if (!currentVideo || canPlayCurrent) return null;
+    if (currentVideo.type === 'saved') {
+      return { text: 'This file is no longer on this phone.', active: false, action: null, actionLabel: '' };
+    }
+    if (PLAY_STORE) {
+      return { text: 'This link cannot be played here.', active: false, action: null, actionLabel: '' };
+    }
+    const download = downloadOf(currentVideo);
+    if (download?.active) {
+      return {
+        text: download.waiting
+          ? 'Waits for the download before it.'
+          : `Saving on this phone · ${Math.round(download.progress)}%`,
+        active: true,
+        action: null,
+        actionLabel: '',
+      };
+    }
+    return {
+      text: download?.error || 'Not on this phone yet.',
+      active: false,
+      action: () => {
+        downloadQueuedSong(currentVideo);
+      },
+      actionLabel: download?.error ? 'Try again' : 'Download',
+    };
+  }, [currentVideo, canPlayCurrent, downloadOf, downloadQueuedSong]);
+  // A song saved as sound only has no picture to show.
+  const showArtwork =
+    audioMode || (!!currentVideo?.url && mediaKindFromName(currentVideo.url.split(/[?#]/)[0]) === 'audio');
 
   const showSearchPanel = searchOpen && !!searchQuery.trim();
 
@@ -1895,28 +2234,33 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           currentVideo.thumbnail ? { uri: currentVideo.thumbnail } : undefined
                         }
                         onPlaybackStatusUpdate={onPlaybackStatusUpdate}
-                        keepScreenOn={!audioMode}
+                        keepScreenOn={!showArtwork}
                         trackKey={currentTrackKey}
                         nowPlaying={nowPlaying}
                       /> : null}
-                      {audioMode ? (
-                        <PlayerArtwork thumbnail={currentVideo.thumbnail} loading={!mediaReady} />
+                      {showArtwork ? (
+                        <PlayerArtwork
+                          thumbnail={currentVideo.thumbnail}
+                          loading={!mediaReady && (!stageNote || stageNote.active)}
+                        />
                       ) : !isFullscreen && !mediaReady ? (
                         <View style={styles.cover} pointerEvents="none">
                           {currentVideo.thumbnail ? (
                             <Thumbnail uri={currentVideo.thumbnail} style={styles.coverImg} />
                           ) : null}
-                          <View style={styles.coverSpinner}>
-                            <ActivityIndicator color="#fff" />
-                          </View>
+                          {!stageNote || stageNote.active ? (
+                            <View style={styles.coverSpinner}>
+                              <ActivityIndicator color="#fff" />
+                            </View>
+                          ) : null}
                         </View>
                       ) : null}
                       <View style={styles.stageBadges} pointerEvents="box-none">
                         <View style={styles.stageBadge}>
-                          <Text style={styles.stageBadgeText}>{getTypeLabel(currentVideo.type)}</Text>
+                          <Text style={styles.stageBadgeText}>{typeLabelOf(currentVideo)}</Text>
                         </View>
                         <PlayerModeSwitch mode={playerMode} />
-                        {watchPip && !isThisPip ? (
+                        {watchPip && !isThisPip && canPlayCurrent ? (
                           <Pressable style={styles.stageBadge} onPress={minimizeToPip} hitSlop={6}>
                             <Icon name="picture-in-picture-alt" size={13} color="#fff" />
                             <Text style={styles.stageBadgeText}>Pop out</Text>
@@ -1932,13 +2276,33 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     {currentVideo.title}
                   </Text>
                   <Text style={[styles.stageMeta, { color: t.muted }]} numberOfLines={1}>
-                    {getSourceLabel(currentVideo)}
+                    {isYoutubeEntry(currentVideo.url) ? typeLabelOf(currentVideo) : getSourceLabel(currentVideo)}
+                    {savedCopies.has(currentVideo.url) ? ' · on this phone' : ''}
                     {' · '}
                     {usingQueue ? 'Up next' : 'Library'} {playbackIndex + 1}/{playbackList.length}
                     {currentPlayback?.playCount > 1
                       ? ` · Repeat ${playPass}/${clampPlayCount(currentPlayback.playCount)}`
                       : ''}
                   </Text>
+                  {stageNote && !isThisPip ? (
+                    <View style={[styles.stageNote, { backgroundColor: t.primarySoft }]}>
+                      <Icon
+                        name={stageNote.active ? 'file-download' : 'error-outline'}
+                        size={18}
+                        color={t.primary}
+                      />
+                      <Text style={[styles.stageNoteText, { color: t.text }]}>{stageNote.text}</Text>
+                      {stageNote.action ? (
+                        <Pressable
+                          style={[styles.stageNoteBtn, { backgroundColor: t.primary }]}
+                          onPress={stageNote.action}
+                          hitSlop={6}
+                        >
+                          <Text style={[styles.stageNoteBtnText, { color: t.ctaText }]}>{stageNote.actionLabel}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   {!isThisPip ? (
                     <View style={styles.progressBlock}>
@@ -2078,13 +2442,13 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         {sleepLabel}
                       </Text>
                     </Pressable>
-                    {watchPip && !isThisPip ? (
+                    {watchPip && !isThisPip && canPlayCurrent ? (
                       <Pressable style={styles.actionItem} onPress={minimizeToPip}>
                         <Icon name="picture-in-picture-alt" size={20} color={t.text} />
                         <Text style={[styles.actionLabel, { color: t.muted }]}>Pop out</Text>
                       </Pressable>
                     ) : null}
-                    {!audioMode && !isThisPip ? (
+                    {!showArtwork && !isThisPip && canPlayCurrent ? (
                       <Pressable style={styles.actionItem} onPress={toggleFullscreen} accessibilityLabel="Fullscreen">
                         <Icon name="fullscreen" size={20} color={t.text} />
                         <Text style={[styles.actionLabel, { color: t.muted }]}>Fullscreen</Text>
@@ -2269,7 +2633,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                 {playQueue.length > 0 ? (
                   playQueue.map((item, index) => {
                     const isCurrent = usingQueue && index === queueIndex;
-                    const download = backgroundDownloads.find((job) => job.id === youtubeDownloads[item.queueId]);
+                    const download = downloadOf(item);
+                    const playable = canPlayItem(item);
                     return (
                       <Pressable
                         key={item.queueId}
@@ -2290,7 +2655,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           )}
                           {isCurrent ? (
                             <View style={styles.thumbOverlay}>
-                              <Icon name={playerIsPlaying ? 'graphic-eq' : 'pause'} size={20} color="#fff" />
+                              <Icon
+                                name={!playable ? 'file-download' : playerIsPlaying ? 'graphic-eq' : 'pause'}
+                                size={20}
+                                color="#fff"
+                              />
                             </View>
                           ) : null}
                         </View>
@@ -2302,9 +2671,17 @@ const MediaPlayer = ({ route, navigation }: any) => {
                             {item.title}
                           </Text>
                           <Text style={[styles.itemMeta, { color: t.muted }]}>
-                            {isCurrent
-                              ? `Now playing · ${playPass} of ${clampPlayCount(item.playCount)}`
-                              : `${getTypeLabel(item.type)} · plays ${clampPlayCount(item.playCount)}×`}
+                            {!playable && item.type === 'saved'
+                              ? 'No longer on this phone'
+                              : !playable && !download
+                                ? PLAY_STORE
+                                  ? 'Cannot be played here'
+                                  : 'Not on this phone yet · tap to download'
+                                : isCurrent && playable
+                                  ? `Now playing · ${playPass} of ${clampPlayCount(item.playCount)}`
+                                  : `${typeLabelOf(item)}${
+                                      savedCopies.has(item.url) ? ' · on this phone' : ''
+                                    } · plays ${clampPlayCount(item.playCount)}×`}
                           </Text>
                           {download ? (
                             <View style={styles.downloadProgress}>
@@ -2316,7 +2693,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                                   style={[styles.itemMeta, { flex: 1, color: download.error ? t.error : t.muted }]}
                                   numberOfLines={1}
                                 >
-                                  {download.error || getStageLabel(download.stage)}
+                                  {download.error || download.label}
                                 </Text>
                               </View>
                               <View style={[styles.downloadTrack, { backgroundColor: t.chipBg }]}>
@@ -2594,12 +2971,13 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           </Text>
                           <View style={styles.metaRow}>
                             <Icon
-                              name={video.online ? 'cloud-queue' : 'phone-android'}
+                              name={video.online && !savedCopies.has(video.url) ? 'cloud-queue' : 'phone-android'}
                               size={12}
                               color={t.tertiary}
                             />
                             <Text style={[styles.itemMeta, { color: t.muted, marginTop: 0 }]}>
                               {getSourceLabel(video)}
+                              {savedCopies.has(video.url) ? ' · on this phone' : ''}
                             </Text>
                           </View>
                         </View>
@@ -2811,7 +3189,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           <Icon name="smart-display" size={14} color="#FF0000" />
                         </View>
                         <Text style={[styles.sectionTitle, { color: t.text }]}>YouTube</Text>
-                        <Text style={[styles.sectionCaption, { color: t.tertiary }]}>downloads to Watch</Text>
+                        <Text style={[styles.sectionCaption, { color: t.tertiary }]}>saved on this phone and on Watch</Text>
                         {youtubeSearching ? <ActivityIndicator size="small" color={t.primary} /> : null}
                       </View>
                       {youtubeSearchError ? (
@@ -2876,6 +3254,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
         videoId={downloadTarget?.videoId || null}
         title={downloadTarget?.title}
         thumbnail={downloadTarget?.thumbnail}
+        startDownload={startSheetDownload}
       />
       <EqualizerModal
         visible={showEqualizerModal}
@@ -3118,6 +3497,18 @@ const styles = StyleSheet.create({
   stageBody: { paddingHorizontal: 16, paddingTop: 14 },
   stageTitle: { fontSize: 17, fontWeight: '700', lineHeight: 22 },
   stageMeta: { fontSize: 12, marginTop: 4 },
+  stageNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  stageNoteText: { flex: 1, fontSize: 13, lineHeight: 18 },
+  stageNoteBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
+  stageNoteBtnText: { fontSize: 12, fontWeight: '700' },
   progressBlock: { marginTop: 8, marginHorizontal: -8 },
   scrubSlider: { width: '100%', height: 30 },
   timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8 },

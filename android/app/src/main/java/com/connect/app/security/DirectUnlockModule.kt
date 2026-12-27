@@ -13,9 +13,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -49,12 +51,32 @@ class DirectUnlockModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
+  /** With app lock on, the list of recent apps does not show the last chat. */
+  @Volatile
+  private var hiddenInRecents = false
+
+  // Android 12 and older can only hide a window by refusing all captures of it.
+  // So only while Connect is left: screenshots and sharing the screen still work.
+  private val leaveListener = object : LifecycleEventListener {
+    override fun onHostPause() {
+      if (hiddenInRecents) refuseCaptures(true)
+    }
+
+    override fun onHostResume() = refuseCaptures(false)
+
+    override fun onHostDestroy() = Unit
+  }
+
   init {
     reactContext.addActivityEventListener(pinScreenListener)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+      reactContext.addLifecycleEventListener(leaveListener)
+    }
   }
 
   override fun invalidate() {
     reactContext.removeActivityEventListener(pinScreenListener)
+    reactContext.removeLifecycleEventListener(leaveListener)
     main.post { current?.cancel() }
     super.invalidate()
   }
@@ -85,6 +107,19 @@ class DirectUnlockModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun cancel() {
     UiThreadUtil.runOnUiThread { current?.cancel() }
+  }
+
+  @ReactMethod
+  fun hideInRecents(hide: Boolean) {
+    hiddenInRecents = hide
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    UiThreadUtil.runOnUiThread { reactContext.currentActivity?.setRecentsScreenshotEnabled(!hide) }
+  }
+
+  private fun refuseCaptures(refuse: Boolean) {
+    val window = reactContext.currentActivity?.window ?: return
+    if (refuse) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
   }
 
   private fun keyguard() =
