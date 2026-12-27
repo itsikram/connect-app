@@ -12,6 +12,9 @@ import type { AgentMessage } from '../types/aiAgent';
  *
  * When in doubt the session is kept: a follow-up that loses its context is
  * worse than a new topic that still carries a little of the old one.
+ *
+ * The website has the same rules in
+ * src/components/modal/AIAgentModal/agentSession.js: change both together.
  */
 
 /** A pause this long between two requests starts a new session. */
