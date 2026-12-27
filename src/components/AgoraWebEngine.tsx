@@ -1,10 +1,11 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { type ComponentRef, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
 import { emitCaptionAudio } from '../lib/callCaptions';
 import { writeChunk, type ChunkMessage } from '../lib/callRecordingFiles';
 import { handlePageGone, handlePageRecordingState } from '../lib/callRecordingSession';
+import { runInCallPage } from '../lib/callPageCommands';
 
 export type AgoraJoinPayload = {
   appId: string;
@@ -118,6 +119,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   ref,
 ) {
   const webViewRef = useRef<WebView<{}>>(null);
+  const holderRef = useRef<ComponentRef<typeof View>>(null);
   const readyRef = useRef(false);
   const pendingRef = useRef<any[]>([]);
   const onEventRef = useRef(onEvent);
@@ -151,23 +153,24 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
     onEventRef.current?.({ type: 'engine-reset' });
   }, []);
 
-  const inject = useCallback((cmd: Record<string, unknown>) => {
+  const run = useCallback((cmd: Record<string, unknown>) => {
     const js = `window.__agoraHandle && window.__agoraHandle(${JSON.stringify(cmd)}); true;`;
+    runInCallPage(holderRef.current, js, () => webViewRef.current?.injectJavaScript(js));
+  }, []);
+
+  const inject = useCallback((cmd: Record<string, unknown>) => {
     if (!readyRef.current) {
       pendingRef.current.push(cmd);
       return;
     }
-    webViewRef.current?.injectJavaScript(js);
-  }, []);
+    run(cmd);
+  }, [run]);
 
   const flushPending = useCallback(() => {
     const queued = pendingRef.current;
     pendingRef.current = [];
-    queued.forEach((cmd) => {
-      const js = `window.__agoraHandle && window.__agoraHandle(${JSON.stringify(cmd)}); true;`;
-      webViewRef.current?.injectJavaScript(js);
-    });
-  }, []);
+    queued.forEach(run);
+  }, [run]);
 
   useImperativeHandle(ref, () => ({
     join: (payload) => inject({ type: 'join', ...payload }),
@@ -232,6 +235,7 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
 
   return (
     <View
+      ref={holderRef}
       style={[styles.wrap, style, hide && styles.hiddenAudio, idle && styles.idle]}
       // An audio WebView never takes touches, even when fully visible.
       pointerEvents={idle || hide || isAudio ? 'none' : 'auto'}

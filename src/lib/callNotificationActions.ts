@@ -13,6 +13,7 @@ import { isExpoGo } from './expoGo';
 import { isAcceptAction, isDeclineAction } from './callActionIds';
 import { isForOtherAccount, loadAccounts } from './accountVault';
 import { declineCallFor } from './accountSessions';
+import { thisPhonesPushToken } from './pushTokenStorage';
 import { requestAccountOpen } from './accountOpen';
 
 export { isAcceptAction, isDeclineAction };
@@ -31,6 +32,7 @@ export async function rejectIncomingCallViaApi(payload: {
       callerId,
       channelName,
       isAudio: payload.isAudio === true || payload.isAudio === 'true' ? 'true' : 'false',
+      pushToken: await thisPhonesPushToken(),
     });
   } catch (_) {}
 }
