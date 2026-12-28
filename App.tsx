@@ -167,6 +167,7 @@ import {
   type AssistantLaunch,
   type AssistantRequest,
 } from './src/lib/assistantWidget';
+import { useAppLinks } from './src/lib/appLinks';
 
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
@@ -1687,6 +1688,8 @@ function AppContentInner({
     [bangla, openAIAgent, openAIAgentVoice],
   );
   useAssistantLaunch(signedIn, openAssistantFromWidget);
+  // Links to the website, tapped anywhere on the phone.
+  useAppLinks(signedIn);
 
   return (
     <ThemeContext.Consumer>

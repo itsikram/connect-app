@@ -181,6 +181,27 @@
         <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
 
+      <!-- Links to the website open in the app (links/AppLinks.kt). Android asks
+           https://connect-bd.online/.well-known/assetlinks.json (web/server.js)
+           whether this app may have them, when it is installed or updated. -->
+      <activity
+        android:name="com.connect.app.links.AppLinkActivity"
+        android:theme="@android:style/Theme.NoDisplay"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity="">
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+            <data android:scheme="http" />
+            <data android:host="connect-bd.online" />
+            <data android:host="www.connect-bd.online" />
+        </intent-filter>
+      </activity>
+
       <!-- "Connect Share" next to "Connect" in the system share sheet: files go
            straight to its screen (share/ShareIntentModule.kt knows it by this
            name). No text/plain: that is how links and texts are shared, and

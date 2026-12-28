@@ -9,6 +9,7 @@ import type { PendingIncomingCall } from './pendingIncomingCall';
 
 const PENDING_KEY = 'connect.pendingAccountOpen';
 const NOTICE_KEY = 'connect.accountSwitched';
+const RESTART_KEY = 'connect.restarted';
 const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
 const NOTICE_MAX_AGE_MS = 30 * 1000;
 
@@ -79,6 +80,10 @@ export const saveSwitchNotice = (notice: SwitchNotice) => write(NOTICE_KEY, noti
 export const takeSwitchNotice = (): Promise<SwitchNotice | null> =>
   read(NOTICE_KEY, NOTICE_MAX_AGE_MS);
 
+/** Did the app's code just start again by itself (and not because someone opened the app)? */
+export const takeRestartMark = async (): Promise<boolean> =>
+  Boolean(await read(RESTART_KEY, NOTICE_MAX_AGE_MS));
+
 /**
  * Starts the app's code again. Resolves to false where that isn't possible;
  * on success nothing after it matters, so it does not resolve at all.
@@ -86,6 +91,7 @@ export const takeSwitchNotice = (): Promise<SwitchNotice | null> =>
 export const restartApp = async (): Promise<boolean> => {
   try {
     if (typeof reloadAppAsync !== 'function') return false;
+    await write(RESTART_KEY, {});
     await reloadAppAsync('Switched accounts');
     return await new Promise<boolean>(resolve => {
       // Still here: the reload was refused. Go on without it.

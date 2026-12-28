@@ -10,6 +10,8 @@
 //   - no NFC reading: a free Apple ID cannot sign the "NFC Tag Reading"
 //     entitlement either, so Ludo's tap to join is left out (the app sees
 //     extra.sideload and does not offer it).
+//   - no links to the website opening in the app ("Associated Domains"): the
+//     same again. connect:// links still work.
 //   - no Apple call pushes either: the "voip" background mode is left out,
 //     which is how the native code knows not to ask Apple for them
 //     (modules/connect-ios-background/ios/ConnectVoipPush.swift).
@@ -26,13 +28,14 @@ const withSideload = config => {
     return [name, { ...rest, enableRemoteNotifications: false }];
   });
   const { 'com.apple.developer.nfc.readersession.formats': _nfc, ...entitlements } = config.ios?.entitlements || {};
+  const { associatedDomains: _domains, ...ios } = config.ios || {};
   const infoPlist = { ...(config.ios?.infoPlist || {}) };
   if (Array.isArray(infoPlist.UIBackgroundModes)) {
     infoPlist.UIBackgroundModes = infoPlist.UIBackgroundModes.filter(mode => mode !== 'voip');
   }
   return {
     ...config,
-    ios: { ...config.ios, infoPlist, entitlements },
+    ios: { ...ios, infoPlist, entitlements },
     plugins,
     extra: { ...config.extra, sideload: true },
   };
