@@ -57,6 +57,7 @@ import {
   isAppBackgrounded,
 } from '../lib/pipBackgroundPlayback';
 import { setSavedCopies, usePlayableUri, useTrackPreload } from '../lib/playerPreload';
+import { canStream, useStreamChanges, wantStream } from '../lib/ytStream';
 import { currentDownloadUri, mediaKindFromName } from '../lib/downloads';
 import { useToast } from '../contexts/ToastContext';
 import { usePlayerMode } from '../lib/playerMode';
@@ -74,6 +75,11 @@ import PlayerOptionSheet, { PlayerOption } from '../components/PlayerOptionSheet
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { Thumbnail } from '../components/Thumbnail';
 import { useNowPlaying } from '../lib/mediaCover';
+import {
+  musicWidgetMoved,
+  takeOverFromMusicWidget,
+  useMusicWidgetPlayer,
+} from '../lib/musicWidget';
 import { useAudioEqualizer } from '../hooks/useAudioEqualizer';
 import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
@@ -333,6 +339,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [showEqualizerModal, setShowEqualizerModal] = useState(false);
   const playerMode = usePlayerMode();
   const audioMode = playerMode === 'audio';
+  // Up whenever the stream of a YouTube song arrives or goes (ytStream.ts).
+  const streamChanges = useStreamChanges();
   const listening = usePlayerSettings();
   const shuffleOn = listening.shuffle;
   const repeatOne = listening.repeatOne;
@@ -449,6 +457,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const playPassRef = useRef(1);
   const endedKeyRef = useRef('');
   const handleVideoEndRef = useRef<() => void>(() => {});
+  // What the player was given for the current song (its file, or a stream).
+  const playableUriRef = useRef<string | undefined>(undefined);
+  // The YouTube song that plays as a stream and is kept as one for now.
+  const heldUrlRef = useRef('');
+  const releaseHeldRef = useRef<() => boolean>(() => false);
   const bgSoundRef = useRef<Audio.Sound | null>(null);
   const bgActiveRef = useRef(false);
   const handingOffRef = useRef(false);
@@ -476,6 +489,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Android: the Music widget's own small player stops, and this one goes
+      // on from the place that one reached.
+      await takeOverFromMusicWidget();
       // Only what is on the phone: the player must also open, and play the
       // saved songs, without a connection. The files there are now, too: a
       // download may have finished while the player was closed.
@@ -526,11 +542,19 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [savedVideos, watchVideos]);
   const savedUrls = useMemo(() => new Set(savedVideos.map((video) => video.url)), [savedVideos]);
 
-  /** Off for a YouTube song still on its way, and for a file that is gone. */
+  /**
+   * Off for a file that is gone, and for a YouTube song that is not on the
+   * phone yet and cannot be played as a stream meanwhile (no connection, or a
+   * video without one).
+   */
   const canPlayItem = useCallback(
-    (item?: { url: string; type?: string } | null) =>
-      !!item && !isYoutubeEntry(item.url) && (item.type !== 'saved' || savedUrls.has(item.url)),
-    [savedUrls],
+    (item?: { url: string; type?: string } | null) => {
+      if (!item) return false;
+      if (isYoutubeEntry(item.url)) return !PLAY_STORE && canStream(item.url, audioMode);
+      return item.type !== 'saved' || savedUrls.has(item.url);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [savedUrls, audioMode, streamChanges],
   );
 
   /** How far the file of a song in Up next is, while it is not here yet. */
@@ -755,6 +779,22 @@ const MediaPlayer = ({ route, navigation }: any) => {
     currentTrackKey,
     audioMode,
   );
+  playableUriRef.current = playableUri;
+  // A YouTube song that is on has its stream asked for, and so has the one
+  // that comes next, ahead of time: it then starts at once. This is also how
+  // the app learns that the server gives streams at all.
+  const nextStreamUrl = useMemo(() => {
+    if (PLAY_STORE) return '';
+    const rest = [...preloadList.slice(preloadIndex + 1), ...preloadList.slice(0, preloadIndex)];
+    return rest.find((item) => isYoutubeEntry(item.url))?.url || '';
+  }, [preloadList, preloadIndex]);
+  const currentStreamUrl =
+    !PLAY_STORE && currentPlayback && isYoutubeEntry(currentPlayback.url) ? currentPlayback.url : '';
+  useEffect(() => {
+    if (!hydrated) return;
+    if (currentStreamUrl) wantStream(currentStreamUrl, audioMode);
+    if (nextStreamUrl) wantStream(nextStreamUrl, audioMode);
+  }, [hydrated, currentStreamUrl, nextStreamUrl, audioMode, streamChanges]);
 
   useEffect(() => {
     setPlaylistOrder((prev) => {
@@ -830,24 +870,65 @@ const MediaPlayer = ({ route, navigation }: any) => {
     });
   }, [refreshSaved, refreshLibrary]);
 
+  // A YouTube song that is playing as a stream stays that stream while it
+  // plays: changing to its file half-way would be heard. It becomes its file
+  // when it is paused or over, when the stream breaks off, or when another song
+  // is on.
+  const [releasedKey, setReleasedKey] = useState('');
+  const pipHasEntry =
+    isThisPip &&
+    !!currentPlayback &&
+    (currentPlayback.queueId === watchPip?.pip?.libraryVideoId ||
+      currentPlayback.videoId === watchPip?.pip?.videoId);
+  const heldUrl =
+    currentPlayback &&
+    canPlayCurrent &&
+    isYoutubeEntry(currentPlayback.url) &&
+    releasedKey !== currentTrackKey &&
+    (isThisPip ? pipHasEntry : isPlaying && mediaReady)
+      ? currentPlayback.url
+      : '';
+  heldUrlRef.current = heldUrl;
+  releaseHeldRef.current = () => {
+    if (!heldUrl || !savedCopyOfYoutube(heldUrl, savedVideos)) return false;
+    setReleasedKey(currentTrackKey);
+    return true;
+  };
+
   // A YouTube song in Up next becomes its file as soon as that is on the phone.
   // Before the screen is drawn, so nothing can change Up next in between.
   useLayoutEffect(() => {
     if (!hydrated) return;
-    const settled = settleYoutubeEntries(playQueue, savedVideos, queueIndexRef.current);
+    const index = queueIndexRef.current;
+    const settled = settleYoutubeEntries(playQueue, savedVideos, index, heldUrl);
     if (settled) {
-      const before = playQueue[queueIndexRef.current];
+      const before = playQueue[index];
       const after = settled.queue[settled.index];
-      // The song waited for: it starts, unless the user pressed pause meanwhile.
-      if (before?.url !== after?.url) skipTrackAutoplayRef.current = true;
+      if (before?.url !== after?.url) {
+        const position = currentTimeRef.current;
+        const wasOn = !!before && currentPlaybackRef.current?.queueId === before.queueId;
+        if (wasOn && after && position > 1 && (videoDuration <= 0 || position < videoDuration - 1.5)) {
+          // It was playing as a stream: its file goes on from the same spot,
+          // playing or paused as it was.
+          trackIntentRef.current = { key: trackKeyOf(after), playing: isPlayingRef.current };
+          pendingResumePositionRef.current = position;
+        } else {
+          // The song waited for: it starts, unless the user pressed pause
+          // meanwhile.
+          skipTrackAutoplayRef.current = true;
+        }
+      }
       setPlayQueue(settled.queue);
       setQueueIndex(settled.index);
     }
     setCustomVideos((prev) => {
-      const left = prev.filter((video) => !savedCopyOfYoutube(video.url, savedVideos));
+      const left = prev.filter(
+        (video) => video.url === heldUrl || !savedCopyOfYoutube(video.url, savedVideos),
+      );
       return left.length === prev.length ? prev : left;
     });
-  }, [hydrated, playQueue, savedVideos]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, playQueue, savedVideos, heldUrl]);
 
   // Downloads that were cut off (the app was closed) start again, once there
   // is a connection.
@@ -1284,15 +1365,23 @@ const MediaPlayer = ({ route, navigation }: any) => {
     startLibraryPip(true);
   }, [startLibraryPip]);
 
+  // Leaving the screen with music on moves it to the pop-out. Only leaving
+  // does: this effect must not run again when one of its callbacks changes
+  // (that runs its cleanup too), or a song starting its second time round would
+  // pop out by itself.
+  const refreshLibraryRef = useRef(refreshLibrary);
+  refreshLibraryRef.current = refreshLibrary;
+  const leaveScreenRef = useRef(() => {});
+  leaveScreenRef.current = () => {
+    if (skipPipOnUnmount.current || isThisPip) return;
+    persistPlaybackState();
+    startLibraryPip();
+  };
   useFocusEffect(
     useCallback(() => {
-      refreshLibrary();
-      return () => {
-        if (skipPipOnUnmount.current || isThisPip) return;
-        persistPlaybackState();
-        startLibraryPip();
-      };
-    }, [refreshLibrary, startLibraryPip, isThisPip, persistPlaybackState]),
+      refreshLibraryRef.current();
+      return () => leaveScreenRef.current();
+    }, []),
   );
 
   const setPlaybackIndex = useCallback(
@@ -1377,6 +1466,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, []);
 
   const handleVideoEnd = useCallback(() => {
+    // It streamed to its end: from now on it plays from its file.
+    if (heldUrlRef.current) setReleasedKey(trackKeyRef.current);
     // Sleep timer "end of this song".
     if (sleepTimerRef.current.mode === 'track') {
       setSleepTimer(SLEEP_OFF);
@@ -1492,8 +1583,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
         await unloadPipBackgroundSound(bgSoundRef.current);
         bgSoundRef.current = null;
       }
+      // A YouTube page is no sound file: its stream is what plays.
+      const uri = isYoutubeEntry(video.url) ? playableUriRef.current : video.url;
+      if (!uri) throw new Error('Nothing to play in the background yet');
       const sound = await createPipBackgroundSound({
-        uri: video.url,
+        uri,
         positionMillis,
         title: video.title,
         onEnded: () => handleVideoEndRef.current(),
@@ -2230,7 +2324,19 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const stageNote = useMemo(() => {
     if (!currentVideo) return null;
     if (canPlayCurrent) {
-      if (!failedKey || failedKey !== currentTrackKey) return null;
+      if (!failedKey || failedKey !== currentTrackKey) {
+        // A YouTube song plays as a stream while its file is on the way.
+        const saving = isYoutubeEntry(currentVideo.url) ? downloadOf(currentVideo) : null;
+        if (!saving?.active) return null;
+        return {
+          text: saving.waiting
+            ? 'Playing from YouTube. Its download waits for its turn.'
+            : `Playing from YouTube · saving on this phone ${Math.round(saving.progress)}%`,
+          active: true,
+          action: null,
+          actionLabel: '',
+        };
+      }
       const streamed = /^https?:/i.test(currentVideo.url) && !savedCopies.has(currentVideo.url);
       return {
         text: streamed
@@ -2278,7 +2384,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
   ]);
   // A song saved as sound only has no picture to show.
   const showArtwork =
-    audioMode || (!!currentVideo?.url && mediaKindFromName(currentVideo.url.split(/[?#]/)[0]) === 'audio');
+    audioMode ||
+    (!!currentVideo?.url &&
+      (mediaKindFromName(currentVideo.url.split(/[?#]/)[0]) === 'audio' ||
+        (isYoutubeEntry(currentVideo.url) && wantsAudioOnly(currentVideo.url))));
 
   const showSearchPanel = searchOpen && !!searchQuery.trim();
 
@@ -2380,6 +2489,26 @@ const MediaPlayer = ({ route, navigation }: any) => {
   };
 
   const nowPlaying = useNowPlaying(currentVideo?.title, currentVideo?.thumbnail, !!currentVideo);
+
+  // The Music widget on the home screen: its buttons come here, and it shows
+  // this list. Not while the pop-out plays it: that one takes them then.
+  useMusicWidgetPlayer(
+    hydrated && !isThisPip,
+    {
+      now: () => ({
+        tracks: playbackList,
+        index: playbackIndex,
+        position: pendingResumePositionRef.current ?? currentTimeRef.current,
+        playing: isPlaying,
+      }),
+      toggle: togglePlayPause,
+      next: handleNext,
+      prev: handlePrev,
+    },
+    currentTrackKey,
+    isPlaying,
+    playbackList,
+  );
   const videoSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -2387,6 +2516,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
     if (status.hasError) {
+      // A stream whose file arrived meanwhile goes on from that file.
+      if (releaseHeldRef.current()) return;
       // Another source of the same song is tried first (its other copy, the
       // server); with none left, the song has failed.
       if (!onPlaybackError()) trackFailedRef.current();
@@ -2405,6 +2536,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (pendingResumePositionRef.current === null && now - lastPersistRef.current >= PERSIST_EVERY_MS) {
       lastPersistRef.current = now;
       persistPlaybackState();
+      // The Music widget on the home screen follows, a few times a minute.
+      musicWidgetMoved();
     }
     const sleep = sleepTimerRef.current;
     if (sleep.mode === 'time' && now >= sleep.endsAt) fireSleepRef.current();

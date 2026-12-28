@@ -64,4 +64,3 @@ export const useGameLink = (session: LanSession, gameId?: string | null) => {
 
 export const getLanSession = () => lanSessionOf();
 export const useLanStatus = () => useLanStatusOf(getLanSession());
-export const useLudoLink = (gameId?: string | null) => useGameLink(getLanSession(), gameId);

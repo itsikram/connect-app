@@ -3,6 +3,10 @@ export interface CarromCore {
   handle(action: string, profileId: string, payload?: any, ctx?: { socketId?: string; profiles?: Map<string, any> }): any;
   has(gameId: string): boolean;
   describe(gameId: string, profileId: string): any;
+  /** Saving: a game as plain data, back on the board, and as the list of games shows it. */
+  toRecord(game: any): any;
+  restore(record: any): any;
+  savedSummary(record: any, profileId: string): any;
   sweep(options?: { canEvict?: (game: any) => boolean }): void;
   shutdown(reason?: string): void;
   timings: Record<string, number>;

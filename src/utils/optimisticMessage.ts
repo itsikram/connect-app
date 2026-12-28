@@ -144,6 +144,7 @@ export function mergeHistoryWithLive<T extends {
   const hist = Array.isArray(history) ? history.filter(Boolean) : [];
   const liveList = Array.isArray(live) ? live.filter(Boolean) : [];
   const histIds = new Set(hist.map((m) => idOf(m._id)).filter(Boolean));
+  const histTempIds = new Set(hist.map((m) => m.tempId).filter(Boolean));
 
   const extras = liveList.filter((msg) => {
     if (msg.isOptimistic) {
@@ -157,6 +158,8 @@ export function mergeHistoryWithLive<T extends {
       );
       return !alreadyInHistory;
     }
+    // The same message under the name its phone gave it (sent without the server).
+    if (msg.tempId && histTempIds.has(msg.tempId)) return false;
     const id = idOf(msg._id);
     return Boolean(id && !histIds.has(id));
   });

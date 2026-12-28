@@ -20,12 +20,15 @@ export const useNewGame = ({
   mode,
   me,
   busy,
+  offline,
   onStart,
   onClose,
 }: {
   mode: ChessMode | null;
   me: string;
   busy: boolean;
+  /** No connection to the Connect server. */
+  offline: boolean;
   onStart: (setup: Record<string, any>) => void;
   onClose: () => void;
 }): SheetContent | null => {
@@ -64,7 +67,8 @@ export const useNewGame = ({
             : { kind: 'open' };
     onStart({ opponent, color });
   };
-  const [title, text] = DETAILS[mode];
+  const [title, detail] = DETAILS[mode];
+  const text = mode === 'online' && offline ? 'This needs the internet. Without it, choose Nearby, Vs computer or Pass & play.' : detail;
   return {
     id: 'new-game',
     kind: 'sheet',
@@ -87,6 +91,7 @@ export const useNewGame = ({
         testID="chess-start"
         label={mode !== 'online' ? 'Start game' : person ? `Invite ${String(person.fullName || 'player').split(' ')[0]}` : 'Create a link to share'}
         busy={busy}
+        disabled={mode === 'online' && offline}
         onPress={start}
       />
     ),

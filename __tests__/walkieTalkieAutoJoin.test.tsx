@@ -52,6 +52,11 @@ jest.mock('../src/contexts/SocketContext', () => ({
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+const mockNotice = { show: jest.fn(async () => {}), hide: jest.fn() };
+jest.mock('../src/lib/lan/notices', () => ({
+  presentWalkieInviteNotice: (invite: any) => (mockNotice.show as any)(invite),
+  dismissWalkieInviteNotice: (from: string) => mockNotice.hide(from),
+}));
 jest.mock('../src/contexts/ThemeContext', () => ({ useTheme: () => ({ isDarkMode: true }) }));
 jest.mock('../src/lib/appLockState', () => ({ useAppLockShown: () => mockLocked }));
 jest.mock('../src/lib/walkieHtml', () => ({ WALKIE_HTML: '<html></html>' }));
@@ -68,6 +73,7 @@ jest.mock('../src/lib/walkieNative', () => ({
   walkieHandBack: () => mockNative.handBack(),
   getNativeWalkieState: async () => mockNative.state,
   onNativeWalkieState: () => () => {},
+  onNativeWalkieLeave: () => () => {},
   walkieAutoJoinBlock: async () => mockNative.block,
   consumeWalkieOpen: async () => null,
   onWalkieOpen: () => () => {},
@@ -77,6 +83,7 @@ jest.mock('../src/lib/walkieNative', () => ({
 }));
 
 import WalkieTalkie from '../src/components/WalkieTalkie';
+import { setLanLine } from '../src/lib/lan/line';
 import { isWalkieActive } from '../src/lib/walkieSession';
 import { setActiveCallKind } from '../src/lib/callSession';
 import { ensureCallMicrophonePermission } from '../src/lib/callMicrophonePermission';
@@ -200,6 +207,49 @@ test('in the background the invite is left to the service', async () => {
   await invite({ autoJoin: true });
   expect(started().length).toBe(0);
   expect(alert).not.toHaveBeenCalled();
+});
+
+test('asked over this Wi-Fi without internet, off the screen: a notification, and the question on coming back', async () => {
+  await setAppState('background');
+  await invite({ channel: 'nearby' }); // no push comes for this one
+  expect(mockNotice.show).toHaveBeenCalledWith(expect.objectContaining({ from: 'friend', fromName: 'Rafi Khan' }));
+  expect(alert).not.toHaveBeenCalled();
+  await setAppState('active');
+  await flush();
+  expect(mockNotice.hide).toHaveBeenCalledWith('friend');
+  expect(alert).toHaveBeenCalledTimes(1);
+  // They gave up before I looked: no question.
+  await setAppState('background');
+  await invite({ channel: 'nearby' });
+  await act(async () => mockHandlers['walkie:invite-cancel']({ from: 'friend' }));
+  await setAppState('active');
+  await flush();
+  expect(alert).toHaveBeenCalledTimes(1);
+});
+
+test('talking over this Wi-Fi without internet: the page keeps the session off the screen', async () => {
+  // The service would look for the server, which is not there.
+  const listeners = new Set<() => void>();
+  let near = true;
+  setLanLine({
+    viaLan: () => near,
+    subscribe: (fn) => (listeners.add(fn), () => void listeners.delete(fn)),
+    isLocalCall: () => false,
+    sendSignal: () => {},
+    onSignal: () => () => {},
+  });
+  await invite({ autoJoin: true });
+  await setAppState('background');
+  await flush();
+  expect(mockNative.takeOver).not.toHaveBeenCalled();
+  expect(isWalkieActive()).toBe(true);
+  await setAppState('active');
+  // The internet is back: the session goes on through the server.
+  mockInjected.length = 0;
+  near = false;
+  await act(async () => listeners.forEach((fn) => fn()));
+  expect(mockInjected.some((js) => js.includes('.rejoin('))).toBe(true);
+  setLanLine(null);
 });
 
 test('a session that closed by itself tells the server it was not a choice', async () => {

@@ -3,9 +3,11 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
+  DeviceEventEmitter,
   Keyboard,
   LayoutChangeEvent,
   Modal as RNModal,
@@ -19,6 +21,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { ThemeContext } from '../contexts/ThemeContext';
+import { APP_LINK_OPENS } from '../lib/appLinkSignals';
 
 /**
  * Android system bar handling.
@@ -142,7 +145,18 @@ export const isAppModalVisible = () => visibleModals > 0;
  * the Android status and navigation bars (statusBarTranslucent /
  * navigationBarTranslucent still opt a modal into drawing under them).
  */
-export default function Modal({ children, ...props }: ModalProps) {
+export default function Modal({
+  children,
+  onAppLink,
+  ...props
+}: ModalProps & {
+  /**
+   * A link to our website is about to open its page (lib/appLinks.ts), which
+   * would stay hidden under this modal: close it. Leave this out where closing
+   * loses something, such as a half-written post or a call.
+   */
+  onAppLink?: () => void;
+}) {
   const insets = useRealSafeAreaInsets();
   const theme = useContext(ThemeContext);
 
@@ -160,6 +174,13 @@ export default function Modal({ children, ...props }: ModalProps) {
     return () => {
       visibleModals -= 1;
     };
+  }, [shown]);
+  const onAppLinkRef = useRef(onAppLink);
+  onAppLinkRef.current = onAppLink;
+  useEffect(() => {
+    if (!shown) return undefined;
+    const links = DeviceEventEmitter.addListener(APP_LINK_OPENS, () => onAppLinkRef.current?.());
+    return () => links.remove();
   }, [shown]);
 
   if (Platform.OS !== 'android') {

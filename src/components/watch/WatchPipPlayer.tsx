@@ -34,11 +34,13 @@ import {
   isAppBackgrounded,
 } from '../../lib/pipBackgroundPlayback';
 import { usePlayableUri, useTrackPreload } from '../../lib/playerPreload';
+import { isStreamEntry } from '../../lib/ytStream';
 import { setPlayerMode, usePlayerMode } from '../../lib/playerMode';
 import { setRepeatPlaylist, useRepeatPlaylist } from '../../lib/playerRepeat';
 import { PlayerArtwork } from '../PlayerModeViews';
 import { Thumbnail } from '../Thumbnail';
 import { useNowPlaying } from '../../lib/mediaCover';
+import { musicWidgetMoved, useMusicWidgetPlayer } from '../../lib/musicWidget';
 import { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { tabBarInset } from '../tabBarLayout';
 
@@ -192,11 +194,13 @@ const WatchPipPlayer = () => {
     playing: pip?.playing !== false && mediaReady,
     audioOnly: audioMode,
   });
-  const { uri: playableUri, onPlaybackError } = usePlayableUri(
+  const { uri: playableUri, onPlaybackError, unavailable } = usePlayableUri(
     pip?.videoUrl,
     pipTrackKey,
     audioMode,
   );
+  const playableUriRef = useRef<string | undefined>(undefined);
+  playableUriRef.current = playableUri;
 
   useEffect(() => {
     configurePipAudioMode().catch(() => {});
@@ -266,7 +270,8 @@ const WatchPipPlayer = () => {
   }, []);
 
   const startBackgroundSound = useCallback(async () => {
-    const uri = pip?.videoUrl;
+    // A YouTube page is no sound file: its stream is what plays.
+    const uri = isStreamEntry(pip?.videoUrl) ? playableUriRef.current : pip?.videoUrl;
     if (!uri || handingOffRef.current) return;
     handingOffRef.current = true;
     try {
@@ -627,6 +632,33 @@ const WatchPipPlayer = () => {
   }, [playableUri]);
 
   const nowPlaying = useNowPlaying(pip?.title, pip?.thumbnail, !!pip);
+
+  // The Music widget on the home screen: while this player is open its
+  // buttons come here, and it shows what plays here.
+  useMusicWidgetPlayer(
+    !!pip,
+    {
+      now: () => {
+        const index = getPipPlaylistIndex(playlist, pip);
+        return {
+          // One video by itself is a list of one.
+          tracks:
+            index >= 0
+              ? playlist
+              : [{ id: pipTrackKey, url: pip?.videoUrl || '', title: pip?.title, thumbnail: pip?.thumbnail }],
+          index: Math.max(0, index),
+          position: currentTimeRef.current,
+          playing: pip?.playing !== false,
+        };
+      },
+      toggle: togglePlay,
+      next: handleNext,
+      prev: handlePrev,
+    },
+    pipTrackKey,
+    pip?.playing !== false,
+    pip?.playlist,
+  );
   const pipSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -656,6 +688,14 @@ const WatchPipPlayer = () => {
     }
     pauseCurrent();
   };
+
+  // A YouTube song that cannot be played as a stream (any more) has nothing to
+  // play here: the next song that can.
+  useEffect(() => {
+    if (!unavailable) return;
+    reloadTriedRef.current = { key: pipTrackKey, position: currentTimeRef.current };
+    trackFailedRef.current();
+  }, [unavailable, pipTrackKey]);
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
     if (status.hasError) {
@@ -693,6 +733,8 @@ const WatchPipPlayer = () => {
     ) {
       lastReportedTimeRef.current = nextPosition;
       updatePip({ currentTime: nextPosition });
+      // The Music widget follows, a few times a minute.
+      musicWidgetMoved();
     }
     const nextGradient = getGradientColors(
       currentPip?.thumbnail || pipTrackKey || 'watch-pip',

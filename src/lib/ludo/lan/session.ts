@@ -327,10 +327,17 @@ export const createLanSession = ({
     }
     if (target.startsWith('user_')) {
       const pid = target.slice(5);
+      const holder = holders.get(pid);
       conns.forEach((info, conn) => {
-        if (info.pid === pid) sendTo(conn, { t: 'ev', event, payload });
+        // What one player alone may see never goes to a second phone using their id.
+        if (info.pid !== pid || (holder?.key && info.key !== holder.key && info.ip !== holder.ip)) return;
+        sendTo(conn, { t: 'ev', event, payload });
       });
-      if (identity && pid === identity.profileId) defer(() => deliver(event, payload));
+      if (identity && pid === identity.profileId) {
+        defer(() => deliver(event, payload));
+        // Hosts that send each player their own state: the menu hears of it too.
+        if (event === STATE && payload?.gameId === gameId) defer(changed);
+      }
     }
   };
 

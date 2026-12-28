@@ -655,7 +655,7 @@ const AudioCall: React.FC<AudioCallProps> = ({ myId }) => {
             peerName: detail.calleeName || detail.callerName,
           });
           await configureInCallAudio(isSpeakerOnRef.current);
-          engineRef.current?.preview(true);
+          engineRef.current?.preview(true, detail.channelName);
         } catch (error) {
           console.warn('AudioCall: microphone warm-up failed', error);
           if (currentChannelRef.current === detail.channelName) {

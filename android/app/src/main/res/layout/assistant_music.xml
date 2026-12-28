@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- The Music widget: the song, and previous, play or pause, next
+     (AssistantMusicWidget). The picture and the title open the player. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/assistant_card"
+    android:clipToOutline="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp">
+
+    <LinearLayout
+        android:id="@+id/assistant_music_open"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/assistant_row_touch"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/assistant_cover_bg"
+            android:clipToOutline="true">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_music"
+                android:tint="@color/assistant_accent" />
+
+            <ImageView
+                android:id="@+id/assistant_music_cover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/assistant_music_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="2"
+                android:text="@string/assistant_widget_music"
+                android:textColor="@color/assistant_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/assistant_music_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/assistant_hint"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/assistant_music_prev"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/assistant_icon_touch"
+        android:contentDescription="@string/assistant_previous"
+        android:padding="9dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_prev"
+        android:tint="@color/assistant_text"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/assistant_music_toggle"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="2dp"
+        android:background="@drawable/assistant_mic_bg"
+        android:contentDescription="@string/assistant_play"
+        android:padding="11dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_play"
+        android:tint="@color/assistant_on_accent"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/assistant_music_next"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/assistant_icon_touch"
+        android:contentDescription="@string/assistant_next"
+        android:padding="9dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_next"
+        android:tint="@color/assistant_text"
+        android:visibility="gone" />
+</LinearLayout>

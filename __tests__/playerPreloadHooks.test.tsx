@@ -41,6 +41,8 @@ jest.mock('@react-native-community/netinfo', () => ({
   default: { addEventListener: (cb: any) => { cb({ type: 'cellular', isConnected: true }); return () => {}; } },
 }));
 jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => false }));
+jest.mock('../src/lib/api', () => ({ __esModule: true, default: { get: async () => ({ data: {} }), post: async () => ({ data: {} }) } }));
+jest.mock('../src/lib/config', () => ({ __esModule: true, default: {} }));
 
 import { usePlayableUri, useTrackPreload } from '../src/lib/playerPreload';
 

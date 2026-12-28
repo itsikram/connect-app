@@ -230,6 +230,13 @@ const PROFILE_PATTERNS = [
 // Carrom is spelled in many ways, and often called by its board.
 const CARROM = '(?:carr?[ao]m|k[ae]rr?om)(?:\\s+board)?';
 const CARROM_BANGLA = '(?:ক্যারা?ম|কেরা?ম)(?:\\s*বোর্ড)?';
+// The other table games, by the names people say.
+const POLICE = '(?:chor[\\s-]*police|চোর\\s*পুলিশ)';
+const CALLBREAK = '(?:call[\\s-]*br(?:eak|ake|idge)|কল\\s*(?:ব্রেক|ব্রিজ))';
+const POOL = '(?:(?:8|eight)[\\s-]*ball(?:\\s+pool)?|pool\\s+game|billiards?)';
+const TABLE_PATTERN = rx(
+  `^(?:(?:open|play|start|launch|let['’]?s play)\\s+(?:a\\s+|the\\s+)?(?:game of\\s+)?)?(${POLICE}|${CALLBREAK}|${POOL})(?:\\s+(?:game|khela|খেলা|গেম))?(?:\\s+(?:khelbo|khelte chai|kheli|khelbo|খেলবো|খেলব|খেলতে চাই|খেলি|খোলো))?$`,
+);
 const GAME_PATTERNS = [
   rx(
     `^(?:open|play|start|launch|let['’]?s play)\\s+(?:a\\s+|the\\s+)?(?:game of\\s+)?(ludo|chess|${CARROM})(?:\\s+game)?$`,
@@ -320,6 +327,12 @@ const matchFastCommand = (text: string): FastCommand | null => {
     const entry = match && pageByName.get(match[1].toLowerCase().trim());
     if (entry && !(shows && entry.data))
       return command(entry.action, { ...entry.parameters });
+  }
+
+  const table = clean.match(TABLE_PATTERN);
+  if (table) {
+    if (/^(?:chor|চোর)/iu.test(table[1])) return command('start_chor_police');
+    return command(/^(?:call|কল)/iu.test(table[1]) ? 'start_call_break' : 'start_pool');
   }
 
   const game = firstMatch(GAME_PATTERNS, clean);

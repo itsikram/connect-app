@@ -52,6 +52,7 @@ import {
 } from './post/PostFeedControls';
 import { useReport } from './report/useReport';
 import KeyboardSafeView from './KeyboardSafeView';
+import { isOfflineError } from '../lib/profileCache';
 import CacheManager from '../utils/cacheManager';
 import { emitPostUpdated } from '../utils/postEvents';
 import { getAudienceOption } from '../constants/audience';
@@ -364,6 +365,12 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { showToast } = useModernToast();
+  // Said instead of a button that silently does nothing without internet.
+  const offlineNotice = (error: unknown) => {
+    if (!isOfflineError(error)) return false;
+    showToast({ type: 'error', title: 'No internet connection', message: 'Connect to the internet and try again.' });
+    return true;
+  };
   const { colors: themeColors, isDarkMode } = useTheme();
   const feed = useFeedTokens();
   const cardBg = feed.postBg;
@@ -564,6 +571,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       setTotalReacts(prevCount);
       setReactType(prevType);
       setIsReacted(!!prevType);
+      offlineNotice(e);
     } finally {
       reactLockRef.current = false;
     }
@@ -604,6 +612,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       setTotalReacts(prevCount);
       setReactType(prevType);
       setIsReacted(!!prevType);
+      offlineNotice(e);
     } finally {
       reactLockRef.current = false;
     }
@@ -662,7 +671,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
         });
       }
     } catch (error: any) {
-      showToast({
+      if (!offlineNotice(error)) showToast({
         type: 'error',
         title: 'Could not share post',
         message: error?.response?.data?.message || 'Please try again.',
@@ -732,7 +741,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       }
     } catch (error: any) {
       console.error('Error updating audience:', error);
-      showToast({
+      if (!offlineNotice(error)) showToast({
         type: 'error',
         title: 'Could not update audience',
         message: error?.response?.data?.message || 'Please try again.',
@@ -762,7 +771,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       }
     } catch (error) {
       console.error('Error deleting post:', error);
-      // Optionally show error message
+      offlineNotice(error);
     }
   };
 
@@ -970,6 +979,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       }
     } catch (e) {
       console.log(e);
+      offlineNotice(e);
     } finally {
       setIsPostingReply(false);
     }
@@ -1000,6 +1010,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             }
           } catch (e) {
             console.log(e);
+            offlineNotice(e);
           } finally {
             setDeletingId(null);
           }
@@ -1099,6 +1110,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
             }
           } catch (e) {
             console.log(e);
+            offlineNotice(e);
           } finally {
             setDeletingId(null);
           }
@@ -1163,6 +1175,7 @@ const Post: React.FC<PostProps> = ({ data, onPostDeleted, onPostUpdated }) => {
       setComments(prev =>
         updateCommentReacts(prev, comment._id, previousReacts),
       );
+      offlineNotice(e);
       Alert.alert(
         'Reaction failed',
         'Unable to update this reaction. Please try again.',

@@ -80,6 +80,40 @@ test('against the computer: it answers, a move is taken back, the game is saved,
   await phone.until(() => !phone.get(`chess-game-${gameId}`), 'an empty list');
 });
 
+test('without internet: a game against the computer starts, is played, saved, and is still there after a restart', async () => {
+  await phone.open(null, ME);
+  await phone.press('chess-mode-online');
+  expect(phone.text()).toContain('This needs the internet');
+  expect(phone.all((props: any) => props.testID === 'chess-start' && typeof props.onPress === 'function')[0].props.disabled).toBe(true);
+  const gameId = await start('computer', async () => {
+    await phone.press('chess-level-easy');
+    await phone.press('chess-color-w');
+  });
+  expect(gameId).toMatch(/^devc-/);
+  await phone.play('e2', 'e4');
+  await phone.until(() => phone.get('chess-move-2'), "the computer's answer");
+  expect(phone.text()).not.toContain('Reconnecting');
+  await phone.press('chess-back');
+  await phone.until(() => phone.get(`chess-game-${gameId}`), 'the game among Your games');
+  expect(phone.mock.socket.sent.filter((event: string) => /create|move/.test(event))).toEqual([]);
+
+  // The app is closed and opened again: only what was written is left.
+  await phone.deviceGames.flush();
+  await phone.close();
+  const { createDeviceGames } = require('../src/lib/deviceGame/host');
+  const { CHESS_DEVICE } = require('../src/lib/chess/device');
+  const again = createDeviceGames({ spec: CHESS_DEVICE, storage: require('@react-native-async-storage/async-storage') });
+  await again.open(ME._id);
+  expect((await again.list()).map((game: any) => [game.gameId, game.ply, game.mode])).toEqual([[gameId, 2, 'computer']]);
+  const joined: any = await new Promise((done) => again.emit('chess:join', { gameId }, done));
+  expect(joined).toMatchObject({ ok: true, seat: 0, state: { ply: 2, status: 'playing' } });
+
+  await phone.open(null, ME);
+  await phone.press(`chess-remove-${gameId}`);
+  await phone.press('chess-remove-yes');
+  await phone.until(() => !phone.get(`chess-game-${gameId}`), 'an empty list');
+});
+
 test('two people on one phone: checkmate, the result, sharing it and playing again', async () => {
   await phone.open(PORT, ME);
   await start('local', async () => {

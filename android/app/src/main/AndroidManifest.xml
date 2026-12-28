@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Connect without internet: friends on the same Wi-Fi reach this phone off the screen (lan/LanLinkService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
          io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -106,6 +108,10 @@
       <!-- "Set up" and "Open settings" for the phone's lock (src/lib/deviceSecurity.ts). -->
       <intent><action android:name="android.settings.BIOMETRIC_ENROLL" /></intent>
       <intent><action android:name="android.settings.SECURITY_SETTINGS" /></intent>
+      <!-- Listening and speaking in Connect AI's window on the home screen
+           (assistant/AssistantSheetActivity.kt). -->
+      <intent><action android:name="android.speech.RecognitionService" /></intent>
+      <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
       <package android:name="com.miui.msa.global" />
       <package android:name="com.xiaomi.mipicks" />
       <package android:name="com.android.thememanager" />
@@ -179,6 +185,27 @@
         </intent-filter>
         <!-- Recent chats as people in the share sheet (share/SharePeople.kt) -->
         <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+      </activity>
+
+      <!-- Links to the website open in the app (links/AppLinks.kt). Android asks
+           https://connect-bd.online/.well-known/assetlinks.json (web/server.js)
+           whether this app may have them, when it is installed or updated. -->
+      <activity
+        android:name="com.connect.app.links.AppLinkActivity"
+        android:theme="@android:style/Theme.NoDisplay"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity="">
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+            <data android:scheme="http" />
+            <data android:host="connect-bd.online" />
+            <data android:host="www.connect-bd.online" />
+        </intent-filter>
       </activity>
 
       <!-- "Connect Share" next to "Connect" in the system share sheet: files go
@@ -324,6 +351,88 @@
           android:name="android.appwidget.provider"
           android:resource="@xml/assistant_widget_talk" />
       </receiver>
+      <!-- Notes, Health, Ludo and Music for the home screen (assistant/AssistantBoardWidgets.kt). -->
+      <receiver
+        android:name="com.connect.app.assistant.AssistantNotesWidget"
+        android:label="@string/assistant_widget_notes"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_notes" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantHealthWidget"
+        android:label="@string/assistant_widget_health"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_health" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantLudoWidget"
+        android:label="@string/assistant_widget_ludo"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_ludo" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantMusicWidget"
+        android:label="@string/assistant_widget_music"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_music" />
+      </receiver>
+      <!-- A note or a health number typed over the home screen, without the app
+           (assistant/AssistantEditActivity.kt). -->
+      <activity
+        android:name="com.connect.app.assistant.AssistantEditActivity"
+        android:label="@string/assistant_edit_name"
+        android:theme="@style/AssistantSheet"
+        android:exported="false"
+        android:taskAffinity="com.connect.app.assistant.edit"
+        android:launchMode="singleTask"
+        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize|stateHidden" />
+      <!-- The Music widget's own small player, for when the app's player is not there
+           (assistant/AssistantMusic.kt). -->
+      <service
+        android:name="com.connect.app.assistant.AssistantMusicService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
+      <!-- The widget buttons that work without the app: the lists in the widget
+           itself (assistant/AssistantActions.kt). -->
+      <receiver
+        android:name="com.connect.app.assistant.AssistantActions"
+        android:exported="false" />
+      <!-- Connect AI in a small window over the home screen. A task of its own,
+           so it never brings the app's screens along. -->
+      <activity
+        android:name="com.connect.app.assistant.AssistantSheetActivity"
+        android:label="@string/assistant_name"
+        android:theme="@style/AssistantSheet"
+        android:exported="false"
+        android:taskAffinity="com.connect.app.assistant"
+        android:launchMode="singleTask"
+        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection"
+        android:windowSoftInputMode="adjustResize|stateHidden" />
 
       <receiver
         android:name="com.connect.app.CallActionReceiver"
@@ -402,6 +511,13 @@
           android:name="android.nfc.cardemulation.host_apdu_service"
           android:resource="@xml/connect_ludo_apdu" />
       </service>
+
+      <!-- Without internet no push can wake the app: keeps it reachable for friends
+           on the same Wi-Fi while it is off the screen -->
+      <service
+        android:name="com.connect.app.lan.LanLinkService"
+        android:exported="false"
+        android:foregroundServiceType="connectedDevice" />
 
       <!-- Video and song downloads go on while the app is off the screen -->
       <service

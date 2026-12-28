@@ -1,11 +1,18 @@
-// Adds the Connect AI widgets to the iPhone app: an extension called
-// "ConnectAssistantWidget" with the Swift files and icons of
-// modules/connect-assistant-widget/widget, plus the two files it shares with
-// the app. (Android's widgets are ordinary code in android/.)
+// Adds Connect's widgets to the iPhone app (Connect AI, Talk, Notes, Health,
+// Ludo, Music): an extension called "ConnectAssistantWidget" with every Swift
+// file and the icons of modules/connect-assistant-widget/widget, plus the
+// files it shares with the app (SHARED). (Android's widgets are ordinary code
+// in android/.)
 //
-// It uses the App Group of the share extension (app.json, expo-sharing) to learn
-// the language chosen in the app. Without the group, as some sideloading tools
-// leave it out, the widgets work in the phone's language.
+// It uses the App Group of the share extension (app.json, expo-sharing): there
+// the app leaves the language, who is signed in and the state of its player,
+// and the widgets keep the last answers of the server. Without the group, as
+// some sideloading tools leave it out, the widgets work in the phone's
+// language and only open the app.
+//
+// The widgets ask the server themselves (https only, as the app) and their
+// buttons are App Intents (iOS 17). Neither needs an entitlement or a key in
+// Info.plist: Xcode links AppIntents because the Swift files import it.
 const fs = require('fs');
 const path = require('path');
 const plist = require('@expo/plist').default;
@@ -19,8 +26,10 @@ const ENTITLEMENTS = { [GROUPS_KEY]: [APP_GROUP] };
 const EMBED_PHASE = 'Embed Connect AI Widgets';
 
 const WIDGET_FOLDER = path.join('modules', 'connect-assistant-widget', 'widget');
+// Listed by name: the app's module has more files in the same folders.
 const SHARED = [
   path.join('modules', 'connect-assistant-widget', 'ios', 'AssistantShared.swift'),
+  path.join('modules', 'connect-assistant-widget', 'ios', 'AssistantStore.swift'),
   path.join('modules', 'connect-share-inbox', 'ios', 'ConnectShareHandoff.swift'),
 ];
 const ASSETS = 'Assets.xcassets';

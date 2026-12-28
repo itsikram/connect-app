@@ -105,6 +105,9 @@ import AudioCall from './src/components/AudioCall';
 import VideoCall from './src/components/VideoCall';
 import ScreenShareRequests from './src/components/ScreenShareRequests';
 import WalkieTalkie from './src/components/WalkieTalkie';
+import LanHost from './src/components/lan/LanHost';
+import { lan } from './src/lib/lan/service';
+import { savedChatList } from './src/lib/recentChats';
 import ConnectShareHost from './src/components/connectShare/ConnectShareHost';
 import NearbyPeopleHost from './src/components/nearby/NearbyPeopleHost';
 // Loaded on first use: it pulls in Skia, which must not run during app start.
@@ -129,6 +132,7 @@ import {
   CarromGameProvider,
   useCarromGame,
 } from './src/contexts/CarromGameContext';
+import { ParlorGameProvider, useParlorGame } from './src/contexts/ParlorGameContext';
 import { GAMES } from './src/lib/games';
 import { THEME as GAME_COLORS } from './src/lib/ludo/constants';
 import ErrorBoundary from './src/components/ErrorBoundary';
@@ -167,6 +171,9 @@ import {
   type AssistantLaunch,
   type AssistantRequest,
 } from './src/lib/assistantWidget';
+import { useAppLinks } from './src/lib/appLinks';
+import { openWidgetScreen } from './src/lib/widgetScreens';
+import { useWidgetSync } from './src/lib/widgetSync';
 
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
@@ -176,6 +183,7 @@ import {
   clearConversation,
   editChatMessage,
   fetchChatList,
+  restoreChatList,
   removeConversation,
   updateUnreadMessageCount,
 } from './src/reducers/chatReducer';
@@ -414,6 +422,9 @@ function MenuStack() {
       <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
       <Stack.Screen name="ChessGame" getComponent={() => require('./src/screens/ChessGameScreen').default} />
       <Stack.Screen name="CarromGame" getComponent={() => require('./src/screens/CarromGameScreen').default} />
+      <Stack.Screen name="ChorPoliceGame" getComponent={() => require('./src/screens/ChorPoliceGameScreen').default} />
+      <Stack.Screen name="CallBreakGame" getComponent={() => require('./src/screens/CallBreakGameScreen').default} />
+      <Stack.Screen name="PoolGame" getComponent={() => require('./src/screens/PoolGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
@@ -560,6 +571,7 @@ function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
   const { isChessGameActive } = useChessGame();
   const { isCarromGameActive } = useCarromGame();
+  const { isParlorGameActive } = useParlorGame();
   const unreadMessageCount = useSelector(
     (state: RootState) => state.chat.unreadMessageCount,
   );
@@ -650,7 +662,7 @@ function TabBarWithLudoCheck(props: any) {
   }, [props.user, isLudoGameActive]);
 
   // Hide tab bar while a game is active
-  if (isLudoGameActive || isChessGameActive || isCarromGameActive || androidKeyboardOpen) {
+  if (isLudoGameActive || isChessGameActive || isCarromGameActive || isParlorGameActive || androidKeyboardOpen) {
     return null;
   }
 
@@ -1063,19 +1075,45 @@ function AppContent() {
     const profileId = myProfile?._id;
     if (!profileId) return;
     const request = dispatch(fetchChatList(profileId));
+    let answered = false;
+    // Without internet: the list as this phone last had it.
+    savedChatList(profileId).then(list => {
+      if (answered || !list.length) return;
+      dispatch(restoreChatList(list));
+      dispatch(updateUnreadMessageCount(profileId));
+    });
     request.then(action => {
       if (fetchChatList.fulfilled.match(action)) {
+        answered = true;
         dispatch(updateUnreadMessageCount(profileId));
       }
     });
     // A list still loading for the previous account must not land after logout.
-    return () => request.abort();
+    return () => {
+      answered = true;
+      request.abort();
+    };
   }, [myProfile?._id, dispatch]);
 
+  // Connect requests are in the message list too: change the row at once,
+  // then load the list again.
+  const loadChats = React.useCallback(() => {
+    if (!myProfile?._id) return;
+    dispatch(fetchChatList(myProfile._id)).then(() => {
+      dispatch(updateUnreadMessageCount(myProfile._id));
+    });
+  }, [dispatch, myProfile?._id]);
   const chatsLoadedForRef = React.useRef<string | undefined>(undefined);
   React.useEffect(() => {
     if (!isConnected) return;
+    // This runs when the connection is (back) up: something may have been missed.
+    if (chatsLoadedForRef.current === myProfile?._id) loadChats();
+    chatsLoadedForRef.current = myProfile?._id;
+  }, [isConnected, loadChats, myProfile?._id]);
 
+  // Also without the server: a friend's phone on this network delivers the same
+  // events (lib/lan). The socket service attaches these to every connection.
+  React.useEffect(() => {
     let handleBumpUser = (data: any) => {
       showMessageToast({
         userProfilePic: data.myProfileData.profilePic,
@@ -1191,14 +1229,6 @@ function AppContent() {
     };
     on('connectCacheUpdate', handleConnectCacheUpdate);
 
-    // Connect requests are in the message list too: change the row at once,
-    // then load the list again.
-    const loadChats = () => {
-      if (!myProfile?._id) return;
-      dispatch(fetchChatList(myProfile._id)).then(() => {
-        dispatch(updateUnreadMessageCount(myProfile._id));
-      });
-    };
     const handleRelationshipUpdate = (event: any) => {
       if (!myProfile?._id) return;
       dispatch(applyRelationship({ event, myId: String(myProfile._id) }));
@@ -1221,9 +1251,6 @@ function AppContent() {
       forgetStoredMessages(myId, connectId);
     };
     on('conversationDeleted', handleConversationDeleted);
-    // This runs when the connection is (back) up: something may have been missed.
-    if (chatsLoadedForRef.current === myProfile?._id) loadChats();
-    chatsLoadedForRef.current = myProfile?._id;
 
     let handleNewMessage = (data: any, allowToast = false) => {
       let { updatedMessage, senderName, senderPP } = data || {};
@@ -1231,6 +1258,9 @@ function AppContent() {
       if (!updatedMessage) return;
       // newMessageToUser carries the sender's profile as `connectProfile`.
       const friendProfile = data?.friendProfile || data?.connectProfile || null;
+      // It came from their phone over the local network before (lib/lan): the
+      // server's copy is not a new message.
+      const known = !data?.lan && lan.had(updatedMessage.tempId);
 
       try {
         const myId = String(myProfile?._id || '');
@@ -1250,13 +1280,14 @@ function AppContent() {
                   : undefined,
               message: {
                 _id: updatedMessage._id || String(Date.now()),
+                tempId: updatedMessage.tempId || undefined,
                 room: updatedMessage.room || `${myId}_${chatId}`,
                 senderId: updatedMessage.senderId || senderId,
                 receiverId: updatedMessage.receiverId || receiverId || myId,
                 message: updatedMessage.message || '',
                 attachment: updatedMessage.attachment || false,
                 reacts: updatedMessage.reacts || [],
-                isSeen: Boolean(updatedMessage.isSeen),
+                isSeen: Boolean(updatedMessage.isSeen) || (known && lan.sawIt(updatedMessage.tempId)),
                 timestamp: updatedMessage.timestamp || new Date().toISOString(),
                 __v: 0,
                 messageType: updatedMessage.messageType,
@@ -1270,12 +1301,14 @@ function AppContent() {
       } catch (_) {}
 
       const isOwn = String(updatedMessage?.senderId) === String(myProfile?._id);
-      if (!allowToast || isOwn) return;
+      if (!allowToast || isOwn || known) return;
 
       // iPhone app installed with Sideloadly: no Apple push, so while it runs
-      // in the background the app shows the message notification itself.
-      if (AppState.currentState !== 'active' && isIosWithoutPush()) {
+      // in the background the app shows the message notification itself. The
+      // same on every phone for a message that came without internet (lib/lan).
+      if (AppState.currentState !== 'active' && (data?.lan || isIosWithoutPush())) {
         presentIosMessageNotification({
+          offline: Boolean(data?.lan),
           myId: String(myProfile?._id || ''),
           message: updatedMessage,
           senderName,
@@ -1390,7 +1423,7 @@ function AppContent() {
       off('connectRelationshipUpdate', handleRelationshipUpdate);
       off('conversationDeleted', handleConversationDeleted);
     };
-  }, [isConnected, on, off, myProfile?._id]);
+  }, [on, off, loadChats, myProfile?._id]);
 
   // Cleanup timeout on unmount
   React.useEffect(() => {
@@ -1432,6 +1465,7 @@ function AppContent() {
                 <AudioCall myId={myProfile._id} />
                 <ScreenShareRequests myId={myProfile._id} />
                 <WalkieTalkie myId={myProfile._id} />
+                <LanHost />
                 <ConnectShareHost />
                 {/* Not in the Google Play version, which is built without location
                     (there the file itself is swapped for an empty one). */}
@@ -1672,7 +1706,7 @@ function AppContentInner({
     if (signedIn) setAssistantWidgetLanguage(bangla);
   }, [bangla, signedIn]);
   const openAssistantFromWidget = React.useCallback(
-    (launch: AssistantLaunch) => {
+    (launch: AssistantLaunch, text?: string) => {
       // During a call only the small pill, so the call stays on the screen.
       if (launch === 'voice' || isCallBusy()) {
         openAIAgentVoice();
@@ -1680,13 +1714,17 @@ function AppContentInner({
       }
       setAiRequest(previous => ({
         key: (previous?.key || 0) + 1,
-        ...assistantRequestFor(launch, bangla),
+        ...assistantRequestFor(launch, bangla, text),
       }));
       openAIAgent();
     },
     [bangla, openAIAgent, openAIAgentVoice],
   );
-  useAssistantLaunch(signedIn, openAssistantFromWidget);
+  // The Notes, Health, Ludo and Music widgets open their screen, not the assistant.
+  useAssistantLaunch(signedIn, openAssistantFromWidget, openWidgetScreen);
+  useWidgetSync(user, !isInitializing);
+  // Links to the website, tapped anywhere on the phone.
+  useAppLinks(signedIn);
 
   return (
     <ThemeContext.Consumer>
@@ -1938,6 +1976,7 @@ function App() {
                                 <LudoGameProvider>
                                   <ChessGameProvider>
                                     <CarromGameProvider>
+                                    <ParlorGameProvider>
                                       <HeaderVisibilityProvider>
                                         <WatchPipProvider>
                                           <AppWithTopProgress />
@@ -1945,6 +1984,7 @@ function App() {
                                           <GlassAlertHost />
                                         </WatchPipProvider>
                                       </HeaderVisibilityProvider>
+                                    </ParlorGameProvider>
                                     </CarromGameProvider>
                                   </ChessGameProvider>
                                 </LudoGameProvider>

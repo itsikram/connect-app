@@ -133,6 +133,9 @@ const TILES: AppSearchItem[] = [
   tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones', menu('LudoGame', { gameId: null })),
   tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChessGame', { gameId: null })),
   tile('carrom', WEB.carrom, 'Flick, bounce and pocket the pieces', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CarromGame', { gameId: null })),
+  tile('chorpolice', WEB.chorpolice, 'Four chits, one thief', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChorPoliceGame', { gameId: null })),
+  tile('callbreak', WEB.callbreak, 'Bid your tricks, spades are trump', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CallBreakGame', { gameId: null }), { after: true }),
+  tile('pool', WEB.pool, 'Sink your balls, then the black', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('PoolGame', { gameId: null })),
   tile('cricbuzz', APP.cricbuzz, 'Live scores', 'match ক্রিকেট খেলা', menu('Cricbuzz')),
   tile('notes', WEB.notes, 'Quickly write down ideas', 'note নোট', menu('Notes')),
   tile('tasks', WEB.tasks, 'Plan your day', 'task work plan কাজ', menu('Tasks')),
@@ -326,6 +329,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
   ['privacy', 'People nearby', 'People nearby', 'nearby near around close discover meet new popup কাছাকাছি আশেপাশে', { after: true }],
+  ['privacy', 'Works without internet', 'Works without internet', 'offline no internet same wifi hotspot local network nearby chat call message walkie talkie ইন্টারনেট ছাড়া অফলাইন ওয়াইফাই', { after: true }],
   ['privacy', 'Call recording requests', 'Call recording requests', 'record recording call consent allow decline ask রেকর্ড কল', { after: true }],
 
   ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent videos watch'],
@@ -347,7 +351,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],
   ['preference', 'Voice language', 'Voice language', 'language bangla bengali english speech typing ভাষা বাংলা'],
   ['preference', 'Ringtone', 'Ringtone', 'ring tone sound call music রিংটোন'],
-  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk shortcut add phone launcher উইজেট', { flag: 'assistantWidgets' }],
+  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk notes health ludo music shortcut add phone launcher উইজেট নোট স্বাস্থ্য লুডু গান', { flag: 'assistantWidgets' }],
 
   ['permissions', 'Microphone', 'Microphone permission', 'mic allow blocked voice not working মাইক্রোফোন'],
   ['permissions', 'Camera', 'Camera permission', 'allow blocked video not working ক্যামেরা'],

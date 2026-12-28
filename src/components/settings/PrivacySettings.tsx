@@ -9,6 +9,8 @@ import { useSettingSaver } from './useSettingSaver';
 import { PLAY_STORE } from '../../config/store';
 import { useToast } from '../../contexts/ToastContext';
 import { modeOf, requestLocationPermission } from '../../lib/nearbyPeople';
+import { LAN_SETTING_LABEL, lanAllowed, useLanAllowed } from '../../lib/lan/allowed';
+import { lanLinkNative } from '../../lib/lan/native';
 
 /** The assistant in older app versions stored its own words for these. */
 const readVisibility = (value?: string) => {
@@ -21,6 +23,7 @@ const PrivacySettings = () => {
   const { settings } = useSettings();
   const { save, statusOf } = useSettingSaver();
   const { showInfo } = useToast();
+  const lanOn = useLanAllowed();
 
   // People nearby needs the phone's location; its own question belongs right
   // after the tap that turns the feature on.
@@ -77,6 +80,14 @@ const PrivacySettings = () => {
           onValueChange={nearbyPeople => void setNearbyPeople(nearbyPeople)}
         />
       )}
+      {lanLinkNative.supported ? (
+        <SettingsSwitchRow
+          label={LAN_SETTING_LABEL}
+          tip="Chat, call and use the walkie-talkie with people on the same Wi-Fi or hotspot when there is no internet. You compare a number once with each person. Kept on this phone."
+          value={lanOn !== false}
+          onValueChange={on => lanAllowed.set(on)}
+        />
+      ) : null}
       <SettingsSelectRow
         label="Call recording requests"
         tip="When someone in a call taps Record, you're asked first, and you both see a badge while it records. Always decline says no for you every time, without asking. Recordings stay on the device of the person who recorded."

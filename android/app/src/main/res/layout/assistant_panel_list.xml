@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connect AI showing a list in the widget itself: the open tasks or the
+     newest notifications. AssistantWidgets.kt adds as many lines as fit
+     (assistant_task_row, assistant_update_row); its LIST_FRAME is the padding
+     and the title bar here. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/assistant_card"
+    android:clipToOutline="true"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/assistant_back"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/assistant_icon_touch"
+            android:contentDescription="@string/assistant_back"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/assistant_ic_back"
+            android:tint="@color/assistant_text" />
+
+        <TextView
+            android:id="@+id/assistant_list_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="@string/assistant_tasks"
+            android:textColor="@color/assistant_text"
+            android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/assistant_add"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/assistant_icon_touch"
+            android:contentDescription="@string/assistant_add_task"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/assistant_ic_add"
+            android:tint="@color/assistant_accent" />
+
+        <ImageView
+            android:id="@+id/assistant_refresh"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/assistant_icon_touch"
+            android:contentDescription="@string/assistant_refresh"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/assistant_ic_refresh"
+            android:tint="@color/assistant_accent" />
+
+        <ProgressBar
+            android:id="@+id/assistant_loading"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:indeterminateTint="@color/assistant_accent"
+            android:padding="11dp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/assistant_rows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical" />
+
+    <TextView
+        android:id="@+id/assistant_list_note"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/assistant_hint"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+</LinearLayout>

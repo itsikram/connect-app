@@ -1,4 +1,5 @@
 import { CALL_RECORDER_SOURCE } from './callRecorderSource';
+import { LAN_RTC_SOURCE } from './lan/callPageSource';
 
 /**
  * Agora Web SDK page loaded inside a WebView so Expo Go (no native Agora)
@@ -72,6 +73,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
     html.native-remote, html.native-remote body { background: transparent !important; }
     html.native-remote #remote, html.native-remote #screen { display: none !important; }
   </style>
+  <!--SDK-->
   <script>
     /*
      * Load the Agora SDK with retries and a second CDN. A single failed
@@ -104,6 +106,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
       load();
     })();
   </script>
+  <!--/SDK-->
 </head>
 <body>
   <div id="screen"></div>
@@ -1732,6 +1735,8 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
           else if (cmd.type === 'recordTone') recordTone(cmd.kind);
           else if (cmd.type === 'renderMode') setRenderMode(cmd.mode);
           else if (cmd.type === 'remoteVideo') setRemoteVideoMode(cmd.mode);
+          // A local call: what the other phone's page said (AGORA_LAN_HTML).
+          else if (cmd.type === 'lanSignal') { if (AgoraRTC.lanSignal) AgoraRTC.lanSignal(cmd.channelName, cmd.data, cmd.ip); }
           else if (cmd.type === 'renewToken') {
             if (client && cmd.token) await client.renewToken(cmd.token);
           }
@@ -1890,7 +1895,7 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
             } catch (e) {}
           }
           enableLocalPreviewDrag();
-          post({ type: 'ready' });
+          post({ type: 'ready', lan: !!AgoraRTC.lan });
           return;
         }
         setTimeout(waitForSdk, 16);
@@ -1906,3 +1911,12 @@ const AGORA_WEB_PAGE = `<!DOCTYPE html>
  * in the engine is never read as a replacement pattern.
  */
 export const AGORA_WEB_HTML = AGORA_WEB_PAGE.replace('/*@@CALL_RECORDER_ENGINE@@*/', () => CALL_RECORDER_SOURCE);
+
+/*
+ * The same page for a call between two phones on one Wi-Fi without internet:
+ * Agora's SDK would have to be downloaded, so ours takes its place.
+ */
+export const AGORA_LAN_HTML = AGORA_WEB_HTML.replace(
+  /<!--SDK-->[\s\S]*<!--\/SDK-->/,
+  () => `<script>${LAN_RTC_SOURCE}</script>`,
+);

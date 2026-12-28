@@ -22,6 +22,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import ScreenHeader from '../components/ScreenHeader';
 import { HEART_RATE_HTML } from '../lib/heartRateHtml';
 import { isCallBusy } from '../lib/callSession';
+import { mirrorHealth } from '../lib/healthWidget';
 
 /**
  * Menu → Heart rate: measures pulse (BPM) with the camera, two ways:
@@ -236,14 +237,19 @@ const HeartRateScreen = () => {
   const saveReading = useCallback((reading: Reading) => {
     setHistory((items) => {
       const next = [reading, ...items].slice(0, HISTORY_SIZE);
-      AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+      AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(next))
+        .catch(() => {})
+        // The Health widget on the home screen shows the newest reading.
+        .then(mirrorHealth);
       return next;
     });
   }, []);
 
   const clearHistory = useCallback(() => {
     setHistory([]);
-    AsyncStorage.removeItem(HISTORY_KEY).catch(() => {});
+    AsyncStorage.removeItem(HISTORY_KEY)
+      .catch(() => {})
+      .then(mirrorHealth);
   }, []);
 
   const onMessage = useCallback(

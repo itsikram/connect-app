@@ -18,7 +18,7 @@ Pod::Spec.new do |s|
   # Swift 5 mode: the transfer threads share state the way the Android
   # module does (locks, not actors).
   s.swift_version = '5.9'
-  s.frameworks = 'AVFoundation', 'Network', 'QuickLook', 'UniformTypeIdentifiers'
+  s.frameworks = 'AVFoundation', 'CallKit', 'Network', 'QuickLook', 'UniformTypeIdentifiers'
   # Ludo's tap to join. Weak: the code asks NFCTagReaderSession.readingAvailable first.
   s.weak_frameworks = 'CoreNFC'
   s.source_files = '**/*.{h,m,swift}'

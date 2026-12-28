@@ -31,6 +31,7 @@ import useChatPhoto from '../hooks/useChatPhoto';
 import useListPlayer from '../hooks/useListPlayer';
 import useSharedMedia from '../hooks/useSharedMedia';
 import { sizedImage } from '../lib/imageUrl';
+import { openInApp } from '../lib/linkText';
 import { loadDriveChatFile, shareDriveChatFile } from '../lib/privateChatFiles';
 import {
   countByKind,
@@ -103,10 +104,12 @@ const clock = (seconds: number) => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-const openAddress = (url: string) =>
+const openAddress = (url: string) => {
+  if (openInApp(url)) return;
   Linking.openURL(url).catch(() =>
     Alert.alert('Could not open it', 'No app on this phone could open this.'),
   );
+};
 
 const PhotoTile = ({ item, size, label, colors, onOpen }: {
   item: SharedItem;

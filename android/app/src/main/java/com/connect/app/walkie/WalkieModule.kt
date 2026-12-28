@@ -107,6 +107,7 @@ class WalkieModule(private val reactContext: ReactApplicationContext) :
   companion object {
     private const val EVENT_STATE = "ConnectWalkieState"
     private const val EVENT_OPEN = "ConnectWalkieOpen"
+    private const val EVENT_LEAVE = "ConnectWalkieLeave"
     private var current: WeakReference<ReactApplicationContext>? = null
 
     @Volatile
@@ -122,6 +123,9 @@ class WalkieModule(private val reactContext: ReactApplicationContext) :
     }
 
     fun emitState(state: String?) = emit(EVENT_STATE, state)
+
+    /** Leave on the notification while the app's page has the session. */
+    fun emitLeave() = emit(EVENT_LEAVE, null)
 
     /** MainActivity was opened from a walkie-talkie notification. */
     fun onOpenIntent(context: Context, intent: Intent?) {

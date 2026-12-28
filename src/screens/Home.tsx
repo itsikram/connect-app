@@ -81,6 +81,7 @@ const Home = () => {
     useState(false);
   const [newPostsCount, setNewPostsCount] = useState(0);
   const [storiesRefreshKey, setStoriesRefreshKey] = useState(0);
+  const [storyToOpen, setStoryToOpen] = useState<{ storyId: string; at: number } | null>(null);
   const [composerSeed, setComposerSeed] = useState({ caption: '', nonce: 0 });
   const route = useRoute<any>();
 
@@ -310,6 +311,14 @@ const Home = () => {
     (navigation as any).setParams({ composerCaption: undefined });
   }, [navigation, route.params?.composerCaption]);
 
+  // A link to a story (lib/appLinks.ts).
+  useEffect(() => {
+    const storyId = route.params?.storyId;
+    if (typeof storyId !== 'string') return;
+    setStoryToOpen({ storyId, at: Date.now() });
+    (navigation as any).setParams({ storyId: undefined });
+  }, [navigation, route.params?.storyId]);
+
   useEffect(() => {
     if (!showNewPostsNotification) return;
     const timeout = setTimeout(() => {
@@ -428,7 +437,7 @@ const Home = () => {
             </TouchableOpacity>
           </View>
         )}
-        <StorySlider refreshKey={storiesRefreshKey} />
+        <StorySlider refreshKey={storiesRefreshKey} open={storyToOpen} />
         <FeedTopicsPrompt visible={feedLoaded && coldStart} />
         <FeedBoostCards
           feedLoaded={feedLoaded}
@@ -442,6 +451,7 @@ const Home = () => {
       composerSeed.caption,
       composerSeed.nonce,
       storiesRefreshKey,
+      storyToOpen,
       showNewPostsNotification,
       newPostsCount,
       feedLoaded,

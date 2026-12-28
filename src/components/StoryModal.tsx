@@ -334,6 +334,7 @@ const StoryModal: React.FC<StoryModalProps> = ({
       visible={visible}
       animationType="fade"
       statusBarTranslucent
+      onAppLink={onClose}
       onRequestClose={() => {
         if (panel) {
           setPanel(null);

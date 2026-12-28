@@ -11,7 +11,8 @@ import { capturedFrom, resultText } from './boardFeed';
 import { ChessSheet, Pair, type SheetContent } from './ChessSheet';
 import type { ChessScreenProps } from './ChessMenu';
 import { Header } from './Header';
-import { CHESS_LAN, chessLan, useChessLink } from './lan';
+import { useChessLink } from './device';
+import { CHESS_LAN, chessLan } from './lan';
 import { MoveStrip } from './MoveStrip';
 import { PeoplePicker } from './pickers';
 import { PlayerBar } from './PlayerBar';
@@ -69,7 +70,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
   onShareWin,
 }) => {
   const room = useBoardRoom();
-  const link = useChessLink(gameId);
+  const link = useChessLink(gameId, me);
   const { nearby } = link;
   const { bursts, onBurstDone, shake, onMoveEvent, onEnd, later } = useBoardEffects(sound.play, reduceMotion);
   const [removed, setRemoved] = useState<string | null>(null);

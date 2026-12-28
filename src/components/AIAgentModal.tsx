@@ -32,6 +32,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { useLudoGame } from '../contexts/LudoGameContext';
 import { useChessGame } from '../contexts/ChessGameContext';
 import { useCarromGame } from '../contexts/CarromGameContext';
+import { useParlorGame } from '../contexts/ParlorGameContext';
 import { useSocket } from '../contexts/SocketContext';
 import useComposerLiveTranscribe, {
   mergeTranscriptText,
@@ -362,6 +363,12 @@ const getActionSpeechText = (action: AgentActionIntent) => {
       return `Inviting ${target || 'the player'} to chess`;
     case 'INVITE_CARROM_PLAYER':
       return `Inviting ${target || 'the player'} to carrom`;
+    case 'INVITE_POLICE_PLAYER':
+      return `Inviting ${target || 'the player'} to Chor Police`;
+    case 'INVITE_CALLBREAK_PLAYER':
+      return `Inviting ${target || 'the player'} to Call Break`;
+    case 'INVITE_POOL_PLAYER':
+      return `Inviting ${target || 'the player'} to pool`;
     case 'OPEN_LUDO':
     case 'start_ludo':
       return 'Starting Ludo';
@@ -369,6 +376,12 @@ const getActionSpeechText = (action: AgentActionIntent) => {
       return 'Starting Chess';
     case 'start_carrom':
       return 'Starting Carrom';
+    case 'start_chor_police':
+      return 'Starting Chor Police';
+    case 'start_call_break':
+      return 'Starting Call Break';
+    case 'start_pool':
+      return 'Starting 8 Ball Pool';
     case 'SEARCH_VIDEO':
     case 'SEARCH_YOUTUBE':
       return withTarget('Searching for', 'Searching for a video');
@@ -477,6 +490,7 @@ const AIAgentModal: React.FC<Props> = ({
   const { requestLudoInvite } = useLudoGame();
   const { requestChessInvite } = useChessGame();
   const { requestCarromInvite } = useCarromGame();
+  const { requestParlorInvite } = useParlorGame();
   const {
     sendMessage: socketSendMessage,
     endAudioCall,
@@ -1845,6 +1859,12 @@ const AIAgentModal: React.FC<Props> = ({
       inviteChessPlayer: inviteToGame('chess', requestChessInvite),
       startCarrom: () => openGame('carrom'),
       inviteCarromPlayer: inviteToGame('carrom', requestCarromInvite),
+      startPolice: () => openGame('police'),
+      invitePolicePlayer: inviteToGame('police', invite => requestParlorInvite('police', invite)),
+      startCallBreak: () => openGame('callbreak'),
+      inviteCallBreakPlayer: inviteToGame('callbreak', invite => requestParlorInvite('callbreak', invite)),
+      startPool: () => openGame('pool'),
+      invitePoolPlayer: inviteToGame('pool', invite => requestParlorInvite('pool', invite)),
       startVoiceInput: async () => {
         if (isVoiceBusy())
           throw new Error(
@@ -2978,7 +2998,10 @@ const AIAgentModal: React.FC<Props> = ({
         ? 'chat'
         : item.choiceAction === 'INVITE_LUDO_PLAYER' ||
           item.choiceAction === 'INVITE_CHESS_PLAYER' ||
-          item.choiceAction === 'INVITE_CARROM_PLAYER'
+          item.choiceAction === 'INVITE_CARROM_PLAYER' ||
+          item.choiceAction === 'INVITE_POLICE_PLAYER' ||
+          item.choiceAction === 'INVITE_CALLBREAK_PLAYER' ||
+          item.choiceAction === 'INVITE_POOL_PLAYER'
         ? 'sports-esports'
         : 'arrow-forward';
     return (
@@ -3518,6 +3541,7 @@ const AIAgentModal: React.FC<Props> = ({
         <Modal
           animationType="slide"
           onRequestClose={close}
+          onAppLink={close}
           statusBarTranslucent={false}
         >
           {/* iOS: clear the notch and home indicator (React Native's own

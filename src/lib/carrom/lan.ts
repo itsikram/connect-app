@@ -4,7 +4,7 @@
 // an online one.
 import { createCarromCore } from './core';
 import { shotProblem } from './physics';
-import { lanSessionOf, useGameLink } from '../ludo/lan';
+import { lanSessionOf } from '../ludo/lan';
 import { isAiming, isCarromState, isPlainEvent } from '../ludo/lan/checkState';
 import type { LanGame } from '../ludo/lan/session';
 
@@ -53,4 +53,3 @@ export const CARROM_LAN: LanGame = {
 
 /** The nearby carrom game this phone hosts or joined, if any. */
 export const carromLan = () => lanSessionOf(CARROM_LAN);
-export const useCarromLink = (gameId?: string | null) => useGameLink(carromLan(), gameId);
