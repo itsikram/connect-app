@@ -39,7 +39,7 @@ const PAGE_SCRIPT = String.raw`
   var hint = document.getElementById('hint');
 
   var LINKS = { lan: 'Local network', internet: 'Internet (direct)', turn: 'Internet (TURN relay)', relay: 'Server relay' };
-  var NEARBY_LINKS = { lan: 'Local network', relay: 'Nearby' };
+  var NEARBY_LINKS = { lan: 'Local network', relay: 'Nearby', connecting: 'Nearby' };
 
   function render(s) {
     last = s;
