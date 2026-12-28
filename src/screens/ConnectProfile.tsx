@@ -1,6 +1,4 @@
 import { isVideoFileUrl, screenImage, viewerImage } from '../lib/imageUrl';
-import { useDataSaver } from '../lib/dataSaver';
-import VideoPoster from '../components/watch/VideoPoster';
 import React from 'react';
 import { useChunkedCount } from '../hooks/useChunkedCount';
 import { View, Text, StyleSheet, Image, Pressable, ScrollView, useWindowDimensions, Platform, TouchableOpacity, RefreshControl, DeviceEventEmitter, Alert, ActivityIndicator } from 'react-native'
@@ -13,6 +11,7 @@ import { useSocket } from '../contexts/SocketContext'
 import api, { connectAPI } from '../lib/api'
 import PostItem from '../components/Post'
 import PostVideo from '../components/post/PostVideo'
+import ProfileVideoCard from '../components/profile/ProfileVideoCard'
 import { useNavigation, useRoute } from '@react-navigation/native'
 import { hideTabBarForChat } from '../lib/chatScreenChrome'
 import ProfileImage from '../components/ProfileImage'
@@ -25,7 +24,6 @@ import { POST_UPDATED_EVENT } from '../utils/postEvents'
 import ConnectCacheManager from '../utils/connectCacheManager'
 import VerifiedName from '../components/VerifiedName'
 import ProfileSafetyButton from '../components/report/ProfileSafetyButton'
-import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat'
 import config from '../lib/config'
 import { setProfile } from '../reducers/profileReducer'
 import RelationshipPickerModal from '../components/RelationshipPickerModal'
@@ -45,92 +43,6 @@ function formatMonthYear(dateInput: any): string {
         return 'Unknown'
     }
 }
-
-const ProfileVideoCard = ({
-    video,
-    profileId,
-    onDeleted,
-    onOpen,
-}: {
-    video: any;
-    profileId?: string;
-    onDeleted: (watchId: string) => void;
-    onOpen: () => void;
-}) => {
-    const { colors: themeColors } = useTheme();
-    const sourceUri = video?.videoUrl || video?.photos;
-    const savingData = useDataSaver();
-    const authorId = String(video?.author?._id || video?.author || '');
-    const canDelete = Boolean(profileId && authorId === String(profileId));
-
-    const handleDelete = () => {
-        if (!profileId) return;
-        Alert.alert('Delete video', 'Are you sure you want to delete this video?', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-                text: 'Delete',
-                style: 'destructive',
-                onPress: async () => {
-                    try {
-                        const response = await api.post('/watch/delete', {
-                            watchId: video._id,
-                            authorId: profileId,
-                        });
-                        if (response.status === 200) onDeleted(video._id);
-                    } catch (error: any) {
-                        Alert.alert(
-                            'Error',
-                            error?.response?.data?.message || 'Failed to delete video',
-                        );
-                    }
-                },
-            },
-        ]);
-    };
-
-    return (
-        <View style={[
-            styles.profileVideoCard,
-            {
-                backgroundColor: glassFill(themeColors.surface.secondary),
-                borderColor: glassHairline(themeColors),
-            },
-        ]}>
-            <TouchableOpacity activeOpacity={0.9} onPress={onOpen} style={styles.profileVideoPreview}>
-                {sourceUri && savingData ? (
-                    // Touching it opens the video's own page, which plays it.
-                    <VideoPoster thumbnail={video?.thumbnail} width={360} style={styles.profileVideo} />
-                ) : sourceUri ? (
-                    <ExpoVideo
-                        source={{ uri: sourceUri }}
-                        style={styles.profileVideo}
-                        resizeMode={ResizeMode.CONTAIN}
-                        useNativeControls
-                        isLooping
-                    />
-                ) : (
-                    <View style={[styles.profileVideoUnavailable, { backgroundColor: themeColors.gray[200] }]}>
-                        <Icon name="videocam-off" size={32} color={themeColors.text.secondary} />
-                        <Text style={{ color: themeColors.text.secondary }}>Video unavailable</Text>
-                    </View>
-                )}
-            </TouchableOpacity>
-            <View style={styles.profileVideoFooter}>
-                <Text
-                    style={[styles.profileVideoCaption, { color: themeColors.text.primary }]}
-                    numberOfLines={2}
-                >
-                    {video?.caption || 'Video'}
-                </Text>
-                {canDelete && (
-                    <TouchableOpacity onPress={handleDelete} hitSlop={10}>
-                        <Icon name="delete-outline" size={22} color={themeColors.status.error} />
-                    </TouchableOpacity>
-                )}
-            </View>
-        </View>
-    );
-};
 
 type TabKey = 'Posts' | 'About' | 'Connects' | 'Images' | 'Videos'
 
@@ -181,8 +93,10 @@ const ConnectProfile = () => {
     const followingCount = connectData?.followingCount ?? connectData?.following?.length ?? 0
 
     const [posts, setPosts] = React.useState<any[]>([])
-    // The Posts tab draws its posts a few at a time (see useChunkedCount).
-    const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts')
+    // Posts are drawn a few at a time (see useChunkedCount). About shows them
+    // under the details as well: counting on the Posts tab only left About,
+    // the tab a profile opens on, with its three newest posts and no more.
+    const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts' || activeTab === 'About')
     const [postsLoading, setPostsLoading] = React.useState<boolean>(false)
     const [images, setImages] = React.useState<string[]>([])
     const [imagesLoading, setImagesLoading] = React.useState<boolean>(true)
@@ -193,6 +107,8 @@ const ConnectProfile = () => {
     const [connectsLoading, setConnectsLoading] = React.useState<boolean>(false)
     const [videos, setVideos] = React.useState<any[]>([])
     const [videosLoading, setVideosLoading] = React.useState<boolean>(false)
+    // Drawn a few at a time, like the posts.
+    const shownVideoCount = useChunkedCount(videos.length, activeTab === 'Videos')
     const [showFullBio, setShowFullBio] = React.useState<boolean>(false)
     const fetchRequestRef = React.useRef(0);
 
@@ -213,7 +129,9 @@ const ConnectProfile = () => {
                 api.get('/profile', { params: { profileId: connectId } }),
                 api.get('/post/myPosts', { params: { profile: connectId } }),
                 api.get('/connects/getConnects', { params: { profile: connectId } }),
-                api.get('/watch/profileWatch', { params: { profile: connectId, pageNumber: 1 } }),
+                // Every video, as the website's profile lists them: /watch/profileWatch
+                // answers three to a page, and only its first page was ever asked for.
+                api.get('/watch/myWatchs', { params: { profile: connectId } }),
                 connectAPI.getRelationships(connectId),
             ]);
             if (requestId !== fetchRequestRef.current) return;
@@ -743,11 +661,12 @@ const ConnectProfile = () => {
                     )}
                     {!videosLoading && videos.length > 0 && (
                         <View>
-                            {videos.map((video: any) => (
+                            {videos.slice(0, shownVideoCount).map((video: any) => (
                                 <ProfileVideoCard
                                     key={video._id}
                                     video={video}
                                     profileId={myProfile?._id}
+                                    canDelete={Boolean(myProfile?._id) && String(video?.author?._id || video?.author || '') === String(myProfile._id)}
                                     onOpen={() => (navigation as any).navigate('SingleWatch', { watchId: video._id })}
                                     onDeleted={watchId => setVideos(prev => prev.filter(item => item._id !== watchId))}
                                 />
@@ -1215,41 +1134,6 @@ const styles = StyleSheet.create({
         width: '100%',
         aspectRatio: 1,
         backgroundColor: '#000',
-    },
-    profileVideoCard: {
-        borderRadius: 10,
-        borderWidth: 1,
-        marginBottom: 12,
-        overflow: 'hidden',
-    },
-    profileVideoPreview: {
-        width: '100%',
-        aspectRatio: 16 / 9,
-        backgroundColor: '#000',
-    },
-    profileVideo: {
-        width: '100%',
-        height: '100%',
-    },
-    profileVideoUnavailable: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-    },
-    profileVideoFooter: {
-        minHeight: 52,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-    },
-    profileVideoCaption: {
-        flex: 1,
-        fontSize: 14,
-        fontWeight: '600',
     },
     viewerOverlay: {
         flex: 1,
