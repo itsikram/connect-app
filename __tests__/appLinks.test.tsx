@@ -238,7 +238,18 @@ it('links inside chats and posts: ours open here, others in the browser', async 
   expect(app.linking.openURL.mock.calls).toEqual([['https://example.com/post/3']]);
 });
 
-it('search opens on Home, whose header has it, and only once', async () => {
+it('search opens on the page on screen when that has a header', async () => {
+  const app = load('android');
+  const { onSearchRequest, takeSearchRequest } = require('../src/lib/appLinkSignals');
+  const opened: (string | null)[] = [];
+  const header = onSearchRequest(() => opened.push(takeSearchRequest()));
+  app.links.openAppLink(`${SITE}/search?input=dhaka`);
+  header.remove();
+  expect(opened).toEqual(['dhaka']);
+  expect(app.navigate).not.toHaveBeenCalled();
+});
+
+it('search opens on Home, whose header has it, when no page on screen has one', async () => {
   const app = load('android');
   const { takeSearchRequest } = require('../src/lib/appLinkSignals');
   app.links.openAppLink(`${SITE}/search?input=dhaka`);

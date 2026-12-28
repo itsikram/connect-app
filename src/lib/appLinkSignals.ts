@@ -13,10 +13,14 @@ const MAX_AGE_MS = 15_000;
 
 let waiting: { text: string; since: number } | null = null;
 
-/** Opens the header's search with this text in it. */
-export const requestSearch = (text: string): void => {
+/**
+ * Opens the header's search with this text in it. False while no header is on
+ * screen: then the next one to come on screen opens it.
+ */
+export const requestSearch = (text: string): boolean => {
   waiting = { text, since: Date.now() };
   DeviceEventEmitter.emit(SEARCH_REQUESTED);
+  return !waiting;
 };
 
 /** The text to search for, once. */

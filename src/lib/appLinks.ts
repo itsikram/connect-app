@@ -77,9 +77,9 @@ export function openAppLink(link: string): boolean {
   if (target.kind === 'screen') navigate(target.tab, target.params);
   else if (target.kind === 'person') void openPerson(link, target.who, target.chat, target.tab);
   else if (target.kind === 'search') {
-    // The search belongs to the header, which not every page has.
-    requestSearch(target.text);
-    navigate('Home', { screen: 'HomeMain' });
+    // The search belongs to the header, which not every page has. Where there is
+    // one, stay: the header of a page that is being left would open it unseen.
+    if (!requestSearch(target.text)) navigate('Home', { screen: 'HomeMain' });
   }
   else void openInBrowser(link);
   return true;
