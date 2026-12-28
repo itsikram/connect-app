@@ -65,6 +65,11 @@ import PlayerOptionSheet, { PlayerOption } from '../components/PlayerOptionSheet
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { Thumbnail } from '../components/Thumbnail';
 import { useNowPlaying } from '../lib/mediaCover';
+import {
+  musicWidgetMoved,
+  takeOverFromMusicWidget,
+  useMusicWidgetPlayer,
+} from '../lib/musicWidget';
 import { useAudioEqualizer } from '../hooks/useAudioEqualizer';
 import EqualizerModal from '../components/EqualizerModal';
 import api from '../lib/api';
@@ -350,6 +355,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Android: the Music widget's own small player stops, and this one goes
+      // on from the place that one reached.
+      await takeOverFromMusicWidget();
       const [custom, order, queue, cachedWatch, cachedSaved, playbackState, remotePlaylists] = await Promise.all([
         loadCustomPlaylist(),
         loadPlaylistOrder(),
@@ -1682,6 +1690,26 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [playableUri]);
 
   const nowPlaying = useNowPlaying(currentVideo?.title, currentVideo?.thumbnail, !!currentVideo);
+
+  // The Music widget on the home screen: its buttons come here, and it shows
+  // this list. Not while the pop-out plays it: that one takes them then.
+  useMusicWidgetPlayer(
+    hydrated && !isThisPip,
+    {
+      now: () => ({
+        tracks: playbackList,
+        index: playbackIndex,
+        position: pendingResumePositionRef.current ?? currentTimeRef.current,
+        playing: isPlaying,
+      }),
+      toggle: togglePlayPause,
+      next: handleNext,
+      prev: handlePrev,
+    },
+    currentTrackKey,
+    isPlaying,
+    playbackList,
+  );
   const videoSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -1700,6 +1728,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (pendingResumePositionRef.current === null && now - lastPersistRef.current >= PERSIST_EVERY_MS) {
       lastPersistRef.current = now;
       persistPlaybackState();
+      // The Music widget on the home screen follows, a few times a minute.
+      musicWidgetMoved();
     }
     const sleep = sleepTimerRef.current;
     if (sleep.mode === 'time' && now >= sleep.endsAt) fireSleepRef.current();

@@ -167,6 +167,8 @@ import {
   type AssistantLaunch,
   type AssistantRequest,
 } from './src/lib/assistantWidget';
+import { openWidgetScreen } from './src/lib/widgetScreens';
+import { useWidgetSync } from './src/lib/widgetSync';
 
 import { ensureSpeakMessageListener } from './src/lib/speakMessagePlayback';
 import { addNotifications } from './src/reducers/notificationReducer';
@@ -1672,7 +1674,7 @@ function AppContentInner({
     if (signedIn) setAssistantWidgetLanguage(bangla);
   }, [bangla, signedIn]);
   const openAssistantFromWidget = React.useCallback(
-    (launch: AssistantLaunch) => {
+    (launch: AssistantLaunch, text?: string) => {
       // During a call only the small pill, so the call stays on the screen.
       if (launch === 'voice' || isCallBusy()) {
         openAIAgentVoice();
@@ -1680,13 +1682,15 @@ function AppContentInner({
       }
       setAiRequest(previous => ({
         key: (previous?.key || 0) + 1,
-        ...assistantRequestFor(launch, bangla),
+        ...assistantRequestFor(launch, bangla, text),
       }));
       openAIAgent();
     },
     [bangla, openAIAgent, openAIAgentVoice],
   );
-  useAssistantLaunch(signedIn, openAssistantFromWidget);
+  // The Notes, Health, Ludo and Music widgets open their screen, not the assistant.
+  useAssistantLaunch(signedIn, openAssistantFromWidget, openWidgetScreen);
+  useWidgetSync(user, !isInitializing);
 
   return (
     <ThemeContext.Consumer>

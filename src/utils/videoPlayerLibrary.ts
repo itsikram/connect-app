@@ -65,6 +65,8 @@ export type PlaybackState = {
   positionSeconds: number;
   isPlaying: boolean;
   isLooping: boolean;
+  /** When it was saved (ms). The Music widget's own player may have got further since. */
+  savedAt?: number;
 };
 
 const readJson = async <T>(key: string, fallback: T): Promise<T> => {
@@ -394,6 +396,7 @@ export const loadPlaybackState = async (): Promise<PlaybackState | null> => {
     positionSeconds: Math.max(0, Number(state.positionSeconds) || 0),
     isPlaying: state.isPlaying === true,
     isLooping: state.isLooping === true,
+    savedAt: Math.max(0, Number(state.savedAt) || 0),
   };
 };
 
@@ -405,6 +408,7 @@ export const savePlaybackState = async (state: PlaybackState) => {
     currentVideoIndex: Math.max(0, state.currentVideoIndex),
     playPass: clampPlayCount(state.playPass),
     positionSeconds: Math.max(0, state.positionSeconds),
+    savedAt: Date.now(),
   });
 };
 

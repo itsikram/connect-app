@@ -17,6 +17,30 @@ const ICONS = {
   call: 'phone',
   updates: 'bell',
   tasks: 'check-circle',
+  // The lists inside the widget, and Android's ask window.
+  back: 'chevron-left',
+  refresh: 'redo',
+  circle: 'circle',
+  add: 'plus',
+  send: 'paper-plane',
+  close: 'close',
+  open: 'external-link',
+  // The Notes, Health, Ludo and Music widgets.
+  note: 'sticky-note',
+  health: 'heart-pulse',
+  drop: 'drop',
+  steps: 'footsteps',
+  sleep: 'moon',
+  fire: 'fire',
+  weight: 'weight',
+  dice: 'dice',
+  music: 'music',
+  play: 'play',
+  pause: 'pause',
+  next: 'next',
+  prev: 'prev',
+  trash: 'trash',
+  check: 'check',
 };
 
 const source = fs.readFileSync(path.join(root, 'src/components/icons/connectIcons.ts'), 'utf8');

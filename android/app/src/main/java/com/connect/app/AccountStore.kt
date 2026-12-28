@@ -80,6 +80,9 @@ object AccountStore {
   fun apiBaseUrl(context: Context): String =
     IncomingCallStore.apiBaseUrl(context).ifBlank { read(context)?.optString("api").orEmpty() }
 
+  /** The profile id of the account in use; empty when this phone does not know it. */
+  fun activeId(context: Context): String = read(context)?.optString("active").orEmpty()
+
   /** [notification] saying which account it is for, when that is not the one in use. */
   fun label(context: Context, notification: Notification, accountId: String?): Notification {
     val name = otherAccountName(context, accountId) ?: return notification

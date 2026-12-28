@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connect AI over the home screen (assistant/AssistantSheetActivity.kt): a
+     card at the bottom, above the keyboard. A tap beside it closes it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/assistant_sheet_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/assistant_sheet_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/assistant_sheet_bg"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/assistant_mark_bg"
+                android:importantForAccessibility="no"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_sparkles"
+                android:tint="@color/assistant_on_gradient" />
+
+            <TextView
+                android:id="@+id/assistant_sheet_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="@string/assistant_name"
+                android:textColor="@color/assistant_text"
+                android:textSize="16sp" />
+
+            <ImageView
+                android:id="@+id/assistant_sheet_open"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_icon_touch"
+                android:contentDescription="@string/assistant_open_app"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_open"
+                android:tint="@color/assistant_hint" />
+
+            <ImageView
+                android:id="@+id/assistant_sheet_close"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_icon_touch"
+                android:contentDescription="@string/assistant_close"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_close"
+                android:tint="@color/assistant_hint" />
+        </LinearLayout>
+
+        <!-- As high as what was said; it shrinks and scrolls when that is more than fits. -->
+        <ScrollView
+            android:id="@+id/assistant_sheet_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fadingEdgeLength="16dp"
+            android:overScrollMode="ifContentScrolls"
+            android:requiresFadingEdge="vertical"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/assistant_sheet_talk"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp" />
+        </ScrollView>
+
+        <TextView
+            android:id="@+id/assistant_sheet_continue"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/assistant_continue_bg"
+            android:drawablePadding="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/assistant_continue"
+            android:textColor="@color/assistant_on_accent"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/assistant_sheet_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/assistant_accent"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/assistant_sheet_field"
+            android:gravity="bottom"
+            android:minHeight="52dp"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="4dp">
+
+            <EditText
+                android:id="@+id/assistant_sheet_input"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="@string/assistant_ask"
+                android:imeOptions="actionSend|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="textCapSentences|textAutoCorrect"
+                android:maxLines="4"
+                android:minHeight="44dp"
+                android:textColor="@color/assistant_text"
+                android:textColorHint="@color/assistant_hint"
+                android:textSize="16sp" />
+
+            <ImageView
+                android:id="@+id/assistant_sheet_action"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_mic_bg"
+                android:contentDescription="@string/assistant_talk"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_mic"
+                android:tint="@color/assistant_on_accent" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

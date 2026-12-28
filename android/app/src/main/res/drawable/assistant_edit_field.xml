@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A field of the edit window; a note has several lines, so less round than the ask field. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/assistant_field" />
+    <corners android:radius="16dp" />
+</shape>

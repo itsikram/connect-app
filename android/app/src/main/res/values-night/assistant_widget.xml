@@ -9,4 +9,18 @@
     <color name="assistant_accent">#12C8EA</color>
     <color name="assistant_on_accent">#062D3B</color>
     <color name="assistant_ripple">#2912C8EA</color>
+
+    <style name="AssistantSheet" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+        <item name="android:colorAccent">@color/assistant_accent</item>
+        <item name="android:textColorHighlight">@color/assistant_ripple</item>
+    </style>
 </resources>

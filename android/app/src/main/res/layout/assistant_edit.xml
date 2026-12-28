@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A note, or a health number, typed over the home screen
+     (assistant/AssistantEditActivity.kt): a card at the bottom, above the
+     keyboard. A tap beside it closes it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/assistant_edit_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/assistant_edit_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/assistant_sheet_bg"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/assistant_edit_icon"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/assistant_mark_bg"
+                android:importantForAccessibility="no"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_note"
+                android:tint="@color/assistant_on_gradient" />
+
+            <TextView
+                android:id="@+id/assistant_edit_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/assistant_text"
+                android:textSize="16sp" />
+
+            <ImageView
+                android:id="@+id/assistant_edit_delete"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_icon_touch"
+                android:contentDescription="@string/assistant_note_delete"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_trash"
+                android:tint="@color/assistant_hint"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/assistant_edit_open"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_icon_touch"
+                android:contentDescription="@string/assistant_open_app"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_open"
+                android:tint="@color/assistant_hint" />
+
+            <ImageView
+                android:id="@+id/assistant_edit_close"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/assistant_icon_touch"
+                android:contentDescription="@string/assistant_close"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/assistant_ic_close"
+                android:tint="@color/assistant_hint" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/assistant_edit_first"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/assistant_edit_field"
+            android:gravity="top|start"
+            android:imeOptions="flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:minHeight="48dp"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp"
+            android:textColor="@color/assistant_text"
+            android:textColorHint="@color/assistant_hint"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/assistant_edit_second"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/assistant_edit_field"
+            android:gravity="top|start"
+            android:imeOptions="flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:minHeight="48dp"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp"
+            android:textColor="@color/assistant_text"
+            android:textColorHint="@color/assistant_hint"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/assistant_edit_third"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/assistant_edit_field"
+            android:gravity="top|start"
+            android:imeOptions="flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:minHeight="48dp"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp"
+            android:textColor="@color/assistant_text"
+            android:textColorHint="@color/assistant_hint"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:minHeight="40dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/assistant_edit_status"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:textColor="@color/assistant_accent"
+                android:textSize="14sp"
+                android:visibility="invisible" />
+
+            <TextView
+                android:id="@+id/assistant_edit_done"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:background="@drawable/assistant_continue_bg"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:minWidth="88dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/assistant_save"
+                android:textColor="@color/assistant_on_accent"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

@@ -345,7 +345,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['preference', 'Theme', 'Theme', 'dark light mode night day black white blue green purple automatic appearance color colour থিম ডার্ক'],
   ['preference', 'Voice language', 'Voice language', 'language bangla bengali english speech typing ভাষা বাংলা'],
   ['preference', 'Ringtone', 'Ringtone', 'ring tone sound call music রিংটোন'],
-  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk shortcut add phone launcher উইজেট', { flag: 'assistantWidgets' }],
+  ['preference', 'Home screen widgets', 'Home screen widgets', 'widget connect ai assistant ask bar talk notes health ludo music shortcut add phone launcher উইজেট নোট স্বাস্থ্য লুডু গান', { flag: 'assistantWidgets' }],
 
   ['permissions', 'Microphone', 'Microphone permission', 'mic allow blocked voice not working মাইক্রোফোন'],
   ['permissions', 'Camera', 'Camera permission', 'allow blocked video not working ক্যামেরা'],

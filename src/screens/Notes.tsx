@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import api from '../lib/api';
@@ -28,6 +28,9 @@ type Note = {
   content: string;
   updatedAt?: string;
 };
+
+/** From the Notes widget: start a new note, or open the one it names. */
+type NotesParams = { create?: boolean; noteId?: string };
 
 const formatDate = (value?: string) => {
   if (!value) return '';
@@ -48,6 +51,7 @@ const formatDate = (value?: string) => {
 const Notes = () => {
   const tabBarScroll = useTabBarScroll();
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const { colors: themeColors } = useTheme();
   const { width } = useWindowDimensions();
   const [notes, setNotes] = useState<Note[]>([]);
@@ -107,6 +111,33 @@ const Notes = () => {
       setSaving(false);
     }
   }, []);
+
+  // What the Notes widget asked for, done once when the notes are there. A
+  // request that comes while this page is open has new `route.params`.
+  const asked: NotesParams | undefined = route.params;
+  const loadedFor = useRef(asked);
+  useEffect(() => {
+    if (loading || (!asked?.create && !asked?.noteId)) return;
+    const done = () => (navigation as any).setParams({ create: undefined, noteId: undefined });
+    if (asked.create) {
+      done();
+      handleCreateNote();
+      return;
+    }
+    const note = notes.find(item => item._id === asked.noteId);
+    if (note) {
+      done();
+      setSelectedNote(note);
+      setIsEditing(true);
+    } else if (loadedFor.current === asked) {
+      // Not there any more.
+      done();
+    } else {
+      // Written in the widget after this list was loaded.
+      loadedFor.current = asked;
+      loadNotes();
+    }
+  }, [asked, handleCreateNote, loadNotes, loading, navigation, notes]);
 
   const handleUpdateNote = useCallback(
     (field: 'title' | 'content', value: string) => {

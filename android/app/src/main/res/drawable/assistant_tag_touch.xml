@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A small button in a line of a widget: it looks 30dp high, and is 40dp to
+     touch. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/assistant_tag_bg"
+    android:insetTop="5dp"
+    android:insetBottom="5dp" />

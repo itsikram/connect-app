@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -50,11 +51,13 @@ struct AssistantLook {
 // MARK: - Ask
 
 struct AskView: View {
-  let words: AssistantWords
+  let entry: AssistantEntry
 
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var scheme
   @Environment(\.widgetRenderingMode) private var mode
+
+  private var words: AssistantWords { entry.words }
 
   var body: some View {
     let look = AssistantLook(scheme: scheme, mode: mode)
@@ -67,17 +70,41 @@ struct AskView: View {
         lockScreen
           .widgetSurface(Color.clear)
       case .systemLarge:
-        large(look)
+        panel(look, tall: true)
           .padding(16)
           .widgetSurface(look.surface)
       default:
-        medium(look)
+        panel(look, tall: false)
           .padding(11)
           .widgetSurface(look.surface)
       }
     }
-    // Between the buttons: the same as the ask field.
-    .widgetURL(AssistantLaunch.ask.url)
+    // Between the buttons: the same as the ask field, or as the shortcut of
+    // the list on show.
+    .widgetURL(opens.url)
+  }
+
+  private var opens: AssistantLaunch {
+    switch entry.mode {
+    case AssistantShared.tasks:
+      return .tasks
+    case AssistantShared.updates:
+      return .updates
+    default:
+      return .ask
+    }
+  }
+
+  /// The shortcuts, or the list one of them opened in the widget itself.
+  @ViewBuilder
+  private func panel(_ look: AssistantLook, tall: Bool) -> some View {
+    if #available(iOS 17.0, *), entry.mode != AssistantShared.home {
+      AssistantListView(entry: entry, look: look, tall: tall)
+    } else if tall {
+      large(look)
+    } else {
+      medium(look)
+    }
   }
 
   private func medium(_ look: AssistantLook) -> some View {
@@ -87,7 +114,7 @@ struct AskView: View {
       ForEach([0, 2], id: \.self) { first in
         HStack(spacing: 7) {
           ForEach(words.shortcuts[first..<(first + 2)]) { shortcut in
-            ShortcutButton(shortcut: shortcut, text: shortcut.short, look: look)
+            ShortcutButton(shortcut: shortcut, text: shortcut.short, look: look, lists: entry.lists)
           }
         }
       }
@@ -105,7 +132,7 @@ struct AskView: View {
         .padding(.bottom, 4)
       AskField(words: words, look: look, height: 52)
       ForEach(words.shortcuts) { shortcut in
-        ShortcutButton(shortcut: shortcut, text: shortcut.long, look: look)
+        ShortcutButton(shortcut: shortcut, text: shortcut.long, look: look, lists: entry.lists)
       }
     }
   }
@@ -180,25 +207,40 @@ private struct ShortcutButton: View {
   let shortcut: AssistantWords.Shortcut
   let text: String
   let look: AssistantLook
+  /// "My tasks" and "What's new" show their list in the widget itself
+  /// (AssistantListView.swift) and do not open the app.
+  let lists: Bool
 
   var body: some View {
-    Link(destination: shortcut.launch.url) {
-      HStack(spacing: 9) {
-        AssistantIcon(name: shortcut.icon, size: 19)
-          .foregroundColor(look.accent)
-          .widgetAccentable()
-        Text(text)
-          .font(.subheadline.weight(.medium))
-          .foregroundColor(look.text)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-        Spacer(minLength: 0)
+    if #available(iOS 17.0, *), lists, shortcut.launch == .tasks || shortcut.launch == .updates {
+      // The lists are called as their shortcuts: "tasks" and "updates".
+      Button(intent: AssistantShowIntent(mode: shortcut.launch.rawValue)) {
+        label
       }
-      .padding(.horizontal, 12)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(look.chip))
-      .contentShape(Rectangle())
+      .buttonStyle(.plain)
+    } else {
+      Link(destination: shortcut.launch.url) {
+        label
+      }
     }
+  }
+
+  private var label: some View {
+    HStack(spacing: 9) {
+      AssistantIcon(name: shortcut.icon, size: 19)
+        .foregroundColor(look.accent)
+        .widgetAccentable()
+      Text(text)
+        .font(.subheadline.weight(.medium))
+        .foregroundColor(look.text)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 12)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(look.chip))
+    .contentShape(Rectangle())
   }
 }
 
@@ -285,7 +327,7 @@ private struct VoiceLine: View {
 // MARK: - Pieces
 
 /// From Connect's own icon set (scripts/assistant-widget-icons.js).
-private struct AssistantIcon: View {
+struct AssistantIcon: View {
   let name: String
   let size: CGFloat
 
@@ -299,7 +341,7 @@ private struct AssistantIcon: View {
   }
 }
 
-private extension View {
+extension View {
   /// The widget's background. Since iOS 17 the system draws it, and takes it
   /// away for tinted widgets and in StandBy. `padding` is what the system adds
   /// by itself since then.
