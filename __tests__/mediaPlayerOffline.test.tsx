@@ -593,7 +593,8 @@ describe('on Android', () => {
     await drawFrame();
     await drawFrame();
     expect(playing()).toBe(url);
-    expect(mockSeeks).toEqual([42000]);
+    // The new player is told where to start (avCompat's `startAt`, in seconds).
+    expect(mockVideo.startAt).toBe(42);
 
     mockSeeks.length = 0;
     mockVideo = null;
@@ -603,6 +604,6 @@ describe('on Android', () => {
     await drawFrame();
     await drawFrame();
     expect(playing()).toBe(url);
-    expect(mockSeeks).toEqual([42000]);
+    expect(mockVideo.startAt).toBe(42);
   });
 });

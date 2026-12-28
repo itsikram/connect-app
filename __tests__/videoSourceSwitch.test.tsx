@@ -9,6 +9,9 @@ const mockListeners = new Map<string, Set<Listener>>();
 const mockPlayer: any = {};
 const mockSeeks: number[] = [];
 let mockTime = 0;
+// The player has not taken the source that was asked for yet: it still
+// answers for the last one.
+let mockSlow = false;
 
 const emit = (name: string, payload?: any) => [...(mockListeners.get(name) || [])].forEach(fn => fn(payload));
 
@@ -28,8 +31,8 @@ jest.mock('expo-video', () => {
       useEffect(() => {
         if (loaded.current === key) return;
         loaded.current = key;
-        mockTime = 0;
-        mockPlayer.status = 'loading';
+        if (mockSlow) return;
+        mockPlayer.takeSource();
       }, [key]);
       return mockPlayer;
     },
@@ -48,11 +51,13 @@ const finishLoading = () => act(async () => {
 });
 
 let tree: any;
-const show = (uri: string, trackKey?: string, shouldPlay = true) => act(async () => {
-  const element = <Video source={{ uri }} trackKey={trackKey} shouldPlay={shouldPlay} onPlaybackStatusUpdate={onStatus} />;
+const show = (uri: string, trackKey?: string, shouldPlay = true, more: any = {}) => act(async () => {
+  const element = <Video source={{ uri }} trackKey={trackKey} shouldPlay={shouldPlay} onPlaybackStatusUpdate={onStatus} {...more} />;
   if (tree) tree.update(element);
   else tree = renderer.create(element);
 });
+const fail = () => act(async () => { mockPlayer.status = 'error'; emit('statusChange', { status: 'error' }); });
+const errors = () => statuses.filter(status => status.hasError);
 const playTo = (seconds: number) => act(async () => {
   mockTime = seconds;
   emit('timeUpdate', { currentTime: seconds });
@@ -62,7 +67,16 @@ beforeEach(async () => {
   mockListeners.clear();
   mockSeeks.length = 0;
   mockTime = 0;
+  mockSlow = false;
   Object.assign(mockPlayer, {
+    // Like the real player: it says that it has the source, and loads it.
+    takeSource: () => {
+      mockTime = 0;
+      mockPlayer.status = 'loading';
+      emit('sourceChange');
+      emit('statusChange', { status: 'loading' });
+    },
+    replaceAsync: jest.fn(async () => { mockPlayer.takeSource(); }),
     status: 'readyToPlay',
     duration: 200,
     playing: false,
@@ -178,4 +192,132 @@ it('plays the same file again from its start when it is the next track', async (
   await show('https://x/a.mp4', 'a-again');
   expect(mockSeeks).toEqual([0]);
   expect(mockPlayer.play).toHaveBeenCalled();
+});
+
+// One player plays track after track. After a track that failed, the player
+// still says "error" until it has taken the next one: that is not the next
+// track's error (it made the Media Player give up a saved file and stream).
+describe('a track that fails', () => {
+  it('is not blamed on the track after it', async () => {
+    await fail();
+    expect(errors()).toHaveLength(1);
+    statuses.length = 0;
+
+    mockSlow = true;
+    await show('https://x/b.mp4', 'b');
+    await act(async () => { emit('statusChange', { status: 'error' }); emit('timeUpdate', { currentTime: 42 }); });
+    expect(statuses).toEqual([]);
+
+    await act(async () => { mockPlayer.takeSource(); });
+    mockPlayer.play.mockClear();
+    await finishLoading();
+    expect(errors()).toEqual([]);
+    expect(mockPlayer.play).toHaveBeenCalled();
+    expect(loaded().pop()).toBe(0);
+  });
+
+  it('is told once, and the next track can fail too', async () => {
+    await fail();
+    await fail();
+    await act(async () => { emit('timeUpdate', { currentTime: 42 }); });
+    expect(errors()).toHaveLength(1);
+    statuses.length = 0;
+
+    await show('https://x/b.mp4', 'b');
+    await fail();
+    await fail();
+    expect(statuses).toEqual([{ isLoaded: false, hasError: true }]);
+  });
+
+  it('loads again and goes on from the same spot', async () => {
+    await show('https://x/a.mp4', 'a', true, { reloadKey: 0 });
+    await fail();
+    statuses.length = 0;
+    mockPlayer.play.mockClear();
+
+    await show('https://x/a.mp4', 'a', true, { reloadKey: 1 });
+    expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.replaceAsync.mock.calls[0][0]).toMatchObject({ uri: 'https://x/a.mp4' });
+    expect(statuses).toEqual([]);
+    await finishLoading();
+    expect(mockSeeks).toEqual([42]);
+    expect(mockPlayer.play).toHaveBeenCalled();
+    expect(errors()).toEqual([]);
+    expect(loaded().pop()).toBe(42);
+
+    // It fails again: that is told, too.
+    await fail();
+    expect(errors()).toHaveLength(1);
+  });
+
+  it('loads again from the beginning when it never got to play', async () => {
+    await show('https://x/b.mp4', 'b', true, { reloadKey: 0 });
+    await fail();
+    statuses.length = 0;
+    await show('https://x/b.mp4', 'b', true, { reloadKey: 1 });
+    expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
+    await finishLoading();
+    expect(mockSeeks).toEqual([]);
+    expect(loaded().pop()).toBe(0);
+  });
+
+  it('says so when it cannot be loaded again either', async () => {
+    await show('https://x/a.mp4', 'a', true, { reloadKey: 0 });
+    await fail();
+    statuses.length = 0;
+    mockPlayer.replaceAsync.mockImplementationOnce(async () => { throw new Error('gone'); });
+    await show('https://x/a.mp4', 'a', true, { reloadKey: 1 });
+    expect(statuses).toEqual([{ isLoaded: false, hasError: true }]);
+  });
+});
+
+// Fullscreen (and back) is another player for the same track: it starts where
+// the first one was, and reports nothing before it is there.
+describe('a player that is new on the screen', () => {
+  const mount = async (startAt: number) => {
+    await act(async () => { tree.unmount(); });
+    tree = null;
+    statuses.length = 0;
+    mockSeeks.length = 0;
+    mockTime = 0;
+    mockPlayer.status = 'loading';
+    mockPlayer.playing = false;
+    mockPlayer.play.mockClear();
+    await show('https://x/a.mp4', 'a', true, { startAt });
+  };
+
+  it('starts at the spot it was given', async () => {
+    await mount(75);
+    expect(loaded()).toEqual([]);
+    await finishLoading();
+    // Asked for once: the player kept the spot it was given before loading.
+    expect(mockSeeks).toEqual([75]);
+    expect(mockPlayer.play).toHaveBeenCalled();
+    expect(new Set(loaded())).toEqual(new Set([75]));
+    await playTo(76);
+    expect(loaded().pop()).toBe(76);
+  });
+
+  it('goes there after loading when the player did not keep it', async () => {
+    Object.defineProperty(mockPlayer, 'currentTime', {
+      configurable: true,
+      get: () => mockTime,
+      // Lost before the track has loaded, as on an iPhone.
+      set: (to: number) => { mockSeeks.push(to); if (mockPlayer.status !== 'loading') mockTime = to; },
+    });
+    await mount(75);
+    expect(loaded()).toEqual([]);
+    await playTo(0.1);
+    expect(loaded()).toEqual([]);
+    await finishLoading();
+    expect(mockSeeks).toEqual([75, 75]);
+    expect(new Set(loaded())).toEqual(new Set([75]));
+  });
+
+  it('starts at the beginning without one', async () => {
+    await mount(0);
+    await finishLoading();
+    expect(mockSeeks).toEqual([]);
+    expect(loaded().pop()).toBe(0);
+  });
 });
