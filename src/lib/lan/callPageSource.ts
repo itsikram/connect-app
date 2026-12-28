@@ -36,6 +36,12 @@ function createLanRtc(env) {
   var CHUNK = 16000;
   var LINK_RATE = 16000;
   var LINK_SAMPLES = 1280;
+  // How many pieces of voice (80 ms each) may be on their way over the private
+  // line: fewer when they arrive late, so a slow phone does not hear old voice.
+  var VOICE_AHEAD = 12;
+  var VOICE_LEAST = 3;
+  var VOICE_LATE_MS = 700;
+  var SLOW_MS = 500; // a picture that takes longer than this: their phone is slow
   var SIZES = { '480p_1': [640, 480, 1200], '360p_7': [480, 360, 500] };
   // Pictures for Android: longest side, JPEG quality, how many a second.
   var LEVELS = [[640, 0.62, 15], [480, 0.55, 15], [360, 0.5, 12]];
@@ -389,18 +395,21 @@ function createLanRtc(env) {
 
   // -------------------------------------------- over the private line instead
 
-  /** My microphone as 16 kHz voice, a piece every 80 ms. */
-  function voiceOut(media, send) {
+  // One byte for a sample instead of two, finer where it is quiet (as telephones do it).
+  function toByte(x) { return Math.round(((x < 0 ? -1 : 1) * Math.log(1 + 255 * Math.abs(x)) / Math.log(256) + 1) * 127.5); }
+  function fromByte(b) { var y = b / 127.5 - 1; return (y < 0 ? -1 : 1) * (Math.pow(256, Math.abs(y)) - 1) / 255; }
+
+  /** My microphone as 16 kHz voice, a piece every 80 ms; small: in one byte a sample. */
+  function voiceOut(media, small, send) {
     var ctx = sound();
     if (!ctx) return null;
     var source = ctx.createMediaStreamSource(new MediaStream([media]));
     var tap = ctx.createScriptProcessor(2048, 1, 1);
     var silent = ctx.createGain();
     silent.gain.value = 0;
-    var piece = new Int16Array(LINK_SAMPLES);
+    var piece = small ? new Uint8Array(LINK_SAMPLES) : new Int16Array(LINK_SAMPLES);
     var filled = 0;
     var at = 0; // where the next 16 kHz sample is, in this block
-    var number = 0;
     tap.onaudioprocess = function (event) {
       var input = event.inputBuffer.getChannelData(0);
       var step = ctx.sampleRate / LINK_RATE;
@@ -411,12 +420,11 @@ function createLanRtc(env) {
         var sum = 0;
         for (var i = from; i < to; i++) sum += input[i];
         var value = Math.max(-1, Math.min(1, sum / (to - from)));
-        piece[filled++] = value * 32767;
+        piece[filled++] = small ? toByte(value) : value * 32767;
         at += step;
         if (filled === LINK_SAMPLES) {
           filled = 0;
-          number += 1;
-          if (media.enabled) send({ t: 'a', n: number, d: toBase64(new Uint8Array(piece.buffer.slice(0))) });
+          if (media.enabled) send(toBase64(new Uint8Array(piece.buffer.slice(0))));
         }
       }
       at -= input.length;
@@ -442,9 +450,9 @@ function createLanRtc(env) {
     return {
       track: out.stream.getAudioTracks()[0],
       heardAt: 0,
-      play: function (text) {
+      play: function (text, small) {
         var bytes = fromBase64(text);
-        var samples = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+        var samples = small ? bytes : new Int16Array(bytes.buffer, 0, bytes.length >> 1);
         if (!samples.length) return;
         this.heardAt = now();
         sound();
@@ -453,7 +461,7 @@ function createLanRtc(env) {
         if (head > ctx.currentTime + 0.7) return;
         var buffer = ctx.createBuffer(1, samples.length, LINK_RATE);
         var channel = buffer.getChannelData(0);
-        for (var i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+        for (var i = 0; i < samples.length; i++) channel[i] = small ? fromByte(samples[i]) : samples[i] / 32768;
         var node = ctx.createBufferSource();
         node.buffer = buffer;
         node.connect(out);
@@ -574,7 +582,7 @@ function createLanRtc(env) {
       return { audio: !!(audio && audio.live()), video: !!(video && video.live()) };
     },
     hello: function (answering) {
-      this.say({ t: 'hello', uid: this.uid, want: env.android ? 'pictures' : 'video', re: !!answering, pub: this.pub() });
+      this.say({ t: 'hello', uid: this.uid, want: env.android ? 'pictures' : 'video', counts: true, re: !!answering, pub: this.pub() });
     },
 
     join: function (appId, channel, token, uid) {
@@ -678,11 +686,33 @@ function createLanRtc(env) {
         peer.steps = peer.steps.then(function () { return self.candidate(peer, m.c); }).catch(function () {});
       }
       else if (m.t === 'again') { if (peer.offers && !peer.direct) this.offer(peer); }
-      else if (m.t === 'a') this.voice(peer, m.d);
+      else if (m.t === 'a') {
+        // Told now and then how far I am, so they do not send more than I can follow.
+        var number = Number(m.n) || 0;
+        if (number - peer.voiceTold >= 2 || number < peer.voiceTold || now() - peer.voiceGotAt > 600) { peer.voiceTold = number; this.say({ t: 'aa', n: number }); }
+        peer.voiceGotAt = now();
+        this.voice(peer, m.d, m.u === 1);
+      } else if (m.t === 'aa') {
+        var heard = Math.min(peer.voiceSent, Number(m.n) || 0);
+        var took = peer.voiceTimes[heard] ? now() - peer.voiceTimes[heard] : 0;
+        if (took > VOICE_LATE_MS) peer.ahead = Math.max(VOICE_LEAST, peer.ahead - 1);
+        else if (took && took < VOICE_LATE_MS / 2) peer.ahead = Math.min(VOICE_AHEAD, peer.ahead + 1);
+        peer.voiceAcked = Math.max(peer.voiceAcked, heard);
+        Object.keys(peer.voiceTimes).forEach(function (n) { if (Number(n) <= peer.voiceAcked) delete peer.voiceTimes[n]; });
+      }
       else if (m.t === 'v') {
         this.say({ t: 'va', n: m.n });
         if (peer.user.videoTrack) peer.user.videoTrack.picture(fromBase64(m.d));
-      } else if (m.t === 'va') peer.acked = Math.max(peer.acked, Number(m.n) || 0);
+      } else if (m.t === 'va') {
+        var shown = Number(m.n) || 0;
+        if (peer.sentTimes[shown]) {
+          peer.lag = now() - peer.sentTimes[shown];
+          // A slow phone gets twice as long to do everything else.
+          peer.restUntil = peer.lag > SLOW_MS ? now() + Math.min(peer.lag * 2, 6000) : 0;
+        }
+        peer.acked = Math.max(peer.acked, shown);
+        Object.keys(peer.sentTimes).forEach(function (n) { if (Number(n) <= peer.acked) delete peer.sentTimes[n]; });
+      }
     },
 
     meet: function (m) {
@@ -698,7 +728,8 @@ function createLanRtc(env) {
         sid: m.sid, user: user, want: m.want, offers: this.sid > m.sid, pc: null, senders: {}, channel: null,
         media: { audio: null, video: null }, steps: Promise.resolve(), early: [], described: false,
         direct: false, downAt: now(), heardAt: now(), beatAt: 0, offeredAt: 0, tries: 0, askedAt: now(),
-        linkVoice: null, voice: null, pictures: null, pieces: null, sent: 0, acked: 0, frame: 0, told: '', voiceTimer: null
+        linkVoice: null, voice: null, pictures: null, pieces: null, sent: 0, acked: 0, sentTimes: {}, lag: 0, restUntil: 0,
+        counts: m.counts === true, ahead: VOICE_AHEAD / 2, voiceTimes: {}, voiceSent: 0, voiceAcked: 0, voiceSentAt: 0, voiceTold: 0, voiceGotAt: 0, frame: 0, told: '', voiceTimer: null
       };
       this.peer = peer;
       ['audioTrack', 'videoTrack'].forEach(function (name) {
@@ -870,7 +901,7 @@ function createLanRtc(env) {
         }
         var said = byLink && pub.audio ? voice : null;
         if (peer.voice && peer.voice.media !== said) { peer.voice.stop(); peer.voice = null; }
-        if (said && !peer.voice) peer.voice = voiceOut(said, function (m) { self.say(m); });
+        if (said && !peer.voice) peer.voice = voiceOut(said, peer.counts, function (d) { self.sayVoice(peer, d); });
         var shown = picture && (byLink || (peer.direct && peer.want === 'pictures')) ? picture : null;
         var level = byLink ? LINK_LEVEL : null;
         if (peer.pictures && (peer.pictures.media !== shown || peer.pictures.level !== level)) { peer.pictures.stop(); peer.pictures = null; }
@@ -889,6 +920,20 @@ function createLanRtc(env) {
         p.degradationPreference = 'maintain-framerate';
         quiet(sender.setParameters(p));
       } catch (e) {}
+    },
+    /**
+     * A phone that cannot follow misses pieces, instead of hearing all of it
+     * later and later (and the end of the call last). An app from before the
+     * pieces were counted gets them all.
+     */
+    sayVoice: function (peer, d) {
+      if (this.peer !== peer) return;
+      if (peer.counts && peer.voiceSent - peer.voiceAcked >= peer.ahead && now() - peer.voiceSentAt < 3000) return;
+      peer.voiceSent += 1;
+      peer.voiceSentAt = peer.voiceTimes[peer.voiceSent] = now();
+      var m = { t: 'a', n: peer.voiceSent, d: d };
+      if (peer.counts) m.u = 1;
+      this.say(m);
     },
     /** Asked with null first: is there room for a picture now? */
     putPicture: function (peer, bytes) {
@@ -912,11 +957,15 @@ function createLanRtc(env) {
         return true;
       }
       if (peer.direct) return false;
-      // Two on the way at most, unless an answer got lost.
-      if (peer.sent - peer.acked >= 2 && now() - peer.sentAt < 3000) return false;
+      // Two on the way at most, one to a slow phone, unless an answer got lost.
+      // The voice goes before the pictures.
+      var slow = peer.lag > SLOW_MS;
+      if (peer.sent - peer.acked >= (slow ? 1 : 2) && now() - peer.sentAt < (slow ? 10000 : 3000)) return false;
+      if (now() < peer.restUntil) return false;
+      if (peer.counts && peer.voiceSent - peer.voiceAcked > peer.ahead / 2 && now() - peer.voiceSentAt < 1000) return false;
       if (!bytes) return true;
       peer.sent += 1;
-      peer.sentAt = now();
+      peer.sentAt = peer.sentTimes[peer.sent] = now();
       this.say({ t: 'v', n: peer.sent, d: toBase64(bytes) });
       return true;
     },
@@ -948,10 +997,10 @@ function createLanRtc(env) {
         if (peer.user.videoTrack) peer.user.videoTrack.picture(whole);
       };
     },
-    voice: function (peer, text) {
+    voice: function (peer, text, small) {
       if (!peer.linkVoice) peer.linkVoice = voiceIn();
       if (!peer.linkVoice) return;
-      peer.linkVoice.play(String(text || ''));
+      peer.linkVoice.play(String(text || ''), small);
       if (peer.user.audioTrack) peer.user.audioTrack.update();
       // The last piece before the direct connection takes over: no silence.
       var self = this;
