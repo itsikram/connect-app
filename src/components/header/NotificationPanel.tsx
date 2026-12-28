@@ -206,7 +206,7 @@ export default function NotificationPanel({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onAppLink={onClose}>
       <Pressable
         style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha('#000000', isDarkMode ? 0.4 : 0.16) }]}
         onPress={onClose}

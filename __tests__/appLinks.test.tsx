@@ -238,11 +238,27 @@ it('links inside chats and posts: ours open here, others in the browser', async 
   expect(app.linking.openURL.mock.calls).toEqual([['https://example.com/post/3']]);
 });
 
-it('search opens the search panel', async () => {
+it('search opens on Home, whose header has it, and only once', async () => {
   const app = load('android');
-  const asked: string[] = [];
-  const sub = DeviceEventEmitter.addListener('open-hashtag-search', text => asked.push(text));
+  const { takeSearchRequest } = require('../src/lib/appLinkSignals');
   app.links.openAppLink(`${SITE}/search?input=dhaka`);
+  expect(app.navigate.mock.calls).toEqual([['Home', { screen: 'HomeMain' }]]);
+  expect(takeSearchRequest()).toBe('dhaka');
+  expect(takeSearchRequest()).toBeNull();
+  app.links.openAppLink(`${SITE}/search?input=dhaka`);
+  clock += 16_000;
+  expect(takeSearchRequest()).toBeNull();
+});
+
+it('closes what covers the page before it opens, but not for the browser', async () => {
+  const app = load('android');
+  const { APP_LINK_OPENS } = require('../src/lib/appLinkSignals');
+  const opened: number[] = [];
+  const sub = DeviceEventEmitter.addListener(APP_LINK_OPENS, () => opened.push(app.navigate.mock.calls.length));
+  await app.step(() => {
+    app.links.openAppLink(`${SITE}/post/3`);
+    app.links.openAppLink(`${SITE}/privacy`);
+  });
   sub.remove();
-  expect(asked).toEqual(['dhaka']);
+  expect(opened).toEqual([0]);
 });

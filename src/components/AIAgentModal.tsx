@@ -3541,6 +3541,7 @@ const AIAgentModal: React.FC<Props> = ({
         <Modal
           animationType="slide"
           onRequestClose={close}
+          onAppLink={close}
           statusBarTranslucent={false}
         >
           {/* iOS: clear the notch and home indicator (React Native's own

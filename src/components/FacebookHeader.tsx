@@ -24,6 +24,7 @@ import {
 } from '../contexts/HeaderVisibilityContext';
 import { RootState } from '../store';
 import api from '../lib/api';
+import { onSearchRequest, takeSearchRequest } from '../lib/appLinkSignals';
 import { useConnectPlus } from '../hooks/useConnectPlus';
 import { GAMES, GAME_IDS, gameOfInviteType } from '../lib/games';
 import type { GameInvite } from '../lib/ludo/types';
@@ -142,30 +143,49 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
   const isConnectPlus = useConnectPlus(myProfile?._id);
   const badgeAnimation = React.useRef(new Animated.Value(1)).current;
 
+  const onScreenRef = React.useRef(false);
+  const openSearch = React.useCallback((query: string) => {
+    setSearchInitialQuery(query);
+    setSearchOpen(true);
+  }, []);
+  const openRequestedSearch = React.useCallback(() => {
+    const query = takeSearchRequest();
+    if (query) openSearch(query);
+  }, [openSearch]);
+
   // All tabs share one scroll state: always start a tab with its header
   // showing, and never leave the panel open behind another tab.
   useFocusEffect(
     React.useCallback(() => {
       showHeader();
       setFocused(true);
+      onScreenRef.current = true;
+      openRequestedSearch();
       return () => {
         setNotifOpen(false);
         setFocused(false);
+        onScreenRef.current = false;
       };
-    }, [showHeader]),
+    }, [showHeader, openRequestedSearch]),
   );
   React.useEffect(() => showHeader(), [title, showHeader]);
 
   React.useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener(
+    // Only the header on screen: the other tabs would show theirs later on.
+    const hashtags = DeviceEventEmitter.addListener(
       'open-hashtag-search',
       (query: string) => {
-        setSearchInitialQuery(query);
-        setSearchOpen(true);
+        if (onScreenRef.current) openSearch(query);
       },
     );
-    return () => subscription.remove();
-  }, []);
+    const requests = onSearchRequest(() => {
+      if (onScreenRef.current) openRequestedSearch();
+    });
+    return () => {
+      hashtags.remove();
+      requests.remove();
+    };
+  }, [openRequestedSearch, openSearch]);
 
   const iconColor = themeColors.text.primary;
 

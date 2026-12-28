@@ -6,6 +6,7 @@ import { getHeaderPage } from '../src/components/header/headerPages';
 import { getNotificationInfo } from '../src/components/header/notificationInfo';
 import { HeaderVisibilityProvider, useHeaderVisibility } from '../src/contexts/HeaderVisibilityContext';
 import { ThemeContext } from '../src/contexts/ThemeContext';
+import { requestSearch } from '../src/lib/appLinkSignals';
 import { themes } from '../src/theme/colors';
 
 const mockHandlers: Record<string, (data: any) => void> = {};
@@ -16,6 +17,9 @@ const mockNavigation = {
   navigate: jest.fn(),
   dispatch: jest.fn(),
 };
+
+// Is this header's tab the one on screen?
+const mockScreen = { on: true, set: (_on: boolean) => {} };
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -33,7 +37,9 @@ jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
   useFocusEffect: (effect: () => void | (() => void)) => {
     const ReactActual = require('react');
-    ReactActual.useEffect(effect, [effect]);
+    const [onScreen, setOnScreen] = ReactActual.useState(mockScreen.on);
+    mockScreen.set = setOnScreen;
+    ReactActual.useEffect(() => (onScreen ? effect() : undefined), [effect, onScreen]);
   },
 }));
 jest.mock('react-redux', () => ({
@@ -98,6 +104,7 @@ const notice = (id: string, extra: any = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockScreen.on = true;
   mockNavigation.getState.mockReturnValue({ index: 0, routes: [{ name: 'Home' }] });
 });
 afterEach(async () => {
@@ -312,5 +319,36 @@ describe('hiding while scrolling', () => {
     await scrollTo(0);
     expect(offset).toBe(0);
     timing.mockRestore();
+  });
+});
+
+describe('a search somebody asked for elsewhere', () => {
+  const search = () => tree.root.findByType('SearchModal' as any).props;
+
+  it('a hashtag opens it in the header on screen', async () => {
+    await render();
+    await act(async () => { DeviceEventEmitter.emit('open-hashtag-search', '#dhaka'); });
+    expect(search()).toMatchObject({ visible: true, initialQuery: '#dhaka' });
+  });
+
+  it('the header of another tab stays closed, also later on', async () => {
+    mockScreen.on = false;
+    await render();
+    await act(async () => { DeviceEventEmitter.emit('open-hashtag-search', '#dhaka'); });
+    await act(async () => mockScreen.set(true));
+    expect(search().visible).toBe(false);
+  });
+
+  it('a link opens it as soon as its page is on screen, once', async () => {
+    mockScreen.on = false;
+    await render();
+    await act(async () => requestSearch('river'));
+    expect(search().visible).toBe(false);
+    await act(async () => mockScreen.set(true));
+    expect(search()).toMatchObject({ visible: true, initialQuery: 'river' });
+    await act(async () => search().onClose());
+    await act(async () => mockScreen.set(false));
+    await act(async () => mockScreen.set(true));
+    expect(search().visible).toBe(false);
   });
 });
