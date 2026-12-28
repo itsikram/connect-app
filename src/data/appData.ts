@@ -67,6 +67,27 @@ export const sampleApps: AppItem[] = [
     },
   },
   {
+    id: 'chorpolice',
+    name: 'Chor Police',
+    icon: 'security',
+    color: '#1D4ED8',
+    onPress: () => console.log('Chor Police pressed'),
+  },
+  {
+    id: 'callbreak',
+    name: 'Call Break',
+    icon: 'content-copy',
+    color: '#0B6E89',
+    onPress: () => console.log('Call Break pressed'),
+  },
+  {
+    id: 'pool',
+    name: '8 Ball Pool',
+    icon: 'sports',
+    color: '#0A465A',
+    onPress: () => console.log('8 Ball Pool pressed'),
+  },
+  {
     id: 'camera',
     name: 'Camera',
     icon: 'camera-alt',

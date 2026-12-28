@@ -9,7 +9,9 @@ import type { ChessInvite, ChessPlayer, GameName } from './types';
 // What stands around a game's table and has nothing to do with the game itself:
 // chess and carrom share it.
 
-const TITLE: Record<GameName, string> = { chess: 'Chess', carrom: 'Carrom' };
+const TITLE: Record<GameName, string> = { chess: 'Chess', carrom: 'Carrom', police: 'Chor Police', callbreak: 'Call Break', pool: '8 Ball Pool' };
+// How a game is named after "Back to".
+const BACK: Record<GameName, string> = { chess: 'chess', carrom: 'carrom', police: 'Chor Police', callbreak: 'Call Break', pool: 'pool' };
 
 /** The screen stays on while a table is open. */
 export const useKeepAwake = (tag: string) => {
@@ -44,7 +46,7 @@ export const Message: React.FC<{ title: string; text?: string; busy?: boolean; o
     {busy ? <ActivityIndicator size="large" color={C.accent} /> : <ChessIcon name="game-list" size={38} color={C.muted} />}
     <Text style={styles.messageTitle}>{title}</Text>
     {Boolean(text) && <Text style={styles.messageText}>{text}</Text>}
-    <Btn tone={busy ? 'plain' : 'main'} label={`Back to ${game}`} onPress={onBack} testID={`${game}-to-menu`} style={{ marginTop: 10, minWidth: 180 }} />
+    <Btn tone={busy ? 'plain' : 'main'} label={`Back to ${BACK[game]}`} onPress={onBack} testID={`${game}-to-menu`} style={{ marginTop: 10, minWidth: 180 }} />
   </View>
 );
 
@@ -78,7 +80,7 @@ export const Reconnecting: React.FC<{ slow: boolean; nearby: boolean; onBack: ()
     text={nearby ? 'Keep both phones on the same Wi-Fi or hotspot.' : 'Your game is safe and goes on from here.'}
     art={<ActivityIndicator size="large" color={C.accent} />}
   >
-    <Btn label={`Back to ${game}`} onPress={onBack} />
+    <Btn label={`Back to ${BACK[game]}`} onPress={onBack} />
   </Cover>
 );
 
@@ -98,7 +100,7 @@ export const Paused: React.FC<{
     art={<ChessIcon name="pause" size={44} color={C.accent} />}
   >
     {isMember && <Btn tone="main" label="Resume" busy={busy} onPress={onResume} testID={`${game}-resume`} />}
-    <Btn label={isMember ? 'Save and exit' : `Back to ${game}`} onPress={onExit} testID={`${game}-save-exit`} />
+    <Btn label={isMember ? 'Save and exit' : `Back to ${BACK[game]}`} onPress={onExit} testID={`${game}-save-exit`} />
   </Cover>
 );
 

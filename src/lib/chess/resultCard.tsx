@@ -9,7 +9,7 @@ import type { ChessColor, ChessPlayer, ChessState, GameName } from './types';
 
 const COLORS = ['#12C8EA', '#58D8F0', '#FFD45E', '#F3F7FC', '#34D399', '#F0616D'];
 
-const Confetti: React.FC = () => {
+export const Confetti: React.FC = () => {
   const { width, height } = useWindowDimensions();
   const fall = useRef(new Animated.Value(0)).current;
   const bits = useMemo(

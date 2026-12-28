@@ -1,5 +1,5 @@
 /** The games that share these parts; it also starts their test ids. */
-export type GameName = 'chess' | 'carrom';
+export type GameName = 'chess' | 'carrom' | 'police' | 'callbreak' | 'pool';
 
 export type ChessColor = 'w' | 'b';
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';

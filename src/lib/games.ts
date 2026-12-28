@@ -1,5 +1,5 @@
 /**
- * The games two people can play together, and what the rest of the app needs to
+ * The games people can play together, and what the rest of the app needs to
  * know of each: the header's bell, the AI agent, Recovery's SOS page and the tab
  * bar. A new game gets a line here, its screen in App.tsx and a tile in Menu.tsx.
  *
@@ -11,6 +11,9 @@ export const GAMES = {
   ludo: { screen: 'LudoGame', name: 'Ludo', icon: 'casino' },
   chess: { screen: 'ChessGame', name: 'chess', icon: 'extension' },
   carrom: { screen: 'CarromGame', name: 'carrom', icon: 'carrom' },
+  police: { screen: 'ChorPoliceGame', name: 'Chor Police', icon: 'security' },
+  callbreak: { screen: 'CallBreakGame', name: 'Call Break', icon: 'content-copy' },
+  pool: { screen: 'PoolGame', name: '8 Ball Pool', icon: 'sports' },
 } as const;
 
 export type GameId = keyof typeof GAMES;

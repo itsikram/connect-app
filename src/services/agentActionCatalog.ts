@@ -34,6 +34,9 @@ export type AgentActionName =
   | 'INVITE_LUDO_PLAYER'
   | 'INVITE_CHESS_PLAYER'
   | 'INVITE_CARROM_PLAYER'
+  | 'INVITE_POLICE_PLAYER'
+  | 'INVITE_CALLBREAK_PLAYER'
+  | 'INVITE_POOL_PLAYER'
   | 'CREATE_NOTE'
   | 'CREATE_EVENT'
   | 'CREATE_HABIT'
@@ -113,6 +116,9 @@ export type AgentActionName =
   | 'start_ludo'
   | 'start_chess'
   | 'start_carrom'
+  | 'start_chor_police'
+  | 'start_call_break'
+  | 'start_pool'
   | 'start_voice_input'
   | 'stop_voice_input'
   | 'speak_text'
@@ -357,6 +363,9 @@ const ACTIONS: readonly [
     false,
     'userName | userId',
   ],
+  ['INVITE_POLICE_PLAYER', 'Invite Chor Police player', true, false, 'userName | userId'],
+  ['INVITE_CALLBREAK_PLAYER', 'Invite Call Break player', true, false, 'userName | userId'],
+  ['INVITE_POOL_PLAYER', 'Invite 8 ball pool player', true, false, 'userName | userId'],
   ['navigate_home', 'Open Home'],
   ['navigate_connects', 'Open Connects'],
   ['navigate_videos', 'Open Videos'],
@@ -408,6 +417,9 @@ const ACTIONS: readonly [
   ['start_ludo', 'Start Ludo'],
   ['start_chess', 'Start Chess'],
   ['start_carrom', 'Start Carrom'],
+  ['start_chor_police', 'Start Chor Police'],
+  ['start_call_break', 'Start Call Break'],
+  ['start_pool', 'Start 8 Ball Pool'],
   ['start_voice_input', 'Start voice input'],
   ['stop_voice_input', 'Stop voice input'],
   ['speak_text', 'Read text aloud', false, false, 'messageText'],
@@ -502,6 +514,15 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   INVITE_CARROM: 'INVITE_CARROM_PLAYER',
   INVITE_CARROM_FRIEND: 'INVITE_CARROM_PLAYER',
   INVITE_FRIEND_TO_CARROM: 'INVITE_CARROM_PLAYER',
+  INVITE_POLICE: 'INVITE_POLICE_PLAYER',
+  INVITE_POLICE_FRIEND: 'INVITE_POLICE_PLAYER',
+  INVITE_FRIEND_TO_POLICE: 'INVITE_POLICE_PLAYER',
+  INVITE_CALLBREAK: 'INVITE_CALLBREAK_PLAYER',
+  INVITE_CALLBREAK_FRIEND: 'INVITE_CALLBREAK_PLAYER',
+  INVITE_FRIEND_TO_CALLBREAK: 'INVITE_CALLBREAK_PLAYER',
+  INVITE_POOL: 'INVITE_POOL_PLAYER',
+  INVITE_POOL_FRIEND: 'INVITE_POOL_PLAYER',
+  INVITE_FRIEND_TO_POOL: 'INVITE_POOL_PLAYER',
   ADD_NOTE: 'CREATE_NOTE',
   NEW_NOTE: 'CREATE_NOTE',
   WRITE_NOTE: 'CREATE_NOTE',
@@ -541,6 +562,12 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   PLAY_CHESS: 'start_chess',
   OPEN_CARROM: 'start_carrom',
   PLAY_CARROM: 'start_carrom',
+  OPEN_CHOR_POLICE: 'start_chor_police',
+  PLAY_CHOR_POLICE: 'start_chor_police',
+  OPEN_CALL_BREAK: 'start_call_break',
+  PLAY_CALL_BREAK: 'start_call_break',
+  OPEN_POOL: 'start_pool',
+  PLAY_POOL: 'start_pool',
   PLAY_LUDO: 'start_ludo',
   // Names used by the server's older tool list and by other clients.
   FITNESS_DASHBOARD: 'FITNESS_SUMMARY',
@@ -757,6 +784,21 @@ export type MobileAgentActionAdapter = {
   ) => void | Promise<void>;
   startCarrom?: () => void | Promise<void>;
   inviteCarromPlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
+  startPolice?: () => void | Promise<void>;
+  invitePolicePlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
+  startCallBreak?: () => void | Promise<void>;
+  inviteCallBreakPlayer?: (
+    userId: string,
+    userName?: string,
+  ) => void | Promise<void>;
+  startPool?: () => void | Promise<void>;
+  invitePoolPlayer?: (
     userId: string,
     userName?: string,
   ) => void | Promise<void>;
@@ -981,6 +1023,12 @@ const PAGE_ALIASES: Record<string, AgentActionName> = {
   chess: 'start_chess',
   carrom: 'start_carrom',
   carromgame: 'start_carrom',
+  chorpolice: 'start_chor_police',
+  chorpolicegame: 'start_chor_police',
+  callbreak: 'start_call_break',
+  callbreakgame: 'start_call_break',
+  pool: 'start_pool',
+  poolgame: 'start_pool',
 };
 
 /**
@@ -1051,6 +1099,9 @@ const CONTACT_ACTIONS = new Set<AgentActionName>([
   'INVITE_LUDO_PLAYER',
   'INVITE_CHESS_PLAYER',
   'INVITE_CARROM_PLAYER',
+  'INVITE_POLICE_PLAYER',
+  'INVITE_CALLBREAK_PLAYER',
+  'INVITE_POOL_PLAYER',
   'FOLLOW_USER',
   'UNFOLLOW_USER',
   'BLOCK_USER',
@@ -1105,6 +1156,12 @@ const getActionSuccessMessage = (
       return target
         ? `Chess invitation sent to ${target}.`
         : 'Chess invitation sent.';
+    case 'INVITE_POLICE_PLAYER':
+      return target ? `Chor Police invitation sent to ${target}.` : 'Chor Police invitation sent.';
+    case 'INVITE_CALLBREAK_PLAYER':
+      return target ? `Call Break invitation sent to ${target}.` : 'Call Break invitation sent.';
+    case 'INVITE_POOL_PLAYER':
+      return target ? `Pool invitation sent to ${target}.` : 'Pool invitation sent.';
     case 'INVITE_CARROM_PLAYER':
       return target
         ? `Carrom invitation sent to ${target}.`
@@ -1396,6 +1453,18 @@ export async function executeAgentActions(
         if (!adapter.inviteCarromPlayer)
           throw new Error('Carrom invitations are unavailable.');
         await adapter.inviteCarromPlayer(resolvedUserId, resolvedUserName);
+      } else if (action.action === 'INVITE_POLICE_PLAYER') {
+        if (!adapter.invitePolicePlayer)
+          throw new Error('Chor Police invitations are unavailable.');
+        await adapter.invitePolicePlayer(resolvedUserId, resolvedUserName);
+      } else if (action.action === 'INVITE_CALLBREAK_PLAYER') {
+        if (!adapter.inviteCallBreakPlayer)
+          throw new Error('Call Break invitations are unavailable.');
+        await adapter.inviteCallBreakPlayer(resolvedUserId, resolvedUserName);
+      } else if (action.action === 'INVITE_POOL_PLAYER') {
+        if (!adapter.invitePoolPlayer)
+          throw new Error('Pool invitations are unavailable.');
+        await adapter.invitePoolPlayer(resolvedUserId, resolvedUserName);
       } else if (action.action === 'END_CALL') {
         if (!adapter.endCall) throw new Error('Call controls are unavailable.');
         await adapter.endCall(
@@ -1815,6 +1884,9 @@ export async function executeAgentActions(
           start_ludo: adapter.startLudo,
           start_chess: adapter.startChess,
           start_carrom: adapter.startCarrom,
+          start_chor_police: adapter.startPolice,
+          start_call_break: adapter.startCallBreak,
+          start_pool: adapter.startPool,
           start_voice_input: adapter.startVoiceInput,
           stop_voice_input: adapter.stopVoiceInput,
           stop_speaking: adapter.stopSpeaking,
