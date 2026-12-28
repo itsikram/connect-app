@@ -21,7 +21,8 @@ const load = (os: 'android' | 'ios' = 'android') => {
   jest.doMock('../src/lib/mediaCover', () => ({ artworkFor: (thumbnail = '') => thumbnail || undefined }));
   // The video library itself is real; what it loads over the network is not needed.
   jest.doMock('../src/lib/api', () => ({ __esModule: true, default: {} }));
-  jest.doMock('../src/lib/downloads', () => ({ listDownloads: async () => [] }));
+  jest.doMock('../src/lib/config', () => ({ __esModule: true, default: {} }));
+  jest.doMock('../src/lib/downloads', () => ({ listDownloads: async () => [], currentDownloadUri: (uri: string) => uri }));
   jest.doMock('../src/lib/mediaThumbnails', () => ({ saveThumbnails: () => {} }));
   jest.doMock('../src/lib/saveWatchVideo', () => ({ getWatchSavedMetaMap: async () => ({}), parseWatchIdFromFileName: () => '' }));
   const order: string[] = [];

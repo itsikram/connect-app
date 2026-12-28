@@ -52,6 +52,7 @@ const mockGames = { requestLudoInvite: jest.fn(), setChessGameActive: jest.fn() 
 jest.mock('../src/contexts/LudoGameContext', () => ({ useLudoGame: () => mockGames }));
 jest.mock('../src/contexts/ChessGameContext', () => ({ useChessGame: () => mockGames }));
 jest.mock('../src/contexts/CarromGameContext', () => ({ useCarromGame: () => mockGames }));
+jest.mock('../src/contexts/ParlorGameContext', () => ({ useParlorGame: () => mockGames }));
 const mockSocket = { sendMessage: jest.fn(), endAudioCall: jest.fn(), endVideoCall: jest.fn(), on: jest.fn(), off: jest.fn() };
 jest.mock('../src/contexts/SocketContext', () => ({ useSocket: () => mockSocket }));
 const mockMic = { listening: false, supported: true, start: jest.fn(async () => {}), stop: jest.fn(async () => {}) };

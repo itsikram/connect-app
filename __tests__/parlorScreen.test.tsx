@@ -103,10 +103,12 @@ test('Call Break against the computer: bids and cards to the result, saved on th
 test('Pass and play Call Break: the cover hides the cards, and they are hidden again after the move and in the background', async () => {
   const { AppState } = require('react-native');
   const listeners: any[] = [];
-  const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type: any, fn: any) => {
+  // Put back by hand: restoring a spy on the stand-in for AppState would leave it answering nothing.
+  const original = AppState.addEventListener;
+  AppState.addEventListener = (_type: any, fn: any) => {
     listeners.push(fn);
     return { remove: () => void listeners.splice(listeners.indexOf(fn), 1) };
-  });
+  };
   await start('callbreak', 'local', async () => {
     await phone.press('callbreak-players-4');
   });
@@ -132,7 +134,7 @@ test('Pass and play Call Break: the cover hides the cards, and they are hidden a
     await phone.until(() => !cardsOn(), 'the cards to be hidden');
   }
   expect(new Set(seen.slice(0, 4)).size).toBe(4);
-  spy.mockRestore();
+  AppState.addEventListener = original;
 });
 
 test('Pass and play Chor Police: each takes their own chit, then the police guesses', async () => {

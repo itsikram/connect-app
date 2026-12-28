@@ -42,6 +42,8 @@ jest.mock('../src/lib/playerPreload', () => ({
   useTrackPreload: () => {},
   usePlayableUri: (url?: string) => ({ uri: url, onPlaybackError: () => mockOtherSource }),
 }));
+jest.mock('../src/lib/ytStream', () => ({ isStreamEntry: () => false }));
+jest.mock('../src/lib/musicWidget', () => ({ musicWidgetMoved: () => {}, useMusicWidgetPlayer: () => {} }));
 jest.mock('../src/lib/playerMode', () => ({ usePlayerMode: () => 'video', setPlayerMode: () => {} }));
 jest.mock('../src/lib/playerRepeat', () => ({ useRepeatPlaylist: () => mockRepeat, setRepeatPlaylist: () => {} }));
 jest.mock('../src/lib/mediaCover', () => ({ useNowPlaying: () => undefined }));

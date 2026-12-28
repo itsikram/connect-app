@@ -78,6 +78,9 @@ jest.mock('@react-native-community/netinfo', () => ({
 }));
 
 jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => mockCallBusy }));
+// Songs that play from the server have their own test (ytStream.test).
+jest.mock('../src/lib/api', () => ({ __esModule: true, default: { get: async () => ({ data: {} }), post: async () => ({ data: {} }) } }));
+jest.mock('../src/lib/config', () => ({ __esModule: true, default: {} }));
 
 const WIFI = { type: 'wifi', isConnected: true, details: { isConnectionExpensive: false } };
 const DATA = { type: 'cellular', isConnected: true, details: { isConnectionExpensive: true } };

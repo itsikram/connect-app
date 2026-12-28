@@ -134,7 +134,7 @@ const TILES: AppSearchItem[] = [
   tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChessGame', { gameId: null })),
   tile('carrom', WEB.carrom, 'Flick, bounce and pocket the pieces', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CarromGame', { gameId: null })),
   tile('chorpolice', WEB.chorpolice, 'Four chits, one thief', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChorPoliceGame', { gameId: null })),
-  tile('callbreak', WEB.callbreak, 'Bid your tricks, spades are trump', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CallBreakGame', { gameId: null })),
+  tile('callbreak', WEB.callbreak, 'Bid your tricks, spades are trump', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CallBreakGame', { gameId: null }), { after: true }),
   tile('pool', WEB.pool, 'Sink your balls, then the black', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('PoolGame', { gameId: null })),
   tile('cricbuzz', APP.cricbuzz, 'Live scores', 'match ক্রিকেট খেলা', menu('Cricbuzz')),
   tile('notes', WEB.notes, 'Quickly write down ideas', 'note নোট', menu('Notes')),
