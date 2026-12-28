@@ -74,6 +74,9 @@ def g_open(P):
         except Exception as e: ck(P, link + ' opens in the app', False, e)
     story(P)
     for link in ('/post/q30', '/connects', '/message/ben', '/settings/privacy'): in_app(P, SITE + link, {'/post/q30': 'joining tomorrow? #31', '/connects': 'People you may know', '/message/ben': 'Are you free tonight', '/settings/privacy': 'Who can see your posts'}[link], hide='No results for')
+    # A search link from every kind of page: another tab, a video, no header at all (chat, game).
+    for link, want, word in (('/connects', 'People you may know', 'alpha'), ('/watch', None, 'bravo'), ('/message/ben', 'Are you free tonight', 'delta'), ('/ludo-game', 'Play Ludo', 'echo'), ('/post/q30', 'joining tomorrow? #31', 'golf')):
+        in_app(P, SITE + link, want, hide='No results for'); in_app(P, SITE + '/search?input=' + word, 'No results for ' + word)
     for link in ('/privacy', '/download-app', '/reset-password/abc', '/nobody-has-this-name'): in_browser(P, SITE + link)
     in_browser(P, 'https://example.com/')
     # A link inside a chat of the app.
