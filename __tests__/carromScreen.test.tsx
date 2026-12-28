@@ -105,6 +105,24 @@ test('against the computer: a pull shoots the other way, the computer answers, t
   await phone.until(() => !phone.get(`carrom-game-${gameId}`), 'an empty list');
 });
 
+test('without internet: the computer answers a shot, and the game is kept on this phone', async () => {
+  await phone.open(null, ME);
+  const gameId = await start('computer', async () => {
+    await phone.press('carrom-level-easy');
+    await phone.press('carrom-color-w');
+  });
+  expect(gameId).toMatch(/^devm-/);
+  await phone.pull(0, phone.boardWidth() * 0.2);
+  await phone.until(() => shotsOf(gameId) >= 1, 'the shot');
+  await phone.until(() => shotsOf(gameId) >= 2, "the computer's answer", 30000);
+  expect(phone.text()).not.toContain('Reconnecting');
+  await phone.press('carrom-back');
+  await phone.press(`carrom-remove-${gameId}`);
+  await phone.press('carrom-remove-yes');
+  await phone.until(() => !phone.get(`carrom-game-${gameId}`), 'an empty list');
+  expect(phone.mock.socket.sent.filter((event: string) => /create|shoot|leave/.test(event))).toEqual([]);
+});
+
 test('the finger: too short a pull is no shot, the drag is kept, and the pieces are not drawn again', async () => {
   await phone.open(PORT, ME);
   const gameId = await start('local', () => phone.press('carrom-color-w'));

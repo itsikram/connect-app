@@ -5,8 +5,9 @@
 // their player wants to do and draw the state they receive, exactly as they
 // do in an online match, so the board code is the same for both.
 //
-// Left out on purpose: saving to a database and invitations by profile.
-// Nearby players find the game on the network and take an open seat.
+// Left out on purpose: invitations by profile. Nearby players find the game on
+// the network and take an open seat. A game with only this phone's players (the
+// computer, pass & play) is hosted here too, and saved: see ../device.ts.
 import type { ServerState } from '../types';
 import { PIECES_PER_PLAYER, colorFor, colorNameFor, rulesFor, turnOrderFor } from './rules';
 
@@ -90,6 +91,9 @@ export interface HostOptions {
   pathLength?: number;
   now?: () => number;
   randomDie?: () => number;
+  newGameId?: () => string;
+  /** Told about every change of a game, and when one is gone, for whoever keeps them. */
+  hooks?: { save?: (game: any) => void; removed?: (game: any) => void };
   log?: (event: string, data?: any) => void;
 }
 
@@ -128,7 +132,8 @@ export const isLanGameId = (gameId?: string | null) => str(gameId).startsWith(LA
 export const newLanGameId = () => `${LAN_GAME_PREFIX}${Date.now().toString(36)}${randomHex(6)}`;
 
 export function createLanGameHost(options: HostOptions) {
-  const { emit, pathLength, log = () => {} } = options;
+  const { emit, pathLength, hooks = {}, log = () => {} } = options;
+  const newGameId = options.newGameId || newLanGameId;
   const timings: Timings = { ...DEFAULT_TIMINGS, ...(options.timings || {}) };
   const now = options.now || (() => Date.now());
   const randomDie = options.randomDie || defaultDie;
@@ -335,6 +340,7 @@ export function createLanGameHost(options: HostOptions) {
     touch(g, action);
     broadcast(g);
     schedule(g);
+    hooks.save?.(g);
   };
 
   const deriveMode = (g: Game): Game['mode'] => {
@@ -385,6 +391,7 @@ export function createLanGameHost(options: HostOptions) {
     clearTimer(g);
     games.delete(g.gameId);
     emitTo(room(g.gameId), 'ludo:game:removed', { gameId: g.gameId, reason, serverTs: now() });
+    hooks.removed?.(g);
   };
 
   // ------------------------------------------------------------- turn flow
@@ -689,6 +696,71 @@ export function createLanGameHost(options: HostOptions) {
   const sweepTimer: any = setInterval(sweep, timings.sweepMs);
   sweepTimer?.unref?.();
 
+  // ------------------------------------------------------------------ saving
+
+  /** A game as plain data. A roll that was not played yet is rolled again later. */
+  const toRecord = (g: Game) => {
+    const landing = g.phase === 'busy' ? g.busy?.then : null; // what happens once the token lands
+    return {
+      gameId: g.gameId,
+      host: g.hostId,
+      ended: g.status === 'ended' || landing === 'end',
+      createdAt: g.createdAt,
+      updatedAt: g.updatedAt,
+      data: {
+        v: 1,
+        status: g.status,
+        playerCount: g.playerCount,
+        seats: g.seats.map((seat) => ({ ...seat, pieces: [...seat.pieces] })),
+        current: landing === 'advance' ? nextSeat(g, g.current) : g.current,
+        winners: [...g.winners],
+        paused: g.paused,
+        version: g.version,
+      },
+    };
+  };
+
+  const fromRecord = (record: any): Game => {
+    const data = record?.data || {};
+    const count = Number(data.playerCount);
+    if (!str(record?.gameId) || ![2, 3, 4].includes(count) || !Array.isArray(data.seats) || data.seats.length !== count) throw new Error('unreadable game');
+    const g = blankGame({ gameId: str(record.gameId), hostId: str(record.host), playerCount: count });
+    const { maxSteps } = rulesOf(g);
+    g.seats = data.seats.map((seat: any, index: number) => ({
+      kind: (['human', 'bot', 'local', 'open'] as const).find((kind) => kind === seat?.kind) || 'bot',
+      profileId: seat?.kind === 'human' ? str(seat.profileId) : null,
+      name: cleanText(seat?.name) || colorNameFor(index, count),
+      avatar: cleanUrl(seat?.avatar) || null,
+      cover: cleanUrl(seat?.cover) || null,
+      invited: null,
+      rank: Number.isInteger(seat?.rank) ? seat.rank : null,
+      pieces: Array.from({ length: PIECES_PER_PLAYER }, (_, piece) => {
+        const steps = Math.trunc(Number(seat?.pieces?.[piece]));
+        return steps > 0 ? Math.min(steps, maxSteps) : 0;
+      }),
+    }));
+    g.winners = (Array.isArray(data.winners) ? data.winners : []).filter((index: any) => Number.isInteger(index) && index >= 0 && index < count);
+    g.mode = deriveMode(g);
+    g.status = data.status === 'playing' || data.status === 'ended' ? data.status : 'lobby';
+    g.current = Number.isInteger(data.current) && data.current >= 0 && data.current < count ? data.current : 0;
+    g.version = Math.max(0, Number(data.version) || 0) + 1;
+    g.createdAt = Number(record.createdAt) || now();
+    g.updatedAt = Number(record.updatedAt) || now();
+    if (data.paused) g.paused = { profileId: str(data.paused.profileId), name: cleanText(data.paused.name) || 'A player', at: Number(data.paused.at) || now() };
+    if (g.status === 'playing' && isFinished(g, g.current)) g.current = nextSeat(g, g.current);
+    return g;
+  };
+
+  /** Puts a saved game back. It waits until its player opens the board. */
+  const restore = (record: any) => {
+    const live = games.get(str(record?.gameId));
+    if (live) return live;
+    const g = fromRecord(record);
+    games.set(g.gameId, g);
+    return g;
+  };
+  const savedSummary = (record: any, profileId: string) => summaryOf(fromRecord(record), profileId);
+
   // ----------------------------------------------------------------- actions
 
   const identity = (who: any = {}) => ({
@@ -715,7 +787,7 @@ export function createLanGameHost(options: HostOptions) {
       if (!isHumanId(pid)) return fail('auth', 'Sign in to play.');
       const count = Number(payload.playerCount);
       if (![2, 3, 4].includes(count)) return fail('bad_request', 'Choose 2, 3 or 4 players.');
-      const gameId = str(payload.gameId) || newLanGameId();
+      const gameId = str(payload.gameId) || newGameId();
       if (games.has(gameId)) return fail('exists', 'Game already exists.');
 
       const requested = Array.isArray(payload.seats) ? payload.seats : [];
@@ -1006,7 +1078,7 @@ export function createLanGameHost(options: HostOptions) {
     [...games.values()].forEach((g) => removeGame(g, reason));
   };
 
-  return { handle, describe, publicState, games, timings, shutdown, _sweep: sweep };
+  return { handle, has: (gameId: string) => games.has(str(gameId)), toRecord, restore, savedSummary, describe, publicState, games, timings, shutdown, _sweep: sweep };
 }
 
 export type LanGameHost = ReturnType<typeof createLanGameHost>;

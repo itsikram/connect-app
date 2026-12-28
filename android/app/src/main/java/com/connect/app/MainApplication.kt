@@ -12,6 +12,7 @@ import com.connect.app.assistant.AssistantWidgetPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
 import com.connect.app.download.DownloadPackage
+import com.connect.app.lan.LanLinkPackage
 import com.connect.app.ludo.LudoLanPackage
 import com.connect.app.nearby.NearbySharePackage
 import com.connect.app.walkie.WalkiePackage
@@ -95,6 +96,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(NearbySharePackage())
     packages.add(LudoLanPackage())
     packages.add(WalkiePackage())
+    packages.add(LanLinkPackage())
     return packages
   }
 

@@ -1,4 +1,5 @@
 import api from './api';
+import { isLocalCall } from './lan/line';
 
 export type AgoraJoinCreds = {
   appId: string;
@@ -17,6 +18,8 @@ function cacheKey(channelName: string, uid: number) {
 }
 
 export function prefetchAgoraJoin(channelName: string, uid: number): Promise<AgoraJoinCreds> {
+  // Straight to the other phone (lib/lan/callPageSource.ts): nothing to fetch.
+  if (isLocalCall(channelName)) return Promise.resolve({ appId: 'local', token: '', channelName, uid });
   const key = cacheKey(channelName, uid);
   const existing = prefetchCache.get(key);
   const fetchedAt = prefetchTimes.get(key) || 0;
@@ -43,6 +46,7 @@ export function prefetchAgoraJoin(channelName: string, uid: number): Promise<Ago
 
 /** Always fetches a new token (used to renew one about to expire mid-call). */
 export async function fetchAgoraToken(channelName: string, uid: number): Promise<AgoraJoinCreds> {
+  if (isLocalCall(channelName)) return { appId: 'local', token: '', channelName, uid };
   const { data } = await api.post('/agora/token', { channelName, uid });
   return { appId: String(data.appId), token: String(data.token), channelName, uid };
 }

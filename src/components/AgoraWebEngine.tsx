@@ -1,7 +1,8 @@
 import React, { type ComponentRef, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { AGORA_WEB_HTML } from '../lib/agoraWebHtml';
+import { AGORA_LAN_HTML, AGORA_WEB_HTML } from '../lib/agoraWebHtml';
+import { isLocalCall, onCallSignal, sendCallSignal } from '../lib/lan/line';
 import { isSavingData, useDataSaver } from '../lib/dataSaver';
 import { emitCaptionAudio } from '../lib/callCaptions';
 import { writeChunk, type ChunkMessage } from '../lib/callRecordingFiles';
@@ -29,7 +30,7 @@ export type AgoraJoinPayload = {
 };
 
 export type AgoraEngineEvent =
-  | { type: 'ready' }
+  | { type: 'ready'; lan?: boolean }
   | { type: 'joined' }
   /** In the channel while the call still rings (the caller's early join). */
   | { type: 'early-joined' }
@@ -65,7 +66,8 @@ export type AgoraEngineEvent =
 
 export type AgoraWebEngineHandle = {
   join: (payload: AgoraJoinPayload) => void;
-  preview: (isAudio: boolean) => void;
+  /** channelName: the call it is for (a call on this Wi-Fi has its own page). */
+  preview: (isAudio: boolean, channelName?: string) => void;
   leave: () => void;
   muteAudio: (muted: boolean) => void;
   enableAudio: () => void;
@@ -129,6 +131,21 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   const [instance, setInstance] = useState(0);
   onEventRef.current = onEvent;
 
+  // A call between two phones on one network without internet runs in its own
+  // version of the page, without Agora. The call decides, before its first
+  // command: from then on commands wait for the page that is coming.
+  const [local, setLocal] = useState(false);
+  const localRef = useRef(false);
+  const choosePage = useCallback((channelName?: string) => {
+    if (!channelName) return;
+    const next = isLocalCall(channelName);
+    if (next === localRef.current) return;
+    localRef.current = next;
+    readyRef.current = false;
+    pendingRef.current = [];
+    setLocal(next);
+  }, []);
+
   useEffect(() => {
     if (visible) setKeptAlive(true);
   }, [visible]);
@@ -174,8 +191,14 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
   }, [run]);
 
   useImperativeHandle(ref, () => ({
-    join: (payload) => inject({ type: 'join', lessData: isSavingData(), ...payload }),
-    preview: (audioOnly) => inject({ type: 'preview', isAudio: audioOnly, lessData: isSavingData() }),
+    join: (payload) => {
+      choosePage(payload.channelName);
+      inject({ type: 'join', lessData: !localRef.current && isSavingData(), ...payload });
+    },
+    preview: (audioOnly, channelName) => {
+      choosePage(channelName);
+      inject({ type: 'preview', isAudio: audioOnly, lessData: !localRef.current && isSavingData() });
+    },
     leave: () => inject({ type: 'leave' }),
     muteAudio: (muted) => inject({ type: 'muteAudio', muted }),
     enableAudio: () => inject({ type: 'enableAudio' }),
@@ -186,13 +209,34 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
     renewToken: (token) => inject({ type: 'renewToken', token }),
     dragLocal: (phase, dx = 0, dy = 0) => inject({ type: 'dragLocal', phase, dx, dy }),
     send: (cmd) => inject(cmd),
-  }), [inject]);
+  }), [inject, choosePage]);
+
+  // What the other phone's page says. Lost while this page still loads: they
+  // say hello again until they are answered.
+  useEffect(() => {
+    if (!local) return undefined;
+    return onCallSignal((signal) => {
+      if (readyRef.current) inject({ type: 'lanSignal', channelName: signal.channelName, data: signal.data, ip: signal.ip });
+    });
+  }, [local, inject]);
+
+  // After the call: back to the usual page, loaded for the next one.
+  useEffect(() => {
+    if (visible || !local) return undefined;
+    const timer = setTimeout(() => {
+      localRef.current = false;
+      readyRef.current = false;
+      pendingRef.current = [];
+      setLocal(false);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [visible, local]);
 
   // On or off mobile data during a call. A page still loading hears it with
   // the join or preview it waits for.
   const lessData = useDataSaver();
   useEffect(() => {
-    if (readyRef.current) inject({ type: 'lessData', lessData });
+    if (readyRef.current && !localRef.current) inject({ type: 'lessData', lessData });
   }, [lessData, inject]);
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
@@ -200,11 +244,17 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
       const data = JSON.parse(event.nativeEvent.data) as
         | AgoraEngineEvent
         | { type: 'caption-audio'; data?: string }
+        | { type: 'lan-signal'; channelName?: string; data?: unknown }
         | ({ type: 'rec-chunk' } & ChunkMessage);
       // The other person's audio for live captions (several a second): straight
       // to lib/callCaptions, never through the call screen's event handler.
       if (data?.type === 'caption-audio') {
         emitCaptionAudio(data.data);
+        return;
+      }
+      // For the other phone's page (a call on this Wi-Fi, without internet).
+      if (data?.type === 'lan-signal') {
+        if (localRef.current && data.channelName) sendCallSignal(data.channelName, data.data);
         return;
       }
       // A second of a call recording: into its file, then the page hears back
@@ -221,6 +271,8 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
       // recording is saved whichever screen is showing.
       if (data?.type === 'rec-state') handlePageRecordingState(data);
       if (data?.type === 'ready') {
+        // The page that is on its way out came up late.
+        if (Boolean(data.lan) !== localRef.current) return;
         readyRef.current = true;
         flushPending();
       }
@@ -250,9 +302,9 @@ const AgoraWebEngine = forwardRef<AgoraWebEngineHandle, Props>(function AgoraWeb
       collapsable={false}
     >
       <WebView
-        key={instance}
+        key={`${local ? 'local-' : ''}${instance}`}
         ref={webViewRef}
-        source={{ html: AGORA_WEB_HTML, baseUrl: 'https://download.agora.io/' }}
+        source={{ html: local ? AGORA_LAN_HTML : AGORA_WEB_HTML, baseUrl: 'https://download.agora.io/' }}
         originWhitelist={['*']}
         javaScriptEnabled
         domStorageEnabled

@@ -4,6 +4,8 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 
+// The row "Works without internet" is there on phones that can do it.
+jest.mock('../src/lib/lan/native', () => ({ lanLinkNative: { supported: true } }));
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );

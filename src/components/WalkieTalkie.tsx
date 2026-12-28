@@ -31,6 +31,8 @@ import {
 } from '../lib/walkie';
 import { hostNearby, joinNearby, type NearbyEnd, type NearbyLink, type NearbyStatus } from '../lib/walkieLan/link';
 import { walkieLanNative } from '../lib/walkieLan/native';
+import { useViaLan, viaLan as reachedViaLan } from '../lib/lan/line';
+import { dismissWalkieInviteNotice, presentWalkieInviteNotice } from '../lib/lan/notices';
 import { myRoomNumber } from '../lib/walkieLan/find';
 import { setWalkieActive } from '../lib/walkieSession';
 import { isCallBusy } from '../lib/callSession';
@@ -154,6 +156,9 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     setRoomNumber(null);
   }, []);
   const invitesShown = useRef(new Set<string>());
+  // Asked over this Wi-Fi while Connect was off the screen.
+  const waitingInvite = useRef<Invite | null>(null);
+  const askWaitingRef = useRef(() => {});
 
   const run = useCallback((js: string) => {
     if (!readyRef.current) {
@@ -447,7 +452,8 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     const current = sessionRef.current;
     // A nearby session has no server for the service to take it to: the page
     // keeps it (the service is already keeping the app alive).
-    if (!current || current.nearby || !hasWalkieService() || handingOver.current) return;
+    // The same for a friend who is reached without internet (lib/lan).
+    if (!current || current.nearby || !hasWalkieService() || handingOver.current || reachedViaLan(current.peerId)) return;
     handingOver.current = true;
     const target = { accountId: String(myId), peerId: current.peerId, peerName: current.peerName, peerPic: current.peerPic };
     // Android pauses the app's JavaScript timers as soon as it is in the
@@ -480,7 +486,10 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     if (!hasWalkieService()) return undefined;
     const sub = AppState.addEventListener('change', next => {
       if (next === 'background') handOver();
-      else if (next === 'active') takeBack();
+      else if (next === 'active') {
+        takeBack();
+        askWaitingRef.current();
+      }
     });
     const offState = onNativeWalkieState(native => setNativeActive(Boolean(native && !native.standby)));
     takeBack();
@@ -538,7 +547,14 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
       if (!invite?.from) return;
       // Not on screen: Android's service deals with it from the push (it can
       // play with the app in the background; this page cannot).
-      if (hasWalkieService() && AppState.currentState !== 'active') return;
+      if (hasWalkieService() && AppState.currentState !== 'active') {
+        // It came without internet, so there is no push: ask once they look.
+        if (invite.channel === 'nearby' && !waitingInvite.current) {
+          waitingInvite.current = invite;
+          presentWalkieInviteNotice(invite).catch(() => {});
+        }
+        return;
+      }
       // Behind the app lock nothing opens; they can ask again.
       if (lockedRef.current) return;
       const decide = (canPlaySound: boolean) =>
@@ -592,12 +608,23 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
       );
     };
     const onInviteCancel = ({ from }: { from?: string } = {}) => {
+      if (from && waitingInvite.current?.from === String(from)) {
+        waitingInvite.current = null;
+        dismissWalkieInviteNotice(String(from));
+      }
       // An open Alert can't be closed from code; Join then simply opens an
       // empty channel, which still knocks on them.
       if (from) invitesShown.current.delete(String(from));
     };
     on('walkie:invite', onInvite);
     on('walkie:invite-cancel', onInviteCancel);
+    askWaitingRef.current = () => {
+      const invite = waitingInvite.current;
+      if (!invite) return;
+      waitingInvite.current = null;
+      dismissWalkieInviteNotice(String(invite.from));
+      onInvite(invite);
+    };
     return () => {
       handlers.forEach(([event, fn]) => off(event, fn));
       off('walkie:invite', onInvite);
@@ -606,6 +633,15 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
   }, [on, off, emit, call, start]);
 
   // The server forgets a channel's devices when their socket drops: rejoin.
+  // The same when the way to the friend changes: over this Wi-Fi without
+  // internet, or through the server again.
+  const viaLan = useViaLan(session?.nearby ? null : session?.peerId);
+  const wasViaLan = useRef(viaLan);
+  useEffect(() => {
+    const changed = viaLan !== wasViaLan.current;
+    wasViaLan.current = viaLan;
+    if (changed && (viaLan || isConnected) && sessionRef.current && !sessionRef.current.nearby) call('rejoin');
+  }, [viaLan, isConnected, call]);
   const wasConnected = useRef(isConnected);
   useEffect(() => {
     if (isConnected && !wasConnected.current && sessionRef.current && !sessionRef.current.nearby) call('rejoin');

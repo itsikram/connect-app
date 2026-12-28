@@ -4,6 +4,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import DriveChatAttachment from '../components/DriveChatAttachment';
 import { driveChatFile, loadDriveChatFile } from '../lib/privateChatFiles';
 import { uploadChatFile } from '../lib/chatUpload';
+import { useViaLan } from '../lib/lan/hooks';
+import { keepForNearby } from '../lib/lan/keepForNearby';
+import { lan } from '../lib/lan/service';
+import { isServerId, mergeLanMessages } from '../lib/lan/store';
 import { openLink, trimLink } from '../lib/linkText';
 import React, {
   useState,
@@ -101,6 +105,7 @@ import {
 } from '../reducers/chatReducer';
 import { updateProfileField } from '../reducers/profileReducer';
 import { useSocket } from '../contexts/SocketContext';
+import socketService from '../services/socketService';
 import moment from 'moment';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
@@ -301,7 +306,8 @@ const COMPOSER_INSERT_EMOJIS = [
 const isValidImageUrl = (url: string): boolean => {
   if (typeof url !== 'string') return false;
   // Basic check for image file extensions
-  return /^https?:\/\/.+\.(jpg|jpeg|png|gif|bmp|webp|svg)$/i.test(url);
+  // file: went from phone to phone over the same Wi-Fi (lib/lan)
+  return /^(https?|file):\/\/.+\.(jpg|jpeg|png|gif|bmp|webp|svg)$/i.test(url);
 };
 
 const isAudioUrl = (url: string): boolean => isAudioAttachmentUrl(url);
@@ -677,12 +683,17 @@ const SingleMessage = () => {
   const [room, setRoom] = useState('');
   const {
     connect: socketConnect,
-    isConnected,
+    isConnected: serverConnected,
     emit,
     on,
     off,
     checkUserActive,
   } = useSocket();
+  // Without internet their phone can be reached over the same Wi-Fi (lib/lan).
+  const viaLan = useViaLan(connect?._id);
+  const isConnected = serverConnected || viaLan;
+  const viaLanRef = useRef(viaLan);
+  viaLanRef.current = viaLan;
   const [isCallActive, setIsCallActive] = useState<boolean>(false);
   const { colors: themeColors, isDarkMode } = useTheme();
   const { settings } = useSettings();
@@ -1107,6 +1118,10 @@ const SingleMessage = () => {
         throw new Error('Voice recording file is empty or unavailable');
       }
       const fileName = `voice-${Date.now()}.m4a`;
+      if (viaLanRef.current) {
+        sendVoiceMessageRef.current?.(await keepForNearby(uri, fileName), duration);
+        return;
+      }
       const formData: any = new FormData();
       formData.append('file', {
         uri,
@@ -1731,6 +1746,7 @@ const SingleMessage = () => {
     connect?._id,
     myProfile?._id,
     isConnected,
+    serverConnected,
     emit,
     on,
     off,
@@ -1855,7 +1871,7 @@ const SingleMessage = () => {
         return { messages: fetched, hasMore };
       } catch (error) {
         console.error('Error fetching messages:', error);
-        return { messages: [] as Message[], hasMore: false };
+        return { messages: [] as Message[], hasMore: false, failed: true };
       }
     },
     [],
@@ -1969,6 +1985,15 @@ const SingleMessage = () => {
     }, [connect?._id]),
   );
 
+  // Opened without internet: load the chat again as soon as the server is back.
+  const loadFailedRef = useRef(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!serverConnected || !loadFailedRef.current) return;
+    loadFailedRef.current = false;
+    setReload(n => n + 1);
+  }, [serverConnected]);
+
   // Load cached latest page immediately, then fetch the same window the web chat uses.
   useFocusEffect(
     React.useCallback(() => {
@@ -1998,8 +2023,15 @@ const SingleMessage = () => {
             myProfile._id,
             connect._id,
           );
+          // What went from phone to phone and the server does not have yet.
+          let nearby = await lan.messagesWith(String(connect._id));
           if (cancelled) return;
 
+          if (storedMessages.length === 0 && nearby.length > 0) {
+            setMessages(mergeLanMessages([] as Message[], nearby));
+            setIsInitialLoading(false);
+            isInitialLoadingRef.current = false;
+          }
           if (storedMessages.length > 0) {
             const sortedStored = [...storedMessages].sort((a, b) => {
               const timeA = new Date(a.timestamp as any).getTime();
@@ -2007,7 +2039,7 @@ const SingleMessage = () => {
               return timeA - timeB;
             });
             const latestPage = sortedStored.slice(-MESSAGES_PER_PAGE);
-            setMessages(latestPage);
+            setMessages(mergeLanMessages(latestPage, nearby));
             setHasMoreMessages(sortedStored.length >= MESSAGES_PER_PAGE);
             setIsInitialLoading(false);
             isInitialLoadingRef.current = false;
@@ -2022,6 +2054,17 @@ const SingleMessage = () => {
             MESSAGES_PER_PAGE,
           );
           if (cancelled) return;
+          // No internet: what this phone has stays on the screen. (It used to
+          // be replaced by the empty answer.)
+          if (response.failed) {
+            loadFailedRef.current = true;
+            hasLoadedFreshMessagesRef.current = true;
+            return;
+          }
+          loadFailedRef.current = false;
+          lan.learnAll(response.messages);
+          nearby = await lan.messagesWith(String(connect._id));
+          if (cancelled) return;
 
           // The HTTP response is authoritative for the loaded page. Keep only
           // messages received while the request was in flight, not stale cache
@@ -2032,9 +2075,10 @@ const SingleMessage = () => {
                 message.isOptimistic ||
                 !cachedMessageIds.has(String(message._id)),
             );
-            const nextMessages = mergeHistoryWithLive(
-              response.messages,
-              liveMessages,
+            const nextMessages = mergeLanMessages(
+              mergeHistoryWithLive(response.messages, liveMessages),
+              nearby,
+              response.hasMore,
             );
             messagesRef.current = nextMessages;
             return nextMessages;
@@ -2070,6 +2114,7 @@ const SingleMessage = () => {
       myProfile?._id,
       fetchChatHistory,
       clearPendingMessageSave,
+      reload,
     ]),
   );
 
@@ -2086,7 +2131,7 @@ const SingleMessage = () => {
   useEffect(() => {
     if (!isConnected) return;
 
-    emit('fetchMessages', myProfile?._id);
+    if (serverConnected) emit('fetchMessages', myProfile?._id);
 
     const handlePreviousMessages = (messages: any) => {
       // This is from socket - only use it to update, not replace
@@ -2460,7 +2505,7 @@ const SingleMessage = () => {
         incomingTypingTimeoutRef.current = null;
       }
     };
-  }, [isConnected, myProfile?._id, connect?._id, on, off]);
+  }, [isConnected, serverConnected, myProfile?._id, connect?._id, on, off]);
 
   // On-device expression detection (ExpressionDetector: the engine of the
   // Emotion detector screen, reporting the mood that screen would name). Each
@@ -4284,9 +4329,14 @@ const SingleMessage = () => {
     pendingSeenIdsRef.current.clear();
     seenFlushTimerRef.current = null;
     if (ids.length === 0) return;
-    api.post('/message/seen', { messageIds: ids }).catch(() => {
-      ids.forEach(id => seenEmittedRef.current.delete(id));
-    });
+    // Without the server the event itself is passed on, or kept for it (lib/lan).
+    const forServer = ids.filter(isServerId);
+    if (forServer.length > 0) {
+      api.post('/message/seen', { messageIds: forServer }).catch(() => {
+        if (!socketService.isSocketConnected()) return;
+        forServer.forEach(id => seenEmittedRef.current.delete(id));
+      });
+    }
     try {
       dispatch(
         markMessagesAsRead({
@@ -4378,6 +4428,12 @@ const SingleMessage = () => {
     const isSecure = !overrides && secureModeRef.current;
     if (isSecure && driveChatFile(attachment)) {
       Alert.alert('Drive attachment', 'Turn off secure message mode to send a personal Drive attachment.');
+      return;
+    }
+    // Picked for a friend on this Wi-Fi: only on this phone, and the server
+    // passes on secure messages.
+    if (isSecure && attachment && !/^https?:/i.test(attachment)) {
+      Alert.alert('Secure photo', 'A secure photo needs the internet. Turn off secure message mode to send this one, or pick it again when you are online.');
       return;
     }
     if ((!messageContent && !attachment) || isUploading) return;
@@ -5250,6 +5306,12 @@ const SingleMessage = () => {
     setPendingAttachmentLocal(normalizedAsset.uri);
 
     try {
+      if (viaLan && !secureModeRef.current) {
+        const kept = await keepForNearby(normalizedAsset.uri, normalizedAsset.fileName);
+        setPendingAttachment(kept);
+        setPendingAttachmentLocal(kept);
+        return;
+      }
       const secureUrl = await uploadChatFile(
         'image',
         {
@@ -5366,6 +5428,13 @@ const SingleMessage = () => {
       const image = asset.mimeType?.startsWith('image/');
       setPendingAttachmentLocal(image ? asset.uri : null);
 
+      if (viaLan && !secureModeRef.current) {
+        const kept = await keepForNearby(asset.uri, asset.name);
+        setPendingAttachment(kept);
+        setPendingAttachmentLocal(image ? kept : null);
+        setShowAttachTray(false);
+        return;
+      }
       const secureUrl = await uploadChatFile('file', asset, String(connect?._id || ''), {
         onProgress: fraction => setUploadProgress(Math.floor(fraction * 100)),
       });
@@ -6277,13 +6346,15 @@ const SingleMessage = () => {
                   )}
                 {!isSecureMessage(item) && item.messageType !== 'audio' &&
                   typeof item.attachment === 'string' &&
-                  /^https?:\/\//i.test(item.attachment) &&
+                  /^(https?|file):\/\//i.test(item.attachment) &&
                   !isValidImageUrl(item.attachment) && !isAudioUrl(item.attachment) && (
                     <TouchableOpacity
                       accessibilityRole="link"
                       onLongPress={event => handleMessageLongPress(item, event)}
                       delayLongPress={250}
-                      onPress={() => Linking.openURL(String(item.attachment)).catch(() => {
+                      onPress={() => (/^file:/i.test(String(item.attachment))
+                        ? saveChatAttachment(String(item.attachment), item.messageType, String(item._id))
+                        : Linking.openURL(String(item.attachment))).catch(() => {
                         Alert.alert('Attachment unavailable', 'Connect could not open this attachment.');
                       })}
                     >
@@ -6800,6 +6871,13 @@ const SingleMessage = () => {
                           connectLastSeenIso,
                         )}`
                       : ''}
+                  </Text>
+                ) : viaLan ? (
+                  <Text
+                    style={{ fontSize: 12, color: 'rgba(255,255,255,0.82)' }}
+                    numberOfLines={1}
+                  >
+                    On this Wi-Fi, no internet needed
                   </Text>
                 ) : isConnectOnline ? (
                   <Text

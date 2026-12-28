@@ -24,6 +24,7 @@ import UserPP from '../components/UserPP';
 import VoiceTextInput from '../components/VoiceTextInput';
 import { openAiAgent } from '../lib/aiAgentEvents';
 import RequestActions from '../components/RequestActions';
+import NearbyPhones from '../components/lan/NearbyPhones';
 import ChatRowMenu, { type ChatRowMenuTarget } from '../components/ChatRowMenu';
 import {
   CHAT_ROW_ACTIONS,
@@ -190,21 +191,6 @@ const saveChatListToStorage = async (chatList: any[], userId: string) => {
     await AsyncStorage.setItem(storageKey, JSON.stringify(dataToStore));
   } catch (error) {
     console.error('Error saving chat list to AsyncStorage:', error);
-  }
-};
-
-const loadChatListFromStorage = async (userId: string) => {
-  try {
-    const storageKey = `${CHAT_LIST_STORAGE_KEY}_${userId}`;
-    const storedData = await AsyncStorage.getItem(storageKey);
-    if (storedData) {
-      const parsedData = JSON.parse(storedData);
-      return parsedData.chatList || [];
-    }
-    return [];
-  } catch (error) {
-    console.error('Error loading chat list from AsyncStorage:', error);
-    return [];
   }
 };
 
@@ -451,6 +437,8 @@ const Message = React.memo(() => {
       },
   );
   const chatList = Array.isArray(rawChatList) ? rawChatList : [];
+  const chatListRef = useRef<any[]>(chatList);
+  chatListRef.current = chatList;
 
   const { isConnected, checkUserActive } = useSocket();
   const searchInputRef = useRef<TextInputInstance>(null);
@@ -502,15 +490,6 @@ const Message = React.memo(() => {
   );
 
   useEffect(() => {
-    const loadStoredChatList = async () => {
-      if (profileData?._id) {
-        await loadChatListFromStorage(profileData._id);
-      }
-    };
-    loadStoredChatList();
-  }, [profileData?._id]);
-
-  useEffect(() => {
     if (profileData?._id) {
       debugAuth().then(({ user, token }) => {
         console.log('Auth debug result:', {
@@ -545,10 +524,10 @@ const Message = React.memo(() => {
     if (chatList && chatList.length > 0 && profileData?._id) {
       const timeoutId = setTimeout(() => {
         saveChatListToStorage(chatList, profileData._id);
-      }, 500);
+      }, 1500);
       return () => clearTimeout(timeoutId);
     }
-  }, [chatList?.length, profileData?._id]);
+  }, [rawChatList, profileData?._id]);
 
   // Who is in the list, as one string: the list itself is a new array after
   // every message, and asking the server about each contact again on each of
@@ -816,6 +795,19 @@ const Message = React.memo(() => {
   const listHeaderComponent = useMemo(
     () => (
       <View>
+        <NearbyPhones
+          online={isConnected}
+          onChat={person =>
+            openChat({
+              ...(sortedConnects.find((one: any) => String(one?._id) === person.profileId) ||
+                chatListRef.current.find((one: any) => String(one?.person?._id) === person.profileId)?.person || {
+                  _id: person.profileId,
+                  fullName: person.name,
+                  profilePic: person.pic,
+                }),
+            })
+          }
+        />
         {peopleStrip.length > 0 && (
           <View style={styles.peopleSection}>
             <View style={styles.sectionHeading}>
@@ -953,6 +945,8 @@ const Message = React.memo(() => {
       </View>
     ),
     [
+      isConnected,
+      sortedConnects,
       peopleStrip,
       peopleStripTitle,
       themeColors.text.primary,

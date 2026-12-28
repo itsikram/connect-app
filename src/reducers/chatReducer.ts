@@ -33,6 +33,8 @@ interface ChatPerson {
 
 interface ChatMessage {
   _id: string;
+  /** The name the sending phone gave it: the same over the local network and on the server. */
+  tempId?: string;
   room: string;
   senderId: string;
   receiverId: string;
@@ -105,6 +107,10 @@ const chatSlice = createSlice({
       state.error = null;
       state.unreadMessageCount = 0;
     },
+    // The list as this phone last saved it, until the server's is there.
+    restoreChatList: (state, action: PayloadAction<unknown>) => {
+      if (state.chats.length === 0) state.chats = normalizeChats(action.payload);
+    },
     updateUnreadMessageCount: (state, action: PayloadAction<string>) => {
       // Calculate unread message count from all chats
       const currentUserId = action.payload;
@@ -154,6 +160,12 @@ const chatSlice = createSlice({
       const chat = state.chats[chatIndex];
       if (!Array.isArray(chat.messages)) chat.messages = [];
       if (chat.messages.some(m => String(m._id) === String(message._id))) {
+        return;
+      }
+      // It came over the local network before; this is the server's copy.
+      const before = message.tempId ? chat.messages.find(m => m.tempId === message.tempId) : undefined;
+      if (before) {
+        before._id = message._id;
         return;
       }
       chat.messages.unshift(message);
@@ -254,6 +266,7 @@ const chatSlice = createSlice({
 
 export const { 
   clearChatList, 
+  restoreChatList,
   updateUnreadMessageCount, 
   markMessagesAsRead, 
   addNewMessage,

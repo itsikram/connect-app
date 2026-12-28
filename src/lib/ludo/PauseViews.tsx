@@ -220,7 +220,7 @@ export const GamesPanel: React.FC<GamesPanelProps> = ({
 
       {!connected && (
         <Text style={styles.offline}>
-          Connecting to the game server… Nearby games work without internet.
+          No internet: online games are back when it returns. Computer, Pass & play and Nearby work without it.
         </Text>
       )}
 

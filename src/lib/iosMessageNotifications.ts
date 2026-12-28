@@ -2,13 +2,17 @@
 // live connection while Connect is in the background gets a local notification
 // from the app itself, shaped like the server's chat push so a tap opens the
 // chat (useNotifications → chatParamsFromNotification) and opening the chat
-// clears it (dismissChatNotifications).
+// clears it (dismissChatNotifications). Android phones use it for messages that
+// came over the local network, without internet and so without a push.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
-import { getMessageSoundFileFor } from './connectSounds';
+import { Platform } from 'react-native';
+import { getMessageChannelIdFor, getMessageSoundFileFor } from './connectSounds';
 import { MESSAGE_CATEGORY } from './messageReply';
 
 type IncomingMessage = {
+  /** It came without internet: an answer from the notification could not be sent. */
+  offline?: boolean;
   myId: string;
   message: any;
   senderName?: string;
@@ -41,6 +45,7 @@ async function messageAlertsOn(myId: string): Promise<boolean> {
 }
 
 export async function presentIosMessageNotification({
+  offline,
   myId,
   message,
   senderName,
@@ -67,7 +72,7 @@ export async function presentIosMessageNotification({
       threadIdentifier: `chat_${senderId}`,
       // Gives it the Reply button. Not on a secure message, which is answered
       // in the app, behind the lock.
-      ...(secure ? {} : { categoryIdentifier: MESSAGE_CATEGORY }),
+      ...(secure || offline ? {} : { categoryIdentifier: MESSAGE_CATEGORY }),
       data: {
         type: 'chat',
         senderId,
@@ -78,7 +83,8 @@ export async function presentIosMessageNotification({
         local: true,
       },
     },
-    trigger: null,
+    // The same Android channels as the server's chat pushes (lib/push.ts).
+    trigger: Platform.OS === 'android' ? { channelId: (await getMessageChannelIdFor(senderId)) || 'messages_chat_peek_v3' } : null,
   });
 }
 

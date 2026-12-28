@@ -58,7 +58,9 @@ import { NearbySheet } from '../lib/ludo/NearbySheet';
 import { useBoardRoom } from '../lib/ludo/useBoardRoom';
 import { SeatPanel } from '../lib/ludo/SeatPanel';
 import { TokenView, type TokenPlace } from '../lib/ludo/Token';
-import { getLanSession, isLanGameId, useHostTap, useLanStatus, useLudoLink, type LanIdentity } from '../lib/ludo/lan';
+import { LUDO_DEVICE, useLudoLink } from '../lib/ludo/device';
+import { getLanSession, isLanGameId, useHostTap, useLanStatus, type LanIdentity } from '../lib/ludo/lan';
+import { allGames, isDeviceSetup, useDeviceGames } from '../lib/deviceGame';
 import type { FeedEvent } from '../lib/ludo/stateFeed';
 import type { ConnectUser, GameSummary, LudoInvite, Player, ServerPlayer, ServerState } from '../lib/ludo/types';
 import { keepAskingGameServer } from '../lib/keepAskingGameServer';
@@ -202,7 +204,11 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   const { emit, on, off, isConnected } = useSocket();
   const request = useLudoRequest(emit);
   const { pendingLudoInvite, consumeLudoInvite } = useLudoGame();
-  const [games, setGames] = useState<GameSummary[]>([]);
+  const [serverGames, setGames] = useState<GameSummary[]>([]);
+  // Against the computer and passing one phone: those matches live on this phone.
+  const here = useDeviceGames<GameSummary>(LUDO_DEVICE, me, focused);
+  const askHere = useLudoRequest(here.games.emit);
+  const games = allGames(here.list, serverGames) || [];
   const [showSelection, setShowSelection] = useState(false);
   const [showNearby, setShowNearby] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -317,7 +323,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   const create = useCallback(
     async (count: number, seats: any[]) => {
       setCreating(true);
-      const result = await request('ludo:create', {
+      const result = await (isDeviceSetup({ seats }) ? askHere : request)('ludo:create', {
         playerCount: count,
         seats,
         host: { name: myProfile?.fullName, avatar: myProfile?.profilePic, cover: myProfile?.coverPic },
@@ -330,7 +336,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
       setShowSelection(false);
       onOpenGame?.(result.gameId);
     },
-    [request, myProfile, setNotice, onOpenGame],
+    [request, askHere, myProfile, setNotice, onOpenGame],
   );
 
   // "Invite X to Ludo" from elsewhere in the app (header, assistant).
@@ -426,9 +432,11 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
           text: game.isHost ? 'Delete' : 'Leave',
           style: 'destructive',
           onPress: async () => {
-            const result = await request('ludo:leave', { gameId: game.gameId });
+            const mine = here.games.isMine(game.gameId);
+            const result = await (mine ? askHere : request)('ludo:leave', { gameId: game.gameId });
             if (!result?.ok && result?.error !== 'not_found') setNotice(result?.message || "Couldn't remove the game.");
-            refreshGames();
+            if (mine) here.refresh();
+            else refreshGames();
           },
         },
       ],
@@ -572,7 +580,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   onExit,
 }) => {
   // The Connect server for an online game, the host's phone for a nearby one.
-  const link = useLudoLink(gameId);
+  const link = useLudoLink(gameId, me);
   const { emit, on, off, isConnected, nearby } = link;
   // The page never scrolls, so the board takes what the name plates, the hint
   // and the tools leave. On a short screen those get lower (`slim`) first.

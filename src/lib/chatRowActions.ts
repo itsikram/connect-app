@@ -107,7 +107,12 @@ export const messagesStorageKey = (profileId: string, connectId: string) =>
   `@chat_messages_${[String(profileId), String(connectId)].sort().join('_')}`;
 
 /** The chat screen paints its stored messages first: a deleted chat's must go. */
+const forgotten = new Set<(connectId: string) => void>();
+/** For other places that keep messages of a chat (lib/lan). */
+export const onChatForgotten = (tell: (connectId: string) => void) => void forgotten.add(tell);
+
 export const forgetStoredMessages = async (profileId: string, connectId: string) => {
+  forgotten.forEach(tell => tell(connectId));
   try {
     await AsyncStorage.removeItem(messagesStorageKey(profileId, connectId));
   } catch (error) {

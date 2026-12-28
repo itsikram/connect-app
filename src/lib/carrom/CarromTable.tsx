@@ -18,7 +18,8 @@ import { useConnectionHealth } from '../ludo/useConnectionHealth';
 import { createAimSender, createAimStore, stepAlong } from './aim';
 import { Board } from './Board';
 import { howToPlay } from './howToPlay';
-import { CARROM_LAN, carromLan, useCarromLink } from './lan';
+import { useCarromLink } from './device';
+import { CARROM_LAN, carromLan } from './lan';
 import { LEVEL_TEXT } from './pickers';
 import { PieceArt } from './PieceArt';
 import { PlaceSlider } from './PlaceSlider';
@@ -99,7 +100,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   onShareWin,
 }) => {
   const room = useBoardRoom();
-  const link = useCarromLink(gameId);
+  const link = useCarromLink(gameId, me);
   const { nearby } = link;
   const [store] = useState(createAimStore);
   const [removed, setRemoved] = useState<string | null>(null);
