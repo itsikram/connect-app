@@ -76,6 +76,10 @@ export const CallBreakTable: React.FC<TableProps<CallBreakView>> = ({ state, mat
   const trickWidth = Math.floor(Math.max(26, Math.min(58, (middle - 56) / 3.6, wide / 7)));
   const dx = trickWidth * 1.2;
   const dy = trickWidth * 0.75;
+  // On a narrow phone the played cards would lie on the side seats: there the seats sit just above them.
+  const sideWidth = wide * 0.36;
+  const lift = wide / 2 - dx - trickWidth / 2 < sideWidth + 10 ? trickWidth * 0.71 + 18 : 0;
+  const sideTop = { maxWidth: sideWidth, marginTop: -20 - (middle >= 2 * (70 + lift) ? lift : 0) };
 
   // ------------------------------------------------------------ the trick
   // A finished trick stays for a moment, then goes to whoever took it.
@@ -131,8 +135,8 @@ export const CallBreakTable: React.FC<TableProps<CallBreakView>> = ({ state, mat
     <View style={[styles.table, { width, height }]} testID="callbreak-table">
       <View style={[styles.middle, { height: middle, width: wide }]}>
         <View style={styles.top}>{badge(at(2))}</View>
-        <View style={[styles.side, styles.left, { maxWidth: wide * 0.36 }]}>{badge(at(3))}</View>
-        <View style={[styles.side, styles.right, { maxWidth: wide * 0.36 }]}>{badge(at(1))}</View>
+        <View style={[styles.side, styles.left, sideTop]}>{badge(at(3))}</View>
+        <View style={[styles.side, styles.right, sideTop]}>{badge(at(1))}</View>
         <View style={styles.trick} pointerEvents="none">
           {shown.map(({ seat, card }) => (
             <Played key={`${match.round}-${card}`} card={card} from={(seat - viewSeat + 4) % 4} to={kept ? (kept.winner - viewSeat + 4) % 4 : null} width={trickWidth} dx={dx} dy={dy} still={reduceMotion} />
@@ -243,7 +247,7 @@ const styles = StyleSheet.create({
   table: { alignItems: 'center', overflow: 'hidden' },
   middle: { alignItems: 'center', justifyContent: 'center' },
   top: { position: 'absolute', top: 2, alignSelf: 'center', maxWidth: 200 },
-  side: { position: 'absolute', top: '50%', marginTop: -20 },
+  side: { position: 'absolute', top: '50%' },
   left: { left: 6 },
   right: { right: 6 },
   trick: { position: 'absolute', left: 0, right: 0, top: 24, bottom: 0, alignItems: 'center', justifyContent: 'center' },
