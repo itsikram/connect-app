@@ -356,6 +356,16 @@ export default function WalkieTalkie({ myId }: { myId: string }) {
     [call, finishStop, myId, replaceSession],
   );
 
+  // Wi-Fi or the hotspot switched on after Start: show the room number then.
+  const hostWaitingPort = session?.nearby === 'host' && nearby?.phase === 'waiting' ? nearby.port : 0;
+  useEffect(() => {
+    if (!hostWaitingPort || roomNumber) return undefined;
+    const timer = setInterval(() => {
+      myRoomNumber(hostWaitingPort).then(code => code && setRoomNumber(code));
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [hostWaitingPort, roomNumber]);
+
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener(WALKIE_NEARBY_EVENT, startNearby);
     const offLeave = onNativeWalkieLeave(() => {
