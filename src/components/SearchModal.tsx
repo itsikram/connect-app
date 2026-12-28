@@ -662,6 +662,7 @@ const SearchModal: React.FC<SearchModalProps> = ({
       transparent
       animationType="fade"
       onRequestClose={handleClose}
+      onAppLink={handleClose}
       statusBarTranslucent
       presentationStyle="overFullScreen"
     >

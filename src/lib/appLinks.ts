@@ -3,6 +3,7 @@ import { Alert, DeviceEventEmitter, Linking, NativeModules, Platform } from 'rea
 import { getAccounts } from './accountVault';
 import { takeRestartMark } from './accountOpen';
 import api from './api';
+import { APP_LINK_OPENS, requestSearch } from './appLinkSignals';
 import { isAppLockClear, subscribeAppLockState } from './appLockState';
 import { appLinkTarget, isAppLink, webAddress, type ProfileTab } from './appLinkTargets';
 import { navigate } from './navigationService';
@@ -71,9 +72,15 @@ export function openAppLink(link: string): boolean {
   const target = appLinkTarget(link);
   if (!target) return false;
   lastOpened += 1;
+  // Whatever covers the page: the search, a story, the assistant.
+  if (target.kind !== 'browser') DeviceEventEmitter.emit(APP_LINK_OPENS);
   if (target.kind === 'screen') navigate(target.tab, target.params);
   else if (target.kind === 'person') void openPerson(link, target.who, target.chat, target.tab);
-  else if (target.kind === 'search') DeviceEventEmitter.emit('open-hashtag-search', target.text);
+  else if (target.kind === 'search') {
+    // The search belongs to the header, which not every page has.
+    requestSearch(target.text);
+    navigate('Home', { screen: 'HomeMain' });
+  }
   else void openInBrowser(link);
   return true;
 }
