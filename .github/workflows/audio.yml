@@ -1,0 +1,56 @@
+name: Emulator microphone check (test only)
+on:
+  push:
+    branches: ['test/offline-walkie-audio']
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Sound server and a tone
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq pulseaudio pulseaudio-utils > /dev/null
+          pulseaudio --start --exit-idle-time=-1; sleep 3
+          pactl load-module module-null-sink sink_name=mic >/dev/null; pactl load-module module-null-sink sink_name=out >/dev/null
+          pactl set-default-source mic.monitor; pactl set-default-sink out
+          pactl load-module module-native-protocol-tcp auth-anonymous=1 >/dev/null
+          echo 'PULSE_SERVER=tcp:127.0.0.1:4713' >> $GITHUB_ENV
+          echo "XDG=$XDG_RUNTIME_DIR"; pactl info | grep -i 'server'
+          python3 - <<'PY'
+          import wave, math, struct
+          w = wave.open('tone.wav', 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+          for i in range(16000 * 30):
+              w.writeframes(struct.pack('<h', int(12000 * math.sin(2 * math.pi * 700 * i / 16000))))
+          PY
+          nohup sh -c 'while true; do paplay --device=mic tone.wav; done' > tone.out 2>&1 &
+      - name: Variants
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sm=$ANDROID_HOME/cmdline-tools/latest/bin; export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          (yes || true) | $sm/sdkmanager --licenses > /dev/null 2>&1 || true
+          $sm/sdkmanager "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
+          adb=$ANDROID_HOME/platform-tools/adb; emu=$ANDROID_HOME/emulator/emulator
+          $emu -help 2>/dev/null | grep -i audio || true
+          echo no | $sm/avdmanager create avd -n t1 -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force >/dev/null
+          printf 'hw.audioInput=yes\nhw.audioOutput=yes\n' >> $ANDROID_AVD_HOME/t1.avd/config.ini
+          measure() {
+            $adb wait-for-device; timeout 300 $adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+            sleep 20; $adb root >/dev/null; sleep 3; $adb emu avd hostmicon
+            $adb shell 'tinycap /data/local/tmp/a.wav -D 0 -d 0 -c 1 -r 16000 -b 16 -T 4' &
+            sleep 2; echo "recording clients:"; pactl list short source-outputs; wait $!
+            $adb pull /data/local/tmp/a.wav a.wav >/dev/null 2>&1 && python3 -c "
+          d=open('a.wav','rb').read()[44:]; import struct,math; n=len(d)//2; s=struct.unpack('<%dh'%n,d[:n*2]); print('MIC RMS', int(math.sqrt(sum(x*x for x in s)/max(1,n))), 'samples', n)" || echo 'MIC none'
+            $adb emu kill; sleep 12
+          }
+          sudo apt-get install -y -qq libasound2-plugins alsa-utils > /dev/null || true
+          printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > ~/.asoundrc
+          S=unix:$XDG_RUNTIME_DIR/pulse/native
+          for v in "tcp QEMU_AUDIO_DRV=pa QEMU_PA_SERVER=127.0.0.1 PULSE_SERVER=tcp:127.0.0.1:4713" "unix QEMU_AUDIO_DRV=pa QEMU_PA_SERVER=$S PULSE_SERVER=$S" "alsa QEMU_AUDIO_DRV=alsa PULSE_SERVER=$S" "sdl QEMU_AUDIO_DRV=sdl SDL_AUDIODRIVER=pulseaudio PULSE_SERVER=$S"; do
+            set -- $v; name=$1; shift
+            echo "==== VARIANT $name"
+            env "$@" PULSE_SOURCE=mic.monitor QEMU_PA_SOURCE=mic.monitor nohup $emu -avd t1 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -allow-host-audio > emu.log 2>&1 &
+            sleep 10; if pgrep -f 'avd t1' >/dev/null; then measure; else echo did not start; fi
+            grep -iE "audio|pulse|alsa|sdl" emu.log | head -6
+          done
