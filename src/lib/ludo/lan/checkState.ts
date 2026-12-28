@@ -147,6 +147,75 @@ export const isPlainEvent = (payload: any): boolean =>
 export const isAiming = (payload: any): boolean =>
   isPlainEvent(payload) && isPlace(payload.x) && ['dx', 'dy', 'power'].every((key) => maybe(payload[key], (v) => isNumber(v, -1e6, 1e6)));
 
+// Chor Police, Call Break and 8 Ball Pool (src/lib/parlor): up to four seats,
+// and a match made for this player, or none in the waiting room.
+const SEATS: Record<string, number> = { police: 4, callbreak: 4, pool: 2 };
+const isSeat4 = (value: any) => isInt(value, 0, 3);
+const isFour = (value: any, check: (value: any) => boolean) => Array.isArray(value) && value.length === 4 && value.every(check);
+const isCard = (value: any) => isInt(value, 0, 51);
+const isCount = (value: any) => isInt(value, -100000, 1000000);
+const isChit = (value: any) => ['babu', 'police', 'dakat', 'chor'].includes(value);
+const isTrick = (value: any) => isList(value, 4, (one) => isObject(one) && isSeat4(one.seat) && isCard(one.card));
+const isHistory = (value: any) => isList(value, 20, (points) => isFour(points, isCount));
+
+const MATCHES: Record<string, (match: any) => boolean> = {
+  police: (m) =>
+    ['guess', 'reveal', 'over'].includes(m.phase) &&
+    isInt(m.round, 1, 20) &&
+    isInt(m.rounds, 1, 20) &&
+    isFour(m.chits, (chit) => chit === null || isChit(chit)) &&
+    isSeat4(m.police) &&
+    isSeat4(m.babu) &&
+    isFour(m.totals, isCount) &&
+    isHistory(m.history) &&
+    maybe(m.last, (l) => isObject(l) && isSeat4(l.police) && isSeat4(l.guess) && isFour(l.chits, isChit) && isFour(l.points, isCount)),
+  callbreak: (m) =>
+    ['bid', 'play', 'roundEnd', 'over'].includes(m.phase) &&
+    isInt(m.round, 1, 20) &&
+    isInt(m.rounds, 1, 20) &&
+    isSeat4(m.dealer) &&
+    maybe(m.turn, isSeat4) &&
+    isFour(m.hands, (hand) => hand === null || isList(hand, 13, isCard)) &&
+    isFour(m.counts, (n) => isInt(n, 0, 13)) &&
+    isFour(m.bids, (bid) => bid === null || isInt(bid, 1, 13)) &&
+    isFour(m.tricks, (n) => isInt(n, 0, 13)) &&
+    isObject(m.trick) &&
+    isTrick(m.trick.cards) &&
+    maybe(m.lastTrick, (t) => isObject(t) && isSeat4(t.winner) && isTrick(t.cards)) &&
+    isList(m.legal, 13, isCard) &&
+    maybe(m.played, (cards) => isList(cards, 52, (one) => isObject(one) && isSeat4(one.seat) && isCard(one.card))) &&
+    isFour(m.totals, isCount) &&
+    isHistory(m.history),
+  pool: (m) =>
+    ['break', 'choose', 'play', 'over'].includes(m.phase) &&
+    isSeat(m.turn) &&
+    Array.isArray(m.balls) &&
+    m.balls.length === 16 &&
+    m.balls.every((spot: any) => spot === null || (Array.isArray(spot) && spot.length === 2 && spot.every((n) => isNumber(n, -1e5, 1e5)))) &&
+    isList(m.groups, 2, (g) => g === null || isWord(g)) &&
+    isList(m.need, 2, isWord),
+};
+
+const isParlorAction = (action: any) =>
+  isObject(action) && isWord(action.type) && maybe(action.seat, isSeat4) && maybe(action.event, (e) => isObject(e) && isWord(e.type));
+
+export const isParlorState = (key: string, state: any): boolean =>
+  isGameState(state) &&
+  state.players.length === SEATS[key] &&
+  state.players.every((player: any) => isText(player.name, 200) && maybe(player.level, isWord) && maybe(player.invited, isPerson)) &&
+  isNumber(state.version, 0, Number.MAX_SAFE_INTEGER) &&
+  isWord(state.epoch) &&
+  isWord(state.mode) &&
+  isObject(state.options) &&
+  isInt(state.mySeat, -1, 3) &&
+  isList(state.mySeats, 4, isSeat4) &&
+  maybe(state.turnSeat, isSeat4) &&
+  isList(state.wins, 4, isCount) &&
+  maybe(state.rematch, (offer) => isObject(offer) && isList(offer.seats, 4, isSeat4)) &&
+  maybe(state.result, (r) => isObject(r) && isWord(r.reason) && maybe(r.winner, isSeat4) && maybe(r.winners, (w) => isList(w, 4, isSeat4)) && isList(r.scores, 4, isCount)) &&
+  maybe(state.lastAction, isParlorAction) &&
+  (state.match === null ? state.status === 'lobby' : isObject(state.match) && isInt(state.match.seq, 0, Number.MAX_SAFE_INTEGER) && MATCHES[key](state.match));
+
 const text = (value: any, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const count = (value: any, max: number) => (isInt(value, 0, max) ? value : 0);
 

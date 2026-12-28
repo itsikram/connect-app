@@ -132,6 +132,7 @@ import {
   CarromGameProvider,
   useCarromGame,
 } from './src/contexts/CarromGameContext';
+import { ParlorGameProvider, useParlorGame } from './src/contexts/ParlorGameContext';
 import { GAMES } from './src/lib/games';
 import { THEME as GAME_COLORS } from './src/lib/ludo/constants';
 import ErrorBoundary from './src/components/ErrorBoundary';
@@ -419,6 +420,9 @@ function MenuStack() {
       <Stack.Screen name="LudoGame" getComponent={() => require('./src/screens/LudoGameScreen').default} />
       <Stack.Screen name="ChessGame" getComponent={() => require('./src/screens/ChessGameScreen').default} />
       <Stack.Screen name="CarromGame" getComponent={() => require('./src/screens/CarromGameScreen').default} />
+      <Stack.Screen name="ChorPoliceGame" getComponent={() => require('./src/screens/ChorPoliceGameScreen').default} />
+      <Stack.Screen name="CallBreakGame" getComponent={() => require('./src/screens/CallBreakGameScreen').default} />
+      <Stack.Screen name="PoolGame" getComponent={() => require('./src/screens/PoolGameScreen').default} />
       <Stack.Screen name="MyProfile" component={MyProfile} />
       <Stack.Screen name="SinglePost" component={SinglePost} />
       <Stack.Screen name="EditPost" component={EditPost} />
@@ -565,6 +569,7 @@ function TabBarWithLudoCheck(props: any) {
   const { isLudoGameActive } = useLudoGame();
   const { isChessGameActive } = useChessGame();
   const { isCarromGameActive } = useCarromGame();
+  const { isParlorGameActive } = useParlorGame();
   const unreadMessageCount = useSelector(
     (state: RootState) => state.chat.unreadMessageCount,
   );
@@ -655,7 +660,7 @@ function TabBarWithLudoCheck(props: any) {
   }, [props.user, isLudoGameActive]);
 
   // Hide tab bar while a game is active
-  if (isLudoGameActive || isChessGameActive || isCarromGameActive || androidKeyboardOpen) {
+  if (isLudoGameActive || isChessGameActive || isCarromGameActive || isParlorGameActive || androidKeyboardOpen) {
     return null;
   }
 
@@ -1967,6 +1972,7 @@ function App() {
                                 <LudoGameProvider>
                                   <ChessGameProvider>
                                     <CarromGameProvider>
+                                    <ParlorGameProvider>
                                       <HeaderVisibilityProvider>
                                         <WatchPipProvider>
                                           <AppWithTopProgress />
@@ -1974,6 +1980,7 @@ function App() {
                                           <GlassAlertHost />
                                         </WatchPipProvider>
                                       </HeaderVisibilityProvider>
+                                    </ParlorGameProvider>
                                     </CarromGameProvider>
                                   </ChessGameProvider>
                                 </LudoGameProvider>

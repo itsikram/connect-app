@@ -20,6 +20,9 @@ const INFO: Record<string, NotificationInfo> = {
   ludo_invite: { icon: 'casino', color: DARK, label: 'Ludo invite' },
   chess_invite: { icon: 'extension', color: DARK, label: 'Chess invite' },
   carrom_invite: { icon: 'carrom', color: DARK, label: 'Carrom invite' },
+  police_invite: { icon: 'security', color: DARK, label: 'Chor Police invite' },
+  callbreak_invite: { icon: 'content-copy', color: DARK, label: 'Call Break invite' },
+  pool_invite: { icon: 'sports', color: DARK, label: 'Pool invite' },
 };
 const GENERAL: NotificationInfo = { icon: 'notifications', color: DARK, label: 'Update' };
 

@@ -48,7 +48,8 @@ const ACCOUNT_KEYS = new Set([
   'home_posts_timestamp',
   'chat_list',
 ]);
-const ACCOUNT_KEY_PREFIXES = ['feedBoost:'];
+// parlor.games.: saved games of Chor Police, Call Break and 8 Ball Pool.
+const ACCOUNT_KEY_PREFIXES = ['feedBoost:', 'parlor.games.'];
 
 const isAccountKey = (key: string) =>
   ACCOUNT_KEYS.has(key) || ACCOUNT_KEY_PREFIXES.some(prefix => key.startsWith(prefix));
