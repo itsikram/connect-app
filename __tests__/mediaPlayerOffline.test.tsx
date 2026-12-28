@@ -17,6 +17,7 @@ const mockServer = {
   search: [] as any[],
   playlists: [] as any[],
 };
+const mockSeeks: number[] = [];
 const mockPip = { startPip: jest.fn(), updatePip: jest.fn(), closePip: jest.fn(), pip: null as any };
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -127,7 +128,8 @@ jest.mock('../src/lib/avCompat', () => {
     supportsNativeVideoBackgroundPlayback: true,
     Video: React.forwardRef((props: any, ref: any) => {
       React.useImperativeHandle(ref, () => ({
-        playAsync: async () => {}, pauseAsync: async () => {}, setPositionAsync: async () => {},
+        playAsync: async () => {}, pauseAsync: async () => {},
+        setPositionAsync: async (milliseconds: number) => { mockSeeks.push(milliseconds); },
         getStatusAsync: async () => ({ isLoaded: true, isPlaying: true, positionMillis: 0, durationMillis: 1000 }),
       }));
       mockVideo = props;
@@ -537,35 +539,70 @@ it('the AI agent’s download is in Up next as well', async () => {
 
 // Android 15 and newer: a player that starts before its place is on the screen
 // can stay black for the whole song, with the sound on.
-it('on Android the video starts once its place is on the screen', async () => {
-  await openApp();
-  await search();
-  await pressText(SONG.title);
-  await finishDownload();
-  const { url } = queue()[0];
-  await closeApp();
-
-  // Every openApp loads React Native's parts afresh: the phone is set on the library.
+describe('on Android', () => {
   const library = mockLibraries['react-native'];
   const phone = Object.getOwnPropertyDescriptor(library, 'Platform')!;
-  const { Platform } = library;
-  Object.defineProperty(library, 'Platform', {
-    configurable: true,
-    get: () => ({ ...Platform, OS: 'android', Version: 35, select: (from: any) => from.android ?? from.native ?? from.default }),
-  });
   const realFrame = globalThis.requestAnimationFrame;
   const frames: any[] = [];
-  globalThis.requestAnimationFrame = ((next: any) => frames.push(next)) as any;
   const drawFrame = () => act(async () => { frames.splice(0).forEach((next) => next(0)); });
-  try {
+  let url: string;
+
+  beforeEach(async () => {
+    await openApp();
+    await search();
+    await pressText(SONG.title);
+    await finishDownload();
+    url = queue()[0].url;
+    await closeApp();
+    // Every openApp loads React Native's parts afresh: the phone is set on the library.
+    const { Platform } = library;
+    Object.defineProperty(library, 'Platform', {
+      configurable: true,
+      get: () => ({ ...Platform, OS: 'android', Version: 35, select: (from: any) => from.android ?? from.native ?? from.default }),
+    });
+    frames.length = 0;
+    mockSeeks.length = 0;
+    globalThis.requestAnimationFrame = ((next: any) => frames.push(next)) as any;
+  });
+  afterEach(() => {
+    Object.defineProperty(library, 'Platform', phone);
+    globalThis.requestAnimationFrame = realFrame;
+    mockPip.pip = null;
+  });
+
+  it('the video starts once its place is on the screen', async () => {
     await openApp();
     expect(playing()).toBeUndefined();
     await drawFrame();
     expect(playing()).toBeUndefined();
     await drawFrame();
     expect(playing()).toBe(url);
-  } finally {
-    Object.defineProperty(library, 'Platform', phone);
-    globalThis.requestAnimationFrame = realFrame;
-  }
+  });
+
+  it('full screen and the way back go on where the song was', async () => {
+    await openApp();
+    await drawFrame();
+    await drawFrame();
+    await act(async () => {
+      mockVideo.onPlaybackStatusUpdate({ isLoaded: true, isPlaying: true, positionMillis: 42000, durationMillis: 200000 });
+    });
+    mockSeeks.length = 0;
+    mockVideo = null;
+    await press((props) => props.accessibilityLabel === 'Fullscreen');
+    expect(playing()).toBeUndefined();
+    await drawFrame();
+    await drawFrame();
+    expect(playing()).toBe(url);
+    expect(mockSeeks).toEqual([42000]);
+
+    mockSeeks.length = 0;
+    mockVideo = null;
+    let back = tree.root.findAll((node: any) => node.props?.name === 'fullscreen-exit')[0];
+    while (typeof back.props.onPress !== 'function') back = back.parent;
+    await act(async () => { back.props.onPress(); });
+    await drawFrame();
+    await drawFrame();
+    expect(playing()).toBe(url);
+    expect(mockSeeks).toEqual([42000]);
+  });
 });
