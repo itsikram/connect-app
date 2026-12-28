@@ -580,6 +580,8 @@ function createWalkieEngine(opts) {
     relayBuf = [];
     relayLen = 0;
     sounds.talkEnd();
+    // The button's own release does nothing now, so let the microphone go here.
+    armMicIdle();
   }
 
   // ---- public API ---------------------------------------------------------------
