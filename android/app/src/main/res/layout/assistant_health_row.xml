@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- One number of today in the Health widget. A tap opens a small window to
+     type it; water has a button for a glass more. 40dp is the line of
+     AssistantHealthWidget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/assistant_row"
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:background="@drawable/assistant_row_touch"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingEnd="4dp">
+
+    <ImageView
+        android:id="@+id/assistant_row_icon"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:importantForAccessibility="no"
+        android:padding="10dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_drop"
+        android:tint="@color/assistant_accent" />
+
+    <TextView
+        android:id="@+id/assistant_row_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/assistant_text"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/assistant_row_value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="6dp"
+        android:maxLines="1"
+        android:textColor="@color/assistant_hint"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/assistant_row_tag"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:background="@drawable/assistant_tag_touch"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:textColor="@color/assistant_on_accent"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</LinearLayout>

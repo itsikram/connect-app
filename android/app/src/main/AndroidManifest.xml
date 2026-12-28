@@ -108,6 +108,10 @@
       <!-- "Set up" and "Open settings" for the phone's lock (src/lib/deviceSecurity.ts). -->
       <intent><action android:name="android.settings.BIOMETRIC_ENROLL" /></intent>
       <intent><action android:name="android.settings.SECURITY_SETTINGS" /></intent>
+      <!-- Listening and speaking in Connect AI's window on the home screen
+           (assistant/AssistantSheetActivity.kt). -->
+      <intent><action android:name="android.speech.RecognitionService" /></intent>
+      <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
       <package android:name="com.miui.msa.global" />
       <package android:name="com.xiaomi.mipicks" />
       <package android:name="com.android.thememanager" />
@@ -347,6 +351,88 @@
           android:name="android.appwidget.provider"
           android:resource="@xml/assistant_widget_talk" />
       </receiver>
+      <!-- Notes, Health, Ludo and Music for the home screen (assistant/AssistantBoardWidgets.kt). -->
+      <receiver
+        android:name="com.connect.app.assistant.AssistantNotesWidget"
+        android:label="@string/assistant_widget_notes"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_notes" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantHealthWidget"
+        android:label="@string/assistant_widget_health"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_health" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantLudoWidget"
+        android:label="@string/assistant_widget_ludo"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_ludo" />
+      </receiver>
+      <receiver
+        android:name="com.connect.app.assistant.AssistantMusicWidget"
+        android:label="@string/assistant_widget_music"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent-filter>
+        <meta-data
+          android:name="android.appwidget.provider"
+          android:resource="@xml/assistant_widget_music" />
+      </receiver>
+      <!-- A note or a health number typed over the home screen, without the app
+           (assistant/AssistantEditActivity.kt). -->
+      <activity
+        android:name="com.connect.app.assistant.AssistantEditActivity"
+        android:label="@string/assistant_edit_name"
+        android:theme="@style/AssistantSheet"
+        android:exported="false"
+        android:taskAffinity="com.connect.app.assistant.edit"
+        android:launchMode="singleTask"
+        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize|stateHidden" />
+      <!-- The Music widget's own small player, for when the app's player is not there
+           (assistant/AssistantMusic.kt). -->
+      <service
+        android:name="com.connect.app.assistant.AssistantMusicService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
+      <!-- The widget buttons that work without the app: the lists in the widget
+           itself (assistant/AssistantActions.kt). -->
+      <receiver
+        android:name="com.connect.app.assistant.AssistantActions"
+        android:exported="false" />
+      <!-- Connect AI in a small window over the home screen. A task of its own,
+           so it never brings the app's screens along. -->
+      <activity
+        android:name="com.connect.app.assistant.AssistantSheetActivity"
+        android:label="@string/assistant_name"
+        android:theme="@style/AssistantSheet"
+        android:exported="false"
+        android:taskAffinity="com.connect.app.assistant"
+        android:launchMode="singleTask"
+        android:excludeFromRecents="true"
+        android:autoRemoveFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection"
+        android:windowSoftInputMode="adjustResize|stateHidden" />
 
       <receiver
         android:name="com.connect.app.CallActionReceiver"

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One open task in the widget. The circle ticks it; the words do nothing, so
+     a task is not ticked by accident. 40dp is TASK_LINE in AssistantWidgets.kt. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/assistant_row_done"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/assistant_icon_touch"
+        android:contentDescription="@string/assistant_done"
+        android:padding="9dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/assistant_ic_circle"
+        android:tint="@color/assistant_accent" />
+
+    <TextView
+        android:id="@+id/assistant_row_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="8dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/assistant_text"
+        android:textSize="14sp" />
+</LinearLayout>

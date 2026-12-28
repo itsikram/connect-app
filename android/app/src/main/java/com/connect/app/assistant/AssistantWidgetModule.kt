@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Build
 import android.util.Log
 import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -13,7 +14,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 
-/** What the app's code needs of the Connect AI widgets (src/lib/assistantWidget.ts). */
+/** What the app's code needs of the home screen widgets (src/lib/assistantWidget.ts). */
 class AssistantWidgetModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
@@ -30,12 +31,22 @@ class AssistantWidgetModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
+  /** A button of the Music widget, for the app's own player. Throws when the app cannot hear it. */
+  private val onMusic: (String) -> Unit = { command ->
+    check(reactContext.hasActiveReactInstance()) { "The app's code is not running" }
+    reactContext
+      .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit(MUSIC_EVENT, Arguments.createMap().apply { putString("command", command) })
+  }
+
   init {
     AssistantLaunch.listener = onLaunch
+    AssistantMusic.bridge = onMusic
   }
 
   override fun invalidate() {
     if (AssistantLaunch.listener === onLaunch) AssistantLaunch.listener = null
+    if (AssistantMusic.bridge === onMusic) AssistantMusic.bridge = null
     super.invalidate()
   }
 
@@ -48,6 +59,44 @@ class AssistantWidgetModule(private val reactContext: ReactApplicationContext) :
   /** "bn" or "en". */
   @ReactMethod
   fun setLanguage(language: String) = AssistantWords.set(reactContext, language)
+
+  /** What was typed or said in the ask window before "Continue in Connect", once. */
+  @ReactMethod
+  fun takeText(promise: Promise) = promise.resolve(AssistantLaunch.takeText())
+
+  /** App Lock is on: the widgets show nothing of the person's own. */
+  @ReactMethod
+  fun setPrivate(on: Boolean) {
+    if (AssistantData.setPrivate(reactContext, on)) AssistantWidget.refresh(reactContext.applicationContext)
+  }
+
+  /** The newest blood pressure and heart rate, which exist on this phone only. Empty: none. */
+  @ReactMethod
+  fun setHealth(json: String) {
+    AssistantBoards.setLocal(reactContext, json)
+    AssistantWidget.refresh(reactContext.applicationContext)
+  }
+
+  /** The blood pressure readings typed in the Health widget for this account, once. */
+  @ReactMethod
+  fun takeHealth(account: String, promise: Promise) =
+    promise.resolve(AssistantBoards.takePressure(reactContext, account))
+
+  /** What the app's player has in its list and is doing. Empty: nothing. */
+  @ReactMethod
+  fun setMusic(json: String) = AssistantMusic.mirror(reactContext, json)
+
+  /** The app's own player is about to play: the widget's small player stops. */
+  @ReactMethod
+  fun stopMusic() = AssistantMusic.stop(reactContext)
+
+  /** How far the widget's small player got while the app was away, once. */
+  @ReactMethod
+  fun takeMusic(promise: Promise) = promise.resolve(AssistantMusic.take(reactContext))
+
+  /** Something changed in the app: the widgets on the home screen load again. */
+  @ReactMethod
+  fun refresh() = AssistantActions.loadAll(reactContext.applicationContext, null)
 
   /** Can this home screen be asked to add a widget? */
   @ReactMethod
@@ -76,6 +125,7 @@ class AssistantWidgetModule(private val reactContext: ReactApplicationContext) :
   companion object {
     private const val NAME = "AssistantWidget"
     private const val EVENT = "AssistantWidgetLaunch"
+    private const val MUSIC_EVENT = "AssistantWidgetMusic"
   }
 }
 

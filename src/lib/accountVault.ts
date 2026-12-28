@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from 'react';
 import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { setAssistantWidgetMusic, setAssistantWidgetSession } from './assistantWidget';
 
 export const MAX_ACCOUNTS = 5;
 const STORAGE_KEY = 'connect.accounts.v1';
@@ -150,6 +151,30 @@ const changed = () => {
   state = buildState();
   listeners.forEach(listener => listener());
   tellNative();
+};
+
+/**
+ * iPhone: the home screen widgets load by themselves, so they get the session
+ * in use: its token, where the server is and whose it is; '' when nobody is
+ * signed in. The token is never logged.
+ */
+export const tellWidgetsSession = async (): Promise<void> => {
+  if (Platform.OS !== 'ios') return;
+  try {
+    const [user, token] = await Promise.all([
+      AsyncStorage.getItem('user'),
+      AsyncStorage.getItem('authToken'),
+    ]);
+    const userId = user && token ? sessionIds(JSON.parse(user), token).profileId : '';
+    const { default: config } = require('./config');
+    setAssistantWidgetSession(
+      userId && token
+        ? JSON.stringify({ token, api: String(config.API_BASE_URL).replace(/\/+$/, ''), userId })
+        : '',
+    );
+  } catch {
+    // The widgets keep the session they have.
+  }
 };
 
 /** Has to finish before anything else here is used. Safe to call again. */
@@ -298,6 +323,8 @@ export const replaceToken = async (userId: string, oldToken: string, token: stri
   }
   if ((await AsyncStorage.getItem('authToken')) !== oldToken) return false;
   await AsyncStorage.setItem('authToken', token);
+  // The iPhone widgets use this session too.
+  await tellWidgetsSession();
   return true;
 };
 
@@ -323,7 +350,8 @@ export const activateAccount = async (userId: string): Promise<boolean> => {
   await loadAccounts();
   const target = findAccount(userId);
   if (!target || target.expired) return false;
-  if (activeId !== target.userId) await rememberSessionInUse().catch(() => {});
+  const leaving = activeId !== target.userId;
+  if (leaving) await rememberSessionInUse().catch(() => {});
   try {
     await AsyncStorage.multiSet([
       ['user', JSON.stringify({ ...target.user, accessToken: target.token })],
@@ -334,6 +362,8 @@ export const activateAccount = async (userId: string): Promise<boolean> => {
     return false;
   }
   activeId = target.userId;
+  // The Music widget still has the list of the account that was in use.
+  if (leaving) setAssistantWidgetMusic('');
   await patchEntry(target.userId, { usedAt: Date.now(), unread: 0 });
   return true;
 };

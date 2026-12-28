@@ -33,6 +33,7 @@ import {
   prepareBluetooth,
   scanForCuffs,
 } from '../lib/bpCuffNative';
+import { mirrorHealth, onWidgetPressures, takeWidgetPressures } from '../lib/healthWidget';
 
 /**
  * Menu → Blood pressure. Phones can't measure blood pressure by themselves,
@@ -113,7 +114,12 @@ const BloodPressureScreen = () => {
   const commit = useCallback((next: BloodPressureReading[]) => {
     readingsRef.current = next;
     setReadings(next);
-    if (loadedRef.current) AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    if (loadedRef.current) {
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        .catch(() => {})
+        // The Health widget on the home screen shows the newest reading.
+        .then(mirrorHealth);
+    }
   }, []);
 
   useEffect(() => {
@@ -122,16 +128,25 @@ const BloodPressureScreen = () => {
       .then((raw) => {
         const saved = raw ? JSON.parse(raw) : [];
         const merged = mergeBloodPressureReadings([], Array.isArray(saved) ? saved : []).readings;
-        // Anything that arrived while loading stays.
-        const next = mergeBloodPressureReadings(merged, readingsRef.current).readings;
+        // Anything that arrived while loading stays (once: one from the widget may be saved already).
+        const arrived = readingsRef.current.filter((r) => !merged.some((kept) => kept.id === r.id));
+        const next = mergeBloodPressureReadings(merged, arrived).readings;
         loadedRef.current = true;
         if (mountedRef.current) commit(next);
       })
       .catch(() => {
         loadedRef.current = true;
       });
+    // Readings typed into the Health widget on the home screen (Android) are
+    // saved by healthWidget.ts; this page adds them to its own list.
+    const stopWidget = onWidgetPressures((typed) => {
+      const fresh = typed.filter((r) => !readingsRef.current.some((kept) => kept.id === r.id));
+      if (fresh.length) commit(mergeBloodPressureReadings(readingsRef.current, fresh).readings);
+    });
+    takeWidgetPressures();
     return () => {
       mountedRef.current = false;
+      stopWidget();
       scanRef.current?.stop();
       connectionRef.current?.disconnect();
     };

@@ -299,13 +299,19 @@ describe('home screen widgets', () => {
     await press('Add the Talk to Connect AI widget to the home screen');
     expect(mockWidgets.add).toHaveBeenLastCalledWith('talk');
     expect(mockToast.showInfo).toHaveBeenCalledWith(expect.stringContaining('Touch and hold'));
+    // The widgets of Notes, Health, Ludo and Music too.
+    for (const [label, kind] of [['Notes', 'notes'], ['Health', 'health'], ['Ludo', 'ludo'], ['Music', 'music']]) {
+      await press(`Add the ${label} widget to the home screen`);
+      expect(mockWidgets.add).toHaveBeenLastCalledWith(kind);
+    }
   });
 
   it('only explain themselves where the app cannot add them', async () => {
     mockWidgets.has = true;
     await open('preference');
-    expect(shows('Ask Connect AI from the home screen')).toBe(true);
+    expect(shows('Use Connect from the home screen')).toBe(true);
     expect(find('Add the Ask bar widget to the home screen')).toBeUndefined();
+    expect(find('Add the Music widget to the home screen')).toBeUndefined();
   });
 });
 

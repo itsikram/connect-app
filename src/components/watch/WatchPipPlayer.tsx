@@ -40,6 +40,7 @@ import { setRepeatPlaylist, useRepeatPlaylist } from '../../lib/playerRepeat';
 import { PlayerArtwork } from '../PlayerModeViews';
 import { Thumbnail } from '../Thumbnail';
 import { useNowPlaying } from '../../lib/mediaCover';
+import { musicWidgetMoved, useMusicWidgetPlayer } from '../../lib/musicWidget';
 import { useRealSafeAreaInsets } from '../SystemBarsModal';
 import { tabBarInset } from '../tabBarLayout';
 
@@ -631,6 +632,33 @@ const WatchPipPlayer = () => {
   }, [playableUri]);
 
   const nowPlaying = useNowPlaying(pip?.title, pip?.thumbnail, !!pip);
+
+  // The Music widget on the home screen: while this player is open its
+  // buttons come here, and it shows what plays here.
+  useMusicWidgetPlayer(
+    !!pip,
+    {
+      now: () => {
+        const index = getPipPlaylistIndex(playlist, pip);
+        return {
+          // One video by itself is a list of one.
+          tracks:
+            index >= 0
+              ? playlist
+              : [{ id: pipTrackKey, url: pip?.videoUrl || '', title: pip?.title, thumbnail: pip?.thumbnail }],
+          index: Math.max(0, index),
+          position: currentTimeRef.current,
+          playing: pip?.playing !== false,
+        };
+      },
+      toggle: togglePlay,
+      next: handleNext,
+      prev: handlePrev,
+    },
+    pipTrackKey,
+    pip?.playing !== false,
+    pip?.playlist,
+  );
   const pipSource = useMemo(
     () => (playableUri ? { uri: playableUri } : undefined),
     [playableUri],
@@ -705,6 +733,8 @@ const WatchPipPlayer = () => {
     ) {
       lastReportedTimeRef.current = nextPosition;
       updatePip({ currentTime: nextPosition });
+      // The Music widget follows, a few times a minute.
+      musicWidgetMoved();
     }
     const nextGradient = getGradientColors(
       currentPip?.thumbnail || pipTrackKey || 'watch-pip',

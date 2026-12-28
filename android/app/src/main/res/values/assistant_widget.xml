@@ -34,11 +34,115 @@
     <string name="assistant_updates_long">What\'s new for me?</string>
     <string name="assistant_tasks_long">Show my open tasks</string>
 
+    <!-- The lists in the widget itself. -->
+    <string name="assistant_back">Back</string>
+    <string name="assistant_refresh">Load again</string>
+    <string name="assistant_add_task">Add a task</string>
+    <string name="assistant_done">Done</string>
+    <string name="assistant_loading">Loading…</string>
+    <string name="assistant_tasks_none">No open tasks.</string>
+    <string name="assistant_updates_none">Nothing new right now.</string>
+    <string name="assistant_offline">Could not load. Check the internet and try again.</string>
+    <string name="assistant_sign_in">Open Connect and sign in to see this here.</string>
+
+    <!-- The ask window over the home screen (assistant/AssistantSheetActivity.kt). -->
+    <string name="assistant_new_task">New task</string>
+    <string name="assistant_send">Send</string>
+    <string name="assistant_close">Close</string>
+    <string name="assistant_open_app">Open Connect</string>
+    <string name="assistant_listening">Listening…</string>
+    <string name="assistant_thinking">Thinking…</string>
+    <string name="assistant_not_heard">I did not hear anything. Tap the microphone to try again.</string>
+    <string name="assistant_no_voice">Voice is not available on this phone right now. Please type.</string>
+    <string name="assistant_mic_denied">Allow the microphone to talk to Connect AI.</string>
+    <string name="assistant_no_answer">Connect AI could not answer right now. Please try again.</string>
+    <string name="assistant_session_over">Open Connect and sign in again.</string>
+    <string name="assistant_needs_app">This needs the Connect app.</string>
+    <string name="assistant_continue">Continue in Connect</string>
+    <string name="assistant_task_added">Added to your tasks: %1$s</string>
+    <string name="assistant_task_failed">The task could not be saved. Please try again.</string>
+
     <!-- In the phone's list of widgets. -->
     <string name="assistant_widget_bar">Ask bar</string>
     <string name="assistant_widget_bar_about">Type or talk to Connect AI in one tap.</string>
     <string name="assistant_widget_panel">Connect AI</string>
-    <string name="assistant_widget_panel_about">Ask anything, or start with a shortcut. Make it taller to see more.</string>
+    <string name="assistant_widget_panel_about">Ask anything, and see your tasks and what is new, right on the home screen.</string>
     <string name="assistant_widget_talk">Talk to Connect AI</string>
     <string name="assistant_widget_talk_about">Starts listening right away, in Bangla or English.</string>
+
+    <!-- The ask window: see-through, with the home screen dimmed behind it. -->
+    <style name="AssistantSheet" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+        <item name="android:colorAccent">@color/assistant_accent</item>
+        <item name="android:textColorHighlight">@color/assistant_ripple</item>
+    </style>
+
+    <!-- The Notes, Health, Ludo and Music widgets, and the window to type in. -->
+    <string name="assistant_edit_name">Connect</string>
+    <string name="assistant_add">Add</string>
+    <string name="assistant_widget_notes">Notes</string>
+    <string name="assistant_widget_notes_about">Your newest notes. Write and change a note right on the home screen.</string>
+    <string name="assistant_widget_health">Health</string>
+    <string name="assistant_widget_health_about">Today\'s water, steps, sleep and more. Add them without opening Connect.</string>
+    <string name="assistant_widget_ludo">Ludo</string>
+    <string name="assistant_widget_ludo_about">Your games and invitations. See when it is your turn.</string>
+    <string name="assistant_widget_music">Music</string>
+    <string name="assistant_widget_music_about">Play, pause and skip your Connect music from the home screen.</string>
+    <string name="assistant_closed">Open Connect to see this here.</string>
+    <string name="assistant_notes_none">No notes yet. Tap + to write one.</string>
+    <string name="assistant_note_new">New note</string>
+    <string name="assistant_note_title">Title</string>
+    <string name="assistant_note_text">Write a note</string>
+    <string name="assistant_note_untitled">Untitled Note</string>
+    <string name="assistant_note_delete">Delete</string>
+    <string name="assistant_note_delete_sure">Tap the bin again to delete this note.</string>
+    <string name="assistant_save">Done</string>
+    <string name="assistant_saving">Saving…</string>
+    <string name="assistant_save_failed">Could not save. Check the internet and try again.</string>
+    <string name="assistant_too_long">This note is too long to save here. Open it in Connect.</string>
+    <string name="assistant_check_number">Please check the numbers.</string>
+    <string name="assistant_health_plan">Create my plan in Connect</string>
+    <string name="assistant_water">Water</string>
+    <string name="assistant_water_add">+250 ml</string>
+    <string name="assistant_ml">ml</string>
+    <string name="assistant_steps">Steps</string>
+    <string name="assistant_steps_hint">Steps today</string>
+    <string name="assistant_sleep">Sleep</string>
+    <string name="assistant_sleep_hint">Hours slept</string>
+    <string name="assistant_hours">h</string>
+    <string name="assistant_calories">Calories</string>
+    <string name="assistant_weight">Weight</string>
+    <string name="assistant_weight_hint">Weight in kg</string>
+    <string name="assistant_kg">kg</string>
+    <string name="assistant_pressure">Blood pressure</string>
+    <string name="assistant_systolic">Upper number (systolic)</string>
+    <string name="assistant_diastolic">Lower number (diastolic)</string>
+    <string name="assistant_pulse">Pulse (if you have it)</string>
+    <string name="assistant_heart">Heart rate</string>
+    <string name="assistant_bpm">bpm</string>
+    <string name="assistant_not_set">Add</string>
+    <string name="assistant_ludo_none">No games yet. Tap + to start one.</string>
+    <string name="assistant_ludo_invite">Ludo invitation</string>
+    <string name="assistant_ludo_invited">%1$s invited you</string>
+    <string name="assistant_ludo_join">Join</string>
+    <string name="assistant_ludo_game">Ludo game</string>
+    <string name="assistant_ludo_with">With %1$s</string>
+    <string name="assistant_ludo_turn">Your turn</string>
+    <string name="assistant_ludo_waiting">Waiting</string>
+    <string name="assistant_ludo_paused">Paused</string>
+    <string name="assistant_ludo_lobby">Not started</string>
+    <string name="assistant_music_none">Play something in Connect and it shows up here.</string>
+    <string name="assistant_music_channel">Music from the home screen</string>
+    <string name="assistant_play">Play</string>
+    <string name="assistant_pause">Pause</string>
+    <string name="assistant_next">Next</string>
+    <string name="assistant_previous">Previous</string>
 </resources>

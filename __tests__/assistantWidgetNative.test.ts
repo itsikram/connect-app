@@ -12,21 +12,26 @@ const res = 'android/app/src/main/res';
 const ios = 'modules/connect-assistant-widget';
 const plugin = require('../plugins/withAssistantWidget');
 
+// Buttons of the assistant, and buttons that open a screen of the app.
 const LAUNCHES = ['ask', 'call', 'message', 'tasks', 'updates', 'voice'];
+const OPENS = ['health', 'ludo', 'music', 'note', 'notes'];
+const ALL = [...LAUNCHES, ...OPENS].sort();
 
 describe('the same buttons everywhere', () => {
   it('Android', () => {
     const names = [...read(`${kotlin}/AssistantLaunch.kt`).matchAll(/const val \w+ = "(\w+)"/g)].map(m => m[1]);
-    expect(names.sort()).toEqual(LAUNCHES);
+    expect(names.sort()).toEqual(ALL);
   });
   it('iPhone', () => {
     const swift = read(`${ios}/ios/AssistantShared.swift`);
     const names = swift.match(/enum AssistantLaunch[^{]*\{\s*case ([\w, ]+)/)![1].split(', ');
-    expect(names.sort()).toEqual(LAUNCHES);
+    expect(names.sort()).toEqual(ALL);
   });
   it('the app', () => {
     const type = read('src/lib/assistantWidget.ts').match(/type AssistantLaunch = ([^;]+);/)![1];
     expect([...type.matchAll(/'(\w+)'/g)].map(m => m[1]).sort()).toEqual(LAUNCHES);
+    const open = read('src/lib/assistantWidget.ts').match(/type AssistantOpenKind = ([^;]+);/)![1];
+    expect([...open.matchAll(/'(\w+)'/g)].map(m => m[1]).sort()).toEqual(OPENS);
   });
 });
 
@@ -62,8 +67,13 @@ describe('Android', () => {
   });
 
   it('only uses views a home screen can draw', () => {
-    const allowed = ['LinearLayout', 'FrameLayout', 'RelativeLayout', 'ImageView', 'TextView'];
-    for (const file of fs.readdirSync(path.join(root, res, 'layout')).filter((f: string) => f.startsWith('assistant_'))) {
+    const allowed = ['LinearLayout', 'FrameLayout', 'RelativeLayout', 'ImageView', 'TextView', 'ProgressBar'];
+    // The two small windows over the home screen are the app's own: they may use any view.
+    const windows = ['assistant_sheet.xml', 'assistant_edit.xml'];
+    const layouts = fs
+      .readdirSync(path.join(root, res, 'layout'))
+      .filter((f: string) => f.startsWith('assistant_') && !windows.includes(f));
+    for (const file of layouts) {
       const views = [...read(`${res}/layout/${file}`).matchAll(/<([A-Za-z.]+)[\s>]/g)].map(m => m[1]);
       expect([file, views.filter(view => !allowed.includes(view))]).toEqual([file, []]);
     }
@@ -71,9 +81,12 @@ describe('Android', () => {
 
   it('keeps the widgets closed to other apps', () => {
     const manifest = read('android/app/src/main/AndroidManifest.xml');
-    const receivers = manifest.match(/<receiver\s+android:name="com\.connect\.app\.assistant\.[^>]*>/g)!;
-    expect(receivers).toHaveLength(3);
-    for (const receiver of receivers) expect(receiver).toContain('android:exported="false"');
+    const parts = manifest.match(/<(receiver|activity|service)\s+android:name="com\.connect\.app\.assistant\.[^>]*>/g)!;
+    // Seven widgets and the receiver of their buttons, the two small windows, the Music widget's player.
+    expect(parts.filter(part => part.startsWith('<receiver'))).toHaveLength(8);
+    expect(parts.filter(part => part.startsWith('<activity'))).toHaveLength(2);
+    expect(parts.filter(part => part.startsWith('<service'))).toHaveLength(1);
+    for (const part of parts) expect(part).toContain('android:exported="false"');
   });
 });
 
