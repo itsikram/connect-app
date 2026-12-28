@@ -1,7 +1,11 @@
 package com.connect.app.walkie
 
+import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import com.connect.app.IncomingCallNotifier
+import com.connect.app.OngoingCallService
 import com.connect.app.ludo.LudoLanHub
 import com.connect.app.ludo.lanSocketTo
 import com.facebook.react.bridge.Promise
@@ -9,6 +13,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.common.LifecycleState
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -36,10 +41,32 @@ class WalkieLanModule(private val reactContext: ReactApplicationContext) :
   // screen, which is exactly where a call's screen puts it.
   private val main = Handler(Looper.getMainLooper())
   private var watching = false
+  private var communicationChecks = 0
+
+  /**
+   * [WalkiePolicy.callActive], except for one thing: our own microphone puts
+   * the phone into communication mode while Talk is held, which is not a call.
+   * While Connect is on screen that mode is therefore not counted (another
+   * app's call rings first, or takes the screen); off screen it counts once it
+   * stays.
+   */
+  private fun callStarted(): Boolean {
+    val context = reactContext.applicationContext
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val ownCall = OngoingCallService.isRunning || IncomingCallNotifier.activeCallerId != null
+    if (ownCall || audio.mode != AudioManager.MODE_IN_COMMUNICATION) {
+      communicationChecks = 0
+      return WalkiePolicy.callActive(context)
+    }
+    val onScreen = reactContext.lifecycleState == LifecycleState.RESUMED
+    communicationChecks = if (onScreen) 0 else communicationChecks + 1
+    return communicationChecks >= COMMUNICATION_CHECKS
+  }
+
   private val callCheck = object : Runnable {
     override fun run() {
       if (!watching) return
-      if (WalkiePolicy.callActive(reactContext.applicationContext)) {
+      if (callStarted()) {
         watching = false
         emit(JSONObject().put("type", "call"))
         return
@@ -67,6 +94,7 @@ class WalkieLanModule(private val reactContext: ReactApplicationContext) :
     main.post {
       main.removeCallbacks(callCheck)
       watching = on
+      communicationChecks = 0
       if (on) callCheck.run()
     }
   }
@@ -122,5 +150,7 @@ class WalkieLanModule(private val reactContext: ReactApplicationContext) :
   companion object {
     const val NAME = "ConnectWalkieLan"
     private const val CALL_CHECK_MS = 700L
+    // About three seconds: longer than the mode lingers after Talk is let go.
+    private const val COMMUNICATION_CHECKS = 5
   }
 }

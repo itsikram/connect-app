@@ -183,3 +183,19 @@ it('with internet saves what it loaded', async () => {
   expect(mockWrites[mockWrites.length - 1]).toMatchObject({ profile: { _id: 'me' }, posts: [{ _id: 'new1' }], connects: [], videos: [], images: [] });
   expect(text()).not.toContain('No internet');
 });
+
+it('without internet the saved videos are listed on their tab', async () => {
+  mockSaved.me = {
+    profileId: 'me', posts: [], connects: [], images: [],
+    videos: [{ _id: 'v1', author: { _id: 'me' }, caption: 'Kept video', videoUrl: 'https://x/v.mp4' }],
+  };
+  noInternet();
+  await open();
+  const tab = tree.root.findAll(n => typeof n.props.onPress === 'function' && n.findAllByProps({ children: 'Videos' }).length > 0);
+  await act(async () => {
+    tab[tab.length - 1].props.onPress();
+  });
+  await wait(1000);
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'Play video: Kept video' }).length).toBeGreaterThan(0);
+  expect(text()).not.toContain('No videos found.');
+});
