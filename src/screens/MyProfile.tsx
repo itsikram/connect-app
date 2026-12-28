@@ -1,6 +1,4 @@
 import { isVideoFileUrl, screenImage, viewerImage } from '../lib/imageUrl';
-import { useDataSaver } from '../lib/dataSaver';
-import VideoPoster from '../components/watch/VideoPoster';
 import React from 'react';
 import { useChunkedCount } from '../hooks/useChunkedCount';
 import {
@@ -28,6 +26,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import api, { connectAPI, userAPI } from '../lib/api';
 import PostItem from '../components/Post';
 import PostVideo from '../components/post/PostVideo';
+import ProfileVideoCard from '../components/profile/ProfileVideoCard';
 import * as ImagePicker from 'expo-image-picker';
 import { useDispatch } from 'react-redux';
 import {
@@ -50,7 +49,6 @@ import ProfileSkeleton, {
 import PostSkeleton from '../components/skeleton/PostSkeleton';
 import CreateStoryModal from '../components/story/CreateStoryModal';
 import { POST_UPDATED_EVENT } from '../utils/postEvents';
-import { ResizeMode, Video as ExpoVideo } from '../lib/avCompat';
 import { useToast } from '../contexts/ToastContext';
 import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
@@ -66,112 +64,6 @@ function formatMonthYear(dateInput: any): string {
     return 'Unknown';
   }
 }
-
-const ProfileVideoCard = ({
-  video,
-  profileId,
-  onDeleted,
-  onOpen,
-}: {
-  video: any;
-  profileId: string;
-  onDeleted: (watchId: string) => void;
-  onOpen: () => void;
-}) => {
-  const { colors: themeColors } = useTheme();
-  const sourceUri = video?.videoUrl || video?.photos;
-  const savingData = useDataSaver();
-
-  const handleDelete = () => {
-    Alert.alert('Delete video', 'Are you sure you want to delete this video?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            const response = await api.post('/watch/delete', {
-              watchId: video._id,
-              authorId: profileId,
-            });
-            if (response.status === 200) onDeleted(video._id);
-          } catch (error: any) {
-            Alert.alert(
-              'Error',
-              error?.response?.data?.message || 'Failed to delete video',
-            );
-          }
-        },
-      },
-    ]);
-  };
-
-  return (
-    <View
-      style={[
-        styles.profileVideoCard,
-        {
-          backgroundColor: glassFill(themeColors.surface.secondary),
-          borderColor: glassHairline(themeColors),
-          marginBottom: 10,
-        },
-      ]}
-    >
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={onOpen}
-        style={styles.profileVideoPreview}
-      >
-        {sourceUri && savingData ? (
-          // Touching it opens the video's own page, which plays it.
-          <VideoPoster thumbnail={video?.thumbnail} width={360} style={styles.profileVideo} />
-        ) : sourceUri ? (
-          <ExpoVideo
-            source={{ uri: sourceUri }}
-            style={styles.profileVideo}
-            resizeMode={ResizeMode.CONTAIN}
-            useNativeControls
-            isLooping
-          />
-        ) : (
-          <View
-            style={[
-              styles.profileVideoUnavailable,
-              { backgroundColor: themeColors.gray[200] },
-            ]}
-          >
-            <Icon
-              name="videocam-off"
-              size={32}
-              color={themeColors.text.secondary}
-            />
-            <Text style={{ color: themeColors.text.secondary }}>
-              Video unavailable
-            </Text>
-          </View>
-        )}
-      </TouchableOpacity>
-      <View style={styles.profileVideoFooter}>
-        <Text
-          style={[
-            styles.profileVideoCaption,
-            { color: themeColors.text.primary },
-          ]}
-          numberOfLines={2}
-        >
-          {video?.caption || 'Video'}
-        </Text>
-        <TouchableOpacity onPress={handleDelete} hitSlop={10}>
-          <Icon
-            name="delete-outline"
-            size={22}
-            color={themeColors.status.error}
-          />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-};
 
 type TabKey = 'Posts' | 'About' | 'Connects' | 'Images' | 'Videos';
 
@@ -197,8 +89,13 @@ const MyProfile = () => {
     : 0;
 
   const [posts, setPosts] = React.useState<any[]>([]);
-  // The Posts tab draws its posts a few at a time (see useChunkedCount).
-  const shownPostCount = useChunkedCount(posts.length, activeTab === 'Posts');
+  // Posts are drawn a few at a time (see useChunkedCount). About shows them
+  // under the details as well: counting on the Posts tab only left About,
+  // the tab a profile opens on, with its three newest posts and no more.
+  const shownPostCount = useChunkedCount(
+    posts.length,
+    activeTab === 'Posts' || activeTab === 'About',
+  );
   const [postsLoading, setPostsLoading] = React.useState<boolean>(true);
   const [images, setImages] = React.useState<string[]>([]);
   const [imagesLoading, setImagesLoading] = React.useState<boolean>(true);
@@ -210,6 +107,8 @@ const MyProfile = () => {
   const [disconnectLoadingId, setDisconnectLoadingId] = React.useState<string | null>(null);
   const [videos, setVideos] = React.useState<any[]>([]);
   const [videosLoading, setVideosLoading] = React.useState<boolean>(true);
+  // Drawn a few at a time, like the posts.
+  const shownVideoCount = useChunkedCount(videos.length, activeTab === 'Videos');
   const [showFullBio, setShowFullBio] = React.useState<boolean>(false);
   const [isEditingBio, setIsEditingBio] = React.useState<boolean>(false);
   const [bioDraft, setBioDraft] = React.useState<string>('');
@@ -311,10 +210,10 @@ const MyProfile = () => {
 
     // Videos (profile watch list)
     setVideosLoading(true);
+    // Every video, as the website's profile lists them: /watch/profileWatch
+    // answers three to a page, and only its first page was ever asked for.
     api
-      .get('/watch/profileWatch', {
-        params: { profile: myProfile._id, pageNumber: 1 },
-      })
+      .get('/watch/myWatchs', { params: { profile: myProfile._id } })
       .then(res => {
         if (res.status === 200 && String(myProfile._id) === profileId) {
           const data = res.data.watchs || res.data || [];
@@ -1057,12 +956,13 @@ const MyProfile = () => {
           )}
           {!videosLoading && videos.length > 0 && (
             <View>
-              {videos.map((v: any) => {
+              {videos.slice(0, shownVideoCount).map((v: any) => {
                 return (
                   <ProfileVideoCard
                     key={v._id}
                     video={v}
                     profileId={myProfile._id}
+                    canDelete
                     onOpen={() =>
                       (navigation as any).navigate('SingleWatch', {
                         watchId: v._id,
@@ -1906,41 +1806,6 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 1,
     backgroundColor: '#000',
-  },
-  profileVideoCard: {
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  profileVideoPreview: {
-    width: '100%',
-    aspectRatio: 16 / 9,
-    backgroundColor: '#000',
-  },
-  profileVideo: {
-    width: '100%',
-    height: '100%',
-  },
-  profileVideoUnavailable: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  profileVideoFooter: {
-    minHeight: 52,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  profileVideoCaption: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
   },
   viewerOverlay: {
     flex: 1,
