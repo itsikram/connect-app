@@ -198,6 +198,22 @@ const SEARCH_SCOPES = PLAY_STORE
 const typeLabelOf = (item: { url: string; type?: string }) =>
   !PLAY_STORE && isYoutubeEntry(item.url) ? 'YouTube' : getTypeLabel(item.type);
 
+/**
+ * The video, once its place is on the screen. On Android 15 and newer a player
+ * that starts before that can stay black for the whole song, with the sound on.
+ */
+const StageVideo = React.forwardRef<any, any>((props, ref) => {
+  const [placed, setPlaced] = useState(Platform.OS !== 'android');
+  useEffect(() => {
+    if (placed) return undefined;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setPlaced(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [placed]);
+  return placed ? <ExpoVideo ref={ref} {...props} /> : <View style={props.style} />;
+});
+
 const MediaPlayer = ({ route, navigation }: any) => {
   const t = useWatchTokens();
   const myProfileId = useSelector((state: RootState) => (state.profile as any)?._id);
@@ -2218,7 +2234,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       {/* One player for every track (no key per track): a new player
                           stops the background playback service, and Android does not
                           let it start again while the app is in the background. */}
-                      {!isFullscreen ? <ExpoVideo
+                      {!isFullscreen ? <StageVideo
                         ref={(node) => {
                           videoRef.current = node;
                         }}
@@ -2487,7 +2503,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     onRequestClose={toggleFullscreen}
                   >
                   <View style={styles.fullscreenOverlay}>
-                    <ExpoVideo
+                    <StageVideo
                       ref={(node) => {
                         videoRef.current = node;
                       }}

@@ -534,3 +534,38 @@ it('the AI agent’s download is in Up next as well', async () => {
   expect(queue()[0].url).toMatch(/\.mp3$/);
   expect(playing()).toBe(queue()[0].url);
 });
+
+// Android 15 and newer: a player that starts before its place is on the screen
+// can stay black for the whole song, with the sound on.
+it('on Android the video starts once its place is on the screen', async () => {
+  await openApp();
+  await search();
+  await pressText(SONG.title);
+  await finishDownload();
+  const { url } = queue()[0];
+  await closeApp();
+
+  // Every openApp loads React Native's parts afresh: the phone is set on the library.
+  const library = mockLibraries['react-native'];
+  const phone = Object.getOwnPropertyDescriptor(library, 'Platform')!;
+  const { Platform } = library;
+  Object.defineProperty(library, 'Platform', {
+    configurable: true,
+    get: () => ({ ...Platform, OS: 'android', Version: 35, select: (from: any) => from.android ?? from.native ?? from.default }),
+  });
+  const realFrame = globalThis.requestAnimationFrame;
+  const frames: any[] = [];
+  globalThis.requestAnimationFrame = ((next: any) => frames.push(next)) as any;
+  const drawFrame = () => act(async () => { frames.splice(0).forEach((next) => next(0)); });
+  try {
+    await openApp();
+    expect(playing()).toBeUndefined();
+    await drawFrame();
+    expect(playing()).toBeUndefined();
+    await drawFrame();
+    expect(playing()).toBe(url);
+  } finally {
+    Object.defineProperty(library, 'Platform', phone);
+    globalThis.requestAnimationFrame = realFrame;
+  }
+});
