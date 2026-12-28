@@ -87,6 +87,9 @@ const PAGE_SCRIPT = String.raw`
       note = o.note || '';
       var mine = sid;
       engine = createWalkieEngine({
+        // Nearby: the microphone is let go as soon as Talk is (online it is
+        // kept a while, so the next press is quicker).
+        micIdleMs: nearby ? 250 : 0,
         send: function (event, payload) { post({ kind: 'send', sid: mine, event: event, payload: payload }); },
         onState: function (s) { render(s); post({ kind: 'state', sid: mine, state: s }); },
         log: function () { post({ kind: 'log', args: Array.prototype.slice.call(arguments).map(String) }); }
