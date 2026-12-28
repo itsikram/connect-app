@@ -26,5 +26,22 @@ export const takeSearchRequest = (): string | null => {
   return request && Date.now() - request.since < MAX_AGE_MS ? request.text : null;
 };
 
+// Pages that can open a search for a tapped hashtag themselves: the header on
+// screen, an open chat. A post opened from Menu or from a profile in Message has
+// neither: the search of the Home tab's header opens over it then.
+let searchPages = 0;
+
+/** Counts a page in for as long as it can; call what comes back when it no longer can. */
+export const canOpenSearch = (): (() => void) => {
+  let counted = true;
+  searchPages += 1;
+  return () => {
+    if (counted) searchPages -= 1;
+    counted = false;
+  };
+};
+
+export const noPageOpensSearch = (): boolean => searchPages === 0;
+
 export const onSearchRequest = (listener: () => void) =>
   DeviceEventEmitter.addListener(SEARCH_REQUESTED, listener);

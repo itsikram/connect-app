@@ -171,6 +171,7 @@ import {
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { messageLinks } from '../lib/messageLinks';
+import { canOpenSearch } from '../lib/appLinkSignals';
 import { setActiveChat, getActiveChat, dismissChatNotifications } from '../lib/activeChat';
 import {
   SecureMessageBubble,
@@ -812,7 +813,11 @@ const SingleMessage = () => {
       'open-hashtag-search',
       (query: string) => setHashtagSearchQuery(query),
     );
-    return () => subscription.remove();
+    const leave = canOpenSearch();
+    return () => {
+      subscription.remove();
+      leave();
+    };
   }, []);
   const [isRecording, setIsRecording] = useState(false);
   // The walkie-talkie does not join by itself into a recording.

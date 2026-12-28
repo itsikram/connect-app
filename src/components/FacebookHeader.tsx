@@ -24,7 +24,7 @@ import {
 } from '../contexts/HeaderVisibilityContext';
 import { RootState } from '../store';
 import api from '../lib/api';
-import { onSearchRequest, takeSearchRequest } from '../lib/appLinkSignals';
+import { canOpenSearch, noPageOpensSearch, onSearchRequest, takeSearchRequest } from '../lib/appLinkSignals';
 import { useConnectPlus } from '../hooks/useConnectPlus';
 import { GAMES, GAME_IDS, gameOfInviteType } from '../lib/games';
 import type { GameInvite } from '../lib/ludo/types';
@@ -160,11 +160,13 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       showHeader();
       setFocused(true);
       onScreenRef.current = true;
+      const leave = canOpenSearch();
       openRequestedSearch();
       return () => {
         setNotifOpen(false);
         setFocused(false);
         onScreenRef.current = false;
+        leave();
       };
     }, [showHeader, openRequestedSearch]),
   );
@@ -172,10 +174,11 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
 
   React.useEffect(() => {
     // Only the header on screen: the other tabs would show theirs later on.
+    // On a page without one, Home's.
     const hashtags = DeviceEventEmitter.addListener(
       'open-hashtag-search',
       (query: string) => {
-        if (onScreenRef.current) openSearch(query);
+        if (onScreenRef.current || (blurTab === 'Home' && noPageOpensSearch())) openSearch(query);
       },
     );
     const requests = onSearchRequest(() => {
@@ -185,7 +188,7 @@ const FacebookHeader: React.FC<FacebookHeaderProps> = ({
       hashtags.remove();
       requests.remove();
     };
-  }, [openRequestedSearch, openSearch]);
+  }, [blurTab, openRequestedSearch, openSearch]);
 
   const iconColor = themeColors.text.primary;
 

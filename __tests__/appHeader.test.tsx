@@ -6,7 +6,7 @@ import { getHeaderPage } from '../src/components/header/headerPages';
 import { getNotificationInfo } from '../src/components/header/notificationInfo';
 import { HeaderVisibilityProvider, useHeaderVisibility } from '../src/contexts/HeaderVisibilityContext';
 import { ThemeContext } from '../src/contexts/ThemeContext';
-import { requestSearch } from '../src/lib/appLinkSignals';
+import { canOpenSearch, requestSearch } from '../src/lib/appLinkSignals';
 import { themes } from '../src/theme/colors';
 
 const mockHandlers: Record<string, (data: any) => void> = {};
@@ -337,6 +337,18 @@ describe('a search somebody asked for elsewhere', () => {
     await act(async () => { DeviceEventEmitter.emit('open-hashtag-search', '#dhaka'); });
     await act(async () => mockScreen.set(true));
     expect(search().visible).toBe(false);
+  });
+
+  it('on a page without a header it opens in the header of Home, unless the page has its own', async () => {
+    mockScreen.on = false;
+    await render({ blurTab: 'Home' });
+    const leave = canOpenSearch(); // an open chat
+    await act(async () => { DeviceEventEmitter.emit('open-hashtag-search', '#dhaka'); });
+    expect(search().visible).toBe(false);
+    leave();
+    leave();
+    await act(async () => { DeviceEventEmitter.emit('open-hashtag-search', '#dhaka'); });
+    expect(search()).toMatchObject({ visible: true, initialQuery: '#dhaka' });
   });
 
   it('a link opens it as soon as its page is on screen, once', async () => {
