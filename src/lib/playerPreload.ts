@@ -501,13 +501,15 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
    * Call when the player fails: a broken saved copy falls back to streaming,
    * and a sound-only stream to the full video. A stream that broke off goes on
    * from the user's own saved file, when that has arrived in the meantime.
+   * False when there is nothing else left to play this track from.
    */
-  const onPlaybackError = useCallback(() => {
-    if (!url || !uri) return;
+  const onPlaybackError = useCallback((): boolean => {
+    if (!url || !uri) return false;
     if (uri === url) {
       const copy = Platform.OS === 'web' ? null : savedCopyOf(url);
-      if (copy && !sources.includes(copy)) setSavedLater(count => count + 1);
-      return;
+      if (!copy || sources.includes(copy)) return false;
+      setSavedLater(count => count + 1);
+      return true;
     }
     [url, audioOnlyUrl(url)].forEach(key => {
       if (tracks().get(keyFor(key))?.uri === uri) discardPreloaded(key);
@@ -516,6 +518,7 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
       trackKey,
       uris: previous.trackKey === trackKey ? [...previous.uris, uri] : [uri],
     }));
+    return true;
   }, [url, uri, trackKey, sources]);
 
   return { uri: uri || undefined, onPlaybackError };
