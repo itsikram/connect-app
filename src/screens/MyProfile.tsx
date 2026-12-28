@@ -52,6 +52,12 @@ import { POST_UPDATED_EVENT } from '../utils/postEvents';
 import { useToast } from '../contexts/ToastContext';
 import { GLASS_SIZE, glassFill, glassHairline } from '../theme/glass';
 import GlassBackground from '../components/glass/GlassBackground';
+import { getProfileImageSource } from '../lib/profileImage';
+import { isOfflineError, openProfileCache, type SavedPicture } from '../lib/profileCache';
+
+// How often an offline profile page looks whether the internet is back.
+const RETRY_OFFLINE_MS = 15000;
+const NO_INTERNET = 'No internet connection.';
 
 function formatMonthYear(dateInput: any): string {
   try {
@@ -121,6 +127,14 @@ const MyProfile = () => {
   const [showCreateStoryModal, setShowCreateStoryModal] =
     React.useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = React.useState<number>(0);
+  // Without internet the page shows what was saved (lib/profileCache).
+  const [offline, setOffline] = React.useState<boolean>(false);
+  const [savedCover, setSavedCover] = React.useState<SavedPicture | undefined>();
+  const [savedAvatar, setSavedAvatar] = React.useState<SavedPicture | undefined>();
+  // What is known, from the phone or the server: only that is saved, so a
+  // failed load never empties the saved copy.
+  const known = React.useRef({ id: '', posts: false, connects: false, videos: false, images: false });
+  const cache = React.useMemo(() => openProfileCache(String(myProfile?._id || '')), [myProfile?._id]);
 
   // The header search opens one tab, or the story composer. Both are used up
   // at once, so coming back here later does not open them again.
@@ -163,36 +177,48 @@ const MyProfile = () => {
       showSuccess('Bio updated successfully');
     } catch (error) {
       console.error('Error saving bio:', error);
-      showError('Failed to update bio. Please try again.');
+      showError(isOfflineError(error) ? NO_INTERNET : 'Failed to update bio. Please try again.');
     } finally {
       setIsSavingBio(false);
     }
   };
 
+  // `quiet`: keep what is on the screen while loading (a refresh); only a
+  // list that has never arrived shows its skeleton.
   const fetchProfileData = React.useCallback(async () => {
     if (!myProfile?._id) return;
     const profileId = String(myProfile._id);
+    const mine = () => known.current.id === profileId;
+    const failed = (error: any) => {
+      if (mine() && isOfflineError(error)) setOffline(true);
+    };
+    const arrived = () => {
+      if (mine()) setOffline(false);
+    };
 
     // Posts (for Posts and Images tabs)
-    setPostsLoading(true);
-    api
+    if (!known.current.posts) setPostsLoading(true);
+    const loadPosts = api
       .get('/post/myPosts', { params: { profile: myProfile._id } })
       .then(res => {
-        if (res.status === 200 && String(myProfile._id) === profileId) {
+        if (res.status === 200 && mine()) {
+          known.current.posts = true;
           setPosts(Array.isArray(res.data) ? res.data : []);
+          arrived();
         }
       })
-      .catch(() => setPosts([]))
-      .finally(() => setPostsLoading(false));
+      .catch(failed)
+      .finally(() => mine() && setPostsLoading(false));
 
     // Connects
-    setConnectsLoading(true);
+    if (!known.current.connects) setConnectsLoading(true);
     // Use server's expected query param `profile`
-    api
+    const loadConnects = api
       .get('/connects/getConnects', { params: { profile: myProfile._id } })
       .then(res => {
-        if (res.status === 200 && String(myProfile._id) === profileId) {
+        if (res.status === 200 && mine()) {
           const arr = Array.isArray(res.data) ? res.data : [];
+          known.current.connects = true;
           setConnects(
             arr.length
               ? arr
@@ -200,23 +226,28 @@ const MyProfile = () => {
               ? profileConnects
               : [],
           );
+          arrived();
         }
       })
-      .catch(() => {
+      .catch(error => {
         // Fallback to local profile state if request fails
-        setConnects(Array.isArray(profileConnects) ? profileConnects : []);
+        if (mine() && !known.current.connects) {
+          setConnects(Array.isArray(profileConnects) ? profileConnects : []);
+        }
+        failed(error);
       })
-      .finally(() => setConnectsLoading(false));
+      .finally(() => mine() && setConnectsLoading(false));
 
     // Videos (profile watch list)
-    setVideosLoading(true);
+    if (!known.current.videos) setVideosLoading(true);
     // Every video, as the website's profile lists them: /watch/profileWatch
     // answers three to a page, and only its first page was ever asked for.
-    api
+    const loadVideos = api
       .get('/watch/myWatchs', { params: { profile: myProfile._id } })
       .then(res => {
-        if (res.status === 200 && String(myProfile._id) === profileId) {
+        if (res.status === 200 && mine()) {
           const data = res.data.watchs || res.data || [];
+          known.current.videos = true;
           setVideos(
             Array.isArray(data)
               ? data.filter(
@@ -226,17 +257,71 @@ const MyProfile = () => {
                 )
               : [],
           );
+          arrived();
         }
       })
-      .catch(() => setVideos([]))
-      .finally(() => setVideosLoading(false));
+      .catch(failed)
+      .finally(() => mine() && setVideosLoading(false));
+
+    // Images
+    if (!known.current.images) setImagesLoading(true);
+    const loadImages = api
+      .get('/profile/getImages', { params: { profileId: myProfile._id } })
+      .then(res => {
+        if (res.status === 200 && Array.isArray(res.data) && mine()) {
+          known.current.images = true;
+          setImages(res.data.filter((p: any) => p?.photos).map((p: any) => p.photos));
+          arrived();
+        }
+      })
+      .catch(failed)
+      .finally(() => mine() && setImagesLoading(false));
+
+    await Promise.all([loadPosts, loadConnects, loadVideos, loadImages]);
   }, [myProfile?._id]);
+
+  // Pull to refresh, and coming back online: the header as well as the lists.
+  const refreshAll = React.useCallback(async () => {
+    if (!myProfile?._id) return;
+    await Promise.all([
+      Promise.resolve()
+        .then(() => userAPI.getProfile(String(myProfile._id)))
+        .then((response: any) => {
+          if (response?.data?._id && String(response.data._id) === known.current.id) {
+            dispatch(setProfile(response.data));
+          }
+        })
+        .catch(() => {}),
+      fetchProfileData(),
+    ]);
+  }, [myProfile?._id, fetchProfileData, dispatch]);
 
   const onRefresh = React.useCallback(async () => {
     setRefreshing(true);
-    await fetchProfileData();
+    await refreshAll();
     setRefreshing(false);
-  }, [fetchProfileData]);
+  }, [refreshAll]);
+
+  // Offline: look again now and then, and as soon as the network changes.
+  React.useEffect(() => {
+    if (!offline) return undefined;
+    const timer = setInterval(refreshAll, RETRY_OFFLINE_MS);
+    let unsubscribe: undefined | (() => void);
+    try {
+      const NetInfo = require('@react-native-community/netinfo').default;
+      let first = true; // the listener reports the current state at once
+      unsubscribe = NetInfo.addEventListener((net: any) => {
+        if (first) first = false;
+        else if (net?.isConnected) refreshAll();
+      });
+    } catch {
+      /* the timer still looks */
+    }
+    return () => {
+      clearInterval(timer);
+      unsubscribe?.();
+    };
+  }, [offline, refreshAll]);
 
   const handlePostDeleted = React.useCallback((postId: string) => {
     setPosts((prev: any[]) => prev.filter(post => post._id !== postId));
@@ -269,7 +354,7 @@ const MyProfile = () => {
     } catch (error: any) {
       Alert.alert(
         'Disconnect failed',
-        error?.response?.data?.message || 'Unable to disconnect. Please try again.',
+        isOfflineError(error) ? NO_INTERNET : error?.response?.data?.message || 'Unable to disconnect. Please try again.',
       );
     } finally {
       setDisconnectLoadingId(null);
@@ -284,12 +369,94 @@ const MyProfile = () => {
     return () => sub.remove();
   }, [handlePostUpdated]);
 
+  // Show the saved copy at once, then bring it up to date.
   React.useEffect(() => {
+    const id = String(myProfile?._id || '');
+    known.current = { id, posts: false, connects: false, videos: false, images: false };
     setPosts([]);
     setConnects([]);
     setVideos([]);
-    fetchProfileData();
-  }, [fetchProfileData]);
+    setImages([]);
+    setSavedCover(undefined);
+    setSavedAvatar(undefined);
+    setOffline(false);
+    if (!id) return undefined;
+    let cancelled = false;
+    (async () => {
+      const saved = await cache.read().catch(() => null);
+      if (cancelled) return;
+      if (saved) {
+        const has = known.current;
+        if (saved.posts) {
+          has.posts = true;
+          setPosts(saved.posts);
+          setPostsLoading(false);
+        }
+        if (saved.connects) {
+          has.connects = true;
+          setConnects(saved.connects);
+          setConnectsLoading(false);
+        }
+        if (saved.videos) {
+          has.videos = true;
+          setVideos(saved.videos);
+          setVideosLoading(false);
+        }
+        if (saved.images) {
+          has.images = true;
+          setImages(saved.images);
+          setImagesLoading(false);
+        }
+        setSavedCover(saved.cover);
+        setSavedAvatar(saved.avatar);
+      }
+      fetchProfileData();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProfileData, cache]);
+
+  // Save the page as it is used. A list is saved once it is known.
+  React.useEffect(() => {
+    const has = known.current;
+    if (!myProfile?._id || has.id !== String(myProfile._id)) return undefined;
+    if (!has.posts && !has.connects && !has.videos && !has.images) return undefined;
+    const timer = setTimeout(() => {
+      // Not a picture still being uploaded (a file on this phone).
+      const profile: any = { ...myProfile };
+      if (profile.profilePic && !/^(https?:|\/)/i.test(profile.profilePic)) delete profile.profilePic;
+      if (profile.coverPic && !/^(https?:|\/)/i.test(profile.coverPic)) delete profile.coverPic;
+      cache.write({
+        profile,
+        ...(has.posts ? { posts } : {}),
+        ...(has.connects ? { connects } : {}),
+        ...(has.videos ? { videos } : {}),
+        ...(has.images ? { images } : {}),
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [myProfile, posts, connects, videos, images, cache]);
+
+  // The two pictures at the top get their own copies.
+  React.useEffect(() => {
+    if (!myProfile?._id || offline) return undefined;
+    let cancelled = false;
+    (async () => {
+      const cover = myProfile.coverPic;
+      if (cover && !isDefaultCoverUrl(cover)) await cache.keepPicture('cover', cover, screenImage(cover));
+      const source: any = myProfile.profilePic ? getProfileImageSource(myProfile.profilePic, 400) : undefined;
+      if (source?.uri) await cache.keepPicture('avatar', myProfile.profilePic, source.uri, source.headers);
+      const saved = await cache.read();
+      if (!cancelled) {
+        setSavedCover(saved?.cover);
+        setSavedAvatar(saved?.avatar);
+      }
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [myProfile?._id, myProfile?.coverPic, myProfile?.profilePic, offline, cache]);
 
   const [isUploadingCover, setIsUploadingCover] = React.useState(false);
   const [isUploadingPP, setIsUploadingPP] = React.useState(false);
@@ -444,7 +611,7 @@ const MyProfile = () => {
               { color: themeColors.text.primary },
             ]}
           >
-            No posts yet.
+            {offline && !known.current.posts ? 'Connect to the internet to load your posts.' : 'No posts yet.'}
           </Text>
         </View>
       )}
@@ -685,7 +852,7 @@ const MyProfile = () => {
                   { color: themeColors.text.primary },
                 ]}
               >
-                No connects found.
+                {offline && !known.current.connects ? 'Connect to the internet to load your connects.' : 'No connects found.'}
               </Text>
             </View>
           )}
@@ -827,7 +994,7 @@ const MyProfile = () => {
                   { color: themeColors.text.primary },
                 ]}
               >
-                No images found.
+                {offline && !known.current.images ? 'Connect to the internet to load your images.' : 'No images found.'}
               </Text>
             </View>
           ) : (
@@ -950,7 +1117,7 @@ const MyProfile = () => {
                   { color: themeColors.text.primary },
                 ]}
               >
-                No videos found.
+                {offline && !known.current.videos ? 'Connect to the internet to load your videos.' : 'No videos found.'}
               </Text>
             </View>
           )}
@@ -982,34 +1149,6 @@ const MyProfile = () => {
       ),
     },
   ];
-
-  // Fetch images directly from profile endpoint; fall back to deriving from posts
-  React.useEffect(() => {
-    if (!myProfile?._id) return;
-    setImagesLoading(true);
-    api
-      .get('/profile/getImages', { params: { profileId: myProfile._id } })
-      .then(res => {
-        if (res.status === 200 && Array.isArray(res.data)) {
-          const imgs = res.data
-            .filter((p: any) => p?.photos)
-            .map((p: any) => p.photos);
-          setImages(imgs);
-          return;
-        }
-        const derived = posts
-          .filter((p: any) => p?.photos)
-          .map((p: any) => p.photos);
-        setImages(derived);
-      })
-      .catch(() => {
-        const derived = posts
-          .filter((p: any) => p?.photos)
-          .map((p: any) => p.photos);
-        setImages(derived);
-      })
-      .finally(() => setImagesLoading(false));
-  }, [myProfile?._id, posts]);
 
   if (!myProfile?._id) {
     return <ProfileSkeleton own />;
@@ -1047,7 +1186,12 @@ const MyProfile = () => {
         >
           {!isDefaultCoverUrl(myProfile?.coverPic) ? (
             <ImageWithSkeleton
-              source={{ uri: screenImage(myProfile?.coverPic || '') }}
+              source={{
+                uri:
+                  savedCover && savedCover.url === myProfile?.coverPic
+                    ? savedCover.file
+                    : screenImage(myProfile?.coverPic || ''),
+              }}
               style={[styles.cover, { height: coverHeight }]}
             />
           ) : (
@@ -1135,7 +1279,9 @@ const MyProfile = () => {
                 myProfile?.hasStory ? styles.avatarWithStory : undefined,
               ]}
             >
-              {myProfile?.profilePic ? (
+              {savedAvatar && savedAvatar.url === myProfile?.profilePic ? (
+                <ImageWithSkeleton source={{ uri: savedAvatar.file }} style={styles.avatar} />
+              ) : myProfile?.profilePic ? (
                 <ProfileImageWithSkeleton
                   uri={myProfile.profilePic}
                   pixelSize={400}
@@ -1412,6 +1558,18 @@ const MyProfile = () => {
             </View>
           </View>
         </View>
+
+        {offline ? (
+          <View
+            style={[styles.offlineNote, { backgroundColor: glassFill(themeColors.surface.secondary) }]}
+            accessibilityRole="alert"
+          >
+            <Icon name="cloud-off" size={16} color={themeColors.text.secondary} />
+            <Text style={[styles.offlineText, { color: themeColors.text.secondary }]}>
+              No internet. Showing what was saved on this phone.
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.tabRow}>
           <ScrollView
@@ -1693,6 +1851,18 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 6,
   },
+  offlineNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  offlineText: { fontSize: 13, flexShrink: 1 },
   profileContentContainer: {
     paddingVertical: 8,
     paddingHorizontal: GLASS_SIZE.tabBarSide,

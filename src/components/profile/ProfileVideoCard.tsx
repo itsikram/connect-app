@@ -5,6 +5,7 @@ import api from '../../lib/api';
 import { useTheme } from '../../contexts/ThemeContext';
 import { glassFill, glassHairline } from '../../theme/glass';
 import VideoPoster from '../watch/VideoPoster';
+import { isOfflineError } from '../../lib/profileCache';
 
 type Props = {
   video: any;
@@ -44,7 +45,10 @@ const ProfileVideoCard = ({ video, profileId, canDelete = false, onDeleted, onOp
             });
             if (response.status === 200) onDeleted(video._id);
           } catch (error: any) {
-            Alert.alert('Error', error?.response?.data?.message || 'Failed to delete video');
+            Alert.alert(
+              'Error',
+              isOfflineError(error) ? 'No internet connection.' : error?.response?.data?.message || 'Failed to delete video',
+            );
           }
         },
       },

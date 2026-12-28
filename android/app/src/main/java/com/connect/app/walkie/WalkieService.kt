@@ -92,7 +92,12 @@ class WalkieService : Service(), WalkieSocketClient.Listener {
     when (intent?.action) {
       ACTION_JOIN, ACTION_TAKE_OVER, ACTION_STANDBY -> startSession(intent)
       ACTION_TALK -> if (active) toggleTalk() else stopIfIdle()
-      ACTION_LEAVE -> if (active) end(chose = true) else stopIfIdle()
+      ACTION_LEAVE -> if (active) {
+        // With the app's page in the session (standby), it has to hear of it too:
+        // a nearby session (no server) would otherwise stay open.
+        if (standby) WalkieModule.emitLeave()
+        end(chose = true)
+      } else stopIfIdle()
       ACTION_HAND_BACK -> if (active) end(chose = false) else stopIfIdle()
       ACTION_CALL_STARTED -> if (active && !standby) end(chose = true) else stopIfIdle()
       ACTION_NOT_NOW -> {

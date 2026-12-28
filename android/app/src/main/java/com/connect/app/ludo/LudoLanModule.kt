@@ -1,5 +1,6 @@
 package com.connect.app.ludo
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -29,29 +30,7 @@ class LudoLanModule(private val reactContext: ReactApplicationContext) :
 
   private val work = Executors.newCachedThreadPool { r -> Thread(r, "ludo-lan-work").apply { isDaemon = true } }
   private val hub = LudoLanHub(
-    // Tied to the network that holds the address: Wi-Fi with no internet is skipped otherwise.
-    socketTo = { ip, port, connectTimeoutMs, readTimeoutMs ->
-      val started = System.nanoTime()
-      try {
-        LanHttp.socketTo(reactContext.applicationContext, ip, port, connectTimeoutMs, readTimeoutMs)
-      } catch (error: java.io.IOException) {
-        // "Network is unreachable" comes back at once when Android has no route for
-        // the network the socket was tied to. One more try on the phone's default
-        // network then. A phone that is simply not there times out and is not retried.
-        val quick = (System.nanoTime() - started) < 120_000_000L
-        if (!quick || error is java.net.SocketTimeoutException) throw error
-        java.net.Socket().apply {
-          try {
-            tcpNoDelay = true
-            soTimeout = readTimeoutMs
-            connect(java.net.InetSocketAddress(ip, port), connectTimeoutMs)
-          } catch (again: Exception) {
-            try { close() } catch (_: Exception) {}
-            throw again
-          }
-        }
-      }
-    },
+    socketTo = lanSocketTo(reactContext.applicationContext),
     emit = { event -> emit(event) },
   )
 
@@ -191,3 +170,32 @@ class LudoLanModule(private val reactContext: ReactApplicationContext) :
     const val NAME = "ConnectLudoLan"
   }
 }
+
+/**
+ * A socket to a phone on the local network, for [LudoLanHub] (also used by the
+ * nearby walkie-talkie). Tied to the network that holds the address: Wi-Fi
+ * with no internet is skipped otherwise.
+ */
+fun lanSocketTo(context: Context): (String, Int, Int, Int) -> java.net.Socket =
+  { ip, port, connectTimeoutMs, readTimeoutMs ->
+    val started = System.nanoTime()
+    try {
+      LanHttp.socketTo(context, ip, port, connectTimeoutMs, readTimeoutMs)
+    } catch (error: java.io.IOException) {
+      // "Network is unreachable" comes back at once when Android has no route for
+      // the network the socket was tied to. One more try on the phone's default
+      // network then. A phone that is simply not there times out and is not retried.
+      val quick = (System.nanoTime() - started) < 120_000_000L
+      if (!quick || error is java.net.SocketTimeoutException) throw error
+      java.net.Socket().apply {
+        try {
+          tcpNoDelay = true
+          soTimeout = readTimeoutMs
+          connect(java.net.InetSocketAddress(ip, port), connectTimeoutMs)
+        } catch (again: Exception) {
+          try { close() } catch (_: Exception) {}
+          throw again
+        }
+      }
+    }
+  }

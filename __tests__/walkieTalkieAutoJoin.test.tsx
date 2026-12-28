@@ -68,6 +68,7 @@ jest.mock('../src/lib/walkieNative', () => ({
   walkieHandBack: () => mockNative.handBack(),
   getNativeWalkieState: async () => mockNative.state,
   onNativeWalkieState: () => () => {},
+  onNativeWalkieLeave: () => () => {},
   walkieAutoJoinBlock: async () => mockNative.block,
   consumeWalkieOpen: async () => null,
   onWalkieOpen: () => () => {},

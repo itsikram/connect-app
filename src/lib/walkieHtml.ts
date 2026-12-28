@@ -12,7 +12,12 @@ import { WALKIE_ENGINE_SOURCE } from './walkieEngineSource';
 //     { kind: 'state', state }           engine state, for the native header/pill
 //     { kind: 'log', args }
 //   app -> page (injectJavaScript):
-//     __walkie.start({ peerId, peerName, auto, light })   auto: joined by itself (Auto join)
+//     __walkie.start({ sid, peerId, peerName, auto, light, nearby, note })
+//                                        auto: joined by itself (Auto join); nearby: no server,
+//                                        another phone on the same Wi-Fi; sid comes back with
+//                                        every message of this session
+//     __walkie.note(text)                says this instead of the status, and holds the button
+//     __walkie.setName(name)
 //     __walkie.setAutoJoin(on) / __walkie.adopt()
 //     __walkie.handle(event, payload)    a walkie:* socket event
 //     __walkie.rejoin() / __walkie.leave(idle) / __walkie.release()
@@ -23,6 +28,10 @@ const PAGE_SCRIPT = String.raw`
   function post(msg) { try { RN && RN.postMessage(JSON.stringify(msg)); } catch (e) {} }
   var engine = null;
   var peerName = '';
+  var sid = 0;
+  var nearby = false;
+  var note = '';
+  var last = null;
   var btn = document.getElementById('ptt');
   var label = document.getElementById('label');
   var icon = document.getElementById('icon');
@@ -30,16 +39,19 @@ const PAGE_SCRIPT = String.raw`
   var hint = document.getElementById('hint');
 
   var LINKS = { lan: 'Local network', internet: 'Internet (direct)', turn: 'Internet (TURN relay)', relay: 'Server relay' };
+  var NEARBY_LINKS = { lan: 'Local network', relay: 'Nearby', connecting: 'Nearby' };
 
   function render(s) {
+    last = s;
     var first = (peerName || 'They').split(' ')[0];
     var text = 'Connecting...';
     if (s.status === 'error') text = s.error || 'Walkie-talkie is not available.';
     else if (s.status === 'waiting') text = s.declined ? (peerName + " can't talk right now.") : (s.peerOnline ? ('Waiting for ' + peerName + ' to join...') : (peerName + " is offline. We'll let them know."));
-    else if (s.status === 'ready') text = 'Connected - ' + (LINKS[(s.peers[0] || {}).link] || 'Connecting...');
+    else if (s.status === 'ready') text = 'Connected - ' + ((nearby ? NEARBY_LINKS : LINKS)[(s.peers[0] || {}).link] || 'Connecting...');
+    if (note) text = note;
     statusEl.textContent = text;
     statusEl.className = 'status status-' + s.status;
-    var canTalk = s.status === 'ready' || s.status === 'waiting';
+    var canTalk = !note && (s.status === 'ready' || s.status === 'waiting');
     btn.disabled = !canTalk;
     btn.className = 'ptt' + (s.talking === 'me' ? ' me' : '') + (s.talking === 'them' ? ' them' : '');
     label.textContent = s.talking === 'me' ? 'Talking...' : s.talking === 'them' ? (first + ' is talking') : s.requesting ? '...' : 'Hold to talk';
@@ -70,9 +82,16 @@ const PAGE_SCRIPT = String.raw`
       if (engine) engine.leave();
       peerName = o.peerName || 'your connect';
       document.body.className = o.light ? 'light' : '';
+      sid = o.sid || 0;
+      nearby = !!o.nearby;
+      note = o.note || '';
+      var mine = sid;
       engine = createWalkieEngine({
-        send: function (event, payload) { post({ kind: 'send', event: event, payload: payload }); },
-        onState: function (s) { render(s); post({ kind: 'state', state: s }); },
+        // Nearby: the microphone is let go as soon as Talk is (online it is
+        // kept a while, so the next press is quicker).
+        micIdleMs: nearby ? 250 : 0,
+        send: function (event, payload) { post({ kind: 'send', sid: mine, event: event, payload: payload }); },
+        onState: function (s) { render(s); post({ kind: 'state', sid: mine, state: s }); },
         log: function () { post({ kind: 'log', args: Array.prototype.slice.call(arguments).map(String) }); }
       });
       engine.unlockAudio();
@@ -81,6 +100,13 @@ const PAGE_SCRIPT = String.raw`
     handle: function (event, payload) { if (engine) engine.handle(event, payload); },
     rejoin: function () { if (engine) engine.rejoin(); },
     release: function () { up(); },
+    note: function (text) {
+      note = text || '';
+      if (note) up();
+      if (last) render(last);
+      else if (note) statusEl.textContent = note;
+    },
+    setName: function (name) { peerName = name || peerName; if (last) render(last); },
     setAutoJoin: function (on) { if (engine) engine.setAutoJoin(!!on); },
     adopt: function () { if (engine) engine.adopt(); },
     setLight: function (light) { document.body.className = light ? 'light' : ''; },

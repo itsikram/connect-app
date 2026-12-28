@@ -46,6 +46,7 @@ import {
   updateAccount,
 } from '../lib/accountVault';
 import { claimAccountData, forgetAccountCaches } from '../lib/accountData';
+import { forgetProfileCache } from '../lib/profileCache';
 import { faceDeviceTokens, rememberFaceDevice } from '../lib/faceDevices';
 import { endAccountNotifications } from '../lib/accountSessions';
 import { restartApp, saveSwitchNotice, takeSwitchNotice } from '../lib/accountOpen';
@@ -186,6 +187,7 @@ export const AuthProvider = ({ children }) => {
     await forgetAccount(account.userId);
     await atMost(clearReminders(account.profileId), REMINDERS_WAIT_MS);
     await forgetAccountCaches(account.userId);
+    await forgetProfileCache(account.profileId);
   };
 
   // Logs out of an account that is not in use. The one in use: logout().
@@ -502,6 +504,8 @@ export const AuthProvider = ({ children }) => {
         if (expired) await updateAccount(active.userId, { token: '', unread: 0 });
         else await forgetAccount(active.userId);
       }
+      // The profile kept for offline use belongs to this login.
+      await forgetProfileCache(active?.profileId || store.getState().profile?._id);
       // Clear stored data regardless of API call success
       clearTokenCache(); // Clear token cache
       forgetRecentUnlock();
