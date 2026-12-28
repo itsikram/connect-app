@@ -20,6 +20,7 @@ import { connectAPI } from '../lib/api';
 import { openWalkieTalkie } from '../lib/walkie';
 import ProfileImage from '../components/ProfileImage';
 import ScreenHeader from '../components/ScreenHeader';
+import NearbyWalkieCard from '../components/walkie/NearbyWalkieCard';
 
 type Person = {
   _id: string;
@@ -99,7 +100,9 @@ const WalkieTalkieScreen = () => {
 
   const empty = failed ? (
     <View style={styles.note}>
-      <Text style={[styles.noteText, muted]}>Your connects could not be loaded.</Text>
+      <Text style={[styles.noteText, muted]}>
+        Your connects could not be loaded. With no internet, use “Talk nearby” above.
+      </Text>
       <TouchableOpacity style={[styles.noteBtn, card]} onPress={load} accessibilityRole="button">
         <Text style={[styles.noteBtnText, { color: colors.text.primary }]}>Try again</Text>
       </TouchableOpacity>
@@ -135,6 +138,7 @@ const WalkieTalkieScreen = () => {
         onRefresh={refresh}
         ListHeaderComponent={
           <View style={styles.top}>
+            <NearbyWalkieCard />
             <Text style={[styles.intro, muted]}>
               Pick someone, then hold the button to talk and let go to listen. On the same Wi-Fi it can connect
               straight over your local network; otherwise it uses the internet.

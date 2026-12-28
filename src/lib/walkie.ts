@@ -14,6 +14,19 @@ export function openWalkieTalkie(detail: WalkieOpenDetail) {
   });
 }
 
+// A walkie-talkie with no internet, between two phones on one Wi-Fi or hotspot
+// (lib/walkieLan): this phone hosts it, or joins the one that does.
+export const WALKIE_NEARBY_EVENT = 'walkie:nearby';
+
+export type WalkieNearbyDetail = {
+  me: { profileId: string; name: string; pic: string };
+} & ({ role: 'host' } | { role: 'guest'; ip: string; port: number; hostName: string });
+
+export function openNearbyWalkie(detail: WalkieNearbyDetail) {
+  if (!detail?.me?.profileId) return;
+  DeviceEventEmitter.emit(WALKIE_NEARBY_EVENT, detail);
+}
+
 // Socket events forwarded to the engine page (same list as the web engine's).
 export const WALKIE_EVENTS = [
   'walkie:joined',

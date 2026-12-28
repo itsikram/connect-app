@@ -70,6 +70,13 @@ export const onNativeWalkieState = (listener: (state: NativeWalkieState | null) 
   return () => sub.remove();
 };
 
+/** Android: Leave was tapped on the notification while the app's page has the session. */
+export const onNativeWalkieLeave = (listener: () => void) => {
+  if (!native) return () => {};
+  const sub = DeviceEventEmitter.addListener('ConnectWalkieLeave', () => listener());
+  return () => sub.remove();
+};
+
 /** '' when a session may join by itself now, else why not: call | quiet | spoken. */
 export const walkieAutoJoinBlock = async (): Promise<string> => {
   if (!native?.autoJoinBlock) return '';
