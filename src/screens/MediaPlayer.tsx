@@ -57,7 +57,8 @@ import {
   isAppBackgrounded,
 } from '../lib/pipBackgroundPlayback';
 import { setSavedCopies, usePlayableUri, useTrackPreload } from '../lib/playerPreload';
-import { mediaKindFromName } from '../lib/downloads';
+import { currentDownloadUri, mediaKindFromName } from '../lib/downloads';
+import { useToast } from '../contexts/ToastContext';
 import { usePlayerMode } from '../lib/playerMode';
 import { setRepeatPlaylist, useRepeatPlaylist } from '../lib/playerRepeat';
 import {
@@ -242,12 +243,36 @@ const StageVideo = React.forwardRef<any, any>((props, ref) => {
     : <WaitingVideo ref={setVideo} style={props.style} startAtRef={startAtRef} />;
 });
 
+/** What tells one song in the list from another (also the same file twice). */
+const trackKeyOf = (item?: { queueId: string; url: string } | null) =>
+  item ? `${item.queueId}:${item.url}` : '';
+
 const MediaPlayer = ({ route, navigation }: any) => {
   const t = useWatchTokens();
   const myProfileId = useSelector((state: RootState) => (state.profile as any)?._id);
   const watchPip = useWatchPipOptional();
   const params = route?.params || {};
-  const paramsSource: MediaSource | undefined = params.source;
+  // Another screen asked for a video: Downloads, the phone's own videos, the
+  // AI agent, the pop-out's "open". Every time it asks is a request of its own
+  // (new route params), answered once.
+  const requestToken = route?.params;
+  const openRequest = useMemo(() => {
+    const asked = requestToken || {};
+    const source: MediaSource | undefined = asked.source;
+    const url = currentDownloadUri(String(asked.playUrl || source?.uri || '').trim());
+    const videoId = asked.videoId ? String(asked.videoId) : '';
+    const queueId = asked.queueId ? String(asked.queueId) : '';
+    if (!url && !videoId && !queueId) return null;
+    return {
+      url,
+      videoId,
+      queueId,
+      title: asked.playTitle || source?.title,
+      poster: asked.playPoster || source?.poster,
+      resumeAt: typeof asked.resumeAt === 'number' && asked.resumeAt > 0 ? asked.resumeAt : null,
+      autoplay: asked.autoplay !== false,
+    };
+  }, [requestToken]);
 
   const [customVideos, setCustomVideos] = useState<PlaylistItem[]>([]);
   const [watchVideos, setWatchVideos] = useState<PlaylistItem[]>([]);
@@ -255,6 +280,14 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [libraryError, setLibraryError] = useState('');
   const [hydrated, setHydrated] = useState(false);
+  // Nothing loads before it is known what plays first: the song from last
+  // time, or the one another screen asked for.
+  const [started, setStarted] = useState(false);
+  // A song that could not be played: it is loaded once more by itself
+  // (reloadKey), then it says so (failedKey) and the next one plays.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [failedKey, setFailedKey] = useState('');
+  const toast = useToast();
 
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const [videoUrl, setVideoUrl] = useState('');
@@ -385,18 +418,30 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [params.searchQuery]);
 
   const videoRef = useRef<any | null>(null);
-  const playUrlHandledRef = useRef('');
+  // The request of another screen that was answered (its route params).
+  const openRequestDoneRef = useRef<any>(null);
   const skipPipOnUnmount = useRef(false);
   const currentVideoRef = useRef<PlaylistItem | null>(null);
   const playlistPipRef = useRef<any[]>([]);
   const loopingRef = useRef(false);
-  const pipReturnRef = useRef<{ resumeAt: number; autoplay: boolean } | null>(null);
   const currentPlaybackRef = useRef<QueueItem | null>(null);
   const savedPlaybackRef = useRef<PlaybackState | null>(null);
   const playbackRestoreHandledRef = useRef(false);
   const skipTrackAutoplayRef = useRef(false);
+  // What a song that was picked does once it is the current one: play, or
+  // stay paused. Only for the song with this key, and only for its start.
+  const trackIntentRef = useRef<{ key: string; playing: boolean } | null>(null);
   const pendingResumePositionRef = useRef<number | null>(null);
-  const resumeHandledRef = useRef(false);
+  // Library mode: the song that plays, and where it was in the list.
+  const libraryPinRef = useRef<{ index: number; id: string } | null>(null);
+  const trackKeyRef = useRef('');
+  const wasPipRef = useRef(false);
+  const mediaReadyRef = useRef(false);
+  // Songs that could not be played, until one of them plays again.
+  const failedKeysRef = useRef(new Set<string>());
+  const reloadTriedRef = useRef({ key: '', position: 0 });
+  const failToastAtRef = useRef(0);
+  const trackFailedRef = useRef<() => void>(() => {});
   const currentTimeRef = useRef(0);
   const isPlayingRef = useRef(false);
   const currentVideoIndexRef = useRef(0);
@@ -555,9 +600,46 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [searchQuery, allVideos, serverWatchResults]);
 
   const usingQueue = playQueue.length > 0;
+  // With no Up next, the Library plays. It plays its song, not a place in the
+  // list: a refresh, a new download, another sort order or a search in the
+  // Library must not change the song that is playing.
+  const pinned = usingQueue ? null : libraryPinRef.current;
+  const pinMoved =
+    !!pinned &&
+    pinned.index === currentVideoIndex &&
+    filteredVideos[currentVideoIndex]?.id !== pinned.id;
+  const pinnedAt = pinMoved ? filteredVideos.findIndex((video) => video.id === pinned?.id) : -1;
+  // Not in what the Library shows now (a search, a filter): it plays on, after
+  // the songs that are shown.
+  const hiddenVideo =
+    pinMoved && pinnedAt < 0 ? allVideos.find((video) => video.id === pinned?.id) || null : null;
+  const libraryVideos = useMemo(
+    () => (hiddenVideo ? [...filteredVideos, hiddenVideo] : filteredVideos),
+    [filteredVideos, hiddenVideo],
+  );
+  // Gone altogether (removed, its file deleted): the song that took its place
+  // is next, or the first one after the last.
+  const pinGone = pinMoved && pinnedAt < 0 && !hiddenVideo;
+  const libraryIndex =
+    pinnedAt >= 0
+      ? pinnedAt
+      : hiddenVideo
+        ? filteredVideos.length
+        : pinGone && currentVideoIndex >= filteredVideos.length
+          ? 0
+          : currentVideoIndex;
+  useLayoutEffect(() => {
+    if (usingQueue) return;
+    // Paused stays paused when the song goes away under the player.
+    if (pinGone && !isPlayingRef.current) skipTrackAutoplayRef.current = true;
+    const video = libraryVideos[libraryIndex];
+    libraryPinRef.current = video ? { index: libraryIndex, id: video.id } : null;
+    if (libraryIndex !== currentVideoIndex) setCurrentVideoIndex(libraryIndex);
+  }, [usingQueue, libraryVideos, libraryIndex, currentVideoIndex, pinGone]);
+
   const playbackList = useMemo(() => {
     if (playQueue.length > 0) return playQueue;
-    return filteredVideos.map((video) => ({
+    return libraryVideos.map((video) => ({
       queueId: video.id,
       videoId: video.id,
       url: video.url,
@@ -566,10 +648,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
       type: video.type,
       playCount: MIN_PLAY_COUNT,
     }));
-  }, [playQueue, filteredVideos]);
+  }, [playQueue, libraryVideos]);
 
-  const playbackIndex = usingQueue ? queueIndex : currentVideoIndex;
-  const currentPlayback = playbackList[playbackIndex] || null;
+  const playbackIndex = usingQueue ? queueIndex : libraryIndex;
+  const currentPlayback = started ? playbackList[playbackIndex] || null : null;
 
   const currentVideo = useMemo(() => {
     if (!currentPlayback) return null;
@@ -594,9 +676,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const canPlayCurrent = canPlayItem(currentVideo);
   canPlayCurrentRef.current = canPlayCurrent;
 
-  const currentTrackKey = currentPlayback
-    ? `${currentPlayback.queueId}:${currentPlayback.url}`
-    : '';
+  const currentTrackKey = trackKeyOf(currentPlayback);
   currentVideoRef.current = currentVideo;
   loopingRef.current = isLooping;
   currentPlaybackRef.current = currentPlayback;
@@ -812,10 +892,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
   }, [playQueue, hydrated]);
 
   useEffect(() => {
-    if (currentVideoIndex >= filteredVideos.length) {
-      setCurrentVideoIndex(filteredVideos.length > 0 ? filteredVideos.length - 1 : 0);
+    if (currentVideoIndex >= libraryVideos.length) {
+      setCurrentVideoIndex(libraryVideos.length > 0 ? libraryVideos.length - 1 : 0);
     }
-  }, [filteredVideos.length, currentVideoIndex]);
+  }, [libraryVideos.length, currentVideoIndex]);
 
   useEffect(() => {
     if (queueIndex >= playQueue.length) {
@@ -823,53 +903,85 @@ const MediaPlayer = ({ route, navigation }: any) => {
     }
   }, [playQueue.length, queueIndex]);
 
+  // What plays first: the song from last time, where it was, playing or paused
+  // as it was. Decided before anything is loaded (see `started`).
   useEffect(() => {
-    if (!hydrated || playbackRestoreHandledRef.current || !playbackList.length) return;
-    if (params.videoId || params.playUrl || paramsSource?.uri) {
+    if (!hydrated || playbackRestoreHandledRef.current) return;
+    // Another screen asked for a video: that one starts (further down).
+    if (openRequest) {
       playbackRestoreHandledRef.current = true;
       return;
     }
+    if (!playbackList.length) return;
+    playbackRestoreHandledRef.current = true;
+    setStarted(true);
     const saved = savedPlaybackRef.current;
-    if (!saved) {
-      playbackRestoreHandledRef.current = true;
-      return;
-    }
+    if (!saved) return;
     const savedIndex = playbackList.findIndex(
       (item) =>
         (saved.queueId && item.queueId === saved.queueId) ||
         (item.videoId === saved.videoId && item.url === saved.url),
     );
-    if (savedIndex < 0) {
-      playbackRestoreHandledRef.current = true;
-      return;
-    }
+    if (savedIndex < 0) return;
+    const item = playbackList[savedIndex];
     if (usingQueue) setQueueIndex(savedIndex);
     else setCurrentVideoIndex(savedIndex);
     setPlayPass(saved.playPass);
-    skipTrackAutoplayRef.current = true;
+    trackIntentRef.current = { key: trackKeyOf(item), playing: !!saved.isPlaying };
     pendingResumePositionRef.current = saved.positionSeconds;
-    setIsPlaying(saved.isPlaying);
-    playbackRestoreHandledRef.current = true;
-  }, [
-    hydrated,
-    playbackList,
-    usingQueue,
-    params.videoId,
-    params.playUrl,
-    paramsSource?.uri,
-  ]);
+    setIsPlaying(!!saved.isPlaying);
+  }, [hydrated, playbackList, usingQueue, openRequest]);
 
+  // The pop-out plays this screen's song: its spot is the spot of the song, so
+  // the screen goes on from there when the pop-out is closed.
+  const pipTime = isThisPip ? Number(watchPip?.pip?.currentTime) || 0 : 0;
+  const pipHasCurrent =
+    isThisPip &&
+    !!currentPlayback &&
+    (currentPlayback.queueId === watchPip?.pip?.libraryVideoId ||
+      currentPlayback.videoId === watchPip?.pip?.videoId);
+  if (pipHasCurrent) currentTimeRef.current = pipTime;
+
+  // A song starts: it plays, unless it was picked to stay paused.
   useEffect(() => {
+    const pipLeft = wasPipRef.current && !isThisPip;
+    const sameTrack = trackKeyRef.current === currentTrackKey;
+    wasPipRef.current = isThisPip;
+    trackKeyRef.current = currentTrackKey;
+    mediaReadyRef.current = false;
     setMediaReady(false);
-    currentTimeRef.current = 0;
-    setVideoPosition(0);
-    setVideoDuration(0);
-    if (skipTrackAutoplayRef.current) {
+    setFailedKey('');
+    // Every time a song comes round it gets its one more try.
+    if (!sameTrack) reloadTriedRef.current = { key: '', position: 0 };
+    endedKeyRef.current = '';
+    const intent = trackIntentRef.current;
+    trackIntentRef.current = null;
+    const picked = !!intent && intent.key === currentTrackKey;
+    if (pipLeft && sameTrack) {
+      // The pop-out is gone and its song is this one: it stays where it was.
+      const position = currentTimeRef.current;
+      if (pendingResumePositionRef.current === null && position > 0) {
+        pendingResumePositionRef.current = position;
+      }
+      setVideoPosition(pendingResumePositionRef.current ?? position);
+    } else {
+      // A spot to go on from belongs to the song it was kept for.
+      if (!picked) pendingResumePositionRef.current = null;
+      currentTimeRef.current = 0;
+      setVideoPosition(0);
+      setVideoDuration(0);
+    }
+    if (picked) {
+      setIsPlaying(!!intent?.playing && !isThisPip);
+    } else if (skipTrackAutoplayRef.current) {
       skipTrackAutoplayRef.current = false;
+    } else if (pipLeft && sameTrack) {
+      // Closed with its own button: the music stops with it. "Return here"
+      // and "open" say themselves what plays.
+      setIsPlaying(false);
     } else {
       setIsPlaying(!isThisPip);
     }
-    endedKeyRef.current = '';
   }, [currentTrackKey, isThisPip]);
 
   const persistPlaybackState = useCallback(async () => {
@@ -889,117 +1001,179 @@ const MediaPlayer = ({ route, navigation }: any) => {
     });
   }, []);
 
+  // The spot a song was to go on from (last time, the pop-out, fullscreen and
+  // back). A player that is new on the screen starts there by itself
+  // (`startAt`); one that already had another song is moved there.
   useEffect(() => {
     if (!mediaReady || pendingResumePositionRef.current === null) return;
     const position = pendingResumePositionRef.current;
     pendingResumePositionRef.current = null;
     if (position > 0) {
-      videoRef.current?.setPositionAsync(position * 1000).catch(() => {});
+      if (Math.abs(currentTimeRef.current - position) > 1) {
+        videoRef.current?.setPositionAsync(position * 1000).catch(() => {});
+      }
       currentTimeRef.current = position;
       setVideoPosition(position);
     }
   }, [mediaReady, currentTrackKey]);
 
-  // Full screen has a player of its own: both ways, the new one goes on from here.
-  const wasFullscreenRef = useRef(false);
-  useEffect(() => {
-    const switched = isFullscreen || wasFullscreenRef.current;
-    wasFullscreenRef.current = isFullscreen;
-    if (!switched || !mediaReady) return;
-    const position = currentTimeRef.current;
-    if (position > 0) {
-      videoRef.current?.setPositionAsync(position * 1000).catch(() => {});
-    }
-  }, [isFullscreen, mediaReady]);
-
   useEffect(() => {
     if (hydrated && currentPlayback) persistPlaybackState();
   }, [hydrated, currentTrackKey, isPlaying, isLooping, playPass, persistPlaybackState]);
 
-  const ingestPlayable = useCallback(
-    (url: string, title?: string, thumbnail?: string) => {
-      if (!url) return;
-      const existing = allVideos.find((v) => v.url === url);
-      if (existing) {
-        const idx = filteredVideos.findIndex((v) => v.id === existing.id || v.url === url);
-        if (idx >= 0) setCurrentVideoIndex(idx);
+  // Another screen asked for a video: it plays, whatever played before. From
+  // Up next when that is in use (it is added there if it is not in it), else
+  // from the Library. The pop-out gives the music back to this screen.
+  const openRequestAddedRef = useRef<any>(null);
+  useEffect(() => {
+    const request = openRequest;
+    if (!request || !hydrated || openRequestDoneRef.current === requestToken) return;
+    const done = () => {
+      openRequestDoneRef.current = requestToken;
+      setStarted(true);
+    };
+    const start = (item: { queueId: string; url: string }, select: () => void) => {
+      const key = trackKeyOf(item);
+      const sameSong = started && key === currentTrackKey;
+      // On the screen already, in its own player.
+      const here = sameSong && !isThisPip;
+      if (isThisPip) watchPip?.closePip?.();
+      if (request.resumeAt !== null) {
+        if (here && mediaReadyRef.current) {
+          videoRef.current?.setPositionAsync(request.resumeAt * 1000).catch(() => {});
+          currentTimeRef.current = request.resumeAt;
+          setVideoPosition(request.resumeAt);
+        } else {
+          pendingResumePositionRef.current = request.resumeAt;
+        }
+      } else if (!sameSong) {
+        pendingResumePositionRef.current = null;
+      }
+      // Another song: it does not start at the spot of the last one.
+      if (!sameSong) currentTimeRef.current = 0;
+      if (here) {
+        setIsPlaying(request.autoplay);
+      } else {
+        trackIntentRef.current = { key, playing: request.autoplay };
+        if (!sameSong) setPlayPass(1);
+        select();
+      }
+      done();
+    };
+
+    const sameAs = (url: string) =>
+      !!request.url && (url === request.url || savedCopies.get(url) === request.url);
+    const byQueueId = request.queueId
+      ? playQueue.findIndex((item) => item.queueId === request.queueId)
+      : -1;
+    const queueAt =
+      byQueueId >= 0
+        ? byQueueId
+        : playQueue.findIndex(
+            (item) => (!!request.videoId && item.videoId === request.videoId) || sameAs(item.url),
+          );
+    if (queueAt >= 0) {
+      start(playQueue[queueAt], () => setQueueIndex(queueAt));
+      return;
+    }
+
+    const video =
+      allVideos.find((item) => !!request.url && item.url === request.url) ||
+      allVideos.find((item) => !!request.videoId && item.id === request.videoId) ||
+      (usingQueue ? undefined : allVideos.find((item) => sameAs(item.url)));
+    const youtubePage = isYoutubeEntry(video?.url || request.url);
+    if (youtubePage) {
+      // A YouTube page is not a file that plays. The AI agent already started
+      // its download: the song goes into Up next and plays from there.
+      if (!PLAY_STORE) adoptYoutubeRef.current(video?.url || request.url, request.title, request.poster);
+      done();
+      return;
+    }
+    if (video) {
+      if (usingQueue) {
+        const item = videoToQueueItem(video);
+        if (!item) {
+          done();
+          return;
+        }
+        setPlayQueue((prev) => [...prev, item]);
+        start(item, () => setQueueIndex(playQueue.length));
         return;
       }
-      const newVideo = normalizePlaylistItem({
-        id: `agent-${Date.now()}`,
-        url,
-        title: title || 'Video',
-        type: 'url',
-        thumbnail: thumbnail || '',
-        online: /^https?:/i.test(url),
-      });
-      if (!newVideo) return;
-      setCustomVideos((prev) => {
-        if (prev.some((video) => video.url === url || video.id === newVideo.id)) return prev;
-        return [...prev, newVideo];
-      });
-    },
-    [allVideos, filteredVideos],
-  );
+      const at = filteredVideos.findIndex((item) => item.id === video.id);
+      if (at < 0) {
+        // The Library shows only a part (a filter, a search): all of it, then.
+        if (filter !== 'all' || libraryQuery) {
+          setFilter('all');
+          setLibraryQuery('');
+        } else {
+          done();
+        }
+        return;
+      }
+      start({ queueId: video.id, url: video.url }, () => setCurrentVideoIndex(at));
+      return;
+    }
 
-  useEffect(() => {
-    const playUrl = String(params.playUrl || paramsSource?.uri || '').trim();
-    if (!playUrl || !hydrated) return;
-    const existing = allVideos.find((v) => v.url === playUrl);
-    if (existing) {
-      playUrlHandledRef.current = playUrl;
-      const idx = filteredVideos.findIndex((v) => v.id === existing.id || v.url === playUrl);
-      if (idx >= 0) setCurrentVideoIndex(idx);
+    if (!request.url) {
+      if (!libraryLoading) done();
       return;
     }
-    if (playUrlHandledRef.current === playUrl) return;
-    // A YouTube page link is not a playable file. The AI agent already
-    // started its download: the song goes into Up next and plays from there.
-    if (isYoutubeEntry(playUrl)) {
-      playUrlHandledRef.current = playUrl;
-      if (!PLAY_STORE) adoptYoutubeRef.current(playUrl, params.playTitle, params.playPoster);
+    // A link may be a video of the Library that has not loaded yet. A file on
+    // the phone is known already.
+    const online = /^https?:/i.test(request.url);
+    if (online && libraryLoading) return;
+    if (openRequestAddedRef.current === requestToken) {
+      done();
       return;
     }
-    if (libraryLoading) return;
-    playUrlHandledRef.current = playUrl;
-    ingestPlayable(
-      playUrl,
-      params.playTitle || paramsSource?.title,
-      params.playPoster || paramsSource?.poster,
+    openRequestAddedRef.current = requestToken;
+    const added = normalizePlaylistItem({
+      id: `agent-${Date.now()}`,
+      url: request.url,
+      title: request.title || 'Video',
+      type: 'url',
+      thumbnail: request.poster || '',
+      online,
+    });
+    if (!added) {
+      done();
+      return;
+    }
+    // It is found in the Library the next time round.
+    setCustomVideos((prev) =>
+      prev.some((item) => item.url === added.url || item.id === added.id) ? prev : [...prev, added],
     );
   }, [
-    params.playUrl,
-    params.playTitle,
-    paramsSource,
-    ingestPlayable,
+    openRequest,
+    requestToken,
     hydrated,
+    started,
     libraryLoading,
     allVideos,
     filteredVideos,
+    playQueue,
+    usingQueue,
+    savedCopies,
+    filter,
+    libraryQuery,
+    currentTrackKey,
+    isThisPip,
+    watchPip,
   ]);
-
-  useEffect(() => {
-    if (resumeHandledRef.current || filteredVideos.length === 0) return;
-    if (params.videoId) {
-      const idx = filteredVideos.findIndex((v) => v.id === params.videoId);
-      if (idx >= 0) setCurrentVideoIndex(idx);
-    }
-    if (typeof params.resumeAt === 'number' && videoRef.current) {
-      videoRef.current.setPositionAsync(params.resumeAt * 1000).catch(() => {});
-      if (params.autoplay !== false) setIsPlaying(true);
-    }
-    if (params.videoId || typeof params.resumeAt === 'number') {
-      resumeHandledRef.current = true;
-      watchPip?.closePip?.();
-    }
-  }, [params.videoId, params.resumeAt, params.autoplay, filteredVideos, watchPip]);
 
   useEffect(() => {
     if (!isThisPip || !watchPip?.pip?.libraryVideoId) return;
     if (usingQueue) {
-      const qIdx = playQueue.findIndex(
+      const byQueueId = playQueue.findIndex(
         (item) => item.queueId === watchPip.pip?.libraryVideoId,
       );
+      const qIdx =
+        byQueueId >= 0
+          ? byQueueId
+          : playQueue.findIndex(
+              (item) => !!watchPip.pip?.videoId && item.videoId === watchPip.pip.videoId,
+            );
       if (qIdx >= 0 && qIdx !== queueIndex) setQueueIndex(qIdx);
     } else {
       const idx = filteredVideos.findIndex(
@@ -1032,40 +1206,41 @@ const MediaPlayer = ({ route, navigation }: any) => {
     watchPip?.updatePip?.({ playlist: libraryPipPlaylist, playPass });
   }, [isThisPip, libraryPipPlaylist, playPass, watchPip]);
 
+  // "Return here": this screen goes on where the pop-out is, playing or paused
+  // as it is there.
   const restoreFromPip = useCallback(() => {
     const pipData = watchPip?.pip;
     if (!pipData) return;
-    const qIdx = playQueue.findIndex(
-      (item) =>
-        item.queueId === pipData.libraryVideoId || item.videoId === pipData.videoId,
-    );
-    if (qIdx >= 0) setQueueIndex(qIdx);
-    const idx = filteredVideos.findIndex(
-      (video) => video.id === pipData.videoId || video.id === pipData.libraryVideoId,
-    );
-    if (idx >= 0) setCurrentVideoIndex(idx);
+    let target: { queueId: string; url: string } | null = null;
+    if (usingQueue) {
+      const byQueueId = playQueue.findIndex((item) => item.queueId === pipData.libraryVideoId);
+      const qIdx =
+        byQueueId >= 0
+          ? byQueueId
+          : playQueue.findIndex((item) => !!pipData.videoId && item.videoId === pipData.videoId);
+      if (qIdx >= 0) {
+        setQueueIndex(qIdx);
+        target = playQueue[qIdx];
+      }
+    } else {
+      const idx = filteredVideos.findIndex(
+        (video) => video.id === pipData.videoId || video.id === pipData.libraryVideoId,
+      );
+      if (idx >= 0) {
+        setCurrentVideoIndex(idx);
+        target = { queueId: filteredVideos[idx].id, url: filteredVideos[idx].url };
+      }
+    }
     if (typeof pipData.playPass === 'number') setPlayPass(clampPlayCount(pipData.playPass));
-    pipReturnRef.current = {
-      resumeAt: Number(pipData.currentTime) || 0,
-      autoplay: pipData.playing !== false,
+    const position = Number(pipData.currentTime) || 0;
+    trackIntentRef.current = {
+      key: target ? trackKeyOf(target) : currentTrackKey,
+      playing: pipData.playing !== false,
     };
+    // Its spot is only this song's spot when it is the same song.
+    pendingResumePositionRef.current = target && position > 0 ? position : null;
     watchPip.closePip();
-  }, [watchPip, filteredVideos, playQueue]);
-
-  useEffect(() => {
-    const resume = pipReturnRef.current;
-    if (!resume || isThisPip) return;
-    pipReturnRef.current = null;
-    const apply = async () => {
-      try {
-        if (resume.resumeAt > 0) {
-          await videoRef.current?.setPositionAsync(resume.resumeAt * 1000);
-        }
-        setIsPlaying(!!resume.autoplay);
-      } catch (_) {}
-    };
-    apply();
-  }, [isThisPip, currentTrackKey]);
+  }, [watchPip, filteredVideos, playQueue, usingQueue, currentTrackKey]);
 
   const pipExtras = useCallback(
     () => ({
@@ -1155,23 +1330,35 @@ const MediaPlayer = ({ route, navigation }: any) => {
     setIsPlaying(false);
   }, []);
 
+  // Fullscreen is another player on the screen: it goes on from the same spot,
+  // and so does the small one afterwards.
+  const holdSpotForNewPlayer = useCallback(() => {
+    const position = currentTimeRef.current;
+    if (position > 0) pendingResumePositionRef.current = position;
+    mediaReadyRef.current = false;
+    setMediaReady(false);
+  }, []);
+
   const toggleFullscreen = useCallback(async () => {
     try {
       if (isFullscreen) {
         await ScreenOrientation.unlockAsync();
+        holdSpotForNewPlayer();
         setIsFullscreen(false);
         return;
       }
 
       await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+      holdSpotForNewPlayer();
       setIsFullscreen(true);
     } catch (error) {
       console.error('Unable to toggle video fullscreen:', error);
       await ScreenOrientation.unlockAsync().catch(() => {});
+      if (isFullscreen) holdSpotForNewPlayer();
       setIsFullscreen(false);
       Alert.alert('Fullscreen unavailable', 'This device could not rotate the video to fullscreen.');
     }
-  }, [isFullscreen]);
+  }, [isFullscreen, holdSpotForNewPlayer]);
 
   useEffect(() => {
     if (!isFullscreen) return undefined;
@@ -1693,15 +1880,36 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const removeFromPlayQueue = useCallback((queueId: string) => {
     const removedAt = playQueue.findIndex((item) => item.queueId === queueId);
     if (removedAt < 0) return;
-    setPlayQueue((prev) => prev.filter((item) => item.queueId !== queueId));
-    if (removedAt < queueIndexRef.current) {
-      setQueueIndex((prev) => Math.max(0, prev - 1));
-    } else if (removedAt === queueIndexRef.current) {
-      setPlayPass(1);
+    const left = playQueue.filter((item) => item.queueId !== queueId);
+    setPlayQueue(left);
+    const current = queueIndexRef.current;
+    if (removedAt < current) {
+      setQueueIndex(Math.max(0, current - 1));
+      return;
+    }
+    if (removedAt !== current) return;
+    setPlayPass(1);
+    if (!left.length) {
+      // Up next is empty: nothing starts by itself, the Library waits for a tap.
+      skipTrackAutoplayRef.current = true;
+      setIsPlaying(false);
+      setQueueIndex(0);
+      return;
+    }
+    // After the last song comes the first one.
+    const nextAt = current < left.length ? current : 0;
+    setQueueIndex(nextAt);
+    // Paused stays paused.
+    if (!isPlayingRef.current) {
+      trackIntentRef.current = { key: trackKeyOf(left[nextAt]), playing: false };
     }
   }, [playQueue]);
 
   const clearPlayQueue = useCallback(() => {
+    if (!playQueueRef.current.length) return;
+    // Nothing starts by itself: the Library waits for a tap.
+    skipTrackAutoplayRef.current = true;
+    setIsPlaying(false);
     setPlayQueue([]);
     setQueueIndex(0);
     setPlayPass(1);
@@ -1841,8 +2049,24 @@ const MediaPlayer = ({ route, navigation }: any) => {
     const queueBefore = playQueue
       .slice(0, queueIndexRef.current)
       .filter((item) => item.videoId === video.id).length;
-    setPlayQueue((prev) => prev.filter((item) => item.videoId !== video.id));
-    if (queueBefore) setQueueIndex((prev) => Math.max(0, prev - queueBefore));
+    const left = playQueue.filter((item) => item.videoId !== video.id);
+    if (left.length !== playQueue.length) {
+      const wasCurrent = playQueue[queueIndexRef.current]?.videoId === video.id;
+      setPlayQueue(left);
+      let nextAt = Math.max(0, queueIndexRef.current - queueBefore);
+      if (nextAt >= left.length) nextAt = 0;
+      setQueueIndex(nextAt);
+      if (wasCurrent) {
+        setPlayPass(1);
+        if (!left.length) {
+          // Up next is empty: nothing starts by itself.
+          skipTrackAutoplayRef.current = true;
+          setIsPlaying(false);
+        } else if (!isPlayingRef.current) {
+          trackIntentRef.current = { key: trackKeyOf(left[nextAt]), playing: false };
+        }
+      }
+    }
     const libraryAt = filteredVideos.findIndex((v) => v.id === video.id);
     if (libraryAt >= 0 && libraryAt < currentVideoIndexRef.current) {
       setCurrentVideoIndex((prev) => Math.max(0, prev - 1));
@@ -1861,6 +2085,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
     // the add button is for queueing it.
     if (usingQueue && video) {
       playVideoNow(video);
+      return;
+    }
+    // The song that is on: a tap plays it.
+    if (!usingQueue && !isThisPip && index === libraryIndex) {
+      if (!isPlaying) togglePlayPause();
       return;
     }
     if (isThisPip && video && watchPip?.updatePip) {
@@ -1886,6 +2115,11 @@ const MediaPlayer = ({ route, navigation }: any) => {
     // It can't play yet: the music that is playing goes on until it can.
     const musicPlays = isThisPip || (isPlaying && canPlayCurrent);
     if (!canPlayItem(item) && musicPlays) return;
+    // The song that is on: a tap plays it.
+    if (!isThisPip && index === queueIndex) {
+      if (!isPlaying) togglePlayPause();
+      return;
+    }
     setQueueIndex(index);
     setPlayPass(1);
     if (isThisPip && watchPip?.updatePip) {
@@ -1910,6 +2144,14 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (stageNote?.action) {
       stageNote.action();
       setIsPlaying(true);
+      return;
+    }
+    if (!canPlayCurrent && stageNote && !stageNote.active) {
+      // Its file is gone: the next song that can play.
+      const next = stepToPlayable(playbackList.length, playbackIndex, 1, true, shuffleOrder, (index) =>
+        canPlayItem(playbackList[index]),
+      );
+      if (next >= 0 && next !== playbackIndex) setPlaybackIndex(next);
       return;
     }
     // Stopped at the end of the list (repeat off): play starts it again.
@@ -1975,8 +2217,30 @@ const MediaPlayer = ({ route, navigation }: any) => {
   };
 
   // Why the current song does not play (yet), and what helps.
+  const retryCurrent = useCallback(() => {
+    const key = trackKeyRef.current;
+    failedKeysRef.current.delete(key);
+    // One try for one tap.
+    reloadTriedRef.current = { key, position: currentTimeRef.current };
+    setFailedKey('');
+    setReloadKey((count) => count + 1);
+    setIsPlaying(true);
+  }, []);
+
   const stageNote = useMemo(() => {
-    if (!currentVideo || canPlayCurrent) return null;
+    if (!currentVideo) return null;
+    if (canPlayCurrent) {
+      if (!failedKey || failedKey !== currentTrackKey) return null;
+      const streamed = /^https?:/i.test(currentVideo.url) && !savedCopies.has(currentVideo.url);
+      return {
+        text: streamed
+          ? 'Could not play this. Check your connection.'
+          : 'This file could not be played.',
+        active: false,
+        action: retryCurrent,
+        actionLabel: 'Try again',
+      };
+    }
     if (currentVideo.type === 'saved') {
       return { text: 'This file is no longer on this phone.', active: false, action: null, actionLabel: '' };
     }
@@ -2002,7 +2266,16 @@ const MediaPlayer = ({ route, navigation }: any) => {
       },
       actionLabel: download?.error ? 'Try again' : 'Download',
     };
-  }, [currentVideo, canPlayCurrent, downloadOf, downloadQueuedSong]);
+  }, [
+    currentVideo,
+    canPlayCurrent,
+    downloadOf,
+    downloadQueuedSong,
+    failedKey,
+    currentTrackKey,
+    savedCopies,
+    retryCurrent,
+  ]);
   // A song saved as sound only has no picture to show.
   const showArtwork =
     audioMode || (!!currentVideo?.url && mediaKindFromName(currentVideo.url.split(/[?#]/)[0]) === 'audio');
@@ -2065,8 +2338,46 @@ const MediaPlayer = ({ route, navigation }: any) => {
 
   // Audio/video switched: the same track loads from its other source.
   useEffect(() => {
+    mediaReadyRef.current = false;
     setMediaReady(false);
   }, [playableUri]);
+
+  // The player could not play the song from anything there is. It is loaded
+  // once more (a busy file, a connection that dropped; again only when it got
+  // further since). Then it says so, and the next song plays: at once, with no
+  // timer, so it also moves on with the screen off.
+  trackFailedRef.current = () => {
+    const key = currentTrackKey;
+    if (!key || isThisPip) return;
+    const tried = reloadTriedRef.current;
+    const position = currentTimeRef.current;
+    if (tried.key !== key || position > tried.position + 2) {
+      reloadTriedRef.current = { key, position };
+      setReloadKey((count) => count + 1);
+      return;
+    }
+    failedKeysRef.current.add(key);
+    setFailedKey(key);
+    if (!isPlayingRef.current) return;
+    const next =
+      playbackList.length > 1
+        ? stepToPlayable(playbackList.length, playbackIndex, 1, isLooping, shuffleOrder, (index) =>
+            canPlayItem(playbackList[index]) &&
+            !failedKeysRef.current.has(trackKeyOf(playbackList[index])),
+          )
+        : -1;
+    if (next < 0 || next === playbackIndex) {
+      stopPlayback();
+      return;
+    }
+    // One message for a row of songs that fail (no connection).
+    const now = Date.now();
+    if (now - failToastAtRef.current > 8000) {
+      failToastAtRef.current = now;
+      toast?.showError?.(`Could not play "${currentVideo?.title || 'this one'}". Playing the next one.`);
+    }
+    setPlaybackIndex(next);
+  };
 
   const nowPlaying = useNowPlaying(currentVideo?.title, currentVideo?.thumbnail, !!currentVideo);
   const videoSource = useMemo(
@@ -2075,9 +2386,16 @@ const MediaPlayer = ({ route, navigation }: any) => {
   );
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
-    if (status.hasError) onPlaybackError();
+    if (status.hasError) {
+      // Another source of the same song is tried first (its other copy, the
+      // server); with none left, the song has failed.
+      if (!onPlaybackError()) trackFailedRef.current();
+      return;
+    }
     if (!status.isLoaded) return;
+    mediaReadyRef.current = true;
     setMediaReady(true);
+    if (failedKeysRef.current.size) failedKeysRef.current.delete(currentTrackKey);
     const nextPos = (status.positionMillis || 0) / 1000;
     const nextDuration = (status.durationMillis || 0) / 1000;
     currentTimeRef.current = nextPos;
@@ -2147,6 +2465,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
       </Pressable>
     </View>
   );
+
+  // Where a player that is new on the screen starts: the spot the song was to
+  // go on from, or where it is now (fullscreen and back).
+  const mountAt = pendingResumePositionRef.current ?? currentTimeRef.current;
+  // The video another screen asked for is still being looked for.
+  const opening = hydrated && !started && !!openRequest;
 
   return (
     <SafeAreaView style={[styles.page, { backgroundColor: t.pageBg }]} edges={['left', 'right' ]}>
@@ -2284,6 +2608,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                         onPlaybackStatusUpdate={onPlaybackStatusUpdate}
                         keepScreenOn={!showArtwork}
                         trackKey={currentTrackKey}
+                        reloadKey={reloadKey}
+                        startAt={mountAt}
                         nowPlaying={nowPlaying}
                       /> : null}
                       {showArtwork ? (
@@ -2548,6 +2874,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
                       progressUpdateIntervalMillis={250}
                       rate={listening.rate}
                       onPlaybackStatusUpdate={onPlaybackStatusUpdate}
+                      keepScreenOn
+                      trackKey={currentTrackKey}
+                      reloadKey={reloadKey}
+                      startAt={mountAt}
                       nowPlaying={nowPlaying}
                     />
                     <View style={styles.fullscreenTopBar}>
@@ -2600,6 +2930,10 @@ const MediaPlayer = ({ route, navigation }: any) => {
                   </View>
                   </Modal>
                 ) : null}
+              </View>
+            ) : opening ? (
+              <View style={[styles.emptyStage, { borderColor: t.border, backgroundColor: t.surface }]}>
+                <ActivityIndicator color={t.primary} />
               </View>
             ) : (
               <View style={[styles.emptyStage, { borderColor: t.border, backgroundColor: t.surface }]}>
@@ -2923,10 +3257,8 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     placeholder="Filter your library"
                     placeholderTextColor={t.placeholder}
                     value={libraryQuery}
-                    onChangeText={(text) => {
-                      setLibraryQuery(text);
-                      setCurrentVideoIndex(0);
-                    }}
+                    // The song that plays stays: searching only changes the list.
+                    onChangeText={setLibraryQuery}
                     autoCorrect={false}
                   />
                   {libraryQuery ? (
@@ -2946,10 +3278,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                           styles.chip,
                           { backgroundColor: active ? t.primary : 'transparent', borderColor: active ? t.primary : t.border },
                         ]}
-                        onPress={() => {
-                          setFilter(opt.id);
-                          setCurrentVideoIndex(0);
-                        }}
+                        onPress={() => setFilter(opt.id)}
                       >
                         <Text style={[styles.chipText, { color: active ? t.ctaText : t.muted }, active && styles.chipTextActive]}>
                           {opt.label}
@@ -2968,7 +3297,6 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     onPress={() => {
                       const idx = SORT_OPTIONS.findIndex((opt) => opt.id === sortMode);
                       setSortMode(SORT_OPTIONS[(idx + 1) % SORT_OPTIONS.length].id);
-                      setCurrentVideoIndex(0);
                     }}
                     accessibilityLabel="Change sort order"
                   >
@@ -2987,7 +3315,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
                 ) : filteredVideos.length > 0 ? (
                   filteredVideos.map((video, index) => {
                     const isCurrent =
-                      (!usingQueue && index === currentVideoIndex) ||
+                      (!usingQueue && index === libraryIndex) ||
                       (usingQueue && currentPlayback?.videoId === video.id);
                     return (
                       <Pressable

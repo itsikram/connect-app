@@ -381,6 +381,12 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     holdPaused = false,
     // Seconds to load ahead of the picture; without it the player decides.
     forwardBufferSeconds,
+    // Changes when the same source has to be loaded once more, after it
+    // failed: it goes on from the spot it had reached.
+    reloadKey,
+    // Seconds into the track at which a player that is new on the screen
+    // starts (the same track moving to fullscreen, or back).
+    startAt,
     onPlaybackStatusUpdate,
     ...viewProps
   } = props;
@@ -396,6 +402,16 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     created.muted = Boolean(isMuted);
     if (forwardBufferSeconds) {
       created.bufferOptions = { preferredForwardBufferDuration: forwardBufferSeconds };
+    }
+    // Asked for before it loads, where the player keeps that (Android): it
+    // then never plays the first moment of the track. It is checked again once
+    // the track has loaded.
+    if (Number(startAt) > 0) {
+      try {
+        created.currentTime = Number(startAt);
+      } catch (_) {
+        // Not before it has loaded, then.
+      }
     }
     if (shouldPlay) created.play();
   });
@@ -422,11 +438,25 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
   const nextTrackRef = React.useRef(false);
   // Next track is the same file: it starts again from the beginning.
   const [restartCount, setRestartCount] = React.useState(0);
+  // Where a player new on the screen starts, until it has gone there.
+  const startAtRef = React.useRef<number | null>(Number(startAt) > 0 ? Number(startAt) : null);
+  // Another source was asked for and the player has not taken it yet: what it
+  // answers until then (an error, above all) is still about the last one.
+  const awaitingSourceRef = React.useRef(0);
+  // An error is told once for each source that is loaded.
+  const errorToldRef = React.useRef(false);
+  const statusUpdateRef = React.useRef<any>(onPlaybackStatusUpdate);
+  statusUpdateRef.current = onPlaybackStatusUpdate;
 
   // A layout effect runs before expo-video replaces the source (in an effect).
   useLayoutEffect(() => {
     const previous = loadedRef.current;
     loadedRef.current = { sourceKey, trackKey };
+    if (previous.sourceKey !== sourceKey) {
+      awaitingSourceRef.current = Date.now();
+      errorToldRef.current = false;
+      startAtRef.current = null;
+    }
     if (!trackKey || previous.trackKey !== trackKey) {
       resumeAtRef.current = null;
       seekingRef.current = null;
@@ -450,6 +480,41 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     player.currentTime = 0;
     if (shouldPlayRef.current) player.play();
   }, [player, restartCount]);
+
+  // A new player (the old one could not take a source) starts with nothing
+  // asked of it.
+  useEffect(() => {
+    awaitingSourceRef.current = 0;
+  }, [player]);
+
+  const loadedSourceRef = React.useRef(loadedSource);
+  loadedSourceRef.current = loadedSource;
+  // Not given is the same as never asked.
+  const reloadCount = Number(reloadKey) || 0;
+  const reloadKeyRef = React.useRef(reloadCount);
+  useEffect(() => {
+    if (reloadKeyRef.current === reloadCount) return;
+    reloadKeyRef.current = reloadCount;
+    if (!loadedSourceRef.current) return;
+    // A track that never got to load starts at its beginning; one that broke
+    // off half-way goes on from there.
+    if (!nextTrackRef.current && resumeAtRef.current === null) {
+      const position = startAtRef.current ?? lastPositionRef.current;
+      if (position > 0) resumeAtRef.current = position;
+      else nextTrackRef.current = true;
+    }
+    startAtRef.current = null;
+    awaitingSourceRef.current = Date.now();
+    errorToldRef.current = false;
+    Promise.resolve()
+      .then(() => player.replaceAsync(loadedSourceRef.current))
+      .catch(() => {
+        awaitingSourceRef.current = 0;
+        if (errorToldRef.current) return;
+        errorToldRef.current = true;
+        statusUpdateRef.current?.({ isLoaded: false, hasError: true });
+      });
+  }, [player, reloadCount]);
 
   const mayOwnLockScreen =
     ownsLockScreenOneAtATime() && Boolean(showNowPlayingNotification) && !holdPaused && !isExpoGo();
@@ -573,10 +638,32 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
 
   useEffect(() => {
     if (!onPlaybackStatusUpdate) return undefined;
+    // How long an error is taken for the last source's, when the player never
+    // says that it took the new one.
+    const STALE_ERROR_MS = 4000;
+    const goToStart = () => {
+      const to = startAtRef.current;
+      if (to === null) return;
+      startAtRef.current = null;
+      seekingRef.current = { to, until: Date.now() + 3000 };
+      lastPositionRef.current = to;
+      if (Math.abs((Number(player.currentTime) || 0) - to) > 1) player.currentTime = to;
+      if (shouldPlayRef.current) player.play();
+    };
     const emitStatus = (timeUpdate?: { currentTime?: number }, didJustFinish = false) => {
-      if (resumeAtRef.current !== null || nextTrackRef.current) {
-        if (player.status === 'error') onPlaybackStatusUpdate({ isLoaded: false, hasError: true });
+      if (player.status === 'error') {
+        const asked = awaitingSourceRef.current;
+        if (asked && Date.now() - asked < STALE_ERROR_MS) return;
+        if (errorToldRef.current) return;
+        errorToldRef.current = true;
+        onPlaybackStatusUpdate({ isLoaded: false, hasError: true });
         return;
+      }
+      if (resumeAtRef.current !== null || nextTrackRef.current) return;
+      if (startAtRef.current !== null) {
+        // Its own source, loaded: nothing older can answer for it.
+        if (player.status !== 'readyToPlay') return;
+        goToStart();
       }
       const duration = Number(player.duration) || 0;
       let position = Number(timeUpdate?.currentTime ?? player.currentTime) || 0;
@@ -597,16 +684,31 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
         isLooping: player.loop,
         isMuted: player.muted,
         didJustFinish: didJustFinish || (duration > 0 && position >= duration - 0.1 && !player.playing),
-        hasError: player.status === 'error',
+        hasError: false,
       });
     };
-    const statusSubscription = player.addListener('statusChange', () => emitStatus());
+    // The player has the source that was asked for: from here on it answers
+    // for that one. A load that starts says the same.
+    const taken = () => {
+      awaitingSourceRef.current = 0;
+    };
+    const sourceSubscription = player.addListener('sourceChange', taken);
+    const statusSubscription = player.addListener('statusChange', (payload: any) => {
+      if (payload?.status === 'loading') taken();
+      emitStatus();
+    });
     const timeSubscription = player.addListener('timeUpdate', (payload: any) => emitStatus(payload));
     const endSubscription = player.addListener('playToEnd', () => emitStatus(undefined, true));
     // A pause from outside the app (lock screen, headphones, a phone call)
     // sends no time update: report it at once.
     const playingSubscription = player.addListener('playingChange', () => emitStatus());
     const loadSubscription = player.addListener('sourceLoad', () => {
+      taken();
+      if (startAtRef.current !== null) {
+        goToStart();
+        emitStatus();
+        return;
+      }
       if (nextTrackRef.current) {
         nextTrackRef.current = false;
         if (shouldPlayRef.current) player.play();
@@ -624,6 +726,7 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
     emitStatus();
     return () => {
       loadSubscription.remove();
+      sourceSubscription.remove();
       playingSubscription.remove();
       statusSubscription.remove();
       timeSubscription.remove();
@@ -638,6 +741,10 @@ export const Video = forwardRef<any, any>(function LegacyVideo(props, ref) {
       const to = Math.max(0, milliseconds / 1000);
       if (resumeAtRef.current !== null) {
         resumeAtRef.current = to;
+        return;
+      }
+      if (startAtRef.current !== null) {
+        startAtRef.current = to;
         return;
       }
       // Until the player has moved there, late reports still carry the old

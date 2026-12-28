@@ -162,6 +162,12 @@ const WatchPipPlayer = () => {
   const handingOffRef = useRef(false);
   const [bgActive, setBgActive] = useState(false);
   const wantPlayingRef = useRef(false);
+  // A song that could not be played is loaded once more by itself, then the
+  // next one plays. The ones that failed are passed over until one plays.
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadTriedRef = useRef({ key: '', position: 0 });
+  const failedUrlsRef = useRef(new Set<string>());
+  const trackFailedRef = useRef<() => void>(() => {});
 
   const playlist = Array.isArray(pip?.playlist) ? pip.playlist : [];
   const isLibrary = pip?.source === 'library';
@@ -349,6 +355,30 @@ const WatchPipPlayer = () => {
     return time;
   }, [paused, updatePip]);
 
+  const goToPlaylistItem = useCallback(
+    (next: any) => {
+      const current = pipRef.current;
+      if (!current || !next?.url) return;
+      const nextWatchId = next.watchId || (current.source === 'watch' ? next.id : null);
+      updatePip({
+        watchId: nextWatchId || current.watchId || null,
+        // The Media Player knows its songs by their place in Up next (`id`):
+        // with that, its screen and its buttons follow the pop-out.
+        libraryVideoId:
+          current.source === 'library' ? next.id || next.videoId : next.videoId || next.id,
+        videoId: next.videoId || next.id,
+        videoUrl: next.url,
+        title: next.title,
+        thumbnail: next.thumbnail || '',
+        currentTime: 0,
+        playing: true,
+        playPass: 1,
+        source: nextWatchId ? 'watch' : current.source || 'library',
+      });
+    },
+    [updatePip],
+  );
+
   const switchPlaylistByOffset = useCallback(
     (offset: number) => {
       if (playlist.length <= 1 || !pip) return;
@@ -364,21 +394,9 @@ const WatchPipPlayer = () => {
         if (candidate?.url) next = candidate;
       }
       if (!next?.url) return;
-      const nextWatchId = next.watchId || (pip.source === 'watch' ? next.id : null);
-      updatePip({
-        watchId: nextWatchId || pip.watchId || null,
-        libraryVideoId: next.videoId || next.id,
-        videoId: next.videoId || next.id,
-        videoUrl: next.url,
-        title: next.title,
-        thumbnail: next.thumbnail || '',
-        currentTime: 0,
-        playing: true,
-        playPass: 1,
-        source: nextWatchId ? 'watch' : pip.source || 'library',
-      });
+      goToPlaylistItem(next);
     },
-    [playlist, pip, updatePip],
+    [playlist, pip, goToPlaylistItem],
   );
 
   const replayCurrent = useCallback(async () => {
@@ -515,6 +533,7 @@ const WatchPipPlayer = () => {
       screen: 'MediaPlayer',
       params: {
         videoId: pip?.videoId || pip?.libraryVideoId,
+        queueId: pip?.libraryVideoId,
         resumeAt: time,
         autoplay: pip?.playing !== false,
         playUrl: pip?.videoUrl,
@@ -613,10 +632,43 @@ const WatchPipPlayer = () => {
     [playableUri],
   );
 
+  trackFailedRef.current = () => {
+    const current = pipRef.current;
+    if (!current?.videoUrl) return;
+    const tried = reloadTriedRef.current;
+    const position = currentTimeRef.current;
+    // Once more by itself: a busy file, a connection that dropped. Again only
+    // when it got further since.
+    if (tried.key !== pipTrackKey || position > tried.position + 2) {
+      reloadTriedRef.current = { key: pipTrackKey, position };
+      setReloadKey((count) => count + 1);
+      return;
+    }
+    failedUrlsRef.current.add(current.videoUrl);
+    const idx = Math.max(0, getPipPlaylistIndex(playlist, current));
+    const last = looping ? playlist.length - 1 : playlist.length - 1 - idx;
+    for (let step = 1; step <= last; step += 1) {
+      const candidate = playlist[(idx + step) % playlist.length];
+      if (candidate?.url && !failedUrlsRef.current.has(candidate.url)) {
+        goToPlaylistItem(candidate);
+        return;
+      }
+    }
+    pauseCurrent();
+  };
+
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
-    if (status.hasError) onPlaybackError();
+    if (status.hasError) {
+      // Another source of the same song is tried first (its other copy, the
+      // server); with none left, the song has failed.
+      if (!onPlaybackError()) trackFailedRef.current();
+      return;
+    }
     if (!status.isLoaded) return;
     const currentPip = pipRef.current;
+    if (currentPip?.videoUrl && failedUrlsRef.current.size) {
+      failedUrlsRef.current.delete(currentPip.videoUrl);
+    }
     setMediaReady(true);
     if (!bgActiveRef.current && typeof status.isPlaying === 'boolean') {
       setPaused(!status.isPlaying);
@@ -804,6 +856,7 @@ const WatchPipPlayer = () => {
             onPlaybackStatusUpdate={onPlaybackStatusUpdate}
             keepScreenOn={!audioMode}
             trackKey={pipTrackKey}
+            reloadKey={reloadKey}
             nowPlaying={nowPlaying}
           />
           {audioMode && !minimized ? (
