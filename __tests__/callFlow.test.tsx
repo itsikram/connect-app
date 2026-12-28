@@ -2,7 +2,7 @@
 // fake socket plays the server, a fake call page (AgoraWebEngine) records what
 // the app joins. Covers the ways a call used to get stuck or lost.
 import React from 'react';
-import { AppState, DeviceEventEmitter } from 'react-native';
+import { AppState, DeviceEventEmitter, Keyboard, Platform } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 const mockHandlers: Record<string, Set<(data?: any) => void>> = {};
@@ -389,4 +389,26 @@ describe.each(['audio', 'video'] as const)('%s call', (kind) => {
     await deliver('updated-call-status', { from: PEER, status: 'Ringing...' });
     expect(header()?.status).toBe('Ringing...');
   });
+});
+
+// On Android the video call is drawn over the page, in the same window: an open
+// keyboard stayed on top of Accept and Decline.
+test('a video call closes the keyboard on Android, when it rings and when I call', async () => {
+  const was = Platform.OS;
+  (Platform as any).OS = 'android';
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  try {
+    const channel = newChannel();
+    await ring('video', channel);
+    expect(actions()).toBeTruthy();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    await deliver('video-call-cancelled', { channelName: channel });
+    await wait(3000);
+    const before = dismiss.mock.calls.length;
+    await place('video', newChannel());
+    expect(dismiss.mock.calls.length).toBe(before + 1);
+  } finally {
+    dismiss.mockRestore();
+    (Platform as any).OS = was;
+  }
 });

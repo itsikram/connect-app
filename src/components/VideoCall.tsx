@@ -11,6 +11,7 @@ import {
   AppStateStatus,
   DeviceEventEmitter,
   BackHandler,
+  Keyboard,
   Platform,
   ScrollView,
 } from 'react-native';
@@ -1310,6 +1311,11 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
   // leaving the call screen transparent with no remote video. Keep both in
   // one native view hierarchy, while the engine remains mounted on minimize.
   const androidCallVisible = Platform.OS === 'android' && (showUi || showEndedScreen);
+  // This screen is drawn over the page, not in a window of its own, so a keyboard
+  // that is open in a chat would stay on top of Accept and Decline.
+  useEffect(() => {
+    if (androidCallVisible) Keyboard.dismiss();
+  }, [androidCallVisible]);
   useEffect(() => {
     if (!androidCallVisible) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
