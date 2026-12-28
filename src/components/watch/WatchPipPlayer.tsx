@@ -34,6 +34,7 @@ import {
   isAppBackgrounded,
 } from '../../lib/pipBackgroundPlayback';
 import { usePlayableUri, useTrackPreload } from '../../lib/playerPreload';
+import { isStreamEntry } from '../../lib/ytStream';
 import { setPlayerMode, usePlayerMode } from '../../lib/playerMode';
 import { setRepeatPlaylist, useRepeatPlaylist } from '../../lib/playerRepeat';
 import { PlayerArtwork } from '../PlayerModeViews';
@@ -192,11 +193,13 @@ const WatchPipPlayer = () => {
     playing: pip?.playing !== false && mediaReady,
     audioOnly: audioMode,
   });
-  const { uri: playableUri, onPlaybackError } = usePlayableUri(
+  const { uri: playableUri, onPlaybackError, unavailable } = usePlayableUri(
     pip?.videoUrl,
     pipTrackKey,
     audioMode,
   );
+  const playableUriRef = useRef<string | undefined>(undefined);
+  playableUriRef.current = playableUri;
 
   useEffect(() => {
     configurePipAudioMode().catch(() => {});
@@ -266,7 +269,8 @@ const WatchPipPlayer = () => {
   }, []);
 
   const startBackgroundSound = useCallback(async () => {
-    const uri = pip?.videoUrl;
+    // A YouTube page is no sound file: its stream is what plays.
+    const uri = isStreamEntry(pip?.videoUrl) ? playableUriRef.current : pip?.videoUrl;
     if (!uri || handingOffRef.current) return;
     handingOffRef.current = true;
     try {
@@ -656,6 +660,14 @@ const WatchPipPlayer = () => {
     }
     pauseCurrent();
   };
+
+  // A YouTube song that cannot be played as a stream (any more) has nothing to
+  // play here: the next song that can.
+  useEffect(() => {
+    if (!unavailable) return;
+    reloadTriedRef.current = { key: pipTrackKey, position: currentTimeRef.current };
+    trackFailedRef.current();
+  }, [unavailable, pipTrackKey]);
 
   const onPlaybackStatusUpdate = useCallback((status: AVPlaybackStatus) => {
     if (status.hasError) {

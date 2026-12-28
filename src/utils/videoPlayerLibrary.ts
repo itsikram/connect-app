@@ -359,16 +359,19 @@ export const savedCopyOfYoutube = (url: string, saved: PlaylistItem[]): Playlist
 /**
  * Up next with every YouTube entry whose file has arrived turned into that
  * file, so it plays from the phone. `index` is the entry playing; it follows
- * its song. Null when nothing changes.
+ * its song. `keep` is an entry that stays as it is for now (it is playing as a
+ * stream, and changing its source half-way would be heard). Null when nothing
+ * changes.
  */
 export const settleYoutubeEntries = (
   queue: QueueItem[],
   saved: PlaylistItem[],
   index: number,
+  keep = '',
 ): { queue: QueueItem[]; index: number } | null => {
   const arrived = new Set<string>();
   const settled = queue.map((item) => {
-    const copy = savedCopyOfYoutube(item.url, saved);
+    const copy = keep && item.url === keep ? null : savedCopyOfYoutube(item.url, saved);
     if (!copy) return item;
     arrived.add(copy.id);
     return {

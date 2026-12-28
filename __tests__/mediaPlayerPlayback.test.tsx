@@ -21,6 +21,10 @@ const mockServer = {
   watches: [] as any[],
   search: [] as any[],
   playlists: [] as any[],
+  // Streams of YouTube videos: undefined is a server that does not know them.
+  stream: undefined as undefined | 'yes' | 'none',
+  streamAsked: [] as string[],
+  streamsGiven: 0,
 };
 const mockPip: any = { startPip: jest.fn(), updatePip: jest.fn(), closePip: jest.fn(), pip: null as any };
 
@@ -97,6 +101,25 @@ jest.mock('../src/lib/api', () => {
     // Asked by an app that was closed since: its downloads end.
     if (app !== mockServer.app) return { data: { status: 'failed', error: 'closed' } };
     if (!mockOnline) return new Promise(() => {}); // a dead connection: no answer at all
+    if (url.includes('/yt-download/stream-link')) {
+      const sound = options?.params?.audio === '1';
+      mockServer.streamAsked.push(`${options?.params?.url}|${sound ? 'sound' : 'picture'}`);
+      if (!mockServer.stream) return { data: {} };
+      if (mockServer.stream === 'none') {
+        throw Object.assign(new Error('Request failed with status code 404'), {
+          response: { status: 404, data: { error: 'No stream for this video', code: 'no_stream' } },
+        });
+      }
+      mockServer.streamsGiven += 1;
+      return {
+        data: {
+          stream_url: `https://srv.test/api/yt-download/stream/ticket${mockServer.streamsGiven}/${sound ? 'audio.m4a' : 'master.m3u8'}`,
+          kind: sound ? 'file' : 'hls',
+          has_video: !sound,
+          expires_at: Date.now() + 6 * 60 * 60 * 1000,
+        },
+      };
+    }
     if (url.includes('/progress/')) return { data: mockServer.progress[url.split('/').pop()!] || { status: 'running', pct: 10 } };
     if (url.includes('/download?')) {
       mockServer.asked.push(url);
@@ -308,7 +331,10 @@ beforeEach(() => {
   mockStore.clear();
   mockOnline = true;
   mockRoot = 'file:///data/one/Documents/';
-  Object.assign(mockServer, { progress: {}, asked: [], watches: [], search: [SONG], playlists: [] });
+  Object.assign(mockServer, {
+    progress: {}, asked: [], watches: [], search: [SONG], playlists: [],
+    stream: undefined, streamAsked: [], streamsGiven: 0,
+  });
   mockPip.startPip = jest.fn();
   mockPip.updatePip = jest.fn();
   mockPip.closePip = jest.fn(() => { mockPip.pip = null; });
@@ -592,6 +618,22 @@ describe('Up next', () => {
     expect(mockSeeks).toEqual([]);
   });
 
+  it('a song that plays twice starts its second time round on the screen, not in the pop-out', async () => {
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([{ ...song('a'), playCount: 2 }, song('b')]));
+    await openApp();
+    await at(10);
+    await at(200, { didJustFinish: true, isPlaying: false });
+    expect(words()).toContain('Repeat 2/2');
+    expect(mockPip.startPip).not.toHaveBeenCalled();
+    expect(playing()).toBe(urlOf('a'));
+    expect(mockVideo.shouldPlay).toBe(true);
+    expect(mockSeeks).toEqual([0]);
+    // After its second time the next song plays.
+    await at(200, { didJustFinish: true, isPlaying: false });
+    expect(playing()).toBe(urlOf('b'));
+    expect(mockPip.startPip).not.toHaveBeenCalled();
+  });
+
   it('removing the song that is on, while paused, does not start the next one', async () => {
     upNext('one', 'two', 'three');
     await openApp();
@@ -769,5 +811,184 @@ describe('the pop-out', () => {
     expect(mockPlayers).toEqual([{ uri: urlOf('one'), startAt: 64 }]);
     await pressLabel('Play');
     expect(mockVideo.shouldPlay).toBe(true);
+  });
+});
+
+describe('a YouTube song, before its file is on the phone', () => {
+  const STREAM = /^https:\/\/srv\.test\/api\/yt-download\/stream\/ticket\d+\/master\.m3u8$/;
+  const entry = (more: any = {}) => ({
+    queueId: 'yt1', videoId: 'youtube-abcdefghijk', url: PAGE, title: SONG.title, thumbnail: '', type: 'url', playCount: 1, ...more,
+  });
+  const pick = async () => {
+    await openApp();
+    await search();
+    await pressText(SONG.title);
+  };
+
+  beforeEach(() => {
+    mockServer.stream = 'yes';
+  });
+
+  it('plays at once, as a stream from our server, while it is saved on the phone', async () => {
+    await pick();
+    expect(playing()).toMatch(STREAM);
+    expect(mockVideo.shouldPlay).toBe(true);
+    // The page itself is never given to the player.
+    expect(mockGiven.some(uri => uri.includes('youtube.com'))).toBe(false);
+    expect(mockServer.streamAsked).toEqual([`${PAGE}|picture`]);
+    // And its download was started as always.
+    expect(mockServer.asked).toHaveLength(1);
+    await at(12);
+    expect(words()).toContain('Playing from YouTube');
+    expect(words()).toContain('saving on this phone');
+    // Asked for once: drawing the screen again asks for nothing.
+    await redraw();
+    await at(13);
+    expect(mockServer.streamAsked).toHaveLength(1);
+  });
+
+  it('goes on as a stream when its file arrives half-way; paused, it becomes the file at the same spot', async () => {
+    await pick();
+    const stream = playing();
+    await at(40);
+    await finishDownload();
+    // Nothing is heard of the file arriving.
+    expect(playing()).toBe(stream);
+    expect(queue()[0].url).toBe(PAGE);
+    await at(55);
+    expect(playing()).toBe(stream);
+
+    await pressLabel('Pause');
+    const [saved] = queue();
+    expect(queue()).toHaveLength(1);
+    expect(saved).toMatchObject({ type: 'saved', title: SONG.title });
+    expect(playing()).toBe(saved.url);
+    expect(mockVideo.shouldPlay).toBe(false);
+    await at(0); // the file is loaded
+    expect(mockSeeks).toEqual([55]);
+    await pressLabel('Play');
+    expect(mockVideo.shouldPlay).toBe(true);
+    expect(playing()).toBe(saved.url);
+  });
+
+  it('streamed to its end, it plays from its file the next time', async () => {
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([entry({ playCount: 2 })]));
+    await openApp();
+    await pressText(SONG.title); // starts its download
+    const stream = playing();
+    expect(stream).toMatch(STREAM);
+    await at(30);
+    await finishDownload();
+    expect(playing()).toBe(stream);
+    await at(200, { didJustFinish: true, isPlaying: false });
+    // Its second time round: the file, from the start.
+    const [saved] = queue();
+    expect(saved.type).toBe('saved');
+    expect(playing()).toBe(saved.url);
+    expect(mockVideo.shouldPlay).toBe(true);
+    await at(0);
+    expect(mockSeeks.filter(spot => spot > 1)).toEqual([]);
+  });
+
+  it('a stream that breaks off goes on from its file, when that has arrived', async () => {
+    await pick();
+    const stream = playing();
+    await at(30);
+    await finishDownload();
+    await at(64);
+    expect(playing()).toBe(stream);
+    await fails();
+    const [saved] = queue();
+    expect(playing()).toBe(saved.url);
+    expect(mockVideo.shouldPlay).toBe(true);
+    await at(0);
+    expect(mockSeeks).toEqual([64]);
+    // No new stream was needed for that.
+    expect(mockServer.streamAsked).toHaveLength(1);
+  });
+
+  it('a stream that breaks off is asked for anew once; then the song waits for its file and goes on from its spot', async () => {
+    await pick();
+    const first = playing();
+    await at(20);
+    await fails();
+    expect(playing()).toMatch(STREAM);
+    expect(playing()).not.toBe(first);
+    expect(mockServer.streamAsked).toHaveLength(2);
+    await at(21);
+
+    await fails();
+    expect(playing()).toBeUndefined();
+    expect(mockServer.streamAsked).toHaveLength(2);
+    expect(words()).toContain('Saving on this phone');
+    expect(mockToasts).toEqual([]);
+
+    await finishDownload();
+    expect(playing()).toBe(queue()[0].url);
+    expect(mockVideo.shouldPlay).toBe(true);
+    await at(0);
+    expect(mockSeeks).toEqual([21]);
+  });
+
+  it('waits for its file, as before, when the server knows no streams', async () => {
+    mockServer.stream = undefined;
+    await pick();
+    expect(playing()).toBeUndefined();
+    expect(words()).toContain('Saving on this phone');
+    await redraw();
+    await redraw();
+    expect(mockServer.streamAsked).toHaveLength(1);
+    await finishDownload();
+    expect(playing()).toBe(queue()[0].url);
+    expect(mockVideo.shouldPlay).toBe(true);
+  });
+
+  it('waits for its file when this video has no stream', async () => {
+    mockServer.stream = 'none';
+    await pick();
+    expect(playing()).toBeUndefined();
+    expect(words()).toContain('Saving on this phone');
+    expect(mockGiven).toEqual([]);
+    await finishDownload();
+    expect(playing()).toBe(queue()[0].url);
+  });
+
+  it('with music playing: its stream is asked for ahead, Next goes to it, and it plays', async () => {
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([song('a'), entry()]));
+    await openApp();
+    expect(playing()).toBe(urlOf('a'));
+    await at(10);
+    expect(mockServer.streamAsked).toEqual([`${PAGE}|picture`]);
+    await pressLabel('Next');
+    expect(playing()).toMatch(STREAM);
+    expect(mockVideo.shouldPlay).toBe(true);
+    expect(mockServer.streamAsked).toHaveLength(1);
+  });
+
+  it('with music playing and a server without streams, a tap on it changes nothing but starts its download', async () => {
+    mockServer.stream = undefined;
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([song('a'), entry()]));
+    await openApp();
+    await at(10);
+    await pressText(SONG.title);
+    expect(playing()).toBe(urlOf('a'));
+    expect(mockVideo.shouldPlay).toBe(true);
+    expect(mockServer.asked).toHaveLength(1);
+  });
+
+  it('asks for the sound alone of a song picked as MP3', async () => {
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([entry({ url: `${PAGE}#audio`, videoId: 'youtube-audio-abcdefghijk' })]));
+    await openApp();
+    expect(mockServer.streamAsked).toEqual([`${PAGE}|sound`]);
+    expect(playing()).toMatch(/\/stream\/ticket1\/audio\.m4a$/);
+  });
+
+  it('is not tried without a connection', async () => {
+    mockOnline = false;
+    mockStore.set('videoPlayerPlayQueue', JSON.stringify([entry()]));
+    await openApp();
+    expect(mockServer.streamAsked).toEqual([]);
+    expect(playing()).toBeUndefined();
+    expect(words()).toContain('Not on this phone yet');
   });
 });

@@ -27,6 +27,7 @@ import { isSavingData, subscribeDataSaver } from './dataSaver';
 import { prepareCovers } from './mediaCover';
 import { saveThumbnails } from './mediaThumbnails';
 import { keyFor } from './urlKey';
+import { canStream, isStreamEntry, streamBroke, useStreamUri } from './ytStream';
 
 export type PreloadMode = 'all' | 'next' | 'none';
 
@@ -482,20 +483,26 @@ export function useTrackPreload({
 /**
  * Source for the player. Decided once per track and mode: switching to the
  * saved copy half-way would interrupt it.
+ *
+ * A YouTube page is never a source itself: it plays as a stream from our
+ * server (ytStream.ts), which takes a moment to arrive. `unavailable` is on
+ * when there is no such stream; the song then has to wait for its file.
  */
 export function usePlayableUri(url: string | undefined, trackKey: string, audioOnly = false) {
+  const streamed = isStreamEntry(url);
+  const streamUri = useStreamUri(streamed ? url : undefined, audioOnly);
   const [broken, setBroken] = useState<{ trackKey: string; uris: string[] }>({ trackKey, uris: [] });
   // Every track starts afresh: what failed may have been the connection.
   if (broken.trackKey !== trackKey) setBroken({ trackKey, uris: [] });
   // Up when its saved file arrived while it was streaming, and it is needed.
   const [savedLater, setSavedLater] = useState(0);
   const sources = useMemo(
-    () => (url ? sourcesFor(url, audioOnly) : []),
+    () => (!url ? [] : streamed ? (streamUri ? [streamUri] : []) : sourcesFor(url, audioOnly)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [url, trackKey, audioOnly, savedLater],
+    [url, trackKey, audioOnly, savedLater, streamed, streamUri],
   );
   const failed = broken.trackKey === trackKey ? broken.uris : [];
-  const uri = sources.find(item => !failed.includes(item)) || url;
+  const uri = streamed ? sources[0] : sources.find(item => !failed.includes(item)) || url;
 
   /**
    * Call when the player fails: a broken saved copy falls back to streaming,
@@ -505,6 +512,11 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
    */
   const onPlaybackError = useCallback((): boolean => {
     if (!url || !uri) return false;
+    if (streamed) {
+      // A new link is asked for once; after that the song waits for its file.
+      streamBroke(url, audioOnly, uri);
+      return true;
+    }
     if (uri === url) {
       const copy = Platform.OS === 'web' ? null : savedCopyOf(url);
       if (!copy || sources.includes(copy)) return false;
@@ -519,7 +531,11 @@ export function usePlayableUri(url: string | undefined, trackKey: string, audioO
       uris: previous.trackKey === trackKey ? [...previous.uris, uri] : [uri],
     }));
     return true;
-  }, [url, uri, trackKey, sources]);
+  }, [url, uri, trackKey, sources, streamed, audioOnly]);
 
-  return { uri: uri || undefined, onPlaybackError };
+  return {
+    uri: uri || undefined,
+    onPlaybackError,
+    unavailable: streamed && !canStream(url, audioOnly),
+  };
 }
