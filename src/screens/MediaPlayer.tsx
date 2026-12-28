@@ -198,20 +198,48 @@ const SEARCH_SCOPES = PLAY_STORE
 const typeLabelOf = (item: { url: string; type?: string }) =>
   !PLAY_STORE && isYoutubeEntry(item.url) ? 'YouTube' : getTypeLabel(item.type);
 
+/** Holds the video's place, and the spot it is asked to start at. */
+const WaitingVideo = React.forwardRef<any, any>(({ style, startAtRef }, ref) => {
+  React.useImperativeHandle(ref, () => ({
+    playAsync: async () => {},
+    pauseAsync: async () => {},
+    getStatusAsync: async () => ({ isLoaded: false }),
+    setPositionAsync: async (milliseconds: number) => {
+      startAtRef.current = milliseconds;
+    },
+  }), [startAtRef]);
+  return <View style={style} />;
+});
+
 /**
  * The video, once its place is on the screen. On Android 15 and newer a player
  * that starts before that can stay black for the whole song, with the sound on.
  */
 const StageVideo = React.forwardRef<any, any>((props, ref) => {
   const [placed, setPlaced] = useState(Platform.OS !== 'android');
+  const videoRef = useRef<any>(null);
+  const startAtRef = useRef<number | null>(null);
   useEffect(() => {
-    if (placed) return undefined;
+    if (placed) {
+      // Full screen and the way back from the pop-out ask for their spot at once.
+      const startAt = startAtRef.current;
+      startAtRef.current = null;
+      if (startAt !== null) videoRef.current?.setPositionAsync(startAt).catch(() => {});
+      return undefined;
+    }
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => setPlaced(true));
     });
     return () => cancelAnimationFrame(frame);
   }, [placed]);
-  return placed ? <ExpoVideo ref={ref} {...props} /> : <View style={props.style} />;
+  const setVideo = (video: any) => {
+    videoRef.current = video;
+    if (typeof ref === 'function') ref(video);
+    else if (ref) ref.current = video;
+  };
+  return placed
+    ? <ExpoVideo ref={setVideo} {...props} />
+    : <WaitingVideo ref={setVideo} style={props.style} startAtRef={startAtRef} />;
 });
 
 const MediaPlayer = ({ route, navigation }: any) => {
@@ -872,8 +900,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
     }
   }, [mediaReady, currentTrackKey]);
 
+  // Full screen has a player of its own: both ways, the new one goes on from here.
+  const wasFullscreenRef = useRef(false);
   useEffect(() => {
-    if (!isFullscreen || !mediaReady) return;
+    const switched = isFullscreen || wasFullscreenRef.current;
+    wasFullscreenRef.current = isFullscreen;
+    if (!switched || !mediaReady) return;
     const position = currentTimeRef.current;
     if (position > 0) {
       videoRef.current?.setPositionAsync(position * 1000).catch(() => {});
