@@ -48,7 +48,12 @@ interface Story {
 interface StorySliderProps {
   onStoryPress?: (story: Story) => void;
   refreshKey?: number;
+  /** A story to show as soon as it is in the list: a link to it was opened. */
+  open?: { storyId: string; at: number } | null;
 }
+
+/** After this, somebody waiting for the story is doing something else. */
+const OPEN_WITHIN_MS = 15000;
 
 const parseStoryGradient = (bg?: string, fallback: string[] = ['#1e282c', '#161e22']) => {
   if (!bg) return fallback;
@@ -58,7 +63,7 @@ const parseStoryGradient = (bg?: string, fallback: string[] = ['#1e282c', '#161e
   return fallback;
 };
 
-const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 }) => {
+const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0, open = null }) => {
   const myProfile = useSelector((state: RootState) => state.profile);
   const profileId = (myProfile as any)?._id || 'guest';
   const [stories, setStories] = useState<Story[]>([]);
@@ -138,6 +143,16 @@ const StorySlider: React.FC<StorySliderProps> = ({ onStoryPress, refreshKey = 0 
     });
     return () => sub.remove();
   }, [fetchStories]);
+
+  const openedRef = useRef<StorySliderProps['open']>(null);
+  useEffect(() => {
+    if (!open || openedRef.current === open) return;
+    const index = stories.findIndex(story => String(story._id) === open.storyId);
+    if (index < 0 || Date.now() - open.at > OPEN_WITHIN_MS) return;
+    openedRef.current = open;
+    setSelectedStoryIndex(index);
+    setShowStoryModal(true);
+  }, [open, stories]);
 
   const handleStoryPress = (story: Story, index: number) => {
     if (onStoryPress) {
