@@ -808,17 +808,21 @@ const SingleMessage = () => {
     };
   }, []);
 
-  React.useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener(
-      'open-hashtag-search',
-      (query: string) => setHashtagSearchQuery(query),
-    );
-    const leave = canOpenSearch();
-    return () => {
-      subscription.remove();
-      leave();
-    };
-  }, []);
+  // Only while this chat is on screen: it stays mounted when a link or a
+  // notification opens a page in another tab.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = DeviceEventEmitter.addListener(
+        'open-hashtag-search',
+        (query: string) => setHashtagSearchQuery(query),
+      );
+      const leave = canOpenSearch();
+      return () => {
+        subscription.remove();
+        leave();
+      };
+    }, []),
+  );
   const [isRecording, setIsRecording] = useState(false);
   // The walkie-talkie does not join by itself into a recording.
   useMicBusy('voice-message', isRecording);
