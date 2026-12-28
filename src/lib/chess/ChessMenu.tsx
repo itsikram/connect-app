@@ -4,10 +4,12 @@ import { useSocket } from '../../contexts/SocketContext';
 import { useChessGame } from '../../contexts/ChessGameContext';
 import { NearbySheet, type NearbyGame } from '../ludo/NearbySheet';
 import { useLanStatusOf, type LanIdentity } from '../ludo/lan';
+import { allGames, isDeviceSetup, useDeviceGames } from '../deviceGame';
 import { useLudoRequest } from '../ludo/useServerGame';
 import { ChessSheet, Pair, type SheetContent } from './ChessSheet';
 import { Header } from './Header';
 import { ChessIcon } from './icons';
+import { CHESS_DEVICE } from './device';
 import { chessLan } from './lan';
 import { MiniBoard } from './MiniBoard';
 import { PieceArt } from './PieceArt';
@@ -34,6 +36,8 @@ export interface ChessScreenProps {
   onExit: () => void;
   onShareWin: (caption: string) => void;
 }
+
+const OFFLINE_NOTE = 'No internet: online games are back when it returns. The computer, Pass & play and Nearby work without it.';
 
 type MenuMode = ChessMode | 'nearby';
 const MODES: { id: MenuMode; title: string; text: string; piece: PieceType; color: ChessColor }[] = [
@@ -86,7 +90,12 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
   const { pendingChessInvite, consumeChessInvite } = useChessGame();
   const [mode, setMode] = useState<ChessMode | null>(null);
   const [showNearby, setShowNearby] = useState(false);
-  const [games, setGames] = useState<ChessSummary[] | null>(null);
+  const [serverGames, setGames] = useState<ChessSummary[] | null>(null);
+  // Against the computer and two on one phone: those games live on this phone.
+  const here = useDeviceGames<ChessSummary>(CHESS_DEVICE, me, focused);
+  const askHere = useLudoRequest(here.games.emit) as unknown as (event: string, payload?: any) => Promise<ChessAnswer>;
+  const games = allGames(here.list, serverGames);
+  const loadingGames = !games?.length && (!here.list || (isConnected && !serverGames));
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<ChessSummary | null>(null);
   const [endingNearby, setEndingNearby] = useState(false);
@@ -116,7 +125,7 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
       if (creatingRef.current) return;
       creatingRef.current = true;
       setCreating(true);
-      const result = await request('chess:create', {
+      const result = await (isDeviceSetup(setup) ? askHere : request)('chess:create', {
         ...setup,
         host: { name: myProfile?.fullName, avatar: myProfile?.profilePic, cover: myProfile?.coverPic },
       });
@@ -129,7 +138,7 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
       }
       onOpenGame(result.gameId);
     },
-    [request, myProfile, setNotice, onOpenGame],
+    [request, askHere, myProfile, setNotice, onOpenGame],
   );
 
   // "Invite this person to chess" from elsewhere in the app (the assistant).
@@ -160,12 +169,14 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
     const game = removing;
     setRemoving(null);
     if (!game) return;
-    const result = await request('chess:leave', { gameId: game.gameId });
+    const mine = here.games.isMine(game.gameId);
+    const result = await (mine ? askHere : request)('chess:leave', { gameId: game.gameId });
     if (!result?.ok && result?.error !== 'not_found') setNotice(result?.message || "Couldn't remove the game.");
-    refresh();
+    if (mine) here.refresh();
+    else refresh();
   };
 
-  const newGame = useNewGame({ mode, me, busy: creating || !isConnected, onStart: start, onClose: () => setMode(null) });
+  const newGame = useNewGame({ mode, me, busy: creating, offline: !isConnected, onStart: start, onClose: () => setMode(null) });
   const givesUp = removing?.mode === 'online' && removing.status === 'playing';
   const ask = (id: string, title: string, text: string, yes: string, onYes: () => void, onClose: () => void): SheetContent => ({
     id,
@@ -300,8 +311,9 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
           <Text style={styles.heading} accessibilityRole="header">
             Your games
           </Text>
-          {games === null && <Text style={styles.none}>{isConnected ? 'Loading your games…' : 'Connecting to the game server…'}</Text>}
-          {games?.length === 0 && <Text style={styles.none}>Games you start are saved here, on every device.</Text>}
+          {loadingGames && <Text style={styles.none}>Loading your games…</Text>}
+          {!loadingGames && !games?.length && <Text style={styles.none}>Games you start are saved here.</Text>}
+          {!isConnected && <Text style={styles.none} testID="chess-offline-note">{OFFLINE_NOTE}</Text>}
           <View testID="chess-your-games" style={{ gap: 10 }}>
             {(games || []).map((game) => {
               const [text, color] = gameStatus(game);

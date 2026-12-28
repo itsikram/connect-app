@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useSocket } from '../contexts/SocketContext';
+import { isLocalCall } from '../lib/lan/line';
 import {
   SCREEN_SHARE_UNSUPPORTED_MESSAGE,
   ScreenShareState,
@@ -74,6 +75,10 @@ export default function useCallScreenShare({ kind, myUid, peerId, peerName, peer
   const share = useCallback(() => {
     if (!canShareScreen()) {
       Alert.alert('Screen sharing', SCREEN_SHARE_UNSUPPORTED_MESSAGE);
+      return;
+    }
+    if (isLocalCall(live.current.channelName)) {
+      Alert.alert('Screen sharing', 'Screen sharing needs the internet. This call runs over your Wi-Fi without it.');
       return;
     }
     if (getScreenShareState() !== 'idle') return;

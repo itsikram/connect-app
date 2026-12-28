@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Connect without internet: friends on the same Wi-Fi reach this phone off the screen (lan/LanLinkService.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Screen sharing in calls: Agora's screen-sharing extension (react-native-agora,
          io.agora.rtc:full-screen-sharing) runs a mediaProjection foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -423,6 +425,13 @@
           android:name="android.nfc.cardemulation.host_apdu_service"
           android:resource="@xml/connect_ludo_apdu" />
       </service>
+
+      <!-- Without internet no push can wake the app: keeps it reachable for friends
+           on the same Wi-Fi while it is off the screen -->
+      <service
+        android:name="com.connect.app.lan.LanLinkService"
+        android:exported="false"
+        android:foregroundServiceType="connectedDevice" />
 
       <!-- Video and song downloads go on while the app is off the screen -->
       <service

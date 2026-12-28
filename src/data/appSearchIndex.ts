@@ -326,6 +326,7 @@ const SETTING_ROWS: SettingRow[] = [
   ['privacy', 'Who can send you connect requests', 'Who can send you connect requests', 'friend request visibility block strangers'],
   ['privacy', 'Share my location', 'Share my location', 'location gps where hide map লোকেশন'],
   ['privacy', 'People nearby', 'People nearby', 'nearby near around close discover meet new popup কাছাকাছি আশেপাশে', { after: true }],
+  ['privacy', 'Works without internet', 'Works without internet', 'offline no internet same wifi hotspot local network nearby chat call message walkie talkie ইন্টারনেট ছাড়া অফলাইন ওয়াইফাই', { after: true }],
   ['privacy', 'Call recording requests', 'Call recording requests', 'record recording call consent allow decline ask রেকর্ড কল', { after: true }],
 
   ['feed', 'Show posts', 'Show posts', 'feed order sort newest first best ranking recent videos watch'],

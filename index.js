@@ -141,6 +141,9 @@ if (Platform.OS === 'android') {
     'ConnectDownloads',
     () => require('./src/lib/backgroundWork').backgroundWorkHeadlessTask,
   );
+  // Started by LanLinkService.kt: friends on this Wi-Fi reach the app without
+  // internet while it is off the screen.
+  AppRegistry.registerHeadlessTask('ConnectLanLink', () => require('./src/lib/lan/native').lanLinkHeadlessTask);
 }
 // react-native-reanimated removed for Expo compatibility
 

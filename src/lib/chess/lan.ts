@@ -3,7 +3,7 @@
 // server/sockets/chess/core.js), so a nearby game plays exactly like an online one.
 import { Chess, validateFen } from 'chess.js';
 import { createChessCore } from './core';
-import { lanSessionOf, useGameLink } from '../ludo/lan';
+import { lanSessionOf } from '../ludo/lan';
 import { isChessState } from '../ludo/lan/checkState';
 import type { LanGame } from '../ludo/lan/session';
 
@@ -52,4 +52,3 @@ export const CHESS_LAN: LanGame = {
 
 /** The nearby chess game this phone hosts or joined, if any. */
 export const chessLan = () => lanSessionOf(CHESS_LAN);
-export const useChessLink = (gameId?: string | null) => useGameLink(chessLan(), gameId);

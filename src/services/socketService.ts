@@ -3,8 +3,17 @@ import { thisPhonesPushToken } from '../lib/pushTokenStorage';
 
 const CALL_REPLIES = ['answer-call', 'audio-call-reject', 'video-call-reject'];
 
+type Pending = { event: string; data: any; ack?: (...args: any[]) => void };
+
+/** Phones on the same network (lib/lan): takes what the server cannot pass on now. */
+export interface LocalLink {
+  /** True when it took the event; false leaves it to the server. */
+  emit(event: string, data: any, ack?: (...args: any[]) => void): boolean;
+}
+
 class SocketService {
   private socket: any = null;
+  private localLink: LocalLink | null = null;
   private isConnecting: boolean = false;
   // Read ahead: a call must not wait for it when it is answered.
   private pushToken = '';
@@ -17,7 +26,7 @@ class SocketService {
     thisPhonesPushToken().then((token) => { this.pushToken = token; });
   }
 
-  private pendingEmits: { event: string; data: any; ack?: (...args: any[]) => void }[] = [];
+  private pendingEmits: Pending[] = [];
   private registeredListeners: { event: string; callback: (...args: any[]) => void }[] = [];
 
   private attachRegisteredListeners = (): void => {
@@ -123,6 +132,15 @@ class SocketService {
   }
 
   emit(event: string, data: any, ack?: (...args: any[]) => void): void {
+    if (this.localLink) {
+      let taken = false;
+      try {
+        taken = this.localLink.emit(event, data, ack);
+      } catch (e) {
+        console.warn('Local network: could not send', event, e);
+      }
+      if (taken) return;
+    }
     // Which phone answered or declined, so that my others stop ringing.
     if (CALL_REPLIES.includes(event)) data = { ...data, pushToken: this.pushToken };
     if (this.socket && this.socket.connected) {
@@ -180,6 +198,40 @@ class SocketService {
     } else {
       this.registeredListeners = this.registeredListeners.filter((l) => l.event !== event);
       this.socket?.off(event);
+    }
+  }
+
+  setLocalLink(link: LocalLink | null): void {
+    this.localLink = link;
+  }
+
+  // An event for the app's own listeners, as if the server had sent it.
+  deliver(event: string, ...payload: any[]): void {
+    this.registeredListeners
+      .filter((l) => l.event === event)
+      .forEach(({ callback }) => {
+        try {
+          callback(...payload);
+        } catch (e) {
+          console.warn('Listener failed for event:', event, e);
+        }
+      });
+  }
+
+  // What still waits for the server and can go another way now.
+  takePending(wanted: (one: Pending) => boolean): Pending[] {
+    const taken = this.pendingEmits.filter(wanted);
+    if (taken.length) this.pendingEmits = this.pendingEmits.filter((one) => !taken.includes(one));
+    return taken;
+  }
+
+  // The network under the socket is gone, but it has not noticed yet (that can
+  // take 45 s): close it, so the app knows, and let it reconnect by itself.
+  dropDeadConnection(): void {
+    try {
+      this.socket?.io?.engine?.close();
+    } catch (e) {
+      console.warn('Could not close the dead connection', e);
     }
   }
 

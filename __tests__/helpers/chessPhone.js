@@ -10,8 +10,8 @@ const { io: ioClient } = require('socket.io-client');
 const mockPhone = { profile: null, socket: null, people: [], posts: [], shared: [], heard: [], pendingInvite: null, still: true, listeners: new Set(), auth: { user: { user_id: 'u1' } } };
 
 const GAMES = {
-  chess: { route: 'ChessGame', screen: () => require('../../src/screens/ChessGameScreen').default },
-  carrom: { route: 'CarromGame', screen: () => require('../../src/screens/CarromGameScreen').default },
+  chess: { route: 'ChessGame', screen: () => require('../../src/screens/ChessGameScreen').default, device: () => require('../../src/lib/chess/device').CHESS_DEVICE },
+  carrom: { route: 'CarromGame', screen: () => require('../../src/screens/CarromGameScreen').default, device: () => require('../../src/lib/carrom/device').CARROM_DEVICE },
 };
 const RouteContext = mockReact.createContext(null);
 
@@ -115,6 +115,9 @@ const connect = (port, id) =>
     socket.once('connect', () => resolve(socket));
   });
 
+/** A phone without internet: nothing it sends arrives. */
+const noInternet = () => ({ connected: false, states: {}, sent: [], on: () => {}, off: () => {}, close: () => {}, emit(event) { this.sent.push(event); } });
+
 /** Marks where one screen of the stack begins (a provider cannot be searched for). */
 const OneScreen = ({ children }) => children;
 
@@ -125,11 +128,16 @@ const phone = {
   routes: [],
   /** Loads the screen's code, which takes a while the first time. */
   load: () => void GAMES[phone.game].screen(),
-  /** The screen of the front route, over the ones below it, like a stack. */
+  /** The screen of the front route, over the ones below it, like a stack. No port: no internet. */
   async open(port, profile, params = {}) {
     mockPhone.profile = profile;
-    mockPhone.socket = await connect(port, profile._id);
+    mockPhone.socket = port ? await connect(port, profile._id) : noInternet();
     const { socket } = mockPhone;
+    // Games that live on this phone report here like those of the server.
+    phone.deviceGames = require('../../src/lib/deviceGame').deviceGamesOf(GAMES[phone.game].device());
+    phone.deviceGames.off(`${phone.game}:state`, phone.onDeviceState);
+    phone.onDeviceState = (state) => (mockPhone.socket.states[state.gameId] = state);
+    phone.deviceGames.on(`${phone.game}:state`, phone.onDeviceState);
     mockPhone.link = {
       emit: (event, data, ack) => {
         // A test can have the server refuse something: mock.refuse = (event) => the answer, or nothing.

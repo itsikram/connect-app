@@ -10,9 +10,11 @@ import { Avatar, Btn, Rise } from '../chess/ui';
 import type { ChessInvites } from '../chess/useChessInvites';
 import { NearbySheet, type NearbyGame } from '../ludo/NearbySheet';
 import { useLanStatusOf, type LanIdentity } from '../ludo/lan';
+import { allGames, isDeviceSetup, useDeviceGames } from '../deviceGame';
 import { useLudoRequest } from '../ludo/useServerGame';
 import { MiniBoard } from './BoardArt';
 import { howToPlay } from './howToPlay';
+import { CARROM_DEVICE } from './device';
 import { carromLan } from './lan';
 import { MenuHero } from './MenuHero';
 import { VARIANTS } from './pickers';
@@ -37,6 +39,8 @@ export interface CarromScreenProps {
   onExit: () => void;
   onShareWin: (caption: string) => void;
 }
+
+const OFFLINE_NOTE = 'No internet: online games are back when it returns. The computer, Pass & play and Nearby work without it.';
 
 type MenuMode = CarromMode | 'nearby';
 const MODES: { id: MenuMode; title: string; text: string; art: PieceKind[] }[] = [
@@ -92,7 +96,12 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
   const [mode, setMode] = useState<CarromMode | null>(null);
   const [showNearby, setShowNearby] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [games, setGames] = useState<CarromSummary[] | null>(null);
+  const [serverGames, setGames] = useState<CarromSummary[] | null>(null);
+  // Against the computer and two on one phone: those games live on this phone.
+  const here = useDeviceGames<CarromSummary>(CARROM_DEVICE, me, focused);
+  const askHere = useLudoRequest(here.games.emit) as unknown as (event: string, payload?: any) => Promise<CarromAnswer>;
+  const games = allGames(here.list, serverGames);
+  const loadingGames = !games?.length && (!here.list || (isConnected && !serverGames));
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<CarromSummary | null>(null);
   const [endingNearby, setEndingNearby] = useState(false);
@@ -122,7 +131,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
       if (creatingRef.current) return;
       creatingRef.current = true;
       setCreating(true);
-      const result = await request('carrom:create', {
+      const result = await (isDeviceSetup(setup) ? askHere : request)('carrom:create', {
         ...setup,
         host: { name: myProfile?.fullName, avatar: myProfile?.profilePic, cover: myProfile?.coverPic },
       });
@@ -135,7 +144,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
       }
       onOpenGame(result.gameId);
     },
-    [request, myProfile, setNotice, onOpenGame],
+    [request, askHere, myProfile, setNotice, onOpenGame],
   );
 
   // "Invite this person to carrom" from elsewhere in the app (the assistant).
@@ -166,12 +175,14 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
     const game = removing;
     setRemoving(null);
     if (!game) return;
-    const result = await request('carrom:leave', { gameId: game.gameId });
+    const mine = here.games.isMine(game.gameId);
+    const result = await (mine ? askHere : request)('carrom:leave', { gameId: game.gameId });
     if (!result?.ok && result?.error !== 'not_found') setNotice(result?.message || "Couldn't remove the game.");
-    refresh();
+    if (mine) here.refresh();
+    else refresh();
   };
 
-  const newGame = useNewGame({ mode, me, busy: creating || !isConnected, onStart: start, onClose: () => setMode(null) });
+  const newGame = useNewGame({ mode, me, busy: creating, offline: !isConnected, onStart: start, onClose: () => setMode(null) });
   const givesUp = removing?.mode === 'online' && removing.status === 'playing';
   const ask = (id: string, title: string, text: string, yes: string, onYes: () => void, onClose: () => void): SheetContent => ({
     id,
@@ -308,8 +319,9 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
           <Text style={styles.heading} accessibilityRole="header">
             Your games
           </Text>
-          {games === null && <Text style={styles.none}>{isConnected ? 'Loading your games…' : 'Connecting to the game server…'}</Text>}
-          {games?.length === 0 && <Text style={styles.none}>Games you start are saved here, on every device.</Text>}
+          {loadingGames && <Text style={styles.none}>Loading your games…</Text>}
+          {!loadingGames && !games?.length && <Text style={styles.none}>Games you start are saved here.</Text>}
+          {!isConnected && <Text style={styles.none} testID="carrom-offline-note">{OFFLINE_NOTE}</Text>}
           <View testID="carrom-your-games" style={{ gap: 10 }}>
             {(games || []).map((game) => {
               const [text, color] = gameStatus(game);

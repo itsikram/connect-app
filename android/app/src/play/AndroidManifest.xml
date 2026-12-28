@@ -12,6 +12,9 @@
 
     <!-- The ad blocker and the floating overlay are left out. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" tools:node="remove" />
+    <!-- Chat and calls without internet work while the app is open; staying
+         reachable off the screen would need one more declaration in Play Console. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" tools:node="remove" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
 
     <!-- The app only opens Android's battery settings, which needs no permission. -->
@@ -81,6 +84,7 @@
       <receiver android:name="com.connect.app.update.AppUpdateInstallReceiver" tools:node="remove" />
       <receiver android:name="com.connect.app.BootReceiver" tools:node="remove" />
       <receiver android:name="com.connect.app.AppRestartReceiver" tools:node="remove" />
+      <service android:name="com.connect.app.lan.LanLinkService" tools:node="remove" />
       <!-- The location library's background tracking, never started by the app. -->
       <service android:name="expo.modules.location.services.LocationTaskService" tools:node="remove" />
       <service android:name="expo.modules.location.next.locationForegroundService.LocationForegroundService" tools:node="remove" />

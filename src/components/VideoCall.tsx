@@ -21,6 +21,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useSocket } from '../contexts/SocketContext';
 import { useCallMinimize } from '../contexts/CallMinimizeContext';
 import { prefetchAgoraJoin, clearAgoraJoinPrefetch, fetchAgoraToken } from '../lib/agoraJoin';
+import { isLocalCall } from '../lib/lan/line';
 import { hashProfileUid } from '../lib/agoraUid';
 import {
   CallAvatar,
@@ -437,7 +438,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       // started it already.
       if (!early) {
         const mode: RemoteVideoMode =
-          canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName, myUid: numericUid }) ? 'native' : 'page';
+          !isLocalCall(channelName) && canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName, myUid: numericUid }) ? 'native' : 'page';
         remoteVideoModeRef.current = mode;
         setRemoteVideoMode(mode);
       }
@@ -591,7 +592,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
     Promise.all([Audio.getPermissionsAsync(), Camera.getCameraPermissionsAsync()])
       .then(([mic, cam]) => {
         if (mic?.granted && cam?.granted && currentChannelRef.current === channelName && !callAcceptedRef.current) {
-          engineRef.current?.preview(false);
+          engineRef.current?.preview(false, channelName);
         }
       })
       .catch(() => {});
@@ -662,7 +663,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
       })
       .catch(() => {});
     // Android: their video's engine (token and set-up) while it rings.
-    prepareNativeRemoteVideo({ channelName, myUid: numericUid });
+    if (!isLocalCall(channelName)) prepareNativeRemoteVideo({ channelName, myUid: numericUid });
     previewWhileRinging(channelName);
     // A push can arrive after its call has ended: ask the server.
     if (fromPush) askWhenShownRef.current?.();
@@ -809,14 +810,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ myId }) => {
           startOngoingCallService({ isVideo: true, peerName });
           await Camera.requestCameraPermissionsAsync().catch(() => null);
           if (currentChannelRef.current !== channel || callAcceptedRef.current) return;
-          engineRef.current?.preview(false);
+          engineRef.current?.preview(false, channel);
           // Join now, while it rings: my camera goes into the channel (my
           // voice once they are there), so the call connects the moment they
           // answer, without waiting for the server to pass the answer on.
           const creds = await prefetchAgoraJoin(channel, numericUid);
           if (currentChannelRef.current !== channel || callAcceptedRef.current || isJoiningOrJoined.current) return;
           const mode: RemoteVideoMode =
-            canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName: channel, myUid: numericUid }) ? 'native' : 'page';
+            !isLocalCall(channel) && canShowRemoteVideoNatively() && startNativeRemoteVideo({ channelName: channel, myUid: numericUid }) ? 'native' : 'page';
           remoteVideoModeRef.current = mode;
           setRemoteVideoMode(mode);
           earlyJoinRef.current = channel;

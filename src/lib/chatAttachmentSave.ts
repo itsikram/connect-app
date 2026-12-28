@@ -22,7 +22,8 @@ export function chatSaveKind(attachment: unknown, messageType?: unknown): ChatSa
   if (typeof attachment !== 'string' || !attachment.trim()) return null;
   const drive = driveChatFile(attachment);
   if (drive) return drive[2] === 'image' ? 'photo' : drive[2] === 'voice' ? 'audio' : 'file';
-  if (!/^https?:\/\//i.test(attachment)) return null;
+  // file: came straight from their phone, over the same Wi-Fi (lib/lan).
+  if (!/^(https?|file):\/\//i.test(attachment)) return null;
   if (messageType === 'audio') return 'audio';
   if (IMAGE_RE.test(attachment)) return 'photo';
   if (VIDEO_RE.test(attachment)) return 'video';
@@ -94,6 +95,8 @@ export function saveChatAttachment(
         setTimeout(file.dispose, 60000);
       }
     }
+
+    if (/^file:/i.test(attachment)) return keep(attachment, chatSaveFileName(attachment, kind), kind);
 
     const dir = `${(FileSystem as any).cacheDirectory || ''}chat-saves/`;
     try {
