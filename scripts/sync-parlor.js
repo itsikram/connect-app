@@ -2,10 +2,12 @@
 // the website and the app, so a move means the same everywhere:
 //   server/sockets/parlor/{core,police,callbreak,pool,poolPhysics}.js -> web/src/pages/parlor/lib/ and src/lib/parlor/
 //   web/src/pages/parlor/lib/{device,poolBot,cards,words,sounds}.js   -> src/lib/parlor/
+//   web/src/utils/gameSounds/{kit,heard,pool}.js                      -> src/lib/gameSounds/
 //
 // Run: node scripts/sync-parlor.js [folder that holds web/ and server/]
 //      node scripts/sync-parlor.js --check   only says whether a copy is out of date
-// Then, if sounds.js changed: node scripts/generate-parlor-sounds.mjs
+// Then, if sounds.js changed: node scripts/generate-parlor-sounds.mjs,
+// and if a file of gameSounds changed: node scripts/generate-game-sounds.js
 const fs = require('fs');
 const path = require('path');
 
@@ -25,6 +27,9 @@ const FILES = [];
 });
 ['device', 'poolBot', 'cards', 'words', 'sounds'].forEach((name) => {
   FILES.push([`${WEB}/${name}.js`, `${APP}/${name}.js`, app]);
+});
+['kit', 'heard', 'pool'].forEach((name) => {
+  FILES.push([`web/src/utils/gameSounds/${name}.js`, `src/lib/gameSounds/${name}.js`, app]);
 });
 
 const read = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');

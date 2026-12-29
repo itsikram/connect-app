@@ -68,6 +68,13 @@ const LINGER_MS = 1200;
 /** A sound that took longer than this to load is not played any more. */
 const LATE_MS = 1500;
 
+interface Deck {
+  inUse: () => boolean;
+  makeRoom: () => void;
+}
+const decks = new Map<string, Deck>();
+const others = (storeKey: string) => [...decks].filter(([key]) => key !== storeKey).map(([, deck]) => deck);
+
 /** One recording, and what is open of it. */
 interface Voice {
   source: number;
@@ -185,10 +192,19 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
     listeners.forEach((listener) => listener());
   };
 
+  const closeAll = () => {
+    if (closing) clearTimeout(closing);
+    closing = null;
+    mode = null;
+    all.forEach(close);
+  };
+
   const enter = () => {
     users += 1;
     if (closing) clearTimeout(closing);
     closing = null;
+    // Another game that was only just left makes room for this one.
+    others(storeKey).forEach((deck) => deck.makeRoom());
     if (users === 1) {
       appState = AppState.addEventListener('change', (state: AppStateStatus) => {
         if (state !== 'active') return;
@@ -208,11 +224,8 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
       if (users) return;
       appState?.remove();
       appState = null;
-      closing = setTimeout(() => {
-        closing = null;
-        mode = null;
-        all.forEach(close);
-      }, LINGER_MS);
+      if (others(storeKey).some((deck) => deck.inUse())) closeAll();
+      else closing = setTimeout(closeAll, LINGER_MS);
     };
   };
 
@@ -238,14 +251,18 @@ const createDeck = <T extends string>(set: GameSounds<T>) => {
     };
   };
 
-  return { enter, playSound, toggleSounds, subscribe, isOn: () => on };
+  /** Closes what is only kept open for a moment longer. */
+  const makeRoom = () => {
+    if (!users && closing) closeAll();
+  };
+
+  return { enter, playSound, toggleSounds, subscribe, isOn: () => on, inUse: () => users > 0, makeRoom };
 };
 
-const decks = new Map<string, ReturnType<typeof createDeck>>();
 
 /** Plays one game's sounds, with a switch that is remembered between games. */
 export const useGameAudio = <T extends string>(set: GameSounds<T>) => {
-  let deck = decks.get(set.storeKey);
+  let deck = decks.get(set.storeKey) as ReturnType<typeof createDeck> | undefined;
   if (!deck) {
     deck = createDeck(set) as ReturnType<typeof createDeck>;
     decks.set(set.storeKey, deck);

@@ -18,7 +18,7 @@ export function openingPieces(): Spot[];
 export function isFree(pieces: Pieces, seat: number, x: number): boolean;
 export function nearestFree(pieces: Pieces, seat: number, x: number): number | null;
 export function shotProblem(pieces: Pieces, seat: number, shot: CarromShot): string | null;
-export function wholeAim(seat: number, dx: number, dy: number): { dx: number; dy: number } | null;
+export function wholeAim(dx: number, dy: number): { dx: number; dy: number } | null;
 export function simulate(pieces: Pieces, shot: CarromShot, seat: number, options?: { record?: boolean }): Simulation;
 export function placeAt(track: number[], ms: number): { x: number; y: number };
 export function aimLine(pieces: Pieces, seat: number, shot: Pick<CarromShot, 'x' | 'dx' | 'dy'>): { x: number; y: number; hit: number | null; nx: number; ny: number };

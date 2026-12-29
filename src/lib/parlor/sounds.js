@@ -1,6 +1,6 @@
-// The sounds of Chor Police, Call Break and 8 Ball Pool, made from nothing but
-// numbers: paper and cards, wooden rails, hard balls and soft bells. The website
-// renders them when it needs them; the app can write them as WAV files from the
+// The sounds of Chor Police and Call Break, made from nothing but numbers: paper
+// and cards, wood and soft bells (8 Ball Pool: utils/gameSounds/pool.js). The
+// website renders them when it needs them; the app can write them as WAV files from the
 // same recipes (files per game: <key>_<name>.wav).
 //
 // Identical copy: expo-connect-app/src/lib/parlor/sounds.js. No object spread
@@ -68,15 +68,7 @@ const slap = (out, sr, rng, at, gain) => {
   tone(out, sr, at, 410, gain * 0.16, 0.01, 0.001);
 };
 
-/** Hard things meeting: a click and what rings. */
-const knock = (out, sr, rng, at, pitch, gain) => {
-  tone(out, sr, at, 1520 * pitch, 0.3 * gain, 0.008, 0.0004);
-  tone(out, sr, at, 2680 * pitch, 0.42 * gain, 0.006, 0.0004);
-  tone(out, sr, at, 4250 * pitch, 0.22 * gain, 0.004, 0.0004);
-  noise(out, sr, rng, at, gain * 0.6, 0.0012, 0.0003, 400, 8000);
-};
-
-/** Cloth over rubber over wood. */
+/** A knock on wood. */
 const rail = (out, sr, rng, at, pitch, gain) => {
   tone(out, sr, at, 196 * pitch, 0.5 * gain, 0.018, 0.001);
   tone(out, sr, at, 371 * pitch, 0.42 * gain, 0.014, 0.001);
@@ -189,37 +181,6 @@ const RECIPES = {
       tone(out, sr, 0.09, 256, 0.24, 0.035);
     },
   ],
-  // The cue's tip on the white ball.
-  cue: [
-    0.16,
-    (out, sr, rng) => {
-      noise(out, sr, rng, 0, 0.8, 0.003, 0.0004, 600, 3400);
-      tone(out, sr, 0, 265, 0.4, 0.022, 0.001);
-      tone(out, sr, 0, 590, 0.34, 0.015, 0.0008);
-      knock(out, sr, rng, 0.001, 0.8, 0.5);
-    },
-  ],
-  hit: [0.06, (out, sr, rng) => knock(out, sr, rng, 0, 1, 0.85)],
-  wall: [0.1, (out, sr, rng) => rail(out, sr, rng, 0, 0.92, 0.75)],
-  pocket: [
-    0.4,
-    (out, sr, rng) => {
-      rail(out, sr, rng, 0, 1.2, 0.6);
-      noise(out, sr, rng, 0.02, 0.9, 0.04, 0.018, 120, 900);
-      tone(out, sr, 0.05, 140, 0.4, 0.04, 0.006);
-      knock(out, sr, rng, 0.13, 0.62, 0.34);
-      knock(out, sr, rng, 0.19, 0.55, 0.18);
-    },
-  ],
-  foul: [
-    0.42,
-    (out, sr, rng) => {
-      tone(out, sr, 0, 128, 0.36, 0.045, 0.005);
-      tone(out, sr, 0, 258, 0.34, 0.04, 0.004);
-      tone(out, sr, 0.14, 142, 0.34, 0.045, 0.005);
-      noise(out, sr, rng, 0.14, 0.3, 0.012, 0.003, 100, 600);
-    },
-  ],
 };
 
 const SHARED = ["turn", "start", "win", "lose", "click", "error"];
@@ -229,7 +190,6 @@ const CARD_SOUNDS = ["deal", "card", "trick", "bid", "reveal", "right", "wrong"]
 const GAME_SOUNDS = {
   police: CARD_SOUNDS,
   callbreak: CARD_SOUNDS,
-  pool: ["cue", "hit", "wall", "pocket", "foul"].concat(SHARED),
 };
 
 const SOUND_NAMES = Object.keys(RECIPES);

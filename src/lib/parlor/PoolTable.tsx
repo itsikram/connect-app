@@ -46,7 +46,7 @@ const startAim = (match: PoolView): Aim => {
 };
 
 /** Pockets to name for the 8, or the one the other player has named. */
-const Pockets = ({ store, view, choose }: { store: AimStore; view: View2D; choose: boolean }) => {
+const Pockets = ({ store, view, choose, play }: { store: AimStore; view: View2D; choose: boolean; play: TableProps['play'] }) => {
   const { call } = useAim(store);
   const size = Math.max(32, 120 * view.u);
   return (
@@ -59,7 +59,10 @@ const Pockets = ({ store, view, choose }: { store: AimStore; view: View2D; choos
             key={pocket}
             testID={`pool-pocket-${pocket}`}
             disabled={!choose}
-            onPress={() => store.set({ call: pocket })}
+            onPress={() => {
+              play('click');
+              store.set({ call: pocket });
+            }}
             style={[styles.pocket, call === pocket && styles.called, { left: x - size / 2, top: y - size / 2, width: size, height: size, borderRadius: size / 2 }]}
             accessibilityRole="button"
             accessibilityLabel={`${pocketName(pocket, view)}${call === pocket ? ', chosen for the 8' : ''}`}
@@ -194,6 +197,7 @@ export const PoolTable: React.FC<TableProps<PoolView>> = ({
     saidFor.current = news.id;
     const line = newsText(news.event, called, match.inHand);
     if (news.event.foul) play('foul');
+    else if (news.event.group) play('group');
     setSaid(line.text ? line : null);
     const whose = over ? '' : match.turn === me ? 'Your turn.' : `${called(match.turn).name} plays.`;
     AccessibilityInfo.announceForAccessibility?.([line.text && `${line.text}.`, whose].filter(Boolean).join(' '));
@@ -235,6 +239,11 @@ export const PoolTable: React.FC<TableProps<PoolView>> = ({
     }
     finger.current = { x: pageX - locationX, y: pageY - locationY, ball };
     touch(e);
+  };
+
+  const letGo = () => {
+    if (finger.current?.ball && live.current.canShoot) play('place');
+    finger.current = null;
   };
 
   const step = (name: string) => {
@@ -341,8 +350,9 @@ export const PoolTable: React.FC<TableProps<PoolView>> = ({
             onResponderTerminationRequest={() => false}
             onResponderGrant={grab}
             onResponderMove={touch}
+            onResponderRelease={letGo}
           />
-          {!shot && match.mustCall && !over && <Pockets store={store} view={view} choose={canShoot} />}
+          {!shot && match.mustCall && !over && <Pockets store={store} view={view} choose={canShoot} play={play} />}
           {said && (
             <View style={styles.saying} pointerEvents="none">
               <View style={[styles.said, said.bad && styles.saidBad]} testID="pool-said">

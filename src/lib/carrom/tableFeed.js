@@ -53,17 +53,19 @@ const stateAfter = (state, table, outcome) =>
       : { status: "ended", gameEnded: true, result: { winner: outcome.winner, reason: outcome.reason, points: outcome.points } }
   );
 
-/** What is worth hearing: the loudest of the touches that fall together. */
+/** What is worth hearing: the loudest of the touches that fall together, and how many (`count`) there were. */
 const soundsOf = (events) => {
   const heard = [];
   events.forEach((event) => {
     if (event.type !== "pocket" && event.speed < QUIET) return;
     const last = heard[heard.length - 1];
     if (event.type !== "pocket" && last && last.type !== "pocket" && event.t - last.t < SOUND_GAP_MS) {
-      if (event.speed > last.speed) heard[heard.length - 1] = Object.assign({}, event, { t: last.t });
+      const count = last.count + 1;
+      if (event.speed > last.speed) heard[heard.length - 1] = Object.assign({}, event, { t: last.t, count });
+      else last.count = count;
       return;
     }
-    heard.push(event);
+    heard.push(Object.assign({}, event, { count: 1 }));
   });
   if (heard.length <= MAX_SOUNDS) return heard;
   const least = heard
@@ -77,7 +79,7 @@ const soundsOf = (events) => {
  * onChange()            something on screen changed; read snapshot() again
  * onEvent(kind, detail) for sounds, effects and messages:
  *   shot     { seat, shot, replay }            the striker is off
- *   hit      { speed, x, y, a, b }             two pieces touch (speed 45..3500)
+ *   hit      { speed, count, x, y, a, b }      two pieces touch (speed 45..3500), `count` of them at once
  *   wall     { speed, x, y, a }
  *   pocket   { id, kind: 'w'|'b'|'q'|'s', x, y, speed }   's' is the striker
  *   outcome  { seat, outcome, state }          everything rests (see rules.js); not for a replay

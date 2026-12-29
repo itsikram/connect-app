@@ -37,19 +37,25 @@ interface Props {
   enabled: boolean;
   /** Where on the line, in board units. The striker takes the nearest free place. */
   onPlace: (x: number) => void;
+  /** The finger has put the striker down somewhere else. */
+  onPlaced?: () => void;
   /** One step along the line, for screen readers. */
   onStep: (step: number) => void;
 }
 
 /** Moves the striker along the player's line. */
-export const PlaceSlider: React.FC<Props> = memo(({ store, size, height, turned, enabled, onPlace, onStep }) => {
+export const PlaceSlider: React.FC<Props> = memo(({ store, size, height, turned, enabled, onPlace, onPlaced, onStep }) => {
   const { x } = useSyncExternalStore(store.subscribe, store.get, store.get);
   const unit = size / WHOLE;
-  const live = useRef({ unit, turned, enabled, onPlace });
-  live.current = { unit, turned, enabled, onPlace };
+  const live = useRef({ unit, turned, enabled, onPlace, onPlaced });
+  live.current = { unit, turned, enabled, onPlace, onPlaced };
 
   const responder = useMemo(() => {
     let from = 0;
+    let lifted = 0;
+    const putDown = () => {
+      if (store.get().x !== lifted) live.current.onPlaced?.();
+    };
     const place = (at: number) => {
       const now = live.current;
       if (!now.enabled) return;
@@ -63,11 +69,14 @@ export const PlaceSlider: React.FC<Props> = memo(({ store, size, height, turned,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (event) => {
         from = event.nativeEvent.locationX;
+        lifted = store.get().x;
         place(from);
       },
       onPanResponderMove: (_event, move) => place(from + move.dx),
+      onPanResponderRelease: putDown,
+      onPanResponderTerminate: putDown,
     });
-  }, []);
+  }, [store]);
 
   const seen = turned ? SIZE - x : x;
   const percent = Math.round(((seen - BASE_MIN_X) / (BASE_MAX_X - BASE_MIN_X)) * 100);

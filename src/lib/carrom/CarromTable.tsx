@@ -351,6 +351,8 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     if (nearby || result?.ok || result?.error === 'not_found') onShowMenu();
     else leavingRef.current = false;
   };
+  const { play: playSound } = sound;
+  const onPlaced = useCallback(() => playSound('place'), [playSound]);
   const shoot = async (next: CarromShot) => {
     setNotice('');
     sender.stop();
@@ -736,7 +738,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             {overSlider ? (
               bannerView
             ) : (
-              <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onStep={onStep} />
+              <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onPlaced={onPlaced} onStep={onStep} />
             )}
             {/* As high with a banner as with the tools, so the board stays where it is. */}
             <View style={[styles.low, !lobby && { minHeight: slim ? TOOLS_SLIM : TOOLS }]}>{banner && !overSlider ? bannerView : tools}</View>

@@ -1,5 +1,5 @@
-/** A harder touch is a louder click. */
-const loudness = (speed: number) => Math.min(1, 0.12 + speed / 2600);
+import { shotSound, touchSound } from '../gameSounds/heard';
+
 const full = (name: string): [string, number] => [name, 1];
 
 /**
@@ -10,16 +10,16 @@ const full = (name: string): [string, number] => [name, 1];
 export const soundFor = (kind: string, detail: any, { me, withPerson }: { me: number; withPerson: boolean }): [string, number] | null => {
   switch (kind) {
     case 'shot':
-      return ['strike', 0.35 + (detail.shot.power / 1000) * 0.65];
+      return shotSound('carrom', detail.shot.power);
     case 'hit':
     case 'wall':
-      return [kind, loudness(detail.speed)];
+      return touchSound('carrom', { type: kind, speed: detail.speed, count: detail.count });
     case 'pocket':
-      return full(detail.kind === 'q' ? 'queen' : 'pocket');
+      return detail.kind === 'q' ? full('queen') : touchSound('carrom', { type: kind, speed: detail.speed });
     case 'outcome':
       if (detail.outcome.foul) return full('foul');
-      // Covered with a later shot: she is heard once more.
-      return detail.outcome.queen === 'covered' && !detail.outcome.potted.includes(0) ? full('queen') : null;
+      // The last piece of all: the win is heard instead.
+      return detail.outcome.queen === 'covered' && detail.outcome.winner === null ? full('cover') : null;
     case 'turn':
       return withPerson && !detail.again && detail.seat === me ? full('turn') : null;
     case 'start':

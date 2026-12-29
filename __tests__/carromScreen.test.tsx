@@ -308,8 +308,8 @@ test('a shot that is animated: the pieces move by one clock, and a replay shows 
   await phone.until(() => !phone.text().includes('Skip'), 'the end of the replay');
   expect(shotsOf(gameId)).toBe(1);
   expect(native()).toBe(true);
-  expect(phone.mock.heard.filter(([name]: any) => name === 'strike')).toHaveLength(2);
-  expect(phone.mock.heard.filter(([name]: any) => name === 'hit').length).toBeGreaterThan(1);
+  expect(phone.mock.heard.filter(([name]: any) => name.startsWith('strike'))).toHaveLength(2);
+  expect(phone.mock.heard.filter(([name]: any) => /^(hit|break)/.test(name)).length).toBeGreaterThan(1);
 });
 
 test('how to play, a game that is gone, and an invitation asked for by the assistant', async () => {

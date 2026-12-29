@@ -1,8 +1,8 @@
 import { useGameAudio, type GameSounds } from '../gameAudio';
 import type { ParlorKey } from './types';
 
-// The files are made by scripts/generate-parlor-sounds.mjs.
-const SOURCES: Record<ParlorKey, Record<string, number>> = {
+// The files of the card games are made by scripts/generate-parlor-sounds.mjs.
+const SOURCES: Record<'police' | 'callbreak', Record<string, number>> = {
   police: {
     deal: require('../../assets/sounds/parlor/police_deal.wav'),
     card: require('../../assets/sounds/parlor/police_card.wav'),
@@ -33,28 +33,49 @@ const SOURCES: Record<ParlorKey, Record<string, number>> = {
     click: require('../../assets/sounds/parlor/callbreak_click.wav'),
     error: require('../../assets/sounds/parlor/callbreak_error.wav'),
   },
-  pool: {
-    cue: require('../../assets/sounds/parlor/pool_cue.wav'),
-    hit: require('../../assets/sounds/parlor/pool_hit.wav'),
-    wall: require('../../assets/sounds/parlor/pool_wall.wav'),
-    pocket: require('../../assets/sounds/parlor/pool_pocket.wav'),
-    foul: require('../../assets/sounds/parlor/pool_foul.wav'),
-    turn: require('../../assets/sounds/parlor/pool_turn.wav'),
-    start: require('../../assets/sounds/parlor/pool_start.wav'),
-    win: require('../../assets/sounds/parlor/pool_win.wav'),
-    lose: require('../../assets/sounds/parlor/pool_lose.wav'),
-    click: require('../../assets/sounds/parlor/pool_click.wav'),
-    error: require('../../assets/sounds/parlor/pool_error.wav'),
-  },
 };
 
-const set = (key: ParlorKey): GameSounds<string> => ({
+const set = (key: 'police' | 'callbreak'): GameSounds<string> => ({
   sources: SOURCES[key],
-  haptics: { turn: 18, wrong: [0, 40, 70, 40], foul: [0, 40, 70, 40], win: [0, 40, 90, 40, 90, 80], pocket: 22 },
+  haptics: { turn: 18, wrong: [0, 40, 70, 40], win: [0, 40, 90, 40, 90, 80] },
   iosHaptics: { win: true },
   fallback: 'click',
   storeKey: `${key}.soundsEnabled`,
 });
-const SETS: Record<ParlorKey, GameSounds<string>> = { police: set('police'), callbreak: set('callbreak'), pool: set('pool') };
+
+// 8 Ball Pool has recordings of its own (scripts/generate-game-sounds.js).
+const POOL: GameSounds<string> = {
+  sources: {
+    cue: require('../../assets/sounds/pool/cue.wav'),
+    cue_hard: require('../../assets/sounds/pool/cue_hard.wav'),
+    hit_soft: require('../../assets/sounds/pool/hit_soft.wav'),
+    hit: require('../../assets/sounds/pool/hit.wav'),
+    hit_hard: require('../../assets/sounds/pool/hit_hard.wav'),
+    break: require('../../assets/sounds/pool/break.wav'),
+    wall: require('../../assets/sounds/pool/wall.wav'),
+    pocket: require('../../assets/sounds/pool/pocket.wav'),
+    place: require('../../assets/sounds/pool/place.wav'),
+    group: require('../../assets/sounds/pool/group.wav'),
+    foul: require('../../assets/sounds/pool/foul.wav'),
+    turn: require('../../assets/sounds/pool/turn.wav'),
+    start: require('../../assets/sounds/pool/start.wav'),
+    win: require('../../assets/sounds/pool/win.wav'),
+    lose: require('../../assets/sounds/pool/lose.wav'),
+    click: require('../../assets/sounds/pool/click.wav'),
+    error: require('../../assets/sounds/pool/error.wav'),
+  },
+  // A break is dozens of balls at once; each recording is a little higher or lower.
+  voices: {
+    hit: [require('../../assets/sounds/pool/hit2.wav'), require('../../assets/sounds/pool/hit3.wav')],
+    wall: [require('../../assets/sounds/pool/wall2.wav')],
+    pocket: [require('../../assets/sounds/pool/pocket2.wav')],
+  },
+  loose: { cue: true, cue_hard: true, hit_soft: true, hit: true, hit_hard: true, wall: true, pocket: true },
+  haptics: { cue: 12, cue_hard: 22, break: 30, pocket: 22, group: [0, 24, 60, 36], turn: 18, foul: [0, 40, 70, 40], win: [0, 40, 90, 40, 90, 80] },
+  iosHaptics: { win: true },
+  fallback: 'click',
+  storeKey: 'pool.soundsEnabled',
+};
+const SETS: Record<ParlorKey, GameSounds<string>> = { police: set('police'), callbreak: set('callbreak'), pool: POOL };
 
 export const useParlorAudio = (key: ParlorKey) => useGameAudio(SETS[key]);

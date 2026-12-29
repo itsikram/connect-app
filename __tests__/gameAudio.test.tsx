@@ -102,6 +102,27 @@ test('from one screen straight to the next keeps the sounds open', async () => {
   expect(openNow()).toBe(0);
 });
 
+test('another game makes room for its own sounds at once', async () => {
+  const first = makeScreen(newGame());
+  await settle();
+  expect(openNow()).toBe(3);
+  // Left a moment ago: its sounds would stay open a little longer.
+  first.close();
+  const second = makeScreen(newGame());
+  await settle(200);
+  expect(mockSounds.slice(0, 3).every((s) => !s.open)).toBe(true);
+  expect(openNow()).toBe(3);
+  // The next screen may be there before the last one has gone.
+  const third = makeScreen(newGame());
+  await settle(200);
+  second.close();
+  await settle(200);
+  expect(openNow()).toBe(3);
+  third.close();
+  await settle(3000);
+  expect(openNow()).toBe(0);
+});
+
 test('a sound that is still loading when the game closes is closed as well', async () => {
   mockSlow = 5000;
   const screen = makeScreen(newGame());

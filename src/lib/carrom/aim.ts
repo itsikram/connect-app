@@ -13,11 +13,11 @@ const SEND_AGAIN_MS = 300;
  * how far the finger went, `width` the width of the board in the same unit;
  * `turned` when the board is turned for the player at the top.
  */
-export const aimFrom = ({ dx, dy, width, seat, turned }: { dx: number; dy: number; width: number; seat: number; turned: boolean }): Aim | null => {
+export const aimFrom = ({ dx, dy, width, turned }: { dx: number; dy: number; width: number; turned: boolean }): Aim | null => {
   const pull = Math.hypot(dx, dy) / (width * FULL_PULL);
   if (!(pull >= LEAST_PULL)) return null;
   const way = turned ? 1 : -1;
-  const aim = wholeAim(seat, dx * way, dy * way);
+  const aim = wholeAim(dx * way, dy * way);
   return aim && { ...aim, power: Math.min(MAX_POWER, Math.round(pull * MAX_POWER)) };
 };
 

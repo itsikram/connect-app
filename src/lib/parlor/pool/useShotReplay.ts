@@ -2,14 +2,15 @@
 // holds where the balls end, so until the replay is over the table shows the old ones.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing } from 'react-native';
+import { shotSound, touchSound, worthHearing } from '../../gameSounds/heard';
 import type { ParlorAction, ParlorSound } from '../types';
-import { physics, type SimEvent } from './engine';
+import { physics } from './engine';
 import { flightOf, LEAD_MS, SINK_MS } from './flight';
 import type { View2D } from './geometry';
 
-const SOUND_GAP_MS = 45;
-
-const loudness = (event: SimEvent) => (event.type === 'cue' ? 0.35 + (event.speed / 7500) * 0.65 : Math.min(1, 0.12 + event.speed / 2600));
+const QUIET = 45; // touches slower than this can't be heard
+const SOUND_GAP_MS = 45; // a break is dozens of clicks at once; a few are enough
+const MAX_SOUNDS = 40;
 
 interface Told {
   seen: number | null;
@@ -48,15 +49,9 @@ export const useShotReplay = (action: ParlorAction | null | undefined, view: Vie
     const total = LEAD_MS + sim.duration + SINK_MS;
     const run = Animated.timing(clock, { toValue: total, duration: total, easing: Easing.linear, useNativeDriver: true, isInteraction: false });
     run.start();
-    const last: Record<string, number> = {};
-    const timers = sim.events
-      .filter((event) => {
-        // A break is dozens of clicks at once; a few are enough.
-        if (event.t - (last[event.type] ?? -SOUND_GAP_MS) < SOUND_GAP_MS) return false;
-        last[event.type] = event.t;
-        return true;
-      })
-      .map((event) => setTimeout(() => sound.current(event.type, { volume: loudness(event) }), LEAD_MS + event.t));
+    const hear = ([name, volume]: [string, number], at: number) => setTimeout(() => sound.current(name, { volume }), LEAD_MS + at);
+    const timers = [hear(shotSound('pool', shot.event.shot.power), 0)];
+    worthHearing(sim.events, QUIET, SOUND_GAP_MS, MAX_SOUNDS).forEach((event) => timers.push(hear(touchSound('pool', event), event.t)));
     timers.push(setTimeout(() => setTold((now) => (now.shot === shot ? { ...now, shot: null } : now)), total));
     return () => {
       run.stop();
@@ -67,7 +62,8 @@ export const useShotReplay = (action: ParlorAction | null | undefined, view: Vie
   // Without motion the shot is only heard.
   useEffect(() => {
     if (!still || news?.event.type !== 'shot') return;
-    sound.current('cue');
+    const [name, volume] = shotSound('pool', news.event.shot.power);
+    sound.current(name, { volume });
     if (news.event.potted?.length) sound.current('pocket');
   }, [still, news]);
 
