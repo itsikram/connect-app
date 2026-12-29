@@ -1,4 +1,5 @@
 import api from './api';
+import { readFacebookPage } from './facebookPage';
 import { createStallGuard } from './ytDownload';
 import type { YtDownloadProgress } from './ytDownload';
 
@@ -57,8 +58,12 @@ export function captionTitle(caption: string, fallback = 'Facebook video'): stri
   return line.length > 80 ? `${line.slice(0, 77)}…` : line;
 }
 
-/** Caption / thumbnail for a public Facebook post, read on the server. */
+/** Caption / thumbnail for a Facebook post, read by the phone or else by the server. */
 export async function fetchFacebookVideoInfo(url: string): Promise<FacebookVideoInfo> {
+  const page = await readFacebookPage(url, extractFacebookVideoId(url) || '');
+  if (page?.description) {
+    return { id: page.id, caption: page.description, title: page.title, thumbnail: page.thumbnail, videoUrl: page.videoUrl || null };
+  }
   const response = await api.post('/fb-download/info', { url }, { timeout: 60000 });
   return response.data as FacebookVideoInfo;
 }
@@ -220,10 +225,16 @@ export const FACEBOOK_PAGE_SCRIPT = `
       return m ? m[1] : '';
     } catch (e) { return ''; }
   }
-  var firstAsset = {};
+  var firstAsset = {}, firstStream = {};
   /** Swiping to another reel can leave the first reel's address in place: is it still about this video? */
   function addressFits(video) {
-    var id = videoIdFrom(location.href), asset = assetOf(video.currentSrc || video.src || '');
+    var src = video.currentSrc || video.src || '';
+    var id = videoIdFrom(location.href), asset = assetOf(src);
+    if (id && /^blob:/.test(src)) {
+      // A stream says nothing about itself: the address is about the first one seen with it.
+      var first = firstStream[id] || (firstStream[id] = { el: video, src: src });
+      return first.el === video || first.src === src;
+    }
     if (!id || !asset) return true;
     var ogUrl = document.querySelector('meta[property="og:url"]'), ogVideo = document.querySelector('meta[property="og:video"]');
     if (ogUrl && ogVideo && videoIdFrom(ogUrl.getAttribute('content')) === id) {
@@ -409,7 +420,9 @@ export const FACEBOOK_PAGE_SCRIPT = `
   function tick() {
     var video = mainVideo(), visible = !!video;
     if (video) addressFits(video);
-    if (visible !== lastVisible) { lastVisible = visible; post({ type: 'fb-video', visible: visible }); }
+    // Said again while it is there: the app hides its button whenever a page load
+    // starts, and Facebook starts some on a page that is already showing.
+    if (visible || visible !== lastVisible) { lastVisible = visible; post({ type: 'fb-video', visible: visible }); }
   }
   setInterval(tick, 1200);
   document.addEventListener('play', tick, true);
