@@ -150,7 +150,9 @@ import {
   mergeHistoryWithLive,
   isConversationMessage,
   applyMessageEdit,
+  applySecureState,
   canEditMessage,
+  type MessageEditPayload,
 } from '../utils/optimisticMessage';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import {
@@ -2462,22 +2464,7 @@ const SingleMessage = () => {
 
     const handleSecureOpened = (data: any) => {
       if (!isConversationMessage(data, myProfile?._id, connect?._id)) return;
-      const openedId = String(data?.messageId || data?._id || '');
-      if (!openedId) return;
-      setMessages(prev =>
-        prev.map(msg =>
-          String(msg._id) === openedId
-            ? {
-                ...msg,
-                secure: {
-                  ...(msg.secure || {}),
-                  state: 'opened',
-                  openedAt: data?.openedAt || new Date().toISOString(),
-                },
-              }
-            : msg,
-        ),
-      );
+      setMessages(prev => applySecureState(prev, data));
     };
     on('secureMessageOpened', handleSecureOpened);
 
@@ -5869,24 +5856,22 @@ const SingleMessage = () => {
 
   // Only the state of a secure message is kept in the list, never its content.
   const handleSecureStateChange = useCallback(
-    (messageId: string, state: SecureState, openedAt?: string | null) => {
+    (
+      messageId: string,
+      state: SecureState,
+      openedAt?: string | null,
+      expiresAt?: string | null,
+    ) => {
       setMessages(prev =>
-        prev.map(msg =>
-          String(msg._id) === String(messageId)
-            ? {
-                ...msg,
-                secure: {
-                  ...(msg.secure || {}),
-                  state,
-                  openedAt: openedAt || msg.secure?.openedAt || null,
-                },
-              }
-            : msg,
-        ),
+        applySecureState(prev, { messageId, state, openedAt, expiresAt }),
       );
     },
     [],
   );
+  // Unlocked: from now on it is an ordinary message.
+  const handleSecureUnlocked = useCallback((unlocked: MessageEditPayload) => {
+    setMessages(prev => applyMessageEdit(prev, unlocked));
+  }, []);
 
   const renderMessage = ({ item, index }: { item: Message; index: number }) => {
     const isMyMessage = item.senderId === myProfile?._id;
@@ -6187,6 +6172,7 @@ const SingleMessage = () => {
                     }
                     accentColor={chatTheme.colors.accent}
                     onStateChange={handleSecureStateChange}
+                    onUnlocked={handleSecureUnlocked}
                   />
                 ) : gameInvite ? (
                   <GameInviteCard
@@ -9952,7 +9938,8 @@ const SingleMessage = () => {
                     }}
                   >
                     Secure mode: messages are encrypted, hidden from
-                    notifications and vanish after they're opened (or in 24h).
+                    notifications and vanish after they're opened (or in 24h),
+                    unless the receiver keeps them.
                   </Text>
                   <TouchableOpacity
                     onPress={() => setSecureMode(false)}

@@ -1402,6 +1402,8 @@ function AppContent() {
           message: data.message,
           isEdited: data.isEdited !== false,
           editedAt: data.editedAt ? String(data.editedAt) : null,
+          messageType: data.messageType,
+          attachment: data.attachment,
         }),
       );
     };
