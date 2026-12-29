@@ -9,6 +9,8 @@ export const GALLERY_ALBUM_NAME = 'Connect';
 
 // Use document directory for downloads on all platforms
 export const DOWNLOADS_DIR = `${(FileSystem as any).documentDirectory || ''}downloads/`;
+/** Videos picked for the media player with the phone's own picker (playerVideoFiles.ts). */
+export const PLAYER_VIDEOS_DIR = `${(FileSystem as any).documentDirectory || ''}player-videos/`;
 
 async function getMediaLibrary() {
   // These helpers use the function-based MediaLibrary API. Expo SDK 57
@@ -100,15 +102,21 @@ export function toFileUri(path: string): string {
 // download that was written down earlier can point at the old place. The file
 // itself moved along: its name still finds it.
 const DOCUMENTS = String((FileSystem as any).documentDirectory || '');
-const DOWNLOADS_TAIL = `/${DOWNLOADS_DIR.split('/').filter(Boolean).slice(-2).join('/')}/`;
+const OWN_FOLDERS = [DOWNLOADS_DIR, PLAYER_VIDEOS_DIR].map((dir) => ({
+  dir,
+  tail: `/${dir.split('/').filter(Boolean).slice(-2).join('/')}/`,
+}));
 
 /** Where a download written down as `uri` is now. Anything else comes back as it is. */
 export function currentDownloadUri(uri: string): string {
-  if (!DOCUMENTS || !uri || !/^file:/i.test(uri) || uri.startsWith(DOWNLOADS_DIR)) return uri;
-  const at = uri.lastIndexOf(DOWNLOADS_TAIL);
-  if (at < 0) return uri;
-  const name = uri.slice(at + DOWNLOADS_TAIL.length);
-  return name && !name.includes('/') ? `${DOWNLOADS_DIR}${name}` : uri;
+  if (!DOCUMENTS || !uri || !/^file:/i.test(uri)) return uri;
+  for (const { dir, tail } of OWN_FOLDERS) {
+    if (uri.startsWith(dir)) return uri;
+    const at = uri.lastIndexOf(tail);
+    const name = at < 0 ? '' : uri.slice(at + tail.length);
+    if (name && !name.includes('/')) return `${dir}${name}`;
+  }
+  return uri;
 }
 
 export function mediaKindFromName(name: string): DownloadKind {
