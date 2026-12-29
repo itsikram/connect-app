@@ -1,0 +1,85 @@
+name: Release suite (test only)
+on:
+  push:
+    branches: ['test/suite-*']
+concurrency:
+  group: app-suite-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  YOUTUBE_DL_SKIP_DOWNLOAD: "true"
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - &app
+        uses: actions/checkout@v5
+        with: { path: app }
+      - &server
+        uses: actions/checkout@v5
+        with: { repository: itsikram/connect-server, ref: bc4b4420250dcd90794711d68787676ca351e9d7, path: server }
+      - &web
+        uses: actions/checkout@v5
+        with: { repository: itsikram/connect-web, ref: f8619bf42d76ac67cd1df35cf527c57a26751824, path: web }
+      - &node
+        uses: actions/setup-node@v5
+        with: { node-version: '22' }
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+        working-directory: app
+      - &serverdeps
+        run: npm ci --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
+        working-directory: server
+      - name: Tests
+        working-directory: app
+        run: NODE_PATH=$PWD/node_modules npx jest -i --testTimeout=60000 --shard=${{ matrix.shard }}/4
+  nearby:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *app
+      - *server
+      - *web
+      - *node
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+        working-directory: app
+      - *serverdeps
+      - name: Repeat the test that timed out once
+        working-directory: app
+        run: for i in $(seq 1 2); do NODE_PATH=$PWD/node_modules npx jest -i --testTimeout=60000 parlorNearby deviceSecurity secureMessage || bad=1; done; [ -z "$bad" ]
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *server
+      - *node
+      - *serverdeps
+      - run: npm run test:ci
+        working-directory: server
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, build]
+    steps:
+      - *server
+      - *web
+      - *node
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
+        working-directory: web
+      - if: matrix.part == 'tests'
+        run: npm ci --no-audit --no-fund || npm install --legacy-peer-deps --no-audit --no-fund
+        working-directory: server
+      - if: matrix.part == 'tests'
+        working-directory: web
+        run: CI=true npx react-scripts test --watchAll=false --testTimeout=60000
+      - if: matrix.part == 'build'
+        working-directory: web
+        run: CI=false GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=8192 npm run build && ls -la build | head -20
