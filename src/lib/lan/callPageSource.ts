@@ -27,8 +27,10 @@
 export const LAN_RTC_SOURCE = `
 function createLanRtc(env) {
   var DOWN_BEFORE_LINK_MS = 1800;
-  var OFFER_AGAIN_MS = 4000;
+  var OFFER_AGAIN_MS = 5000;
   var SLOW_OFFER_AGAIN_MS = 10000;
+  var REPEAT_OFFER_MS = 6000;
+  var REPEAT_OFFER_MOST_MS = 30000;
   var BEAT_MS = 2000;
   var QUIET_MS = 5000;
   var GONE_MS = 20000;
@@ -680,12 +682,14 @@ function createLanRtc(env) {
       if (m.t === 'bye') this.dropPeer('Quit');
       else if (m.t === 'pub') this.theirs(peer, m.pub || {});
       else if (m.t === 'msg') this.fire('stream-message', peer.user.uid, String(m.text || ''));
-      else if (m.t === 'offer' || m.t === 'answer') peer.steps = peer.steps.then(function () { return self.described(peer, m); }).catch(function (e) { env.log('local call: ' + m.t + ' failed: ' + (e && e.message)); });
-      else if (m.t === 'ice') {
+      else if (m.t === 'offer' || m.t === 'answer') {
+        if (m.t === 'offer') peer.newest = m.n;
+        peer.steps = peer.steps.then(function () { return self.described(peer, m); }).catch(function (e) { env.log('local call: ' + m.t + ' failed: ' + (e && e.message)); });
+      } else if (m.t === 'ice') {
         // After the offer or answer it belongs to, which may still be at work.
         peer.steps = peer.steps.then(function () { return self.candidate(peer, m.c); }).catch(function () {});
       }
-      else if (m.t === 'again') { if (peer.offers && !peer.direct) this.offer(peer); }
+      else if (m.t === 'again') { if (peer.offers && !peer.direct && !peer.waiting && now() - peer.answeredAt > OFFER_AGAIN_MS) this.offer(peer); }
       else if (m.t === 'a') {
         // Told now and then how far I am, so they do not send more than I can follow.
         var number = Number(m.n) || 0;
@@ -727,7 +731,8 @@ function createLanRtc(env) {
       var peer = {
         sid: m.sid, user: user, want: m.want, offers: this.sid > m.sid, pc: null, senders: {}, channel: null,
         media: { audio: null, video: null }, steps: Promise.resolve(), early: [], described: false,
-        direct: false, downAt: now(), heardAt: now(), beatAt: 0, offeredAt: 0, tries: 0, askedAt: now(),
+        direct: false, downAt: now(), heardAt: now(), beatAt: 0, tries: 0, askedAt: now(),
+        waiting: false, saidAt: 0, repeatAfter: 0, answeredAt: 0, newest: 0,
         linkVoice: null, voice: null, pictures: null, pieces: null, sent: 0, acked: 0, sentTimes: {}, lag: 0, restUntil: 0,
         counts: m.counts === true, ahead: VOICE_AHEAD / 2, voiceTimes: {}, voiceSent: 0, voiceAcked: 0, voiceSentAt: 0, voiceTold: 0, voiceGotAt: 0, frame: 0, told: '', voiceTimer: null
       };
@@ -814,7 +819,9 @@ function createLanRtc(env) {
       var self = this;
       var restart = peer.tries > 0;
       peer.tries += 1;
-      peer.offeredAt = now();
+      peer.waiting = true;
+      peer.saidAt = now();
+      peer.repeatAfter = REPEAT_OFFER_MS;
       peer.steps = peer.steps.then(function () {
         var pc = peer.pc;
         if (!pc || self.peer !== peer) return undefined;
@@ -822,9 +829,27 @@ function createLanRtc(env) {
         return pc.createOffer(restart ? { iceRestart: true } : undefined).then(function (description) {
           return pc.setLocalDescription(description);
         }).then(function () {
+          peer.saidAt = now();
           self.say({ t: 'offer', n: peer.tries, sdp: pc.localDescription.sdp });
         });
-      }).catch(function (e) { env.log('local call: offer failed: ' + (e && e.message)); });
+      }).catch(function (e) {
+        peer.waiting = false;
+        peer.answeredAt = now();
+        env.log('local call: offer failed: ' + (e && e.message));
+      });
+    },
+    // A slow phone needs its time to answer, and a new offer would make its
+    // answer worthless. So an offer stays good until it is answered, and is only
+    // said again, unchanged, in case it got lost on the way.
+    offerAgain: function (peer, at) {
+      if (!peer.waiting) {
+        if (at - peer.answeredAt > (peer.tries < 6 ? OFFER_AGAIN_MS : SLOW_OFFER_AGAIN_MS)) this.offer(peer);
+        return;
+      }
+      if (at - peer.saidAt < peer.repeatAfter || peer.pc.signalingState !== 'have-local-offer') return;
+      peer.saidAt = at;
+      peer.repeatAfter = Math.min(REPEAT_OFFER_MOST_MS, peer.repeatAfter * 2);
+      this.say({ t: 'offer', n: peer.tries, sdp: peer.pc.localDescription.sdp });
     },
     described: function (peer, m) {
       var self = this;
@@ -832,6 +857,9 @@ function createLanRtc(env) {
       if (!pc || this.peer !== peer || (m.t === 'offer') === peer.offers) return undefined;
       // An answer to an earlier offer is of no use any more.
       if (m.t === 'answer' && (pc.signalingState !== 'have-local-offer' || m.n !== peer.tries)) return undefined;
+      // Nor is an offer that a newer one has already replaced.
+      if (m.t === 'offer' && m.n !== peer.newest) return undefined;
+      if (m.t === 'answer') { peer.waiting = false; peer.answeredAt = now(); }
       return pc.setRemoteDescription({ type: m.t, sdp: String(m.sdp) }).then(function () {
         peer.described = true;
         var early = peer.early;
@@ -1019,7 +1047,7 @@ function createLanRtc(env) {
       this.watch(peer);
       this.refresh(peer);
       if (!peer.direct) {
-        if (peer.pc && peer.offers && at - peer.offeredAt > (peer.tries < 6 ? OFFER_AGAIN_MS : SLOW_OFFER_AGAIN_MS)) this.offer(peer);
+        if (peer.pc && peer.offers) this.offerAgain(peer, at);
         if (peer.pc && !peer.offers && at - peer.downAt > 6000 && at - peer.askedAt > 6000) { peer.askedAt = at; this.say({ t: 'again' }); }
         if (at - peer.beatAt > BEAT_MS) { peer.beatAt = at; this.say({ t: 'beat' }); }
         this.sync();
