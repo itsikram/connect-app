@@ -26,6 +26,7 @@ import type { ParlorAnswer, ParlorState, TableProps } from './types';
 import { useParlorMatch } from './useParlorMatch';
 import { useTableView } from './useTableView';
 import { WaitingRoom } from './WaitingRoom';
+import { LockedRoom, RoomPanel, useGameRoom } from '../gameRoom';
 
 const HEADER = 56;
 const TOOLS = 52;
@@ -144,6 +145,7 @@ export const ParlorTable: React.FC<ParlorScreenProps & { gameId: string; acceptI
   const paused = Boolean(state?.paused);
   const lostNearby = nearby && link.gone && !ended;
   const gone = Boolean(removed) || joinInfo.status === 'not_found' || lostNearby;
+  const { room, setPassword } = useGameRoom({ emit: link.emit, game, gameId, open: lobby && isMember && link.kind === 'online' && link.isConnected });
   const names = useMemo(() => (state?.players || []).map(nameOf), [state?.players]);
   const humans = players.filter((p) => p.kind === 'human').length;
   const several = (state?.mySeats.length || 0) > 1;
@@ -273,6 +275,14 @@ export const ParlorTable: React.FC<ParlorScreenProps & { gameId: string; acceptI
       <>
         {back}
         <Message title={title} text={text} onBack={onShowMenu} testID={`${game}-gone`} game={game} />
+      </>
+    );
+  }
+  if (joinInfo.status === 'password') {
+    return (
+      <>
+        {back}
+        <LockedRoom game={game} gameId={gameId} onEntered={() => void actions.join()} onBack={onShowMenu} />
       </>
     );
   }
@@ -537,6 +547,7 @@ export const ParlorTable: React.FC<ParlorScreenProps & { gameId: string; acceptI
             onInvite={setInviting}
             onComputer={() => run(() => actions.start('medium'))}
             onCancel={leave}
+            room={room && <RoomPanel room={room} name={config.title} path={config.path} setPassword={setPassword} />}
           />
         )}
         {paused && playing && (

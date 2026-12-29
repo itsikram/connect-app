@@ -11,7 +11,7 @@ import type { CarromLevel, CarromMode, CarromVariant } from './types';
 
 const LAST_KEY = 'carrom.lastSetup'; // what was picked last time
 const DETAILS: Record<CarromMode, [string, string]> = {
-  online: ['Play online', 'Invite a connect, wherever they are'],
+  online: ['Play online', 'Invite a connect, or share a room ID'],
   computer: ['Vs computer', 'Pick how well it aims'],
   local: ['Pass & play', 'Two players on this phone'],
 };
@@ -93,7 +93,7 @@ export const useNewGame = ({
       <Btn
         tone="main"
         testID="carrom-start"
-        label={mode !== 'online' ? 'Start game' : person ? `Invite ${String(person.fullName || 'player').split(' ')[0]}` : 'Create a link to share'}
+        label={mode !== 'online' ? 'Start game' : person ? `Invite ${String(person.fullName || 'player').split(' ')[0]}` : 'Create a room'}
         busy={busy}
         disabled={mode === 'online' && offline}
         onPress={start}

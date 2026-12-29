@@ -133,7 +133,9 @@ import {
   useCarromGame,
 } from './src/contexts/CarromGameContext';
 import { ParlorGameProvider, useParlorGame } from './src/contexts/ParlorGameContext';
-import { GAMES } from './src/lib/games';
+import { GAMES, GAME_IDS, gameRoute } from './src/lib/games';
+import { isGameMessage } from './src/lib/gameMessage';
+import { getActiveChat } from './src/lib/activeChat';
 import { THEME as GAME_COLORS } from './src/lib/ludo/constants';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import LoadingScreen from './src/components/LoadingScreen';
@@ -1325,6 +1327,9 @@ function AppContent() {
         return;
       }
 
+      // The invitation itself was announced below, with a way into the game.
+      if (isGameMessage(updatedMessage)) return;
+
       const preview =
         updatedMessage?.messageType === 'call'
           ? updatedMessage.message || 'Call'
@@ -1355,6 +1360,32 @@ function AppContent() {
         },
       });
     };
+
+    // Invited to a game while the app is open: the phone gets no notification
+    // then. That game's own screen shows its invitations itself.
+    const inviteAlerts = GAME_IDS.map((game) => {
+      const event = `${game}:invite`;
+      const announce = (invite: any) => {
+        const from = String(invite?.from || invite?.by || '');
+        if (!invite?.gameId || !from || from === String(myProfile?._id || '')) return;
+        if (invite.to && String(invite.to) !== String(myProfile?._id || '')) return;
+        if (AppState.currentState !== 'active' || currentScreenRef.current === GAMES[game].screen) return;
+        // Already in front of them, in the open chat.
+        if (currentScreenRef.current === 'SingleMessage' && getActiveChat() === from) return;
+        showMessageToast({
+          userProfilePic: invite.avatar,
+          fullName: `${invite.name || 'A connect'} invited you`,
+          message: `Tap to play ${GAMES[game].name}`,
+          onPress: () => {
+            (navigation as any).navigate(
+              ...gameRoute(game, String(invite.gameId), Number.isInteger(invite.slotIndex) && game === 'ludo' ? { slotIndex: invite.slotIndex } : true),
+            );
+          },
+        });
+      };
+      on(event, announce);
+      return () => off(event, announce);
+    });
 
     const handleRoomMessage = (data: any) => handleNewMessage(data, false);
     const handleUserMessage = (data: any) => handleNewMessage(data, true);
@@ -1413,6 +1444,7 @@ function AppContent() {
       off('bumpUser', handleBumpUser);
       off('newMessage', handleRoomMessage);
       off('newMessageToUser', handleUserMessage);
+      inviteAlerts.forEach((stop) => stop());
       off('messageEdited', handleMessageEdited);
       off('newNotification', handleNewNotification);
       off('friend_online', handleConnectOnline);

@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import KeyboardSafeView from '../../components/KeyboardSafeView';
 import type { LanStatus, useHostTap } from '../ludo/lan';
 import { ChessIcon } from './icons';
 import { C } from './theme';
@@ -50,6 +51,9 @@ export const Message: React.FC<{ title: string; text?: string; busy?: boolean; o
   </View>
 );
 
+/** Height of the header over the table. */
+const HEADER = 56;
+
 /** A card over the whole table: the waiting room, a pause, a lost connection. */
 export const Cover: React.FC<{ title: string; text?: string; art: React.ReactNode; testID: string; children?: React.ReactNode }> = ({
   title,
@@ -59,17 +63,19 @@ export const Cover: React.FC<{ title: string; text?: string; art: React.ReactNod
   children,
 }) => (
   <View style={styles.cover} testID={testID}>
-    {/* Moves only when large system text makes the card taller than the screen. */}
-    <ScrollView contentContainerStyle={styles.coverIn} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false}>
-      <View style={styles.coverCard}>
-        {art}
-        <Text style={styles.coverTitle} accessibilityRole="header">
-          {title}
-        </Text>
-        {Boolean(text) && <Text style={styles.coverText}>{text}</Text>}
-        <View style={styles.coverActions}>{children}</View>
-      </View>
-    </ScrollView>
+    <KeyboardSafeView nested extraOffset={HEADER}>
+      {/* Moves only when large system text makes the card taller than the screen, or the keyboard is open. */}
+      <ScrollView contentContainerStyle={styles.coverIn} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <View style={styles.coverCard}>
+          {art}
+          <Text style={styles.coverTitle} accessibilityRole="header">
+            {title}
+          </Text>
+          {Boolean(text) && <Text style={styles.coverText}>{text}</Text>}
+          <View style={styles.coverActions}>{children}</View>
+        </View>
+      </ScrollView>
+    </KeyboardSafeView>
   </View>
 );
 
@@ -117,8 +123,10 @@ export const WaitingRoom: React.FC<{
   onInvite: () => void;
   onComputer: () => void;
   onCancel: () => void;
+  /** Its room ID, in a game on the server. */
+  room?: React.ReactNode;
   game?: GameName;
-}> = ({ nearby, isHost, busy, seat, status, hostTap, onShare, onInvite, onComputer, onCancel, game = 'chess' }) => {
+}> = ({ nearby, isHost, busy, seat, status, hostTap, onShare, onInvite, onComputer, onCancel, room, game = 'chess' }) => {
   const invited = seat?.invited;
   const title = TITLE[game];
   return (
@@ -132,7 +140,7 @@ export const WaitingRoom: React.FC<{
             : `Your friend opens ${title} on the same Wi-Fi, taps Nearby and picks your game.`
           : invited
             ? 'They get a notification. The game starts when they join.'
-            : 'Send the link. The game starts when someone joins.'
+            : `${room ? 'Share the room ID' : 'Send the link'}. The game starts when someone joins.`
       }
       art={
         nearby && status.code ? (
@@ -140,11 +148,12 @@ export const WaitingRoom: React.FC<{
             <Text style={styles.codeLabel}>Room</Text>
             <Text style={styles.codeText}>{status.code}</Text>
           </View>
-        ) : (
-          <Avatar player={invited ? { name: invited.name, avatar: invited.avatar } : seat} size={72} />
+        ) : room && !invited ? null : (
+          <Avatar player={invited ? { name: invited.name, avatar: invited.avatar } : seat} size={room ? 56 : 72} />
         )
       }
     >
+      {room}
       {nearby && hostTap.mode === 'ready' ? (
         <View style={styles.tap} testID={`${game}-room-tap`}>
           <ChessIcon name="tap" size={18} color={C.accent} />
@@ -159,7 +168,7 @@ export const WaitingRoom: React.FC<{
           testID={`${game}-room-tap`}
         />
       ) : null}
-      {!nearby && <Btn tone="main" label="Share the link" onPress={onShare} testID={`${game}-share-link`} />}
+      {!nearby && !room && <Btn tone="main" label="Share the link" onPress={onShare} testID={`${game}-share-link`} />}
       {isHost && !nearby && <Btn label={invited ? 'Change player' : 'Invite a connect'} onPress={onInvite} testID={`${game}-invite-connect`} />}
       {isHost && <Btn label="Play computer" disabled={busy} onPress={onComputer} testID={`${game}-play-computer`} />}
       <Btn tone="quiet" label="Cancel game" disabled={busy} onPress={onCancel} testID={`${game}-cancel`} />

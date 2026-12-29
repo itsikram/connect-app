@@ -171,6 +171,9 @@ import {
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { messageLinks } from '../lib/messageLinks';
+import { gameMessagePreview, gameOfMessage, isGameMessage } from '../lib/gameMessage';
+import { gameRoute } from '../lib/games';
+import GameInviteCard from '../components/GameInviteCard';
 import { canOpenSearch } from '../lib/appLinkSignals';
 import { setActiveChat, getActiveChat, dismissChatNotifications } from '../lib/activeChat';
 import {
@@ -224,7 +227,7 @@ interface Message {
   parent?: any | null;
   tempId?: string;
   reacts?: MessageReaction[];
-  messageType?: 'text' | 'call' | 'audio' | 'secure';
+  messageType?: 'text' | 'call' | 'audio' | 'secure' | 'game';
   secure?: SecureInfo;
   duration?: number;
   callType?: 'audio' | 'video';
@@ -492,6 +495,7 @@ const formatHeaderLastSeen = (lastSeenValue?: string | Date | null) => {
 };
 
 const getMessageSnippet = (msg: any) => {
+  if (isGameMessage(msg)) return gameMessagePreview(msg);
   const text = String(msg?.message || msg?.body || '').trim();
   if (text) return text;
   if (msg?.messageType === 'call') return msg?.message || 'Call';
@@ -5900,6 +5904,7 @@ const SingleMessage = () => {
     const group = groupInfo(listData, index);
     const sentAt = messageTime(item);
     const hasReacts = normalizeMessageReactions(item.reacts).length > 0;
+    const gameInvite = gameOfMessage(item);
     const isHighlighted = highlightedMessageId === item._id;
     // Text that is only the photo's file name is not shown.
     const captionText = isFileNameCaption(item.message, item.attachment)
@@ -6182,6 +6187,16 @@ const SingleMessage = () => {
                     }
                     accentColor={chatTheme.colors.accent}
                     onStateChange={handleSecureStateChange}
+                  />
+                ) : gameInvite ? (
+                  <GameInviteCard
+                    game={gameInvite.game}
+                    isMine={isMyMessage}
+                    textColor={isMyMessage ? chatTheme.colors.sentText : chatTheme.colors.recvText}
+                    metaColor={isMyMessage ? 'rgba(255,255,255,0.78)' : chatTheme.colors.meta}
+                    accentColor={chatTheme.colors.accent}
+                    // Whoever was invited takes the seat; the host is in the game already.
+                    onOpen={() => (navigation as any).navigate(...gameRoute(gameInvite.game, gameInvite.gameId, !isMyMessage))}
                   />
                 ) : item.messageType === 'audio' ||
                   isAudioUrl(item.attachment || '') ? (

@@ -4,7 +4,7 @@ import { useLudoRequest } from '../ludo/useServerGame';
 import type { ParlorAnswer, ParlorKey, ParlorLink, ParlorState } from './types';
 
 export interface JoinInfo {
-  status: 'joining' | 'ready' | 'not_found' | 'error';
+  status: 'joining' | 'ready' | 'not_found' | 'password' | 'error';
   canJoin: boolean;
   message?: string;
 }
@@ -69,8 +69,8 @@ export const useParlorMatch = ({
     if (result?.ok) {
       if (result.state) push(result.state);
       setJoinInfo({ status: 'ready', canJoin: Boolean(result.canJoin) });
-    } else if (result?.error === 'not_found') {
-      setJoinInfo({ status: 'not_found', canJoin: false });
+    } else if (result?.error === 'not_found' || result?.error === 'password') {
+      setJoinInfo({ status: result.error, canJoin: false });
     } else {
       setJoinInfo((prev) => ({ ...prev, status: prev.status === 'ready' ? 'ready' : 'error', message: result?.message }));
     }

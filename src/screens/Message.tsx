@@ -15,6 +15,7 @@ import {
   Vibration,
   type TextInputInstance,
 } from 'react-native';
+import { gameMessagePreview, isGameMessage } from '../lib/gameMessage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSelector, useDispatch } from 'react-redux';
 import api, { userAPI, debugAuth } from '../lib/api';
@@ -119,6 +120,10 @@ function getLastMessagePreview(lastMessage: any): {
       text: lastMessage.message || (isVideo ? 'Video call' : 'Audio call'),
       kind: isVideo ? 'video-call' : 'audio-call',
     };
+  }
+
+  if (isGameMessage(lastMessage)) {
+    return { text: gameMessagePreview(lastMessage), kind: 'text' };
   }
 
   if (

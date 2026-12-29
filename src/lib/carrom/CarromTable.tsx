@@ -12,6 +12,7 @@ import { resolveChessInvite } from '../chess/useChessInvites';
 import { useSeatEditor } from '../chess/useSeatEditor';
 import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
+import { LockedRoom, RoomPanel, useGameRoom } from '../gameRoom';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
 import { useConnectionHealth } from '../ludo/useConnectionHealth';
@@ -162,6 +163,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   const withPerson = isMember && other?.kind === 'human';
   const lostNearby = nearby && link.gone && !ended;
   const gone = Boolean(removed) || joinInfo.status === 'not_found' || lostNearby;
+  const { room: gameRoom, setPassword } = useGameRoom({ emit: link.emit, game: 'carrom', gameId, open: lobby && isMember && mode === 'online' && !nearby && link.isConnected });
   const turnSeat = state?.turnSeat ?? 0;
   const names = players.map(shortName);
   // Two people at one phone are both called by their names.
@@ -390,6 +392,14 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
       <>
         <Header title="Carrom" onBack={onShowMenu} backLabel="Back to carrom" game="carrom" />
         <Message title={title} text={text} onBack={onShowMenu} testID="carrom-gone" game="carrom" />
+      </>
+    );
+  }
+  if (joinInfo.status === 'password') {
+    return (
+      <>
+        <Header title="Carrom" onBack={onShowMenu} backLabel="Back to carrom" game="carrom" />
+        <LockedRoom game="carrom" gameId={gameId} onEntered={() => void actions.join()} onBack={onShowMenu} />
       </>
     );
   }
@@ -777,6 +787,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             onInvite={() => setInviting(true)}
             onComputer={() => run(() => actions.start())}
             onCancel={leave}
+            room={gameRoom && <RoomPanel room={gameRoom} name="Carrom" path="carrom-game" setPassword={setPassword} />}
           />
         ) : paused && playing ? (
           <Paused

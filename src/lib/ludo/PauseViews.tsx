@@ -4,6 +4,8 @@ import { SEAT_THEME, THEME } from './constants';
 import type { GameSummary, LudoInvite } from './types';
 import { LudoIcon, type LudoIconName } from './LudoIcons';
 import { TokenArt } from './Token';
+import { computerGameName } from './levels';
+import { JoinRoomRow } from '../gameRoom';
 
 export interface PauseInfo {
   profileId?: string;
@@ -104,6 +106,7 @@ interface GamesPanelProps {
   nearbyGame?: NearbyGameRow | null;
   onResumeNearby?: () => void;
   onEndNearby?: () => void;
+  onJoinRoom?: () => void;
   /** Shown under the lists. */
   children?: React.ReactNode;
 }
@@ -115,7 +118,7 @@ const statusOf = (game: GameSummary) => {
 };
 
 const labelOf = (game: GameSummary) => {
-  if (game.mode === 'computer') return 'Vs computer';
+  if (game.mode === 'computer') return computerGameName(game.players);
   if (game.mode === 'local') return 'Pass & play';
   const others = (game.players || [])
     .filter((p) => p.seat !== game.mySeat && p.kind === 'human')
@@ -125,9 +128,9 @@ const labelOf = (game: GameSummary) => {
 };
 
 const MODES: { mode: LudoMode; title: string; sub: string; icon: LudoIconName; seat: number; testID: string }[] = [
-  { mode: 'computer', title: 'Vs Computer', sub: 'Play right now', icon: 'computer', seat: 0, testID: 'ludo-mode-computer' },
+  { mode: 'computer', title: 'Vs Computer', sub: 'Easy, medium or hard', icon: 'computer', seat: 0, testID: 'ludo-mode-computer' },
   { mode: 'local', title: 'Pass & Play', sub: 'One phone, 2 to 4 players', icon: 'people', seat: 1, testID: 'ludo-start-new' },
-  { mode: 'online', title: 'Online', sub: 'Invite your connects', icon: 'globe', seat: 2, testID: 'ludo-mode-online' },
+  { mode: 'online', title: 'Online', sub: 'Invite or share an ID', icon: 'globe', seat: 2, testID: 'ludo-mode-online' },
   { mode: 'nearby', title: 'Nearby', sub: 'Same Wi-Fi, no internet', icon: 'nearby', seat: 3, testID: 'ludo-mode-nearby' },
 ];
 
@@ -172,6 +175,7 @@ export const GamesPanel: React.FC<GamesPanelProps> = ({
   nearbyGame,
   onResumeNearby,
   onEndNearby,
+  onJoinRoom,
   children,
 }) => {
   const short = useWindowDimensions().height < 700;
@@ -263,6 +267,8 @@ export const GamesPanel: React.FC<GamesPanelProps> = ({
             ))}
           </View>
         )}
+
+        {onJoinRoom ? <JoinRoomRow game="ludo" onPress={onJoinRoom} /> : null}
 
         {(games.length > 0 || nearbyGame) && (
           <View style={styles.section}>

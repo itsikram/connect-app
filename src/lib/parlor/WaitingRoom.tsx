@@ -23,7 +23,9 @@ export const WaitingRoom: React.FC<{
   onInvite: (seat: number) => void;
   onComputer: () => void;
   onCancel: () => void;
-}> = ({ game, nearby, isHost, busy, players, mySeat, status, hostTap, onShare, onInvite, onComputer, onCancel }) => {
+  /** Its room ID, in a game on the server. */
+  room?: React.ReactNode;
+}> = ({ game, nearby, isHost, busy, players, mySeat, status, hostTap, onShare, onInvite, onComputer, onCancel, room }) => {
   const { title } = CONFIG[game];
   const free = players.filter((player) => player.kind === 'open').length;
   return (
@@ -44,6 +46,7 @@ export const WaitingRoom: React.FC<{
         ) : null
       }
     >
+      {room}
       {players.map((player) => {
         const open = player.kind === 'open';
         const invited = player.invited;
@@ -74,7 +77,7 @@ export const WaitingRoom: React.FC<{
           testID={`${game}-room-tap`}
         />
       ) : null}
-      {!nearby && <Btn tone="main" label="Share the link" onPress={onShare} testID={`${game}-share-link`} />}
+      {!nearby && !room && <Btn tone="main" label="Share the link" onPress={onShare} testID={`${game}-share-link`} />}
       {isHost && <Btn label="Start with computers" disabled={busy} onPress={onComputer} testID={`${game}-play-computer`} />}
       <Btn tone="quiet" label={isHost ? 'Cancel game' : 'Leave'} disabled={busy} onPress={onCancel} testID={`${game}-cancel`} />
     </Cover>

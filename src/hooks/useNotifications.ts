@@ -20,6 +20,7 @@ import { consumePendingIncomingCall, dispatchPendingIncomingCall } from '../lib/
 import { isAndroidExpoGo, isExpoGo } from '../lib/expoGo';
 import { chatParamsFromNotification, isChatNotification } from '../lib/activeChat';
 import { isForOtherAccount } from '../lib/accountVault';
+import { gameOfNotification, gameRoute } from '../lib/games';
 import { requestAccountOpen, takePendingOpen } from '../lib/accountOpen';
 import { configureMessageReplyCategory, isMessageReply, sendMessageReply } from '../lib/messageReply';
 
@@ -70,6 +71,14 @@ export const useNotifications = ({ navigate }: UseNotificationsProps) => {
         // Only Recovery screens may be opened from a reminder payload.
         const screen = typeof data.screen === 'string' && /^Recovery[A-Za-z]+$/.test(data.screen) ? data.screen : 'RecoveryHome';
         memoizedNavigate('Menu', { screen });
+        return;
+      }
+      const invited = gameOfNotification(data);
+      if (invited) {
+        if (tapId && tapId === lastHandledChatTapId) return;
+        lastHandledChatTapId = tapId;
+        // The game's screen asks before it takes the seat.
+        memoizedNavigate(...gameRoute(invited.game, invited.gameId));
         return;
       }
       if (!isChatNotification(data) && data.type !== 'missed_call') return;

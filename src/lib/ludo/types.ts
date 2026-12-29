@@ -92,6 +92,8 @@ export interface ServerPlayer {
   id: number;
   seat: number;
   kind: SeatKind;
+  /** Of a computer player: easy, medium or hard. */
+  level?: string | null;
   name: string;
   color: string;
   colorName?: string;
@@ -183,7 +185,7 @@ export interface GameSummary {
   currentPlayer: number;
   progress: number;
   updatedAt?: number;
-  players: { seat: number; kind: SeatKind; name?: string; avatar?: string | null; color: string; online?: boolean }[];
+  players: { seat: number; kind: SeatKind; level?: string | null; name?: string; avatar?: string | null; color: string; online?: boolean }[];
 }
 
 export interface LudoResult {

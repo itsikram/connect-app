@@ -45,7 +45,7 @@ interface ChatMessage {
   timestamp: string;
   __v: number;
   // 'secure' rows only hold a placeholder; the content is never stored.
-  messageType?: 'text' | 'call' | 'audio' | 'secure';
+  messageType?: 'text' | 'call' | 'audio' | 'secure' | 'game';
   duration?: number;
   callType?: 'audio' | 'video';
   callEvent?: 'missed' | 'ended' | 'declined' | 'started';

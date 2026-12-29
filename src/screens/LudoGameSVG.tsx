@@ -46,7 +46,7 @@ import {
   getRenderPlayerOrder,
   getTokenOffset,
 } from '../lib/ludo/helpers';
-import { PlayerSelectionModal } from '../lib/ludo/PlayerSelectionModal';
+import { PlayerSelectionModal, type FreeSeats } from '../lib/ludo/PlayerSelectionModal';
 import { PlayerEditorModal } from '../lib/ludo/PlayerEditorModal';
 import { useLudoAudio, type PlayOptions } from '../lib/ludo/useLudoAudio';
 import { useConnectionHealth } from '../lib/ludo/useConnectionHealth';
@@ -54,11 +54,16 @@ import { useConnectSearch } from '../lib/ludo/useConnectSearch';
 import { useLudoRequest, useServerGame } from '../lib/ludo/useServerGame';
 import { FunFxLayer, createBurst, type FxBurst } from '../lib/ludo/FunFxLayer';
 import { LudoIcon } from '../lib/ludo/LudoIcons';
+import { LudoLobby } from '../lib/ludo/LudoLobby';
 import { NearbySheet } from '../lib/ludo/NearbySheet';
 import { useBoardRoom } from '../lib/ludo/useBoardRoom';
 import { SeatPanel } from '../lib/ludo/SeatPanel';
 import { TokenView, type TokenPlace } from '../lib/ludo/Token';
 import { LUDO_DEVICE, useLudoLink } from '../lib/ludo/device';
+import { levelOf, type LudoLevel } from '../lib/ludo/lan/rules';
+import { computerGameName, rememberLevel, useLastLevel } from '../lib/ludo/levels';
+import { ChessSheet } from '../lib/chess/ChessSheet';
+import { LockedRoom, RoomPanel, useGameRoom, useJoinRoom } from '../lib/gameRoom';
 import { getLanSession, isLanGameId, useHostTap, useLanStatus, type LanIdentity } from '../lib/ludo/lan';
 import { allGames, isDeviceSetup, useDeviceGames } from '../lib/deviceGame';
 import type { FeedEvent } from '../lib/ludo/stateFeed';
@@ -225,6 +230,13 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
   const [invitedSlots, setInvitedSlots] = useState<Record<string, number>>({});
   const [localSeats, setLocalSeats] = useState<Record<number, { name?: string; avatar?: string; cover?: string; profileId?: string }>>({});
   const search = useConnectSearch(me, showSelection);
+  const [level, setLevel] = useLastLevel();
+  const [pickedFreeSeats, setPickedFreeSeats] = useState<FreeSeats | null>(null);
+  // Nobody invited: whoever gets the room ID comes. Otherwise the game starts as
+  // soon as the invited people are there. The host can pick the other one.
+  const freeSeats: FreeSeats = pickedFreeSeats || (selectedConnects.length ? 'computer' : 'room');
+  const joinRoom = useJoinRoom({ game: 'ludo', onOpenGame: (id) => onOpenGame?.(id) });
+  const closeJoinRoom = joinRoom.close;
 
   const refreshGames = useCallback(async () => {
     const result = await request('ludo:games:get', {});
@@ -242,7 +254,8 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
     if (!invites.latest) return;
     setShowSelection(false);
     setShowNearby(false);
-  }, [invites.latest]);
+    closeJoinRoom();
+  }, [invites.latest, closeJoinRoom]);
 
   useEffect(() => {
     const onGames = (payload: { games?: GameSummary[] }) => setGames(Array.isArray(payload?.games) ? payload.games : []);
@@ -286,11 +299,12 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
       if (local?.profileId || (!onlineMode && local)) {
         return { ...base, name: local.name || seatName(i), avatar: local.avatar, profileId: local.profileId };
       }
-      if (playWithComputer || onlineMode) return { ...base, name: `Computer ${i}`, isBot: playWithComputer };
+      if (onlineMode && freeSeats === 'room') return { ...base, name: 'Joins with the room ID' };
+      if (playWithComputer || onlineMode) return { ...base, name: `Computer ${i}`, isBot: true };
       return { ...base, name: seatName(i) };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playerCount, invitedSlots, localSeats, onlineMode, playWithComputer, myProfile, me, selectedConnects, search.list, search.results]);
+  }, [playerCount, invitedSlots, localSeats, onlineMode, playWithComputer, freeSeats, myProfile, me, selectedConnects, search.list, search.results]);
 
   const invitedStatusByConnectId = useMemo(() => {
     const status: Record<string, string> = {};
@@ -374,12 +388,15 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
       if (onlineMode && bySlot[i]) {
         const connect = connectById(bySlot[i]);
         seats.push({ kind: 'invite', profileId: bySlot[i], name: connect?.fullName, avatar: connect?.profilePic });
+      } else if (onlineMode && freeSeats === 'room') {
+        seats.push({ kind: 'open' });
       } else if (onlineMode || (playWithComputer && !local?.profileId)) {
-        seats.push({ kind: 'bot' });
+        seats.push({ kind: 'bot', level });
       } else {
         seats.push({ kind: 'local', name: local?.name || seatName(i), avatar: local?.avatar, cover: local?.cover });
       }
     }
+    if (seats.some((seat) => seat.kind === 'bot')) rememberLevel(level);
     await create(playerCount, seats);
   };
 
@@ -471,6 +488,7 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
         nearbyGame={nearbyGame}
         onResumeNearby={() => nearbyGame && onOpenGame?.(nearbyGame.gameId)}
         onEndNearby={endNearbyGame}
+        onJoinRoom={joinRoom.open}
         onResume={(game) => onOpenGame?.(game.gameId)}
         onRemove={removeGame}
         onRefresh={refreshGames}
@@ -509,6 +527,10 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
         invitedStatusByConnectId={invitedStatusByConnectId}
         players={draftPlayers}
         myProfile={myProfile}
+        level={level}
+        onLevelChange={setLevel}
+        freeSeats={freeSeats}
+        onFreeSeatsChange={setPickedFreeSeats}
         onPlayerCountChange={(count) => {
           setPlayerCount(count);
           setInvitedSlots((prev) => {
@@ -550,6 +572,8 @@ const LudoMenu: React.FC<ScreenProps> = ({ me, myProfile, fx, invites, notice, s
         onCancel={() => setShowSelection(false)}
         onConfirmPlayerCount={confirmPlayerCount}
       />
+
+      <ChessSheet content={invites.latest ? null : joinRoom.content} game="ludo" />
 
       {creating && (
         <View style={styles.overlay} testID="ludo-creating">
@@ -605,6 +629,8 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const [editing, setEditing] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
   const [editAvatar, setEditAvatar] = useState('');
+  const [level] = useLastLevel();
+  const [editLevel, setEditLevel] = useState<LudoLevel>('medium');
   const [inviteCopied, setInviteCopied] = useState(false);
   const autoAcceptRef = useRef(false);
   const pulseAnim = useRef(new Animated.Value(0)).current;
@@ -714,6 +740,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
     status: link.status,
     onNote: setNotice,
   });
+  const { room: gameRoom, setPassword } = useGameRoom({ emit, game: 'ludo', gameId, open: lobby && mySeat >= 0 && state?.mode === 'online' && !nearby && isConnected });
   const playing = state?.status === 'playing';
   const renderOrder = useMemo(() => getRenderPlayerOrder(playerCount), [playerCount]);
   const connectionHealth = useConnectionHealth(true, isConnected, emit, isMember ? gameId : null);
@@ -878,7 +905,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           setBusyAction(true);
           const seats = players
             .slice(1)
-            .map((p) => (p.kind === 'local' ? { kind: 'local', name: p.name, avatar: p.avatar, cover: p.cover } : { kind: 'bot' }));
+            .map((p) => (p.kind === 'local' ? { kind: 'local', name: p.name, avatar: p.avatar, cover: p.cover } : { kind: 'bot', level: levelOf(p.level) }));
           const created = await request('ludo:create', {
             playerCount,
             seats,
@@ -919,6 +946,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
     setEditing(index);
     setEditName(players[index]?.name || '');
     setEditAvatar(players[index]?.avatar || '');
+    setEditLevel(players[index].kind === 'bot' ? levelOf(players[index].level) : level);
     fx.playSound('buttonClick');
   };
   const closeEditor = () => {
@@ -930,14 +958,21 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
     const seat = editing != null ? players[editing] : null;
     if (isHost && seat && editing != null && (seat.kind === 'local' || seat.kind === 'bot' || seat.kind === 'open')) {
       const avatar = editAvatar.trim();
-      report(await actions.updateSeat(editing, { name: editName.trim(), avatar: avatar && !avatar.startsWith('data:') ? avatar : undefined }));
+      report(
+        await actions.updateSeat(editing, {
+          name: editName.trim(),
+          avatar: avatar && !avatar.startsWith('data:') ? avatar : undefined,
+          ...(seat.kind === 'bot' ? { level: editLevel } : {}),
+        }),
+      );
     }
     closeEditor();
   };
-  const replaceWithComputer = async (index: number) => {
+  const replaceWithComputer = async (index: number, plays: LudoLevel = level) => {
     fx.playSound('buttonClick');
     closeEditor();
-    report(await actions.replaceWithComputer(index));
+    rememberLevel(plays);
+    report(await actions.replaceWithComputer(index, plays));
   };
 
   // --------------------------------------------------------------- views
@@ -965,6 +1000,15 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <Text style={styles.primaryBtnText}>Back to Ludo</Text>
           </TouchableOpacity>
         </View>
+      </GamePage>
+    );
+  }
+
+  if (joinInfo.status === 'password') {
+    return (
+      <GamePage style={styles.root}>
+        {focused && <StatusBar barStyle="light-content" />}
+        <LockedRoom game="ludo" gameId={gameId} onEntered={() => void actions.join()} onBack={() => onShowMenu?.()} />
       </GamePage>
     );
   }
@@ -1099,7 +1143,7 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
   const subtitle = nearby
     ? `Nearby match${link.status.code ? ` · Room ${link.status.code}` : ''}`
     : state.mode === 'computer'
-      ? 'Vs computer'
+      ? computerGameName(players)
       : state.mode === 'local'
         ? 'Pass & play'
         : 'Online match';
@@ -1226,7 +1270,9 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           if (!isHost) return;
           report(await actions.invite(connect._id, slotIndex));
         }}
-        onReplaceWithComputer={() => editing != null && replaceWithComputer(editing)}
+        level={editLevel}
+        onLevelChange={setEditLevel}
+        onReplaceWithComputer={() => editing != null && replaceWithComputer(editing, editLevel)}
         onCopyInviteLink={copyInviteLink}
         onPlaySound={fx.playSound}
         onClose={closeEditor}
@@ -1304,97 +1350,6 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
             <View style={[styles.tokens, { width: BOARD_SIZE, height: BOARD_SIZE }]} pointerEvents="box-none">
               {renderOrder.map((seat) => (pieces[seat] || []).map((steps, piece) => renderToken(seat, piece, steps)))}
             </View>
-
-            {lobby && (
-              <View style={styles.overlay}>
-                <View style={styles.card}>
-                  {nearby && isHost && (link.status.code || hostTap.mode) ? (
-                    <View style={styles.roomRow}>
-                      {link.status.code ? (
-                        <View style={styles.roomBadge} testID="ludo-room-code">
-                          <Text style={styles.roomLabel}>Room</Text>
-                          <Text style={styles.roomCode}>{link.status.code}</Text>
-                        </View>
-                      ) : null}
-                      {hostTap.mode === 'ready' ? (
-                        <View style={styles.tapChip} testID="ludo-room-tap">
-                          <LudoIcon name="tap" size={17} color={THEME.accent} />
-                          <Text style={styles.tapChipText}>Tap to join</Text>
-                        </View>
-                      ) : hostTap.mode ? (
-                        <TouchableOpacity
-                          style={[styles.tapChip, styles.tapChipButton, hostTap.scanning && { opacity: 0.5 }]}
-                          onPress={hostTap.mode === 'off' ? hostTap.openSettings : hostTap.invite}
-                          disabled={hostTap.scanning}
-                          testID="ludo-room-tap"
-                        >
-                          <LudoIcon name="tap" size={17} color={THEME.onAccent} />
-                          <Text style={[styles.tapChipText, { color: THEME.onAccent }]}>
-                            {hostTap.mode === 'off' ? 'Turn on NFC' : 'Invite by tap'}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  ) : null}
-                  <Text style={styles.cardTitle}>
-                    {isHost ? 'Waiting for players…' : 'Waiting for others…'} {joinedCount}/{playerCount}
-                  </Text>
-                  <Text style={styles.cardBody}>
-                    {nearby
-                      ? isHost
-                        ? hostTap.mode === 'ready'
-                          ? 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game, or hold their phone against yours.'
-                          : 'Friends on the same Wi-Fi open Ludo, tap Nearby and pick your game.'
-                        : 'The host starts the match when everyone is in.'
-                      : isHost
-                        ? 'The match starts as soon as everyone you invited accepts.'
-                        : 'The match starts when all players have joined.'}
-                  </Text>
-                  <View style={styles.seatList}>
-                    {players.map((seat, i) => {
-                      const joined = seat.kind !== 'open';
-                      const canInvite = isHost && !nearby && seat.kind === 'open';
-                      const label = seat.kind === 'bot' ? 'Computer' : joined ? 'Joined' : seat.invited ? 'Invited' : 'Open';
-                      const Chip: any = canInvite ? TouchableOpacity : View;
-                      return (
-                        <Chip
-                          key={`seat-${i}`}
-                          style={[styles.seatRow, joined && styles.seatRowJoined]}
-                          {...(canInvite ? { onPress: () => openEditor(i), testID: `lobby-seat-invite-${i}` } : {})}
-                        >
-                          <View style={[styles.seatDot, { backgroundColor: SEAT_THEME[getBoardSeatIndex(i, playerCount)].base }]} />
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={styles.seatName} numberOfLines={1}>
-                              {seat.name || `Seat ${i + 1}`}
-                            </Text>
-                            <Text style={[styles.seatState, joined && { color: THEME.success }]} numberOfLines={1}>
-                              {label}
-                              {canInvite ? (seat.invited ? ' · Change' : ' · Invite') : ''}
-                            </Text>
-                          </View>
-                        </Chip>
-                      );
-                    })}
-                  </View>
-                  {isHost && (
-                    <TouchableOpacity
-                      testID="waiting-replace-bot"
-                      style={[styles.primaryBtn, busyAction && { opacity: 0.6 }]}
-                      disabled={busyAction}
-                      onPress={async () => {
-                        setBusyAction(true);
-                        report(await actions.start());
-                        setBusyAction(false);
-                      }}
-                    >
-                      <Text style={styles.primaryBtnText}>
-                        {busyAction ? 'Starting game…' : joinedCount < playerCount ? 'Start with computer players' : 'Start game'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-            )}
 
             {(connectionHealth !== 'ok' || joinInfo.status === 'error') && (
               <View style={styles.overlay} testID="ludo-reconnecting">
@@ -1537,6 +1492,26 @@ const LudoBoard: React.FC<ScreenProps & { gameId: string }> = ({
           </View>
         </View>
 
+        {lobby && connectionReady && joinInfo.status !== 'error' && (
+          <LudoLobby
+            nearby={nearby}
+            isHost={isHost}
+            players={players}
+            playerCount={playerCount}
+            busy={busyAction}
+            nearbyCode={link.status.code}
+            hostTap={hostTap}
+            room={gameRoom && <RoomPanel room={gameRoom} name="Ludo" path="ludo-game" setPassword={setPassword} />}
+            onStart={async () => {
+              setBusyAction(true);
+              report(await actions.start(level));
+              setBusyAction(false);
+            }}
+            onInviteSeat={openEditor}
+            onMenu={() => onShowMenu?.()}
+          />
+        )}
+
         {/* Over the page, so a passing message never moves the board. */}
         {notice ? (
           <Text style={[styles.notice, styles.overNotice]} onPress={() => setNotice('')} testID="ludo-notice">
@@ -1674,35 +1649,6 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: THEME.text, fontWeight: '800', fontSize: 16, marginBottom: 4, textAlign: 'center' },
   cardBody: { color: THEME.muted, fontSize: 12.5, lineHeight: 17, textAlign: 'center', marginBottom: 10 },
-  roomBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 4,
-    borderRadius: 14,
-    marginBottom: 8,
-    backgroundColor: 'rgba(18, 200, 234, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(18, 200, 234, 0.45)',
-  },
-  roomRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 8, maxWidth: '100%' },
-  tapChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    marginBottom: 8,
-    backgroundColor: 'rgba(18, 200, 234, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(18, 200, 234, 0.45)',
-  },
-  tapChipButton: { backgroundColor: THEME.accent, borderColor: THEME.accent },
-  tapChipText: { color: THEME.text, fontSize: 12.5, fontWeight: '800' },
-  roomLabel: { color: THEME.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
-  roomCode: { color: THEME.text, fontSize: 26, fontWeight: '900', letterSpacing: 1 },
   primaryBtn: {
     backgroundColor: THEME.accent,
     borderRadius: 16,
@@ -1741,23 +1687,6 @@ const styles = StyleSheet.create({
   conn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto', paddingHorizontal: 4 },
   connDot: { width: 7, height: 7, borderRadius: 3.5 },
   connText: { color: THEME.muted, fontSize: 12 },
-  seatList: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 6, marginBottom: 10 },
-  seatRow: {
-    width: '48.6%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: THEME.surface,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: THEME.radiusSm,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-  },
-  seatRowJoined: { borderColor: 'rgba(52, 211, 153, 0.4)' },
-  seatDot: { width: 12, height: 12, borderRadius: 6 },
-  seatName: { color: THEME.text, fontSize: 12.5, fontWeight: '700' },
-  seatState: { color: THEME.warn, fontSize: 11, fontWeight: '700', marginTop: 1 },
   peerBanner: {
     flexDirection: 'row',
     alignItems: 'center',

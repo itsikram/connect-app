@@ -20,6 +20,7 @@ import { useNewGame } from './useNewGame';
 import type { ChessInvites } from './useChessInvites';
 import type { ChessAnswer, ChessColor, ChessMode, ChessState, ChessSummary, PieceType } from './types';
 import { keepAskingGameServer } from '../keepAskingGameServer';
+import { JoinRoomRow, useJoinRoom } from '../gameRoom';
 
 export interface ChessScreenProps {
   me: string;
@@ -41,7 +42,7 @@ const OFFLINE_NOTE = 'No internet: online games are back when it returns. The co
 
 type MenuMode = ChessMode | 'nearby';
 const MODES: { id: MenuMode; title: string; text: string; piece: PieceType; color: ChessColor }[] = [
-  { id: 'online', title: 'Play online', text: 'Invite a connect', piece: 'q', color: 'w' },
+  { id: 'online', title: 'Play online', text: 'Invite or share an ID', piece: 'q', color: 'w' },
   { id: 'nearby', title: 'Nearby', text: 'Two phones, no internet', piece: 'b', color: 'w' },
   { id: 'computer', title: 'Vs computer', text: 'Easy, medium or hard', piece: 'n', color: 'w' },
   { id: 'local', title: 'Pass & play', text: 'Two on this phone', piece: 'r', color: 'w' },
@@ -177,6 +178,7 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
   };
 
   const newGame = useNewGame({ mode, me, busy: creating, offline: !isConnected, onStart: start, onClose: () => setMode(null) });
+  const joinRoom = useJoinRoom({ game: 'chess', onOpenGame });
   const givesUp = removing?.mode === 'online' && removing.status === 'playing';
   const ask = (id: string, title: string, text: string, yes: string, onYes: () => void, onClose: () => void): SheetContent => ({
     id,
@@ -212,7 +214,7 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
           },
           () => setEndingNearby(false),
         )
-      : newGame;
+      : joinRoom.content || newGame;
 
   const inviteRow = (invite: (typeof invites.invites)[number]) => (
     <View key={invite.gameId} style={styles.invite} testID={`chess-invite-${invite.gameId}`}>
@@ -290,6 +292,7 @@ export const ChessMenu: React.FC<ChessScreenProps> = ({ me, myProfile, sound, in
           testID="chess-menu-list"
         >
           {invites.invites.slice(1).map(inviteRow)}
+          <JoinRoomRow game="chess" onPress={joinRoom.open} />
           {nearby && (
             <View style={styles.game} testID="chess-nearby-game">
               <Pressable style={styles.open} onPress={() => onOpenGame(String(nearby.gameId))} accessibilityRole="button" testID="chess-nearby-resume">

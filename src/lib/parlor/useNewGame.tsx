@@ -12,7 +12,7 @@ import { words } from './shared';
 import type { ParlorKey, ParlorLevel, ParlorMode } from './types';
 
 const DETAILS: Record<ParlorMode, [string, string]> = {
-  online: ['Play online', 'Invite connects, wherever they are'],
+  online: ['Play online', 'Invite connects, or share a room ID'],
   computer: ['Vs computer', 'Pick how well it plays'],
   local: ['Pass & play', 'Everyone uses this phone'],
 };
@@ -143,7 +143,7 @@ export const useNewGame = ({
       <Btn
         tone="main"
         testID={`${game}-start`}
-        label={mode !== 'online' ? 'Start game' : picked.length ? 'Send invitations' : 'Create a link to share'}
+        label={mode !== 'online' ? 'Start game' : picked.length ? 'Send invitations' : 'Create a room'}
         busy={busy}
         onPress={start}
       />

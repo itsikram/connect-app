@@ -441,9 +441,17 @@ describe("the phone's rule book matches the server's", () => {
         const dice = 1 + rand(6);
         const legal = mine.legalPieces(seats[mover].pieces, dice);
         expect(legal).toEqual(theirs.legalPieces(seats[mover].pieces, dice));
-        expect(mine.pickBotPiece(seats, mover, dice, playerCount, legal)).toBe(
-          theirs.pickBotPiece(seats, mover, dice, playerCount, legal),
-        );
+        // The same choice for every strength, also when chance decides.
+        ['easy', 'medium', 'hard', undefined, 'nonsense'].forEach((level) => {
+          const luck = [rand(1000) / 1000, rand(1000) / 1000];
+          const from = () => {
+            let next = 0;
+            return () => luck[next++ % 2];
+          };
+          const choice = mine.pickBotPiece(seats, mover, dice, playerCount, legal, level, from());
+          expect(choice).toBe(theirs.pickBotPiece(seats, mover, dice, playerCount, legal, level, from()));
+          expect(legal.length ? legal.includes(choice) : choice === -1).toBe(true);
+        });
         if (!legal.length) continue;
         const piece = legal[rand(legal.length)];
         const from = seats[mover].pieces[piece];
