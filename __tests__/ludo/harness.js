@@ -1,3 +1,4 @@
+/* eslint-env jest */
 // Test-only helpers: a real Ludo socket server (it hosts the games) and a
 // client wrapper that connects a rendered LudoGameSVG to it, plus a stand-in
 // for React Navigation's Ludo route (its gameId param).
@@ -5,6 +6,11 @@ const path = require('path');
 const React = require('react');
 const { io: ioClient } = require('socket.io-client');
 const { ClientContext } = require('./clientContext');
+
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => ({ push: () => {}, setParams: () => {} }),
+  useRoute: () => ({ params: {} }),
+}));
 
 const SERVER_DIR = path.resolve(__dirname, '../../../server');
 
@@ -28,11 +34,13 @@ const startLudoServer = (port) => {
     debugLogger[key] = () => {};
   });
   const ludoSocket = require(path.join(SERVER_DIR, 'sockets/ludoSocket'));
+  const roomSocket = require(path.join(SERVER_DIR, 'sockets/roomSocket'));
   const server = new Server(port, { cors: { origin: '*' } });
   server.on('connection', (socket) => {
     const profileId = socket.handshake.query?.profile;
     if (profileId) socket.join(String(profileId));
     ludoSocket(server, socket, profileId);
+    roomSocket(server, socket, profileId);
   });
   return server;
 };

@@ -19,8 +19,12 @@ const pending = new Map<string, Promise<string | null>>();
 const folder = () => new Directory(Paths.document, FOLDER);
 const thumbnailName = (url: string) => `${keyFor(url)}.jpg`;
 const isRemote = (url: string) => /^https?:/i.test(url);
-// Some old Watch posts have their video in the field of the picture.
-export const isVideo = (url: string) => /\.(mp4|m4v|mov|webm|m3u8)([?#]|$)/i.test(url);
+// Some old Watch posts have their video in the field of the picture, and a video
+// of the phone itself is its own picture: the phone draws that from the video.
+// Never read one as a picture, which takes the whole film into memory.
+export const isVideo = (url: string) =>
+  /^(ph|content):/i.test(url) ||
+  /\.(mp4|m4v|mov|webm|m3u8|mkv|avi|3gpp?|3g2|ts|m2ts|mts|mpe?g|m2v|wmv|asf|flv|f4v|ogv|vob|divx)([?#]|$)/i.test(url);
 
 /** What is on the phone, read once (also drops half-done and surplus files). */
 function saved(): Map<string, string> {
@@ -83,7 +87,8 @@ export function savePicture(
 /** The copy of a thumbnail that is on the phone (or a file that always was). */
 export function thumbnailOnPhone(url?: string): string | null {
   if (!url) return null;
-  return isRemote(url) ? pictureOnPhone(thumbnailName(url)) : url;
+  if (isRemote(url)) return pictureOnPhone(thumbnailName(url));
+  return isVideo(url) ? null : url;
 }
 
 /** Keeps a thumbnail on the phone. Resolves to its file, or null. */

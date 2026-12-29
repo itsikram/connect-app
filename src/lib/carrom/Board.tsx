@@ -136,7 +136,7 @@ export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turne
       onPanResponderMove: (_event, move) => {
         const now = live.current;
         if (!held.current || !now.canAim || now.seat === null || move.numberActiveTouches > 1) return;
-        now.onAim(aimFrom({ dx: move.dx, dy: move.dy, width: SIZE * now.unit, seat: now.seat, turned: now.turned }));
+        now.onAim(aimFrom({ dx: move.dx, dy: move.dy, width: SIZE * now.unit, turned: now.turned }));
       },
       onPanResponderRelease: () => {
         const { x, aim } = store.get();

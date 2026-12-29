@@ -1,6 +1,7 @@
 import { SITE } from '../config/legalLinks';
 import { findSettingsSection } from '../components/settings/sections';
 import { isTileLeftOut } from '../config/playLeftOut';
+import { GAMES as ALL_GAMES } from './games';
 
 // Which screen shows what a link to the website shows. The website's pages are
 // the routes in web/src/pages/Main.js. A link may come from anybody: it only
@@ -89,11 +90,7 @@ const MENU_PAGES: Record<string, [screen: string, tile?: string]> = {
   'yt-download': ['YouTube', 'youtube'],
 };
 
-const GAMES: Record<string, string> = {
-  'ludo-game': 'LudoGame',
-  'chess-game': 'ChessGame',
-  'carrom-game': 'CarromGame',
-};
+const GAMES: Record<string, string> = Object.fromEntries(Object.values(ALL_GAMES).map(({ path, screen }) => [path, screen]));
 
 const PROFILE_TABS: Record<string, ProfileTab> = {
   about: 'About',

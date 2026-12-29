@@ -1239,11 +1239,11 @@ const AIAgentModal: React.FC<Props> = ({
       const senderId = String(message.senderId || message.sender || '');
       const text = String(message.message || '').trim();
       if (!senderId || senderId === ownId || !text) return;
-      // Call logs and other system entries are not messages to answer.
+      // Call logs, game invitations and system entries are not messages to answer.
       const kind = String(
         message.messageType || message.type || '',
       ).toLowerCase();
-      if (kind.includes('call') || kind === 'system') return;
+      if (kind.includes('call') || kind === 'game' || kind === 'system') return;
       const rule = autoReplyRulesRef.current.find(
         item => item.userId === senderId,
       );

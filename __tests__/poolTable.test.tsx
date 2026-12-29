@@ -224,7 +224,7 @@ test('a shot is played out from its event and ends on the balls of the state', a
   await act(async () => {
     jest.advanceTimersByTime(total + 20);
   });
-  expect(heard).toEqual(expect.arrayContaining(['cue', 'hit', 'wall']));
+  expect(heard).toEqual(expect.arrayContaining(['cue_hard', 'break', 'wall']));
   const { view } = fit(PORTRAIT.width, PORTRAIT.height);
   played.match.balls.forEach((spot: any, id: number) => {
     const node = get(`pool-ball-${id}`);

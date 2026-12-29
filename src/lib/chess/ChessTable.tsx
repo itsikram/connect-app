@@ -3,6 +3,7 @@ import { AccessibilityInfo, Share, StyleSheet, Switch, Text, View } from 'react-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
+import { LockedRoom, RoomPanel, useGameRoom } from '../gameRoom';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
 import { useConnectionHealth } from '../ludo/useConnectionHealth';
@@ -119,6 +120,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
   const paused = Boolean(state?.paused);
   const lostNearby = nearby && link.gone && !ended;
   const gone = Boolean(removed) || joinInfo.status === 'not_found' || lostNearby;
+  const { room: gameRoom, setPassword } = useGameRoom({ emit: link.emit, game: 'chess', gameId, open: lobby && isMember && mode === 'online' && !nearby && link.isConnected });
   const other: ChessPlayer | undefined = players[mySeat === 1 ? 0 : 1];
   const withPerson = isMember && other?.kind === 'human';
   const myColor: ChessColor = isMember ? players[mySeat].color : 'w';
@@ -273,6 +275,14 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
       <>
         <Header title="Chess" onBack={onShowMenu} backLabel="Back to chess" />
         <Message title={title} text={text} onBack={onShowMenu} testID="chess-gone" />
+      </>
+    );
+  }
+  if (joinInfo.status === 'password') {
+    return (
+      <>
+        <Header title="Chess" onBack={onShowMenu} backLabel="Back to chess" />
+        <LockedRoom game="chess" gameId={gameId} onEntered={() => void actions.join()} onBack={onShowMenu} />
       </>
     );
   }
@@ -632,6 +642,7 @@ export const ChessTable: React.FC<ChessScreenProps & { gameId: string; acceptInv
             onInvite={() => setInviting(true)}
             onComputer={() => run(() => actions.start())}
             onCancel={leave}
+            room={gameRoom && <RoomPanel room={gameRoom} name="Chess" path="chess-game" setPassword={setPassword} />}
           />
         ) : paused && playing ? (
           <Paused

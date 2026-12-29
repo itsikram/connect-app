@@ -12,6 +12,7 @@ import { resolveChessInvite } from '../chess/useChessInvites';
 import { useSeatEditor } from '../chess/useSeatEditor';
 import { SITE } from '../../config/legalLinks';
 import { useHostTap } from '../ludo/lan';
+import { LockedRoom, RoomPanel, useGameRoom } from '../gameRoom';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
 import { useConnectionHealth } from '../ludo/useConnectionHealth';
@@ -162,6 +163,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   const withPerson = isMember && other?.kind === 'human';
   const lostNearby = nearby && link.gone && !ended;
   const gone = Boolean(removed) || joinInfo.status === 'not_found' || lostNearby;
+  const { room: gameRoom, setPassword } = useGameRoom({ emit: link.emit, game: 'carrom', gameId, open: lobby && isMember && mode === 'online' && !nearby && link.isConnected });
   const turnSeat = state?.turnSeat ?? 0;
   const names = players.map(shortName);
   // Two people at one phone are both called by their names.
@@ -351,6 +353,8 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     if (nearby || result?.ok || result?.error === 'not_found') onShowMenu();
     else leavingRef.current = false;
   };
+  const { play: playSound } = sound;
+  const onPlaced = useCallback(() => playSound('place'), [playSound]);
   const shoot = async (next: CarromShot) => {
     setNotice('');
     sender.stop();
@@ -388,6 +392,14 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
       <>
         <Header title="Carrom" onBack={onShowMenu} backLabel="Back to carrom" game="carrom" />
         <Message title={title} text={text} onBack={onShowMenu} testID="carrom-gone" game="carrom" />
+      </>
+    );
+  }
+  if (joinInfo.status === 'password') {
+    return (
+      <>
+        <Header title="Carrom" onBack={onShowMenu} backLabel="Back to carrom" game="carrom" />
+        <LockedRoom game="carrom" gameId={gameId} onEntered={() => void actions.join()} onBack={onShowMenu} />
       </>
     );
   }
@@ -736,7 +748,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             {overSlider ? (
               bannerView
             ) : (
-              <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onStep={onStep} />
+              <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onPlaced={onPlaced} onStep={onStep} />
             )}
             {/* As high with a banner as with the tools, so the board stays where it is. */}
             <View style={[styles.low, !lobby && { minHeight: slim ? TOOLS_SLIM : TOOLS }]}>{banner && !overSlider ? bannerView : tools}</View>
@@ -775,6 +787,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             onInvite={() => setInviting(true)}
             onComputer={() => run(() => actions.start())}
             onCancel={leave}
+            room={gameRoom && <RoomPanel room={gameRoom} name="Carrom" path="carrom-game" setPassword={setPassword} />}
           />
         ) : paused && playing ? (
           <Paused

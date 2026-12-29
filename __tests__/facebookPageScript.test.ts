@@ -30,7 +30,7 @@ const feed = `<div data-r="80,570"><div data-r="90,20"><span data-r="135,16">6d<
   <div data-r="290,219"><video data-r="290,219" src="${file('222')}"></video></div>
   <div data-r="560,40"><span dir="auto" data-r="560,40">A comment that is much longer than the feed caption</span></div></div>`;
 
-async function grab(url: string, head: string, body: string) {
+async function grab(url: string, head: string, body: string, swipedTo = '') {
   const dom = new JSDOM(`<head>${head}</head><body>${body}</body>`, { url, runScripts: 'outside-only' });
   const w = dom.window;
   w.innerWidth = 390;
@@ -42,6 +42,7 @@ async function grab(url: string, head: string, body: string) {
   const sent: any[] = [];
   w.ReactNativeWebView = { postMessage: (m: string) => sent.push(JSON.parse(m)) };
   w.eval(FACEBOOK_PAGE_SCRIPT);
+  if (swipedTo) w.document.body.innerHTML = swipedTo;
   w.__connectFbGrab();
   await new Promise(resolve => setTimeout(resolve, 20));
   w.close();
@@ -59,6 +60,25 @@ async function grab(url: string, head: string, body: string) {
     const data = await grab(REEL, meta, reel('333'));
     expect(data).toMatchObject({ pageUrl: '', videoUrl: file('333'), author: 'Some Page' });
     expect(data.caption).toBe('Second caption #tag');
+  });
+
+  it('knows a streamed reel by its address, and one swiped to by nothing', async () => {
+    const stream = (n: number) => reel('111').replace(file('111'), `blob:https://m.facebook.com/${n}`);
+    expect(await grab(REEL, meta, stream(1))).toMatchObject({ pageUrl: REEL, videoUrl: '', caption: 'First reel caption' });
+    expect(await grab(REEL, meta, stream(1), stream(2))).toMatchObject({ pageUrl: '', videoUrl: '', caption: 'Second caption #tag' });
+  });
+
+  it('goes on saying that a video is on screen, so the Download button comes back after a load', async () => {
+    const sent: any[] = [];
+    const dom = new JSDOM(`<body>${reel('111')}</body>`, { url: REEL, runScripts: 'outside-only' });
+    dom.window.innerWidth = 390;
+    dom.window.innerHeight = 800;
+    dom.window.Element.prototype.getBoundingClientRect = () => ({ left: 0, right: 390, width: 390, top: 0, height: 800, bottom: 800 });
+    dom.window.ReactNativeWebView = { postMessage: (m: string) => sent.push(JSON.parse(m)) };
+    dom.window.eval(FACEBOOK_PAGE_SCRIPT);
+    await new Promise(resolve => setTimeout(resolve, 2700));
+    dom.window.close();
+    expect(sent.filter(m => m.type === 'fb-video' && m.visible).length).toBeGreaterThanOrEqual(3);
   });
 
   it('takes the caption above a feed video, never a comment below it', async () => {

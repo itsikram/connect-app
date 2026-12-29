@@ -80,7 +80,6 @@ const targetsOf = (table, seat) => {
 const straightShots = (table, seat) => {
   const { pieces } = table;
   const y0 = BASE_Y[seat];
-  const ahead = seat === 0 ? -1 : 1;
   const places = [];
   for (let k = 0; k < PLACES; k += 1) {
     const x = Math.round(BASE_MIN_X + ((BASE_MAX_X - BASE_MIN_X) * k) / (PLACES - 1));
@@ -108,7 +107,7 @@ const straightShots = (table, seat) => {
         const dx = hx - x;
         const dy = hy - y0;
         const run = Math.sqrt(dx * dx + dy * dy);
-        if (run < 1 || (dy * ahead) / run < 0.07) return;
+        if (run < 1) return;
         const straight = (dx * ux + dy * uy) / run; // 1: no angle at all
         if (straight < 0.22) return;
         if (!isClear(pieces, x, y0, hx, hy, REACH - 1, id)) return;
@@ -117,7 +116,7 @@ const straightShots = (table, seat) => {
         const speed = Math.sqrt(strikerSpeed * strikerSpeed + 2 * DRAG * run);
         const power = Math.round((speed / TOP_SPEED) * MAX_POWER);
         if (power > MAX_POWER * 1.15) return;
-        const aim = wholeAim(seat, dx, dy);
+        const aim = wholeAim(dx, dy);
         // How far off the piece ends for a small mistake in aiming.
         const error = ((run / REACH) * toPocket) / straight;
         ideas.push({ shot: Object.assign({ x }, aim, { power: Math.max(60, Math.min(MAX_POWER, power)) }), error, id });
@@ -149,12 +148,11 @@ const wildShot = (table, seat, random) => {
   const ty = target[1];
   const x = nearestFree(pieces, seat, BASE_MIN_X + random() * (BASE_MAX_X - BASE_MIN_X)) ?? Math.round(SIZE / 2);
   const y0 = BASE_Y[seat];
-  const behind = seat === 0 ? ty > y0 - 60 : ty < y0 + 60;
-  // Pieces on the player's own side are reached by way of the far wall.
   const far = seat === 0 ? STRIKER_R : SIZE - STRIKER_R;
-  const ay = behind || random() < 0.2 ? far - (ty - far) * (behind ? 1 : 0.8) : ty;
-  const aim = wholeAim(seat, tx - x + (random() - 0.5) * PIECE_R * 2, ay - y0);
-  return Object.assign({ x }, aim, { power: Math.round(MAX_POWER * (behind ? 0.6 + random() * 0.35 : 0.35 + random() * 0.45)) });
+  const banked = random() < 0.2;
+  const ay = banked ? far - (ty - far) * 0.8 : ty;
+  const aim = wholeAim(tx - x + (random() - 0.5) * PIECE_R * 2, ay - y0);
+  return Object.assign({ x }, aim, { power: Math.round(MAX_POWER * (0.35 + random() * 0.45)) });
 };
 
 /** How good the table is for `seat` after a shot. */
@@ -191,15 +189,15 @@ const worthOf = (before, result, seat) => {
 /** A number around 0, seldom beyond 1 either way. */
 const wobble = (random) => (random() + random() + random() - 1.5) / 1.5;
 
-const nudge = (seat, shot, turn, push) => {
+const nudge = (shot, turn, push) => {
   // For small angles, going sideways by `turn` is turning by it.
-  const aim = wholeAim(seat, shot.dx - shot.dy * turn, shot.dy + shot.dx * turn);
+  const aim = wholeAim(shot.dx - shot.dy * turn, shot.dy + shot.dx * turn);
   return Object.assign({}, shot, aim, { power: Math.max(40, Math.min(MAX_POWER, Math.round(shot.power * (1 + push)))) });
 };
 
 const openingShot = (seat, random) => {
   const x = Math.round(SIZE / 2 + (random() - 0.5) * 240);
-  const aim = wholeAim(seat, SIZE / 2 - x + (random() - 0.5) * 30, SIZE / 2 - BASE_Y[seat]);
+  const aim = wholeAim(SIZE / 2 - x + (random() - 0.5) * 30, SIZE / 2 - BASE_Y[seat]);
   return Object.assign({ x }, aim, { power: Math.round(MAX_POWER * (0.72 + random() * 0.26)) });
 };
 
@@ -224,7 +222,7 @@ function* thinkOf(table, level, random) {
       const versions = level === "hard" ? [0, off * 0.7, -off * 0.7] : [0];
       let worth = 0;
       for (const turn of versions) {
-        const result = playShot(table, turn ? nudge(seat, shot, turn, 0) : shot, { record: false });
+        const result = playShot(table, turn ? nudge(shot, turn, 0) : shot, { record: false });
         worth += (result.error ? -5000 : worthOf(table, result, seat)) / versions.length;
         yield;
       }
@@ -234,7 +232,7 @@ function* thinkOf(table, level, random) {
       }
     }
   }
-  const shot = nudge(seat, best, wobble(random) * off, wobble(random) * skill.powerWobble);
+  const shot = nudge(best, wobble(random) * off, wobble(random) * skill.powerWobble);
   return shotProblem(table.pieces, seat, shot) ? Object.assign({}, shot, { x: nearestFree(table.pieces, seat, shot.x) ?? shot.x }) : shot;
 }
 

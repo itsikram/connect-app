@@ -45,7 +45,7 @@ interface ChatMessage {
   timestamp: string;
   __v: number;
   // 'secure' rows only hold a placeholder; the content is never stored.
-  messageType?: 'text' | 'call' | 'audio' | 'secure';
+  messageType?: 'text' | 'call' | 'audio' | 'secure' | 'game';
   duration?: number;
   callType?: 'audio' | 'video';
   callEvent?: 'missed' | 'ended' | 'declined' | 'started';
@@ -181,9 +181,17 @@ const chatSlice = createSlice({
     // that message. Never reorders conversations.
     editChatMessage: (
       state,
-      action: PayloadAction<{ messageId: string; message: string; isEdited?: boolean; editedAt?: string | null }>,
+      action: PayloadAction<{
+        messageId: string;
+        message: string;
+        isEdited?: boolean;
+        editedAt?: string | null;
+        // An unlocked secure message: what kind of message it is from now on.
+        messageType?: string;
+        attachment?: string | null;
+      }>,
     ) => {
-      const { messageId, message, isEdited = true, editedAt } = action.payload || ({} as any);
+      const { messageId, message, isEdited = true, editedAt, messageType, attachment } = action.payload || ({} as any);
       if (!messageId || typeof message !== 'string') return;
       state.chats.forEach(chat => {
         (Array.isArray(chat.messages) ? chat.messages : []).forEach(chatMessage => {
@@ -191,6 +199,9 @@ const chatSlice = createSlice({
           chatMessage.message = message;
           chatMessage.isEdited = isEdited;
           if (editedAt !== undefined) chatMessage.editedAt = editedAt;
+          if (messageType && messageType !== chatMessage.messageType) {
+            Object.assign(chatMessage, { messageType, attachment: attachment || undefined });
+          }
         });
       });
     },

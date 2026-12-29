@@ -1,6 +1,8 @@
 import { DOWNLOAD_CANCELLED, cancelWaitingDownload, enqueueDownload } from './downloadQueue';
 import { downloadVideoAndSave } from './downloads';
+import { readFacebookPage } from './facebookPage';
 import {
+  extractFacebookVideoId,
   isFacebookMediaUrl,
   pollFacebookDownloadProgress,
   startFacebookDownloadJob,
@@ -309,49 +311,82 @@ async function runFacebookJob(job: BackgroundDownloadJob, extras: FacebookJobExt
 
     let savedToDevice = false;
     let watchPosted = false;
+    let videoUrl = isFacebookMediaUrl(extras.videoUrl) ? extras.videoUrl : '';
 
-    // Phone only + a direct link: fetch it straight from Facebook's CDN.
-    if (extras.saveToDevice && !job.postAsWatch && isFacebookMediaUrl(extras.videoUrl)) {
+    // The page on screen gives no file when it plays the video as a stream.
+    const findFile = async () => {
+      patchJob(job.id, { stage: 'preparing', progress: 3 });
+      const id = job.videoId || extractFacebookVideoId(extras.pageUrl) || '';
+      videoUrl = (await readFacebookPage(extras.pageUrl, id))?.videoUrl || '';
+      if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
+    };
+    /** Straight from Facebook's CDN to the phone. */
+    const saveDirect = async () => {
+      if (!videoUrl) return;
       try {
         patchJob(job.id, { stage: 'saving', progress: 3 });
-        await saveOnPhone(extras.videoUrl);
+        await saveOnPhone(videoUrl);
         savedToDevice = true;
       } catch (error: any) {
         if (isCancelled() || error?.message === DOWNLOAD_CANCELLED) throw error;
-        console.warn('Direct Facebook download failed, using the server:', error?.message);
+        console.warn('Direct Facebook download failed:', error?.message);
+      }
+    };
+
+    if (!videoUrl) await findFile();
+
+    if (extras.saveToDevice && !job.postAsWatch) {
+      const first = videoUrl;
+      await saveDirect();
+      if (!savedToDevice && first && first === extras.videoUrl) {
+        await findFile(); // that link no longer works: a new one may
+        await saveDirect();
       }
     }
 
     if (!savedToDevice) {
-      const started = await startFacebookDownloadJob({
-        url: extras.pageUrl,
-        videoUrl: extras.videoUrl || undefined,
-        caption: extras.caption,
-        postAsWatch: job.postAsWatch,
-      });
-      if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
-      if (!started?.progress_id) throw new Error(started?.error || 'The server did not start the download');
-      patchJob(job.id, { stage: 'preparing', progress: 5 });
+      let fileUrl = '';
+      try {
+        const started = await startFacebookDownloadJob({
+          url: extras.pageUrl,
+          videoUrl: videoUrl || undefined,
+          caption: extras.caption,
+          postAsWatch: job.postAsWatch,
+        });
+        if (isCancelled()) throw new Error(DOWNLOAD_CANCELLED);
+        if (!started?.progress_id) throw new Error(started?.error || 'The server did not start the download');
+        patchJob(job.id, { stage: 'preparing', progress: 5 });
 
-      const done = await pollFacebookDownloadProgress({
-        progressId: started.progress_id,
-        shouldCancel: isCancelled,
-        onUpdate: (data) => {
-          // Server work is the first 70% when the phone copy follows.
-          const scale = extras.saveToDevice ? 0.7 : 1;
-          patchJob(job.id, {
-            stage: data.stage || 'downloading',
-            progress: Math.max(jobs.get(job.id)?.progress || 0, Math.round((Number(data.pct) || 0) * scale)),
-          });
-        },
-      });
-      watchPosted = !!done.watch_posted;
-      if (job.postAsWatch && !watchPosted) {
-        throw new Error('Downloaded, but posting to Watch failed. Try again.');
+        const done = await pollFacebookDownloadProgress({
+          progressId: started.progress_id,
+          shouldCancel: isCancelled,
+          onUpdate: (data) => {
+            // Server work is the first 70% when the phone copy follows.
+            const scale = extras.saveToDevice ? 0.7 : 1;
+            patchJob(job.id, {
+              stage: data.stage || 'downloading',
+              progress: Math.max(jobs.get(job.id)?.progress || 0, Math.round((Number(data.pct) || 0) * scale)),
+            });
+          },
+        });
+        watchPosted = !!done.watch_posted;
+        fileUrl = done.file_url || '';
+        if (job.postAsWatch && !watchPosted) throw new Error('Posting to Watch failed.');
+      } catch (error: any) {
+        // The phone can still have its copy.
+        if (isCancelled() || error?.message === DOWNLOAD_CANCELLED || !extras.saveToDevice || !job.postAsWatch) throw error;
+        await saveDirect();
+        if (!savedToDevice && fileUrl) {
+          await saveOnPhone(fileUrl);
+          savedToDevice = true;
+        }
+        if (!savedToDevice) throw error;
+        patchJob(job.id, { savedToDevice });
+        throw new Error('Saved to your phone, but posting to Watch failed. Please try again later.');
       }
       if (extras.saveToDevice) {
-        if (!done.file_url) throw new Error('Download finished but no file was returned');
-        await saveOnPhone(done.file_url);
+        if (!fileUrl) throw new Error('Download finished but no file was returned');
+        await saveOnPhone(fileUrl);
         savedToDevice = true;
       }
     }

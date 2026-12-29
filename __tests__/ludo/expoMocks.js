@@ -110,3 +110,9 @@ jest.mock('../../src/lib/ludo/PlayerSelectionModal', () => {
 
 // The nearby (local network) link has no native side in tests.
 jest.mock('../../src/lib/ludo/NearbySheet', () => ({ NearbySheet: () => null }));
+
+// The room ID form: its text fields can also take speech, which is native.
+jest.mock('../../src/components/VoiceTextInput', () => {
+  const { TextInput } = require('react-native');
+  return { __esModule: true, default: ({ voiceEnabled, wrapperStyle, rightAccessory, ...props }) => mockReact.createElement(TextInput, props) };
+});

@@ -9,6 +9,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { getMessageChannelIdFor, getMessageSoundFileFor } from './connectSounds';
 import { MESSAGE_CATEGORY } from './messageReply';
+import { gameMessagePreview, isGameMessage } from './gameMessage';
 
 type IncomingMessage = {
   /** It came without internet: an answer from the notification could not be sent. */
@@ -26,6 +27,7 @@ function previewOf(message: any): string {
   const type = message?.messageType;
   if (type === 'secure') return SECURE_PREVIEW;
   if (type === 'call') return String(message?.message || 'Call');
+  if (isGameMessage(message)) return gameMessagePreview(message);
   const text = String(message?.message || '').trim();
   if (text) return text.length > 120 ? `${text.slice(0, 120)}…` : text;
   if (type === 'voice' || type === 'audio') return 'Voice message';

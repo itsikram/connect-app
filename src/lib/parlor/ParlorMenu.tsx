@@ -21,6 +21,7 @@ import type { ParlorScreenProps } from './screenProps';
 import { words } from './shared';
 import type { ParlorAnswer, ParlorMode, ParlorState, ParlorSummary } from './types';
 import { useNewGame } from './useNewGame';
+import { JoinRoomRow, useJoinRoom } from '../gameRoom';
 
 type MenuMode = ParlorMode | 'nearby';
 
@@ -186,6 +187,7 @@ export const ParlorMenu: React.FC<ParlorScreenProps> = (props) => {
       </Pair>
     ),
   });
+  const joinRoom = useJoinRoom({ game, onOpenGame });
   const shared = removing?.mode === 'online' && removing.status === 'playing';
   const content: SheetContent | null = removing
     ? ask(
@@ -211,7 +213,7 @@ export const ParlorMenu: React.FC<ParlorScreenProps> = (props) => {
         )
       : showHelp
         ? howToPlay(game, () => setShowHelp(false))
-        : newGame;
+        : joinRoom.content || newGame;
 
   const inviteRow = (invite: (typeof invites.invites)[number]) => (
     <View key={invite.gameId} style={styles.invite} testID={`${game}-invite-${invite.gameId}`}>
@@ -297,6 +299,7 @@ export const ParlorMenu: React.FC<ParlorScreenProps> = (props) => {
           testID={`${game}-menu-list`}
         >
           {invites.invites.slice(1).map(inviteRow)}
+          {Boolean(me) && <JoinRoomRow game={game} onPress={joinRoom.open} />}
           {nearby && (
             <View style={styles.game} testID={`${game}-nearby-game`}>
               <Pressable style={styles.open} onPress={() => onOpenGame(String(nearby.gameId))} accessibilityRole="button" testID={`${game}-nearby-resume`}>

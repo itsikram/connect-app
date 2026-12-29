@@ -17,7 +17,8 @@ Saved device games are under `parlor.games.<key>`, kept per account (`lib/accoun
 `core.js`, `police.js`, `callbreak.js`, `pool.js`, `poolPhysics.js`, `device.js`, `poolBot.js`,
 `cards.js`, `words.js`, `sounds.js` are copies: edit the originals and run
 `node scripts/sync-parlor.js` (`--check` only reports). Then, if `sounds.js` changed,
-`node scripts/generate-parlor-sounds.mjs`.
+`node scripts/generate-parlor-sounds.mjs`. 8 Ball Pool has its sounds with Carrom's in
+`src/lib/gameSounds`: `node scripts/generate-game-sounds.js`.
 
 ## The pool table
 `PoolTable.tsx` is a placeholder. The real table replaces it and keeps the name

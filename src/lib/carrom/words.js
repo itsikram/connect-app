@@ -18,7 +18,7 @@ const VARIANT_TEXT = {
 
 const HOW_TO_PLAY = [
   ["Place the striker", "Slide it along your line. It can't stand on a piece."],
-  ["Pull back and let go", "Drag anywhere on the board, away from where you want to shoot. A longer pull is a harder shot. Let go near where you started to cancel."],
+  ["Pull back and let go", "Drag anywhere on the board, away from where you want to shoot. Every direction works, also back at a piece behind your line. A longer pull is a harder shot. Let go near where you started to cancel."],
   ["Keep your turn", "Pocket one of your pieces and you shoot again."],
   ["Cover the queen", "Pocket the red queen, then one of your own pieces in the same shot or the next one. If you miss, she goes back to the middle."],
   ["Mind the striker", "If your striker falls into a pocket, you give back a piece and lose your turn."],

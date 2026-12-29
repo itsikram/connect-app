@@ -19,7 +19,7 @@ const COPIES = [...read(path.join(APP, 'scripts/sync-carrom.js')).matchAll(/\['(
   name: `${m[2]} is the same as ${m[1]}`,
 }));
 
-test('there are ten shared files', () => expect(COPIES).toHaveLength(10));
+test('there are twelve shared files', () => expect(COPIES).toHaveLength(12));
 COPIES.forEach(({ from, to, name }) => {
   // The build machine only has the app.
   (fs.existsSync(from) && fs.existsSync(path.dirname(to)) ? test : test.skip)(name, () => {
@@ -32,18 +32,22 @@ test('every sound the table asks for is one the app has', () => {
   const hook = read(path.join(APP, 'src/lib/carrom/useCarromAudio.ts'));
   const events: [string, any][] = [
     ['shot', { shot: { power: 500 } }],
+    ['shot', { shot: { power: 900 } }],
     ['hit', { speed: 500 }],
+    ['hit', { speed: 1000 }],
+    ['hit', { speed: 2000 }],
+    ['hit', { speed: 2000, count: 30 }],
     ['wall', { speed: 500 }],
     ['pocket', { kind: 'w' }],
     ['pocket', { kind: 'q' }],
     ['outcome', { outcome: { foul: 'striker' } }],
-    ['outcome', { outcome: { foul: null, queen: 'covered', potted: [3] } }],
+    ['outcome', { outcome: { foul: null, queen: 'covered', potted: [3], winner: null } }],
     ['turn', { seat: 0, again: false }],
     ['start', {}],
     ['rematch_offer', { seat: 1 }],
   ];
   const names = events.map(([kind, detail]) => soundFor(kind, detail, { me: 0, withPerson: true })![0]);
-  [...names, 'win', 'lose', 'offer', 'click', 'error'].forEach((name) => expect(hook).toContain(`/${name}.wav`));
+  [...names, 'win', 'lose', 'offer', 'click', 'error', 'place'].forEach((name) => expect(hook).toContain(`/${name}.wav`));
 });
 
 test('the computer thinks in short stretches, and can be told to stop', async () => {

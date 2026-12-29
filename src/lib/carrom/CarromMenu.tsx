@@ -23,6 +23,7 @@ import { useNewGame } from './useNewGame';
 import { VARIANT_NAMES, dayText } from './words';
 import type { CarromAnswer, CarromMode, CarromState, CarromSummary, PieceKind } from './types';
 import { keepAskingGameServer } from '../keepAskingGameServer';
+import { JoinRoomRow, useJoinRoom } from '../gameRoom';
 
 export interface CarromScreenProps {
   me: string;
@@ -44,7 +45,7 @@ const OFFLINE_NOTE = 'No internet: online games are back when it returns. The co
 
 type MenuMode = CarromMode | 'nearby';
 const MODES: { id: MenuMode; title: string; text: string; art: PieceKind[] }[] = [
-  { id: 'online', title: 'Play online', text: 'Invite a connect', art: ['b', 's'] },
+  { id: 'online', title: 'Play online', text: 'Invite or share an ID', art: ['b', 's'] },
   { id: 'nearby', title: 'Nearby', text: 'Two phones, no internet', art: ['s', 'w'] },
   { id: 'computer', title: 'Vs computer', text: 'Easy, medium or hard', art: ['w', 'q'] },
   { id: 'local', title: 'Pass & play', text: 'Two on this phone', art: ['b', 'w'] },
@@ -183,6 +184,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
   };
 
   const newGame = useNewGame({ mode, me, busy: creating, offline: !isConnected, onStart: start, onClose: () => setMode(null) });
+  const joinRoom = useJoinRoom({ game: 'carrom', onOpenGame });
   const givesUp = removing?.mode === 'online' && removing.status === 'playing';
   const ask = (id: string, title: string, text: string, yes: string, onYes: () => void, onClose: () => void): SheetContent => ({
     id,
@@ -220,7 +222,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
         )
       : showHelp
         ? howToPlay(() => setShowHelp(false))
-        : newGame;
+        : joinRoom.content || newGame;
 
   const inviteRow = (invite: (typeof invites.invites)[number]) => (
     <View key={invite.gameId} style={styles.invite} testID={`carrom-invite-${invite.gameId}`}>
@@ -298,6 +300,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
           testID="carrom-menu-list"
         >
           {invites.invites.slice(1).map(inviteRow)}
+          <JoinRoomRow game="carrom" onPress={joinRoom.open} />
           {nearby && (
             <View style={styles.game} testID="carrom-nearby-game">
               <Pressable style={styles.open} onPress={() => onOpenGame(String(nearby.gameId))} accessibilityRole="button" testID="carrom-nearby-resume">

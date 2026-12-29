@@ -8,6 +8,16 @@ import { COLORS, HOME_COLUMN_LENGTH, PATHS, PLAYER_NAMES } from '../constants';
 
 export const PIECES_PER_PLAYER = 4;
 
+/** How strong a computer player is. The dice are the same for everybody: a level only decides which piece it moves. */
+export type LudoLevel = 'easy' | 'medium' | 'hard';
+export const LEVELS: LudoLevel[] = ['easy', 'medium', 'hard'];
+/** Games from before levels play as medium. */
+export const levelOf = (value: any, fallback: LudoLevel = 'medium'): LudoLevel => (LEVELS.includes(value) ? value : fallback);
+// How often a level sees the better move: an easy computer mostly moves just any
+// piece, a medium one often misses what a hard one never does.
+const EASY_SEES = 0.2;
+const MEDIUM_SEES = 0.45;
+
 type Cell = { x: number; y: number };
 export type SeatPieces = { pieces: number[] };
 export type Hit = { seat: number; piece: number };
@@ -191,18 +201,8 @@ const buildRules = (length: number) => {
   };
 
   // Develops several tokens instead of racing one piece home.
-  const pickBotPiece = (
-    seats: SeatPieces[],
-    seatIndex: number,
-    dice: number,
-    playerCount: number,
-    legal: number[] | null = null,
-  ) => {
-    const pieces = seats[seatIndex]?.pieces || [];
-    const ids = Array.isArray(legal) ? legal : legalPieces(pieces, dice);
-    if (ids.length === 0) return -1;
-    if (ids.length === 1) return ids[0];
-
+  const steadyPiece = (seats: SeatPieces[], seatIndex: number, dice: number, playerCount: number, ids: number[]) => {
+    const pieces = seats[seatIndex].pieces;
     const inPlay = pieces.filter(onTrack);
     const inPlayCount = inPlay.length;
     const yardCount = pieces.filter((steps) => steps <= 0).length;
@@ -259,6 +259,123 @@ const buildRules = (length: number) => {
       }
     });
     return best;
+  };
+
+  /** The chance that a piece at `from` can land exactly `distance` squares on in its next turn. */
+  const chanceToReach = (from: number, distance: number) => {
+    if (distance <= 0 || distance > 12 || from + distance >= maxSteps) return 0;
+    // One roll, or a six and another roll.
+    return distance <= 6 ? 1 / 6 : 1 / 36;
+  };
+
+  /**
+   * How good a board is for one player, in squares: what its own pieces have
+   * walked and may lose to the next rolls, against the same of the others.
+   */
+  const boardValue = (seats: SeatPieces[], seatIndex: number, playerCount: number) => {
+    const standing: { owner: number; steps: number; key: string }[] = [];
+    seats.forEach((seat, owner) => {
+      (seat?.pieces || []).forEach((steps) => {
+        if (onTrack(steps) && !isHomeColumn(steps)) {
+          standing.push({ owner, steps, key: keyOf(cellOf(owner, steps, playerCount)) });
+        }
+      });
+    });
+    const countOn = (owner: number, key: string) => standing.filter((one) => one.owner === owner && one.key === key).length;
+    // How far behind a square each piece stands, on the piece's own path.
+    const distanceTo = (piece: { owner: number; steps: number }, key: string) => {
+      for (let ahead = 1; ahead <= 12 && piece.steps + ahead < homeStart; ahead += 1) {
+        if (keyOf(cellOf(piece.owner, piece.steps + ahead, playerCount)) === key) return ahead;
+      }
+      return 0;
+    };
+
+    let value = 0;
+    seats.forEach((seat, owner) => {
+      const mine = owner === seatIndex;
+      const pieces = seat?.pieces || [];
+      let own = 0;
+      pieces.forEach((steps) => {
+        if (steps <= 0) return;
+        // A piece out of the yard is worth the wait for a six; one in the home
+        // column can't be captured any more, and one at home is done.
+        own += steps + 9;
+        if (isHomeColumn(steps)) own += 5;
+        if (steps >= maxSteps) own += 6;
+      });
+      value += mine ? own : -own / Math.max(1, seats.length - 1);
+    });
+
+    standing.forEach((piece) => {
+      const [x, y] = piece.key.split(',').map(Number);
+      if (isSafe({ x, y })) {
+        if (piece.owner === seatIndex) value += 2;
+        return;
+      }
+      const together = countOn(piece.owner, piece.key);
+      // Two or more stand together: only a pair could take them.
+      if (together >= 2) {
+        if (piece.owner === seatIndex) value += 1.5;
+        return;
+      }
+      let missed = 1;
+      standing.forEach((hunter) => {
+        if (hunter.owner === piece.owner) return;
+        // Only what I can take, and what the others can take from me.
+        if (hunter.owner !== seatIndex && piece.owner !== seatIndex) return;
+        missed *= 1 - chanceToReach(hunter.steps, distanceTo(hunter, piece.key));
+      });
+      const loss = (1 - missed) * (piece.steps + 14);
+      value += piece.owner === seatIndex ? -loss : loss * 0.35;
+    });
+    return value;
+  };
+
+  // Plays every possible move on a copy of the board and takes the one that
+  // leaves it best off after the next rolls of the others.
+  const bestPiece = (seats: SeatPieces[], seatIndex: number, dice: number, playerCount: number, ids: number[]) => {
+    let best = ids[0];
+    let bestValue = -Infinity;
+    ids.forEach((id) => {
+      const from = Number(seats[seatIndex].pieces[id]) || 0;
+      const to = targetSteps(from, dice);
+      if (to < 0) return;
+      const after = seats.map((seat) => ({ pieces: (seat?.pieces || []).slice() }));
+      after[seatIndex].pieces[id] = to;
+      const captures = capturesAfterMove(after, seatIndex, from, to, playerCount);
+      captures.forEach((hit) => {
+        after[hit.seat].pieces[hit.piece] = 0;
+      });
+      let worth = boardValue(after, seatIndex, playerCount);
+      // A capture brings another roll; a six already does.
+      if (captures.length && dice !== 6) worth += 8;
+      if (worth > bestValue) {
+        bestValue = worth;
+        best = id;
+      }
+    });
+    return best;
+  };
+
+  /** The piece a computer player moves, or -1. A hard one leaves nothing to chance. */
+  const pickBotPiece = (
+    seats: SeatPieces[],
+    seatIndex: number,
+    dice: number,
+    playerCount: number,
+    legal: number[] | null = null,
+    level?: string | null,
+    random: () => number = Math.random,
+  ) => {
+    const ids = Array.isArray(legal) ? legal : legalPieces(seats[seatIndex]?.pieces || [], dice);
+    if (ids.length === 0) return -1;
+    if (ids.length === 1) return ids[0];
+    const strength = levelOf(level);
+    if (strength === 'easy' && random() >= EASY_SEES) {
+      return ids[Math.min(ids.length - 1, Math.floor(random() * ids.length))];
+    }
+    const sees = strength === 'hard' || (strength === 'medium' && random() < MEDIUM_SEES);
+    return (sees ? bestPiece : steadyPiece)(seats, seatIndex, dice, playerCount, ids);
   };
 
   // Moves that end on the same square from the same square are the same move

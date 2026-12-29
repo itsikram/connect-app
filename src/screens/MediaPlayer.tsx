@@ -38,8 +38,13 @@ import {
   AVPlaybackStatus,
   supportsNativeVideoBackgroundPlayback,
 } from '../lib/avCompat';
-import * as ImagePicker from 'expo-image-picker';
-import { requestPhotoPermission } from '../lib/photoPermission';
+import PhoneVideoPicker from '../components/PhoneVideoPicker';
+import {
+  PickedVideo,
+  deletePlayerVideo,
+  pickWithPhonePicker,
+  titleFromFileName,
+} from '../lib/playerVideoFiles';
 import { RootState } from '../store';
 import { useWatchPipOptional } from '../contexts/WatchPipContext';
 import { buildLibraryPipPayloadFromVideo } from '../utils/watchPipHelpers';
@@ -75,6 +80,7 @@ import PlayerOptionSheet, { PlayerOption } from '../components/PlayerOptionSheet
 import { PlayerArtwork, PlayerModeSwitch } from '../components/PlayerModeViews';
 import { Thumbnail } from '../components/Thumbnail';
 import { useNowPlaying } from '../lib/mediaCover';
+import { isVideo } from '../lib/mediaThumbnails';
 import {
   musicWidgetMoved,
   takeOverFromMusicWidget,
@@ -337,6 +343,9 @@ const MediaPlayer = ({ route, navigation }: any) => {
   const [videoPosition, setVideoPosition] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [showEqualizerModal, setShowEqualizerModal] = useState(false);
+  // The list of the phone's own videos, and the phone's picker at work.
+  const [showPhoneVideos, setShowPhoneVideos] = useState(false);
+  const [addingVideos, setAddingVideos] = useState(false);
   const playerMode = usePlayerMode();
   const audioMode = playerMode === 'audio';
   // Up whenever the stream of a YouTube song arrives or goes (ytStream.ts).
@@ -1747,6 +1756,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
     });
     return counts;
   }, [playQueue]);
+  const queuedIds = useMemo(() => new Set(playQueue.map((item) => item.videoId)), [playQueue]);
   const queuedCountOf = (video: PlaylistItem) =>
     queuedCounts.get(`id:${video.id}`) || (video.url ? queuedCounts.get(`url:${video.url}`) : 0) || 0;
 
@@ -2018,7 +2028,16 @@ const MediaPlayer = ({ route, navigation }: any) => {
       if (saved) {
         setSavedPlaylists((prev) => [saved, ...prev.filter((item) => item._id !== saved._id)]);
         setPlaylistName('');
-        Alert.alert('Playlist saved', `"${saved.name}" is available on your other devices.`);
+        // A video of this phone is not sent along: other phones do not have it.
+        const onlyHere = playQueue.filter((item) => item.type === 'file').length;
+        Alert.alert(
+          'Playlist saved',
+          onlyHere
+            ? `"${saved.name}" is saved. ${
+                onlyHere === 1 ? '1 video is' : `${onlyHere} videos are`
+              } on this phone only and will not play on your other devices.`
+            : `"${saved.name}" is available on your other devices.`,
+        );
       }
     } catch (error: any) {
       Alert.alert('Could not save playlist', error?.response?.data?.error || 'Please try again.');
@@ -2101,32 +2120,64 @@ const MediaPlayer = ({ route, navigation }: any) => {
     setVideoTitle('');
   };
 
-  const handleFileUpload = async () => {
+  /** Puts chosen videos of this phone in the Library and in Up next, in that order. */
+  const addPhoneVideos = (picked: PickedVideo[]) => {
+    const ownTitle = picked.length === 1 ? videoTitle.trim() : '';
+    const items = picked
+      .map(({ id, url, name }) =>
+        normalizePlaylistItem({
+          id,
+          url,
+          title:
+            ownTitle ||
+            customVideos.find((video) => video.id === id)?.title ||
+            titleFromFileName(name),
+          type: 'file',
+          // The phone draws the picture from the video itself.
+          thumbnail: isVideo(url) ? url : '',
+          online: false,
+        }),
+      )
+      .filter(Boolean) as PlaylistItem[];
+    if (!items.length) return;
+    setCustomVideos((prev) => {
+      const here = new Set(prev.map((video) => video.id));
+      return [
+        ...prev.map((video) => items.find((item) => item.id === video.id) || video),
+        ...items.filter((item) => !here.has(item.id)),
+      ];
+    });
+    items.forEach((item) => {
+      // Up next has it already: once is enough here, and no 2×.
+      const listed = playQueueRef.current.some(
+        (other) => other.videoId === item.id || other.url === item.url,
+      );
+      if (!listed) addToPlayQueue(item);
+    });
+    setFilter('all');
+    setVideoTitle('');
+    setActiveTab('queue');
+    toast.showSuccess(
+      items.length === 1 ? 'Video added to Up next' : `${items.length} videos added to Up next`,
+    );
+  };
+
+  const choosePhoneVideos = async () => {
+    if (!PLAY_STORE) {
+      setShowPhoneVideos(true);
+      return;
+    }
+    if (addingVideos) return;
+    // The phone copies them for us, which takes a while for long videos.
+    setAddingVideos(true);
     try {
-      const permission = await requestPhotoPermission();
-      if (!permission.granted) return;
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        quality: 1,
-        allowsEditing: false,
-      });
-      if (result.canceled || !result.assets?.[0]?.uri) return;
-      const asset = result.assets[0];
-      const newVideo = normalizePlaylistItem({
-        id: `file-${Date.now()}`,
-        url: asset.uri,
-        title: videoTitle.trim() || asset.fileName || 'Uploaded video',
-        type: 'file',
-        thumbnail: asset.uri,
-        online: false,
-      });
-      if (!newVideo) return;
-      setCustomVideos((prev) => [...prev, newVideo]);
-      addToPlayQueue(newVideo);
-      setFilter('all');
-      setVideoTitle('');
-    } catch (err) {
-      console.warn('Video pick failed', err);
+      const picked = await pickWithPhonePicker();
+      if (picked) addPhoneVideos(picked);
+    } catch (error) {
+      console.warn('Video pick failed', error);
+      toast.showError('Could not add the videos. Is there enough free space on this phone?');
+    } finally {
+      setAddingVideos(false);
     }
   };
 
@@ -2134,6 +2185,7 @@ const MediaPlayer = ({ route, navigation }: any) => {
     if (video.type === 'url' || video.type === 'file') {
       setCustomVideos((prev) => prev.filter((v) => v.id !== video.id));
     }
+    if (video.type === 'file') deletePlayerVideo(video.url);
     setPlaylistOrder((prev) => {
       const next = prev.filter((id) => id !== video.id);
       savePlaylistOrder(next);
@@ -3262,14 +3314,25 @@ const MediaPlayer = ({ route, navigation }: any) => {
                     <Icon name="queue-music" size={32} color={t.tertiary} />
                     <Text style={[styles.emptyListTitle, { color: t.text }]}>Your queue is empty</Text>
                     <Text style={[styles.hint, { color: t.tertiary }]}>
-                      Search above or add videos from your library.
+                      Search above, or add videos from your library or this phone.
                     </Text>
-                    <Pressable
-                      style={[styles.pillBtn, { backgroundColor: t.primarySoft, marginTop: 10 }]}
-                      onPress={() => setActiveTab('library')}
-                    >
-                      <Text style={[styles.pillBtnText, { color: t.primary }]}>Open library</Text>
-                    </Pressable>
+                    <View style={[styles.emptyActions, { marginTop: 10 }]}>
+                      <Pressable
+                        style={[styles.pillBtn, { backgroundColor: t.primarySoft }]}
+                        onPress={() => setActiveTab('library')}
+                      >
+                        <Text style={[styles.pillBtnText, { color: t.primary }]}>Open library</Text>
+                      </Pressable>
+                      <Pressable
+                        style={[styles.pillBtn, { backgroundColor: t.primarySoft }]}
+                        onPress={choosePhoneVideos}
+                        disabled={addingVideos}
+                      >
+                        <Text style={[styles.pillBtnText, { color: t.primary }]}>
+                          {addingVideos ? 'Adding…' : 'From this phone'}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 )}
               </View>
@@ -3524,22 +3587,30 @@ const MediaPlayer = ({ route, navigation }: any) => {
               <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
                 <View style={styles.cardHeader}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.cardTitle, { color: t.text }]}>Add a video</Text>
+                    <Text style={[styles.cardTitle, { color: t.text }]}>Add videos</Text>
                     <Text style={[styles.cardSubtitle, { color: t.muted }]}>
-                      Paste a direct link or pick a file from this device.
+                      Choose videos on this phone, or paste a direct link.
                     </Text>
                   </View>
                 </View>
                 <Pressable
                   style={[styles.uploadTile, { borderColor: t.border, backgroundColor: t.listBg }]}
-                  onPress={handleFileUpload}
+                  onPress={choosePhoneVideos}
+                  disabled={addingVideos}
+                  accessibilityRole="button"
                 >
                   <View style={[styles.emptyIconWrap, { backgroundColor: t.primarySoft, marginBottom: 0 }]}>
-                    <Icon name="upload-file" size={24} color={t.primary} />
+                    {addingVideos ? (
+                      <ActivityIndicator color={t.primary} />
+                    ) : (
+                      <Icon name="video-library" size={24} color={t.primary} />
+                    )}
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.itemTitle, { color: t.text }]}>Choose from device</Text>
-                    <Text style={[styles.itemMeta, { color: t.muted }]}>MP4, MOV, WEBM and more</Text>
+                    <Text style={[styles.itemTitle, { color: t.text }]}>Choose from this phone</Text>
+                    <Text style={[styles.itemMeta, { color: t.muted }]}>
+                      {addingVideos ? 'Adding your videos…' : 'Pick as many videos as you like'}
+                    </Text>
                   </View>
                   <Icon name="chevron-right" size={22} color={t.muted} />
                 </Pressable>
@@ -3764,6 +3835,12 @@ const MediaPlayer = ({ route, navigation }: any) => {
         title={downloadTarget?.title}
         thumbnail={downloadTarget?.thumbnail}
         startDownload={startSheetDownload}
+      />
+      <PhoneVideoPicker
+        visible={showPhoneVideos}
+        onClose={() => setShowPhoneVideos(false)}
+        onAdd={addPhoneVideos}
+        addedIds={queuedIds}
       />
       <EqualizerModal
         visible={showEqualizerModal}

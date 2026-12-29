@@ -1,4 +1,4 @@
-// Writes the sounds of Chor Police, Call Break and 8 Ball Pool as WAV files
+// Writes the sounds of Chor Police and Call Break as WAV files
 // (44.1 kHz, mono, 16-bit) from the recipes the website plays directly
 // (src/lib/parlor/sounds.js). The same recipes always give the same files.
 //

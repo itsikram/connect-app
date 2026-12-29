@@ -150,7 +150,9 @@ import {
   mergeHistoryWithLive,
   isConversationMessage,
   applyMessageEdit,
+  applySecureState,
   canEditMessage,
+  type MessageEditPayload,
 } from '../utils/optimisticMessage';
 import KeyboardSafeView from '../components/KeyboardSafeView';
 import {
@@ -171,6 +173,9 @@ import {
   normalizeImageAsset,
 } from '../utils/imageUpload';
 import { messageLinks } from '../lib/messageLinks';
+import { gameMessagePreview, gameOfMessage, isGameMessage } from '../lib/gameMessage';
+import { gameRoute } from '../lib/games';
+import GameInviteCard from '../components/GameInviteCard';
 import { canOpenSearch } from '../lib/appLinkSignals';
 import { setActiveChat, getActiveChat, dismissChatNotifications } from '../lib/activeChat';
 import {
@@ -224,7 +229,7 @@ interface Message {
   parent?: any | null;
   tempId?: string;
   reacts?: MessageReaction[];
-  messageType?: 'text' | 'call' | 'audio' | 'secure';
+  messageType?: 'text' | 'call' | 'audio' | 'secure' | 'game';
   secure?: SecureInfo;
   duration?: number;
   callType?: 'audio' | 'video';
@@ -492,6 +497,7 @@ const formatHeaderLastSeen = (lastSeenValue?: string | Date | null) => {
 };
 
 const getMessageSnippet = (msg: any) => {
+  if (isGameMessage(msg)) return gameMessagePreview(msg);
   const text = String(msg?.message || msg?.body || '').trim();
   if (text) return text;
   if (msg?.messageType === 'call') return msg?.message || 'Call';
@@ -2458,22 +2464,7 @@ const SingleMessage = () => {
 
     const handleSecureOpened = (data: any) => {
       if (!isConversationMessage(data, myProfile?._id, connect?._id)) return;
-      const openedId = String(data?.messageId || data?._id || '');
-      if (!openedId) return;
-      setMessages(prev =>
-        prev.map(msg =>
-          String(msg._id) === openedId
-            ? {
-                ...msg,
-                secure: {
-                  ...(msg.secure || {}),
-                  state: 'opened',
-                  openedAt: data?.openedAt || new Date().toISOString(),
-                },
-              }
-            : msg,
-        ),
-      );
+      setMessages(prev => applySecureState(prev, data));
     };
     on('secureMessageOpened', handleSecureOpened);
 
@@ -5865,24 +5856,22 @@ const SingleMessage = () => {
 
   // Only the state of a secure message is kept in the list, never its content.
   const handleSecureStateChange = useCallback(
-    (messageId: string, state: SecureState, openedAt?: string | null) => {
+    (
+      messageId: string,
+      state: SecureState,
+      openedAt?: string | null,
+      expiresAt?: string | null,
+    ) => {
       setMessages(prev =>
-        prev.map(msg =>
-          String(msg._id) === String(messageId)
-            ? {
-                ...msg,
-                secure: {
-                  ...(msg.secure || {}),
-                  state,
-                  openedAt: openedAt || msg.secure?.openedAt || null,
-                },
-              }
-            : msg,
-        ),
+        applySecureState(prev, { messageId, state, openedAt, expiresAt }),
       );
     },
     [],
   );
+  // Unlocked: from now on it is an ordinary message.
+  const handleSecureUnlocked = useCallback((unlocked: MessageEditPayload) => {
+    setMessages(prev => applyMessageEdit(prev, unlocked));
+  }, []);
 
   const renderMessage = ({ item, index }: { item: Message; index: number }) => {
     const isMyMessage = item.senderId === myProfile?._id;
@@ -5900,6 +5889,7 @@ const SingleMessage = () => {
     const group = groupInfo(listData, index);
     const sentAt = messageTime(item);
     const hasReacts = normalizeMessageReactions(item.reacts).length > 0;
+    const gameInvite = gameOfMessage(item);
     const isHighlighted = highlightedMessageId === item._id;
     // Text that is only the photo's file name is not shown.
     const captionText = isFileNameCaption(item.message, item.attachment)
@@ -6182,6 +6172,17 @@ const SingleMessage = () => {
                     }
                     accentColor={chatTheme.colors.accent}
                     onStateChange={handleSecureStateChange}
+                    onUnlocked={handleSecureUnlocked}
+                  />
+                ) : gameInvite ? (
+                  <GameInviteCard
+                    game={gameInvite.game}
+                    isMine={isMyMessage}
+                    textColor={isMyMessage ? chatTheme.colors.sentText : chatTheme.colors.recvText}
+                    metaColor={isMyMessage ? 'rgba(255,255,255,0.78)' : chatTheme.colors.meta}
+                    accentColor={chatTheme.colors.accent}
+                    // Whoever was invited takes the seat; the host is in the game already.
+                    onOpen={() => (navigation as any).navigate(...gameRoute(gameInvite.game, gameInvite.gameId, !isMyMessage))}
                   />
                 ) : item.messageType === 'audio' ||
                   isAudioUrl(item.attachment || '') ? (
@@ -9937,7 +9938,8 @@ const SingleMessage = () => {
                     }}
                   >
                     Secure mode: messages are encrypted, hidden from
-                    notifications and vanish after they're opened (or in 24h).
+                    notifications and vanish after they're opened (or in 24h),
+                    unless the receiver keeps them.
                   </Text>
                   <TouchableOpacity
                     onPress={() => setSecureMode(false)}

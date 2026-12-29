@@ -50,6 +50,7 @@ export const isLudoState = (state: any): boolean =>
     (player: any) =>
       isText(player.name, 200) &&
       isText(player.color, 16) &&
+      maybe(player.level, isWord) &&
       Array.isArray(player.pieces) &&
       player.pieces.length === 4 &&
       player.pieces.every((piece: any) => isObject(piece) && isNumber(piece.steps, -1, 1000)),

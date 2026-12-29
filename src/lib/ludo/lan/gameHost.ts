@@ -9,7 +9,7 @@
 // the network and take an open seat. A game with only this phone's players (the
 // computer, pass & play) is hosted here too, and saved: see ../device.ts.
 import type { ServerState } from '../types';
-import { PIECES_PER_PLAYER, colorFor, colorNameFor, rulesFor, turnOrderFor } from './rules';
+import { PIECES_PER_PLAYER, colorFor, colorNameFor, levelOf, rulesFor, turnOrderFor, type LudoLevel } from './rules';
 
 export const DEFAULT_TIMINGS = {
   stepMs: 150, // per square a token moves; clients animate at this pace
@@ -30,6 +30,8 @@ export type Timings = typeof DEFAULT_TIMINGS;
 export type SeatKind = 'human' | 'bot' | 'local' | 'open';
 interface Seat {
   kind: SeatKind;
+  /** Of a computer player. */
+  level?: LudoLevel;
   profileId: string | null;
   name: string;
   avatar: string | null;
@@ -229,6 +231,7 @@ export function createLanGameHost(options: HostOptions) {
         id: index,
         seat: index,
         kind: seat.kind,
+        level: seat.kind === 'bot' ? levelOf(seat.level) : null,
         name: seat.name,
         color,
         colorName: colorNameFor(index, count),
@@ -312,6 +315,7 @@ export function createLanGameHost(options: HostOptions) {
       players: g.seats.map((seat, index) => ({
         seat: index,
         kind: seat.kind,
+        level: seat.kind === 'bot' ? levelOf(seat.level) : null,
         name: seat.name,
         avatar: seat.avatar || null,
         color: colorFor(index, g.playerCount),
@@ -608,6 +612,8 @@ export function createLanGameHost(options: HostOptions) {
       g.dice,
       g.playerCount,
       g.movable,
+      // Nobody's strength for somebody who is away: medium.
+      g.seats[g.current].level,
     );
     moveFor(g, choice >= 0 ? choice : g.movable[0], { auto: true });
   };
@@ -728,6 +734,7 @@ export function createLanGameHost(options: HostOptions) {
     const { maxSteps } = rulesOf(g);
     g.seats = data.seats.map((seat: any, index: number) => ({
       kind: (['human', 'bot', 'local', 'open'] as const).find((kind) => kind === seat?.kind) || 'bot',
+      level: levelOf(seat?.level),
       profileId: seat?.kind === 'human' ? str(seat.profileId) : null,
       name: cleanText(seat?.name) || colorNameFor(index, count),
       avatar: cleanUrl(seat?.avatar) || null,
@@ -769,6 +776,21 @@ export function createLanGameHost(options: HostOptions) {
     cover: cleanUrl(who.coverPic) || cleanUrl(who.cover) || null,
   });
 
+  /** A seat the computer takes over, with its pieces where they are. */
+  const computerSeat = (seat: Seat, index: number, level: LudoLevel): Seat => ({
+    ...seat,
+    kind: 'bot',
+    level,
+    profileId: null,
+    name: `Computer ${index}`,
+    avatar: null,
+    cover: null,
+    invited: null,
+  });
+
+  /** The level of the computers in a game, for one that joins them. */
+  const levelInUse = (g: Game) => levelOf(g.seats.find((seat) => seat.kind === 'bot')?.level);
+
   const withGame = (gameId: any, fn: (g: Game) => HostResult): HostResult => {
     const g = games.get(str(gameId));
     if (!g || g.removed) return fail('not_found', 'This game no longer exists.');
@@ -809,6 +831,7 @@ export function createLanGameHost(options: HostOptions) {
         if (want.kind === 'bot') {
           seat.kind = 'bot';
           seat.name = `Computer ${index}`;
+          seat.level = levelOf(want.level);
         } else if (want.kind === 'local') {
           seat.kind = 'local';
           seat.name = cleanText(want.name) || colorNameFor(index, count);
@@ -886,7 +909,7 @@ export function createLanGameHost(options: HostOptions) {
         if (g.status !== 'lobby') return ok(g);
         g.seats.forEach((seat, index) => {
           if (seat.kind !== 'open') return;
-          g.seats[index] = { ...seat, kind: 'bot', name: `Computer ${index}`, avatar: null, cover: null, invited: null };
+          g.seats[index] = computerSeat(seat, index, levelOf(payload.level));
         });
         startMatch(g);
         return ok(g);
@@ -959,7 +982,7 @@ export function createLanGameHost(options: HostOptions) {
           g.offlineSince.delete(replaced);
           emitTo(userRoom(replaced), 'ludo:seat:replaced', { gameId: g.gameId, seat: index, serverTs: now() });
         }
-        g.seats[index] = { ...seat, kind: 'bot', profileId: null, name: `Computer ${index}`, avatar: null, cover: null, invited: null };
+        g.seats[index] = computerSeat(seat, index, levelOf(payload.level, levelInUse(g)));
         if (g.status === 'lobby' && !g.seats.some((s) => s.kind === 'open')) {
           touch(g, { type: 'replaced', seat: index });
           startMatch(g);
@@ -982,6 +1005,8 @@ export function createLanGameHost(options: HostOptions) {
         const avatar = cleanUrl(payload.avatar);
         if (name) seat.name = name;
         if (avatar && !avatar.startsWith('data:')) seat.avatar = avatar;
+        // The new strength counts from the computer's next move.
+        if (seat.kind === 'bot') seat.level = levelOf(payload.level, levelOf(seat.level));
         commit(g, { type: 'seat', seat: index });
         return ok(g);
       });
@@ -1002,7 +1027,7 @@ export function createLanGameHost(options: HostOptions) {
         if (g.status === 'lobby') {
           g.seats[index] = { ...seat, kind: 'open', profileId: null, name: colorNameFor(index, g.playerCount), avatar: null, cover: null, invited: null };
         } else {
-          g.seats[index] = { ...seat, kind: 'bot', profileId: null, name: `Computer ${index}`, avatar: null, cover: null, invited: null };
+          g.seats[index] = computerSeat(seat, index, levelInUse(g));
         }
         g.mode = deriveMode(g);
         commit(g, { type: 'left', seat: index, profileId: pid });

@@ -75,8 +75,8 @@ export const useCarromMatch = ({
         canJoin: Boolean(result.canJoin),
         invite: result.invite || null,
       });
-    } else if (result?.error === 'not_found') {
-      setJoinInfo({ status: 'not_found', seat: -1, canJoin: false, invite: null });
+    } else if (result?.error === 'not_found' || result?.error === 'password') {
+      setJoinInfo({ status: result.error, seat: -1, canJoin: false, invite: null });
     } else {
       setJoinInfo((prev) => ({ ...prev, status: prev.status === 'ready' ? 'ready' : 'error', message: result?.message }));
     }

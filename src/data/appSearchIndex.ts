@@ -130,7 +130,7 @@ const TILES: AppSearchItem[] = [
   tile('camera', WEB.camera, 'Take photos and videos', 'filter ক্যামেরা', home('Camera')),
   tile('gallery', APP.gallery, 'Photos and videos on this phone', 'album গ্যালারি ছবি', home('Gallery')),
   tile('youtube', WEB.youtube, 'Watch and download', 'mp3 mp4 save ইউটিউব', menu('YouTube')),
-  tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones', menu('LudoGame', { gameId: null })),
+  tile('Ludu', WEB.ludo, 'Play the classic board game', 'play games লুডু nearby offline wifi hotspot local network no internet nfc tap phones computer online easy medium hard', menu('LudoGame', { gameId: null })),
   tile('Chess', WEB.chess, 'Play the classic strategy game', 'play games দাবা nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChessGame', { gameId: null })),
   tile('carrom', WEB.carrom, 'Flick, bounce and pocket the pieces', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('CarromGame', { gameId: null })),
   tile('chorpolice', WEB.chorpolice, 'Four chits, one thief', 'play games nearby offline wifi hotspot local network no internet nfc tap phones computer online', menu('ChorPoliceGame', { gameId: null })),
@@ -206,6 +206,8 @@ const SCREENS: AppSearchItem[] = [
   screen('my-photos', 'My photos', 'On your profile', 'images', MID, menu('MyProfile', { tab: 'Images' }), 'pictures images album profile ছবি'),
   screen('my-videos', 'My videos', 'On your profile', 'video', MID, menu('MyProfile', { tab: 'Videos' }), 'clips profile'),
   screen('my-connects', 'My connects', 'Everyone you are connected with', 'user-friends', MID, menu('MyProfile', { tab: 'Connects' }), 'friends list profile'),
+  // Any game's room ID works in any game's menu.
+  screen('game-room', 'Join a game room', 'Type the room ID a friend gave you', 'key', MID, menu('LudoGame', { gameId: null, room: '' }), 'game room id code join play ludo chess carrom chor police call break 8 ball pool রুম আইডি'),
   screen('device-videos', 'Videos on this phone', 'Play your own videos', 'video', DEEP, menu('VideoLibrary'), 'device library files local gallery'),
   screen('subscription', 'Connect Plus', 'Your subscription', 'star', DEEP, menu('Subscriptions'), 'subscription subscribe premium plan upgrade', {
     tile: 'wallet',

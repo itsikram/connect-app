@@ -16,6 +16,15 @@ import ProfileImage from '../../components/ProfileImage';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { MaterialIcons } from '../../components/icons/ConnectIcon';
+import { ChoiceCards, LevelPicker, type Choice } from './ChoiceCards';
+import type { LudoLevel } from './lan/rules';
+
+/** Who takes the seats of an online game nobody was invited to. */
+export type FreeSeats = 'room' | 'computer';
+const FREE_SEATS: Choice<FreeSeats>[] = [
+  { id: 'room', name: 'Room ID', text: 'Friends join with the ID you share' },
+  { id: 'computer', name: 'Computer', text: 'They play from the start' },
+];
 
 interface PlayerSelectionModalProps {
   show: boolean;
@@ -30,6 +39,10 @@ interface PlayerSelectionModalProps {
   invitedStatusByConnectId: Record<string, string>;
   players: Player[];
   myProfile?: { fullName?: string; profilePic?: string };
+  level: LudoLevel;
+  onLevelChange: (level: LudoLevel) => void;
+  freeSeats: FreeSeats;
+  onFreeSeatsChange: (who: FreeSeats) => void;
   onPlayerCountChange: (count: number) => void;
   onOnlineModeToggle: () => void;
   onPlayWithComputerToggle: () => void;
@@ -55,6 +68,10 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
   invitedStatusByConnectId,
   players,
   myProfile,
+  level,
+  onLevelChange,
+  freeSeats,
+  onFreeSeatsChange,
   onPlayerCountChange,
   onOnlineModeToggle,
   onPlayWithComputerToggle,
@@ -69,6 +86,8 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
   if (!show) return null;
 
   const maxConnectSlots = Math.max(0, selectedPlayerCount - 1);
+  const hasFreeSeats = onlineMode && selectedConnects.length < maxConnectSlots;
+  const usesLevel = playWithComputer || (hasFreeSeats && freeSeats === 'computer');
   const connectProgressPct =
     maxConnectSlots > 0
       ? Math.min(100, Math.round((selectedConnects.length / maxConnectSlots) * 100))
@@ -122,7 +141,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                 <Text style={styles.modeIcon}>🤖</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.modeTitle}>Play with Computer</Text>
-                  <Text style={styles.modeDesc}>Empty seats are filled by CPU opponents</Text>
+                  <Text style={styles.modeDesc}>Easy, medium or hard. They take the empty seats</Text>
                 </View>
               </View>
               <GlassSwitch
@@ -137,7 +156,7 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                 <Text style={styles.modeIcon}>🌐</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.modeTitle}>Play Online with Connects</Text>
-                  <Text style={styles.modeDesc}>Invite connects to join remotely</Text>
+                  <Text style={styles.modeDesc}>Invite connects or share a room ID</Text>
                 </View>
               </View>
               <GlassSwitch
@@ -148,6 +167,19 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
                 thumbColor="#fff"
               />
             </View>
+
+            {hasFreeSeats && (
+              <>
+                <Text style={styles.sectionTitle}>{selectedConnects.length ? 'Seats nobody is invited to' : 'Other seats'}</Text>
+                <ChoiceCards choices={FREE_SEATS} value={freeSeats} onChange={onFreeSeatsChange} label="Free seats" testID="ludo-free-seats" />
+              </>
+            )}
+            {usesLevel && (
+              <>
+                <Text style={styles.sectionTitle}>Computer Level</Text>
+                <LevelPicker level={level} onChange={onLevelChange} />
+              </>
+            )}
 
             {(onlineMode || !playWithComputer) && (
               <>
@@ -271,8 +303,8 @@ export const PlayerSelectionModal: React.FC<PlayerSelectionModalProps> = ({
             })}
           </ScrollView>
 
-          <TouchableOpacity style={styles.confirm} onPress={onConfirmPlayerCount}>
-            <Text style={styles.confirmText}>Start Game</Text>
+          <TouchableOpacity style={styles.confirm} onPress={onConfirmPlayerCount} accessibilityRole="button" testID="ludo-start">
+            <Text style={styles.confirmText}>{hasFreeSeats && freeSeats === 'room' ? 'Create Room' : 'Start Game'}</Text>
           </TouchableOpacity>
         </View>
       </View>

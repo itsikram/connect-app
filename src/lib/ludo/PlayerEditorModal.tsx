@@ -17,6 +17,8 @@ import ProfileImage from '../../components/ProfileImage';
 import KeyboardSafeView from '../../components/KeyboardSafeView';
 import VoiceTextInput from '../../components/VoiceTextInput';
 import { compatibleImagePickerOptions } from '../../utils/imageUpload';
+import { LevelPicker } from './ChoiceCards';
+import type { LudoLevel } from './lan/rules';
 
 interface PlayerEditorModalProps {
   show: boolean;
@@ -30,6 +32,9 @@ interface PlayerEditorModalProps {
   searchResults: ConnectUser[];
   connectList: ConnectUser[];
   canReplaceWithComputer: boolean;
+  /** Of the computer in this seat, or the one that would take it. */
+  level: LudoLevel;
+  onLevelChange: (level: LudoLevel) => void;
   onNameChange: (value: string) => void;
   onAvatarUrlChange: (value: string) => void;
   onConnectSearchChange: (value: string) => void;
@@ -53,6 +58,8 @@ export const PlayerEditorModal: React.FC<PlayerEditorModalProps> = ({
   searchResults,
   connectList,
   canReplaceWithComputer,
+  level,
+  onLevelChange,
   onNameChange,
   onAvatarUrlChange,
   onConnectSearchChange,
@@ -205,19 +212,19 @@ export const PlayerEditorModal: React.FC<PlayerEditorModalProps> = ({
 
             {canReplaceWithComputer && (
               <View style={styles.divider}>
-                <Text style={styles.sectionTitle}>Player type</Text>
-                <TouchableOpacity
-                  style={[styles.accentBtn, player.isBot && styles.btnDisabled]}
-                  disabled={Boolean(player.isBot)}
-                  onPress={() => {
-                    onPlaySound?.('buttonClick');
-                    onReplaceWithComputer();
-                  }}
-                >
-                  <Text style={styles.accentBtnText}>
-                    {player.isBot ? 'Computer Player' : 'Replace with Computer'}
-                  </Text>
-                </TouchableOpacity>
+                <Text style={[styles.sectionTitle, { marginBottom: 10 }]}>{player.isBot ? 'Computer level' : 'Player type'}</Text>
+                <LevelPicker level={level} onChange={onLevelChange} />
+                {!player.isBot && (
+                  <TouchableOpacity
+                    style={styles.accentBtn}
+                    onPress={() => {
+                      onPlaySound?.('buttonClick');
+                      onReplaceWithComputer();
+                    }}
+                  >
+                    <Text style={styles.accentBtnText}>Replace with Computer</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 

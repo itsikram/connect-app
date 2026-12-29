@@ -33,7 +33,7 @@ export const useLudoRequest = (emit: Emit) =>
   );
 
 export interface JoinInfo {
-  status: 'joining' | 'ready' | 'not_found' | 'error';
+  status: 'joining' | 'ready' | 'not_found' | 'password' | 'error';
   seat: number;
   canJoin: boolean;
   invite: LudoInvite | null;
@@ -116,8 +116,8 @@ export const useServerGame = ({
         canJoin: Boolean(result.canJoin),
         invite: result.invite || null,
       });
-    } else if (result?.error === 'not_found') {
-      setJoinInfo({ status: 'not_found', seat: -1, canJoin: false, invite: null });
+    } else if (result?.error === 'not_found' || result?.error === 'password') {
+      setJoinInfo({ status: result.error, seat: -1, canJoin: false, invite: null });
     } else {
       setJoinInfo((prev) => ({
         ...prev,
@@ -167,11 +167,12 @@ export const useServerGame = ({
     move: (pieceIndex: number) => act('ludo:move', { pieceIndex }),
     pause: (name?: string) => act('ludo:pause', { name }),
     resume: () => act('ludo:resume'),
-    start: () => act('ludo:start'),
+    /** With computers of this level in the empty seats. */
+    start: (level?: string) => act('ludo:start', level ? { level } : {}),
     invite: (to: string, slotIndex?: number) => act('ludo:invite', { to, slotIndex }),
     reinvite: () => act('ludo:reinvite'),
-    replaceWithComputer: (playerIndex: number) => act('ludo:replace:bot', { playerIndex }),
-    updateSeat: (playerIndex: number, seat: { name?: string; avatar?: string }) =>
+    replaceWithComputer: (playerIndex: number, level?: string) => act('ludo:replace:bot', { playerIndex, ...(level ? { level } : {}) }),
+    updateSeat: (playerIndex: number, seat: { name?: string; avatar?: string; level?: string }) =>
       act('ludo:seat:update', { playerIndex, ...seat }),
     leave: () => act('ludo:leave'),
     reload: async () => {

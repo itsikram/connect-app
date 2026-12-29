@@ -26,6 +26,7 @@ jest.mock('expo-local-authentication', () => ({
 }));
 
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('../src/components/ProfileImage', () => 'ProfileImage');
 jest.mock('../src/contexts/ThemeContext', () => {
   const { themes } = require('../src/theme/colors');

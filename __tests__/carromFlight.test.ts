@@ -93,7 +93,7 @@ describe('the whole opening shot', () => {
 });
 
 describe('aiming', () => {
-  const pull = (dx: number, dy: number, seat = 0, turned = false) => aimFrom({ dx, dy, width: 300, seat, turned });
+  const pull = (dx: number, dy: number, turned = false) => aimFrom({ dx, dy, width: 300, turned });
 
   test('the shot goes the other way, in whole numbers', () => {
     const aim = pull(30, 50)!;
@@ -113,16 +113,22 @@ describe('aiming', () => {
   });
 
   test('the player at the top pulls the same way on a turned board', () => {
-    const aim = pull(30, 50, 1, true)!;
+    const aim = pull(30, 50, true)!;
     expect(aim.dx).toBeGreaterThan(0);
     expect(aim.dy).toBeGreaterThan(0);
     // Pass & play with the board standing still: the top player pulls up.
-    expect(pull(0, -50, 1, false)!.dy).toBeGreaterThan(0);
+    expect(pull(0, -50)!.dy).toBeGreaterThan(0);
   });
 
-  test('a pull forwards never becomes a shot backwards', () => {
-    const aim = pull(20, -50);
-    if (aim) expect(shotProblem(openingPieces(), 0, { x: 500, ...aim })).toBeNull();
+  test('a pull forwards shoots back at a piece behind the own line', () => {
+    const aim = pull(20, -50)!;
+    expect(aim.dy).toBeGreaterThan(0);
+    expect(aim.dx).toBeLessThan(0);
+    expect(shotProblem(openingPieces(), 0, { x: 500, ...aim })).toBeNull();
+    // The same for the player at the top, and along the line for both.
+    expect(pull(20, -50, true)!.dy).toBeLessThan(0);
+    expect(shotProblem(openingPieces(), 1, { x: 500, ...pull(20, -50, true)! })).toBeNull();
+    expect(shotProblem(openingPieces(), 0, { x: 500, ...pull(60, 0)! })).toBeNull();
   });
 
   test('a step on the line jumps over a piece and stops at the end', () => {
@@ -176,11 +182,17 @@ describe('aiming', () => {
 
 test('what is heard', () => {
   const who = { me: 0, withPerson: true };
-  expect(soundFor('shot', { shot: { power: 1000 } }, who)).toEqual(['strike', 1]);
-  expect(soundFor('hit', { speed: 26 }, who)![1]).toBeCloseTo(0.13, 2);
+  expect(soundFor('shot', { shot: { power: 1000 } }, who)).toEqual(['strike_hard', 1]);
+  expect(soundFor('shot', { shot: { power: 200 } }, who)![0]).toBe('strike');
+  expect(soundFor('hit', { speed: 26 }, who)![1]).toBeCloseTo(0.17, 2);
+  // Softer and harder touches are recordings of their own, and a whole rack is one crack.
+  expect([100, 900, 2500].map((speed) => soundFor('hit', { speed, count: 1 }, who)![0])).toEqual(['hit_soft', 'hit', 'hit_hard']);
+  expect(soundFor('hit', { speed: 2500, count: 20 }, who)![0]).toBe('break');
   expect(soundFor('wall', { speed: 9000 }, who)).toEqual(['wall', 1]);
   expect(soundFor('pocket', { kind: 'q' }, who)).toEqual(['queen', 1]);
-  expect(soundFor('pocket', { kind: 's' }, who)).toEqual(['pocket', 1]);
+  expect(soundFor('pocket', { kind: 's' }, who)).toEqual(['pocket', 0.74]);
+  expect(soundFor('outcome', { outcome: { foul: null, queen: 'covered', winner: null } }, who)).toEqual(['cover', 1]);
+  expect(soundFor('outcome', { outcome: { foul: null, queen: 'covered', winner: 0 } }, who)).toBeNull();
   expect(soundFor('outcome', { outcome: { foul: 'striker' } }, who)).toEqual(['foul', 1]);
   expect(soundFor('turn', { seat: 0, again: false }, who)).toEqual(['turn', 1]);
   expect(soundFor('turn', { seat: 0, again: false }, { ...who, withPerson: false })).toBeNull();

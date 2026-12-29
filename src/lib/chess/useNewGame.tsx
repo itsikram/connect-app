@@ -10,7 +10,7 @@ import type { ChessLevel, ChessMode } from './types';
 
 const LAST_KEY = 'chess.lastSetup'; // the level and colour picked last time
 const DETAILS: Record<ChessMode, [string, string]> = {
-  online: ['Play online', 'Invite a connect, wherever they are'],
+  online: ['Play online', 'Invite a connect, or share a room ID'],
   computer: ['Vs computer', 'Pick how strong it plays'],
   local: ['Pass & play', 'Two players on this phone'],
 };
@@ -89,7 +89,7 @@ export const useNewGame = ({
       <Btn
         tone="main"
         testID="chess-start"
-        label={mode !== 'online' ? 'Start game' : person ? `Invite ${String(person.fullName || 'player').split(' ')[0]}` : 'Create a link to share'}
+        label={mode !== 'online' ? 'Start game' : person ? `Invite ${String(person.fullName || 'player').split(' ')[0]}` : 'Create a room'}
         busy={busy}
         disabled={mode === 'online' && offline}
         onPress={start}
