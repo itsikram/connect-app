@@ -1,11 +1,12 @@
 // Vanishing secure messages (server: utils/secureMessages.js).
 // A secure message arrives as a placeholder (messageType "secure"); its
-// content is fetched once, by the receiver, from POST /message/secure/open
-// and only ever lives in the viewer's state — never in the message list,
+// content is fetched by the receiver from POST /message/secure/open, once
+// unless they keep it to see again later, and only ever lives in the viewer's state — never in the message list,
 // Redux or AsyncStorage. Opening one first asks for the phone's own lock
 // (fingerprint, face, PIN...), so someone holding an unlocked phone with the
 // chat open still can't read it.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { useKeepAwake } from 'expo-keep-awake';
 import {
   ActivityIndicator,
@@ -32,6 +33,7 @@ import {
 } from '../lib/deviceSecurity';
 import { bubbleCardMaxWidth } from '../lib/chatBubbleWidth';
 import { formatReadTime, secureReadMs } from '../lib/secureReadTime';
+import type { MessageEditPayload } from '../utils/optimisticMessage';
 
 // Reading two secure messages back to back needs one unlock.
 const UNLOCK_REUSE_MS = 30 * 1000;
@@ -45,6 +47,8 @@ export interface SecureInfo {
   state?: SecureState;
   expiresAt?: string | null;
   openedAt?: string | null;
+  /** The receiver has read it and may open it again. */
+  kept?: boolean;
 }
 
 export interface SecureContent {
@@ -76,6 +80,8 @@ const timeLeftLabel = (expiresAt?: string | null) => {
 // A photo that takes longer than this to load counts as failed.
 const PHOTO_LOAD_LIMIT_MS = 30 * 1000;
 const TICK_MS = 200;
+// "Copied" and errors take the place of the hint for this long.
+const NOTICE_MS = 3000;
 // From here on the countdown turns amber.
 const LAST_CALL_MS = 5000;
 // Short messages are shown in larger type.
@@ -91,21 +97,31 @@ const isImageUrl = (url: string) =>
   );
 
 /**
- * Full-screen one-time viewer. It stays open for as long as the message takes
- * to read (secureReadMs); the time a photo needs to load doesn't count.
+ * Full-screen viewer. It stays open for as long as the message takes to read
+ * (secureReadMs); the time a photo needs to load doesn't count, nor does the
+ * time a finger is held on the popup.
+ *
+ * onUnlock and onKeep ("see again later") are async; when one fails, its error
+ * message is shown and the time goes on.
  */
 export function SecureMessageViewer({
   content,
   senderName,
   senderPic,
   onClose,
+  onUnlock,
+  onKeep,
 }: {
   content: SecureContent;
   senderName?: string;
   senderPic?: string | null;
   onClose: () => void;
+  onUnlock?: () => Promise<void>;
+  onKeep?: () => Promise<void>;
 }) {
   const { colors, isDarkMode } = useTheme();
+  // The narrowest phones: the buttons and Done still on one line.
+  const narrow = useWindowDimensions().width < 360;
   const { text, attachment } = content;
   const photo = attachment && isImageUrl(attachment) ? attachment : '';
 
@@ -119,6 +135,47 @@ export function SecureMessageViewer({
   loadingRef.current = loading;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+
+  // Scrolling the message takes the touch away from it, so a finger that
+  // scrolls is counted on its own.
+  const [touching, setTouching] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const holding = touching || dragging;
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState<{ text: string; copied?: boolean } | null>(
+    null,
+  );
+  // Pressed and held, or waiting for the server.
+  const stoppedRef = useRef(false);
+  stoppedRef.current = holding || Boolean(busy);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const copy = async () => {
+    try {
+      await Clipboard.setStringAsync(text);
+      setNotice({ text: 'Copied', copied: true });
+    } catch {
+      setNotice({ text: "Couldn't copy" });
+    }
+  };
+
+  const run = async (name: string, action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(name);
+    setNotice(null);
+    try {
+      await action();
+    } catch (error: any) {
+      setNotice({ text: error?.message || 'Something went wrong' });
+    } finally {
+      setBusy('');
+    }
+  };
 
   // Leaving the app ends the view (below), so a long message must not let the
   // screen switch itself off half-way through.
@@ -140,6 +197,7 @@ export function SecureMessageViewer({
         }
         return;
       }
+      if (stoppedRef.current) return;
       read += step;
       setLeftMs(Math.max(0, total - read));
       if (read >= total) {
@@ -164,8 +222,45 @@ export function SecureMessageViewer({
   const line = isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
   const ink = { color: colors.text.primary };
   const muted = { color: colors.text.secondary };
-  const lastCall = !loading && leftMs <= LAST_CALL_MS;
+  const paused = loading || holding || Boolean(busy);
+  const lastCall = !paused && leftMs <= LAST_CALL_MS;
   const ring = lastCall ? (isDarkMode ? '#ffb84d' : '#b45309') : colors.primary;
+
+  let note = 'Press and hold to pause';
+  if (notice) note = notice.text;
+  else if (loading) note = 'Time starts when the photo loads';
+  else if (holding) note = 'Paused';
+
+  const actions: {
+    name: string;
+    label: string;
+    icon: string;
+    onPress: () => void;
+  }[] = [];
+  if (text) {
+    actions.push({
+      name: 'copy',
+      label: 'Copy text',
+      icon: notice?.copied ? 'check' : 'content-copy',
+      onPress: copy,
+    });
+  }
+  if (onUnlock) {
+    actions.push({
+      name: 'unlock',
+      label: 'Unlock: turn it into a normal message',
+      icon: 'lock-open',
+      onPress: () => run('unlock', onUnlock),
+    });
+  }
+  if (onKeep) {
+    actions.push({
+      name: 'keep',
+      label: 'See again later',
+      icon: 'history',
+      onPress: () => run('keep', onKeep),
+    });
+  }
 
   return (
     <Modal
@@ -175,7 +270,12 @@ export function SecureMessageViewer({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={styles.backdrop}>
+      <View
+        style={styles.backdrop}
+        onTouchStart={() => setTouching(true)}
+        onTouchEnd={() => setTouching(false)}
+        onTouchCancel={() => setTouching(false)}
+      >
         <View
           style={[styles.card, { backgroundColor: card, borderColor: line }]}
           accessibilityViewIsModal
@@ -210,6 +310,8 @@ export function SecureMessageViewer({
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
             persistentScrollbar
+            onScrollBeginDrag={() => setDragging(true)}
+            onScrollEndDrag={() => setDragging(false)}
             indicatorStyle={isDarkMode ? 'white' : 'black'}
           >
             {photo ? (
@@ -265,7 +367,17 @@ export function SecureMessageViewer({
             ) : null}
           </ScrollView>
 
-          <View style={[styles.foot, { borderTopColor: line }]}>
+          <Text
+            style={[styles.note, muted, { borderTopColor: line }]}
+            accessibilityLiveRegion="polite"
+          >
+            {note}
+          </Text>
+          {/* A press on a button is not holding the message. */}
+          <View
+            style={[styles.foot, narrow && styles.footNarrow]}
+            onTouchStart={e => e.stopPropagation()}
+          >
             <View
               style={styles.ring}
               accessible
@@ -297,18 +409,42 @@ export function SecureMessageViewer({
                   fill="none"
                 />
               </Svg>
-              <Text style={[styles.ringText, ink]} maxFontSizeMultiplier={1.2}>
-                {formatReadTime(leftMs)}
-              </Text>
+              {holding ? (
+                <Icon name="pause" size={18} color={colors.text.primary} />
+              ) : (
+                <Text style={[styles.ringText, ink]} maxFontSizeMultiplier={1.2}>
+                  {formatReadTime(leftMs)}
+                </Text>
+              )}
             </View>
-            <Text style={[styles.note, muted]}>
-              {loading
-                ? 'Time starts when the photo loads'
-                : 'You can only open this once'}
-            </Text>
+            {actions.map(({ name, label, icon, onPress }) => (
+              <TouchableOpacity
+                key={name}
+                onPress={onPress}
+                disabled={Boolean(busy)}
+                style={[
+                  styles.action,
+                  narrow && styles.actionNarrow,
+                  { backgroundColor: fill },
+                  busy ? styles.actionOff : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+              >
+                {busy === name ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Icon name={icon} size={20} color={colors.text.primary} />
+                )}
+              </TouchableOpacity>
+            ))}
             <TouchableOpacity
               onPress={onClose}
-              style={[styles.done, { backgroundColor: colors.primary }]}
+              style={[
+                styles.done,
+                narrow && styles.doneNarrow,
+                { backgroundColor: colors.primary },
+              ]}
               accessibilityRole="button"
             >
               <Text style={[styles.doneText, { color: colors.onPrimary }]}>
@@ -331,6 +467,7 @@ export function SecureMessageBubble({
   metaColor,
   accentColor,
   onStateChange,
+  onUnlocked,
 }: {
   msg: any;
   isMine: boolean;
@@ -343,7 +480,9 @@ export function SecureMessageBubble({
     messageId: string,
     state: SecureState,
     openedAt?: string | null,
+    expiresAt?: string | null,
   ) => void;
+  onUnlocked?: (message: MessageEditPayload) => void;
 }) {
   const { width: screenWidth } = useWindowDimensions();
   const [opening, setOpening] = useState(false);
@@ -402,10 +541,49 @@ export function SecureMessageBubble({
     }
   };
 
+  // The popup is gone: so is the message, here and on the server. (If this
+  // request is lost, the server wipes it by itself a little later.)
+  const vanish = () => {
+    markState('opened', new Date().toISOString());
+    Promise.resolve(
+      api.post('/message/secure/finish', { messageId: msg._id }),
+    ).catch(() => {});
+  };
+
+  // Unlock or "see again later". Closing the popup meanwhile leaves the message
+  // to this request: it vanishes only if the request fails.
+  const actionRef = useRef<{ closed: boolean } | null>(null);
+  const act = async (name: 'unlock' | 'keep', onDone: (data: any) => void) => {
+    const action = { closed: false };
+    actionRef.current = action;
+    try {
+      const { data } = await api.post(`/message/secure/${name}`, {
+        messageId: msg._id,
+      });
+      setContent(null);
+      onDone(data);
+    } catch (error: any) {
+      if (action.closed) vanish();
+      throw new Error(
+        error?.response?.data?.message || "That didn't work. Please try again.",
+      );
+    } finally {
+      actionRef.current = null;
+    }
+  };
+  const unlock = () => act('unlock', data => onUnlocked?.(data));
+  const keep = () =>
+    act('keep', data =>
+      onStateChange?.(String(msg._id), 'sealed', null, data?.expiresAt),
+    );
+
   const closeViewer = () => {
     setContent(null);
-    markState('opened', new Date().toISOString());
+    if (actionRef.current) actionRef.current.closed = true;
+    else vanish();
   };
+
+  const kept = Boolean(msg.secure?.kept);
 
   let icon = 'lock';
   let detail = '';
@@ -416,7 +594,12 @@ export function SecureMessageBubble({
     detail = isMine ? 'Opened' : 'Opened · this message has vanished';
   } else if (state === 'expired') {
     icon = 'hourglass-empty';
-    detail = isMine ? 'Expired before it was opened' : 'Expired';
+    detail = 'Expired';
+    if (isMine) detail = kept ? 'Opened' : 'Expired before it was opened';
+  } else if (kept) {
+    detail = isMine
+      ? 'Opened · kept to see again'
+      : `Kept to see again · ${timeLeftLabel(msg.secure.expiresAt)}`;
   } else if (isMine) {
     detail = `Not opened yet · ${
       timeLeftLabel(msg.secure?.expiresAt) || "vanishes after it's read"
@@ -478,6 +661,8 @@ export function SecureMessageBubble({
           senderName={senderName}
           senderPic={senderPic}
           onClose={closeViewer}
+          onUnlock={unlock}
+          onKeep={keep}
         />
       ) : null}
     </>
@@ -590,11 +775,22 @@ const styles = StyleSheet.create({
   foot: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 20,
-    paddingRight: 16,
-    paddingVertical: 14,
-    borderTopWidth: 1,
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 16,
   },
+  action: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionOff: { opacity: 0.5 },
+  footNarrow: { gap: 6, paddingHorizontal: 12 },
+  actionNarrow: { width: 40, height: 40 },
+  doneNarrow: { paddingHorizontal: 14 },
   ring: {
     width: RING_SIZE,
     height: RING_SIZE,
@@ -604,10 +800,17 @@ const styles = StyleSheet.create({
   // Starts at the top instead of at 3 o'clock.
   ringTrack: { position: 'absolute', transform: [{ rotate: '-90deg' }] },
   ringText: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  note: { flex: 1, marginHorizontal: 12, fontSize: 13, lineHeight: 18 },
+  note: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   done: {
     minHeight: 44,
-    paddingHorizontal: 24,
+    marginLeft: 'auto',
+    paddingHorizontal: 20,
     borderRadius: 14,
     justifyContent: 'center',
   },

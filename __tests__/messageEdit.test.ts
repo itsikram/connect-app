@@ -1,5 +1,6 @@
 import {
   applyMessageEdit,
+  applySecureState,
   canEditMessage,
 } from '../src/utils/optimisticMessage';
 import chatReducer, { editChatMessage } from '../src/reducers/chatReducer';
@@ -53,6 +54,19 @@ describe('applyMessageEdit', () => {
     expect(applyMessageEdit(edited, { messageId: '1', message: 'x', editedAt: 'T' })).toBe(edited);
   });
 
+  it('turns an unlocked secure message into an ordinary one', () => {
+    const secret = msg('1', { messageType: 'secure', message: '🔒 Secure message', secure: { state: 'opened' } });
+    const reply = msg('2', { parent: { _id: '1', messageType: 'secure', message: '🔒 Secure message' } });
+    const unlocked = {
+      messageId: '1', message: 'look', attachment: 'https://x.test/p.jpg', messageType: 'image', isEdited: false, editedAt: null,
+    };
+    const next = applyMessageEdit([secret, reply], unlocked);
+    expect(next[0]).toMatchObject({ message: 'look', attachment: 'https://x.test/p.jpg', messageType: 'image', isEdited: false });
+    expect(next[0].secure).toBeUndefined();
+    expect(next[1].parent).toMatchObject({ message: 'look', messageType: 'image' });
+    expect(applyMessageEdit(next, unlocked)).toBe(next);
+  });
+
   it('rolls back to the previous values', () => {
     const optimistic = applyMessageEdit([msg('1')], { messageId: '1', message: 'draft', editedAt: 'T' });
     const restored = applyMessageEdit(optimistic, {
@@ -62,6 +76,16 @@ describe('applyMessageEdit', () => {
       editedAt: null,
     });
     expect(restored[0]).toMatchObject({ message: 'text 1', isEdited: false, editedAt: null });
+  });
+});
+
+describe('applySecureState', () => {
+  it('marks a message opened, and sealed again when it was kept', () => {
+    const secret = msg('1', { messageType: 'secure', secure: { state: 'sealed', expiresAt: 'a' } });
+    const [opened] = applySecureState([secret], { messageId: '1', openedAt: 't' });
+    expect(opened.secure).toEqual({ state: 'opened', expiresAt: 'a', openedAt: 't' });
+    const [kept] = applySecureState([opened], { messageId: '1', state: 'sealed', openedAt: null, expiresAt: 'b' });
+    expect(kept.secure).toEqual({ state: 'sealed', openedAt: null, expiresAt: 'b', kept: true });
   });
 });
 
@@ -101,5 +125,16 @@ describe('chatReducer editChatMessage', () => {
       editedAt: '2026-10-29T10:00:00.000Z',
     });
     expect(next.chats[0]).toBe(state.chats[0]);
+  });
+
+  it('shows an unlocked secure message in the preview', () => {
+    const state = {
+      chats: [{ person: { _id: THEM }, messages: [msg('3', { messageType: 'secure', message: '🔒 Secure message' })] }],
+      loading: false,
+      error: null,
+      unreadMessageCount: 0,
+    } as any;
+    const next = chatReducer(state, editChatMessage({ messageId: '3', message: 'hello', isEdited: false, messageType: 'text' }));
+    expect(next.chats[0].messages[0]).toMatchObject({ message: 'hello', messageType: 'text', isEdited: false });
   });
 });

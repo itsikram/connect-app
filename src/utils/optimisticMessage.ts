@@ -57,6 +57,8 @@ type EditableMessage = {
   isEdited?: boolean;
   editedAt?: string | Date | null;
   parent?: any;
+  attachment?: any;
+  secure?: any;
 };
 
 /** `messageEdited` socket payload, or an edited message from POST /message/edit. */
@@ -66,6 +68,9 @@ export interface MessageEditPayload {
   message?: string;
   isEdited?: boolean;
   editedAt?: string | Date | null;
+  /** Only for an unlocked secure message: what kind of message it is from now on. */
+  messageType?: string;
+  attachment?: string | null;
 }
 
 // The edited message gets the new text and "edited" flag, and replies that
@@ -79,6 +84,10 @@ export function applyMessageEdit<T extends EditableMessage>(
   if (!edit || !editedId || typeof edit.message !== 'string') return list;
   const isEdited = edit.isEdited === undefined ? true : Boolean(edit.isEdited);
   const hasEditedAt = Object.prototype.hasOwnProperty.call(edit, 'editedAt');
+  const kind = edit.messageType
+    ? { messageType: edit.messageType, attachment: edit.attachment ?? undefined }
+    : null;
+  const newKind = (msg: any) => kind !== null && msg.messageType !== kind.messageType;
   let changed = false;
   const next = list.map((msg) => {
     if (!msg) return msg;
@@ -87,26 +96,59 @@ export function applyMessageEdit<T extends EditableMessage>(
       if (
         msg.message === edit.message &&
         Boolean(msg.isEdited) === isEdited &&
-        String(msg.editedAt ?? '') === String(editedAt ?? '')
+        String(msg.editedAt ?? '') === String(editedAt ?? '') &&
+        !newKind(msg)
       ) {
         return msg;
       }
       changed = true;
-      return { ...msg, message: edit.message, isEdited, editedAt };
+      return {
+        ...msg,
+        ...(newKind(msg) ? { ...kind, secure: undefined } : {}),
+        message: edit.message,
+        isEdited,
+        editedAt,
+      };
     }
     const parent = msg.parent;
     if (
       parent &&
       typeof parent === 'object' &&
       idOf(parent._id) === editedId &&
-      parent.message !== edit.message
+      (parent.message !== edit.message || newKind(parent))
     ) {
       changed = true;
-      return { ...msg, parent: { ...parent, message: edit.message } };
+      return { ...msg, parent: { ...parent, ...kind, message: edit.message } };
     }
     return msg;
   });
   return changed ? next : list;
+}
+
+/** `secureMessageOpened` socket payload, or the same from this phone. */
+export interface SecureStatePayload {
+  messageId?: string;
+  state?: 'sealed' | 'opened' | 'expired';
+  openedAt?: string | null;
+  expiresAt?: string | null;
+}
+
+// What happened to a secure message: "opened", "expired", or "sealed" again
+// because the receiver kept it to see later. Only this state is stored, never
+// the content.
+export function applySecureState<T extends EditableMessage>(
+  messages: T[],
+  { messageId, state = 'opened', openedAt, expiresAt }: SecureStatePayload = {},
+): T[] {
+  const id = idOf(messageId);
+  return (Array.isArray(messages) ? messages : []).map((msg) => {
+    if (!id || idOf(msg?._id) !== id) return msg;
+    const secure =
+      state === 'sealed'
+        ? { state, openedAt: null, expiresAt, kept: true }
+        : { ...(msg.secure || {}), state, openedAt: openedAt || msg.secure?.openedAt || null };
+    return { ...msg, secure };
+  });
 }
 
 // Same rules as the server: my own, confirmed, plain text messages with text.
