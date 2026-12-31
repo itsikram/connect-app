@@ -15,9 +15,9 @@ const Shape: React.FC<{ shape: BoardShape }> = ({ shape }) => {
   return <Path d={shape.d} strokeLinecap="round" {...look} />;
 };
 
-/** The empty board. Drawn once for its size: nothing on it ever changes. */
-export const BoardArt: React.FC<{ size: number }> = memo(({ size }) => (
-  <Svg width={size} height={size} viewBox={VIEW}>
+/** Everything on the empty board, for a picture of all of it or of a part. */
+export const BoardShapes: React.FC = memo(() => (
+  <>
     <Defs>
       <RadialGradient id="carrom-wood" cx="0.5" cy="0.42" r="0.75">
         <Stop offset="0" stopColor={COLORS.woodLight} />
@@ -43,6 +43,14 @@ export const BoardArt: React.FC<{ size: number }> = memo(({ size }) => (
         <Circle cx={x} cy={y} r={POCKET_R * 0.55} fill="none" stroke={COLORS.net} strokeWidth={3} />
       </React.Fragment>
     ))}
+  </>
+));
+BoardShapes.displayName = 'BoardShapes';
+
+/** The empty board. Drawn once for its size: nothing on it ever changes. */
+export const BoardArt: React.FC<{ size: number }> = memo(({ size }) => (
+  <Svg width={size} height={size} viewBox={VIEW}>
+    <BoardShapes />
   </Svg>
 ));
 BoardArt.displayName = 'BoardArt';

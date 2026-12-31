@@ -97,7 +97,11 @@ const shootOnce = async (gameId: string) => {
   if (players[turnSeat].profileId === BO.profileId) {
     const dy = turnSeat === 0 ? -10000 : 10000;
     expect((await bo.ask('carrom:shoot', { gameId, shots, x: 204, dx: 0, dy, power: 80 })).ok).toBe(true);
-  } else await phone.pull(0, phone.boardWidth() * 0.05, 200); // long enough for the aim to be sent
+  } else {
+    await phone.aimAt(500, 400);
+    await phone.pause(200); // long enough for the aim to be sent
+    await phone.shoot(500, 400, 0.12);
+  }
   await phone.until(() => bo.last().shots === shots + 1, 'the shot on both phones');
   return players[turnSeat].profileId as string;
 };
@@ -166,7 +170,7 @@ test('one nearby game per phone: hosting carrom ends the Ludo match, and says so
   // Nobody comes: the computer plays instead.
   await phone.press('carrom-play-computer');
   await phone.until(() => !phone.get('carrom-lobby'), 'the game to start');
-  await phone.press('carrom-tool-resign');
+  await phone.choose('carrom-tool-resign');
   await phone.press('carrom-delete');
   await phone.until(() => phone.get('carrom-your-games'), 'the menu');
   expect(carromLan().getStatus().role).toBe('none');

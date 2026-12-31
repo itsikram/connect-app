@@ -4,6 +4,7 @@ import { AimGuide } from './AimGuide';
 import { FRAME, PIECES, PIECE_R } from './art';
 import { BoardArt, WHOLE } from './BoardArt';
 import { flightOf, onScreen, type Fall } from './flight';
+import { Lens } from './Lens';
 import { nativeValue, Piece } from './Piece';
 import { SIZE, STRIKER, kindOf } from './physics';
 import { Striker } from './Striker';
@@ -72,8 +73,12 @@ export interface BoardProps {
   store: AimStore;
   /** This player may shoot now. */
   canAim: boolean;
-  /** The aim changed under this player's finger. */
+  /** Pulling back shoots. Else a finger only points, and the aim stays. */
+  pull: boolean;
+  /** Pulling: the aim changed under this player's finger. */
   onAim: (aim: Aim | null) => void;
+  /** Pointing: the finger is on this spot of the board. */
+  onPoint: (spot: Spot) => void;
   onShoot: (shot: CarromShot) => void;
   still: boolean;
   /** The table in words, for screen readers. */
@@ -81,8 +86,8 @@ export interface BoardProps {
   children?: React.ReactNode;
 }
 
-/** The board: drag anywhere on it, away from where the striker should go. */
-export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turned, store, canAim, onAim, onShoot, still, label, children }) => {
+/** The board: touch it where the striker should go, or (`pull`) drag away from there. */
+export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turned, store, canAim, pull, onAim, onPoint, onShoot, still, label, children }) => {
   const { pieces, playing, returning } = snapshot;
   const unit = size / WHOLE;
   const view = useMemo(() => ({ unit, turned }), [unit, turned]);
@@ -117,30 +122,47 @@ export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turne
     if (still) showing.setValue(1);
   }, [showing, still, pieces]);
 
-  const live = useRef({ canAim, seat, turned, unit, onAim, onShoot });
-  live.current = { canAim, seat, turned, unit, onAim, onShoot };
+  const live = useRef({ canAim, seat, turned, unit, pull, onAim, onPoint, onShoot });
+  live.current = { canAim, seat, turned, unit, pull, onAim, onPoint, onShoot };
   const held = useRef(false);
+  const pulling = useRef(false); // how the finger on the board began
   const responder = useMemo(() => {
+    let from = { x: 0, y: 0 }; // the board's own corner on the page
+    const point = (x: number, y: number) => {
+      const now = live.current;
+      const spot: Spot = [x / now.unit - FRAME, y / now.unit - FRAME];
+      now.onPoint(now.turned ? [SIZE - spot[0], SIZE - spot[1]] : spot);
+    };
     const drop = () => {
       held.current = false;
-      live.current.onAim(null);
+      store.set({ held: false });
+      if (pulling.current) live.current.onAim(null);
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => live.current.canAim,
       onMoveShouldSetPanResponder: () => false,
       // An aim is not given up to a scrolling page or the swipe back.
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
+      onPanResponderGrant: ({ nativeEvent }) => {
         held.current = true;
+        pulling.current = live.current.pull;
+        if (pulling.current) return;
+        from = { x: nativeEvent.pageX - nativeEvent.locationX, y: nativeEvent.pageY - nativeEvent.locationY };
+        store.set({ held: true });
+        point(nativeEvent.locationX, nativeEvent.locationY);
       },
-      onPanResponderMove: (_event, move) => {
+      onPanResponderMove: ({ nativeEvent }, move) => {
         const now = live.current;
         if (!held.current || !now.canAim || now.seat === null || move.numberActiveTouches > 1) return;
+        if (!pulling.current) {
+          point(nativeEvent.pageX - from.x, nativeEvent.pageY - from.y);
+          return;
+        }
         now.onAim(aimFrom({ dx: move.dx, dy: move.dy, width: SIZE * now.unit, turned: now.turned }));
       },
       onPanResponderRelease: () => {
         const { x, aim } = store.get();
-        if (!held.current || !live.current.canAim || !aim) {
+        if (!pulling.current || !held.current || !live.current.canAim || !aim) {
           drop();
           return;
         }
@@ -154,8 +176,10 @@ export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turne
 
   // The turn is over or the game is paused: nothing stays drawn back.
   useEffect(() => {
-    if (!canAim) held.current = false;
-  }, [canAim]);
+    if (canAim) return;
+    held.current = false;
+    store.set({ held: false });
+  }, [canAim, store]);
 
   const inner = SIZE * unit;
   return (
@@ -197,6 +221,7 @@ export const Board: React.FC<BoardProps> = ({ snapshot, size, seat, shots, turne
           />
         )}
       </Animated.View>
+      {!playing && seat !== null && canAim && <Lens store={store} pieces={pieces} seat={seat} unit={unit} turned={turned} />}
       {/* Fingers land here: anywhere on the board will do. */}
       <View
         style={StyleSheet.absoluteFill}

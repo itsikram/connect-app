@@ -1,10 +1,14 @@
-import { BASE_MAX_X, BASE_MIN_X, MAX_POWER, SIZE, nearestFree, wholeAim } from './physics';
+import { BASE_MAX_X, BASE_MIN_X, BASE_Y, MAX_POWER, SIZE, STRIKER_R, aimLine, nearestFree, wholeAim } from './physics';
 import type { Aim, AimEvent, Spot } from './types';
 
 /** A pull of this part of the board's width is a shot of full power. */
 export const FULL_PULL = 0.42;
 /** A pull shorter than this part of a full one is no shot. */
 export const LEAST_PULL = 0.06;
+/** Less power than this on the bar, and the shot is off. */
+export const LEAST_POWER = LEAST_PULL * MAX_POWER;
+/** This close to the striker a finger points nowhere. */
+const NEAR = STRIKER_R * 1.5;
 const SEND_EVERY_MS = 90;
 const SEND_AGAIN_MS = 300;
 
@@ -19,6 +23,28 @@ export const aimFrom = ({ dx, dy, width, turned }: { dx: number; dy: number; wid
   const way = turned ? 1 : -1;
   const aim = wholeAim(dx * way, dy * way);
   return aim && { ...aim, power: Math.min(MAX_POWER, Math.round(pull * MAX_POWER)) };
+};
+
+/** A way to shoot, without the power. */
+export type Way = Pick<Aim, 'dx' | 'dy'>;
+
+/** From the striker at `x` towards a spot on the board; null when that is too near to say. */
+export const wayTo = (seat: number, x: number, [toX, toY]: Spot, near = NEAR): Way | null => {
+  const dx = toX - x;
+  const dy = toY - BASE_Y[seat];
+  return Math.hypot(dx, dy) < near ? null : wholeAim(dx, dy);
+};
+
+/** The same way, turned a little: clockwise as seen, for either side of the board. */
+export const turnWay = ({ dx, dy }: Way, degrees: number): Way => {
+  const a = (degrees * Math.PI) / 180;
+  return wholeAim(dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)) || { dx, dy };
+};
+
+/** Where the striker meets something. Moved along its line it goes on aiming there. */
+export const pinOf = (pieces: (Spot | null)[], seat: number, x: number, way: Way): Spot => {
+  const meet = aimLine(pieces, seat, { x, ...way });
+  return [meet.x, meet.y];
 };
 
 /** The next free place `step` units further along the line; `x` itself when there is none. */
@@ -38,6 +64,12 @@ export interface AimView {
   aim: Aim | null;
   /** This player's own finger moves it: no gliding, and the ghost shows. */
   mine: boolean;
+  /** What the aim is kept on while the striker is moved. */
+  pin: Spot | null;
+  /** Goes up with every change by the player's hand: time to look closely. */
+  look: number;
+  /** A finger is on the board. */
+  held: boolean;
 }
 
 /**
@@ -46,13 +78,13 @@ export interface AimView {
  * be drawn again then, never the pieces.
  */
 export const createAimStore = () => {
-  let now: AimView = { x: SIZE / 2, aim: null, mine: true };
+  let now: AimView = { x: SIZE / 2, aim: null, mine: true, pin: null, look: 0, held: false };
   const listeners = new Set<() => void>();
   return {
     get: () => now,
     set: (next: Partial<AimView>) => {
       const view = { ...now, ...next };
-      if (view.x === now.x && view.aim === now.aim && view.mine === now.mine) return;
+      if ((Object.keys(next) as (keyof AimView)[]).every((key) => view[key] === now[key])) return;
       now = view;
       listeners.forEach((listener) => listener());
     },
@@ -72,14 +104,15 @@ export type AimStore = ReturnType<typeof createAimStore>;
  */
 export const createAimSender = (send: (view: Pick<AimEvent, 'x' | 'dx' | 'dy' | 'power'>) => void, now = () => Date.now()) => {
   let last = -Infinity;
-  let waiting: AimView | null = null;
+  let waiting: Pick<AimView, 'x' | 'aim'> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
-  const sendNow = ({ x, aim }: AimView) => {
+  const sendNow = ({ x, aim }: Pick<AimView, 'x' | 'aim'>) => {
     last = now();
-    send({ x, ...(aim || {}) });
+    // Without any power it would count as no aim at all.
+    send({ x, ...(aim ? { ...aim, power: Math.max(1, aim.power) } : {}) });
   };
-  const go = (view: AimView) => {
+  const go = (view: Pick<AimView, 'x' | 'aim'>) => {
     sendNow(view);
     again = setTimeout(() => sendNow(view), SEND_AGAIN_MS);
   };
@@ -90,7 +123,7 @@ export const createAimSender = (send: (view: Pick<AimEvent, 'x' | 'dx' | 'dy' | 
     waiting = null;
   };
   return {
-    push(view: AimView) {
+    push(view: Pick<AimView, 'x' | 'aim'>) {
       clearTimeout(again);
       waiting = view;
       if (timer) return;

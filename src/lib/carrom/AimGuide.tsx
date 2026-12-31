@@ -75,6 +75,7 @@ export const AimGuide: React.FC<Props> = memo(({ store, pieces, seat, unit, turn
   const [sx, sy] = onScreen(x, BASE_Y[seat], view);
   const [gx, gy] = onScreen(meet.x, meet.y, view);
   const from = (RING_HALF + 8) * unit;
+  const drawn = aim.power > 1; // else it is only a direction
   const run = Math.max(0, Math.hypot(gx - sx, gy - sy) - from - (mine ? STRIKER_R * unit : 0));
   const color = powerColor(aim.power);
   const ringSize = RING_HALF * 2 * unit;
@@ -105,6 +106,7 @@ export const AimGuide: React.FC<Props> = memo(({ store, pieces, seat, unit, turn
           <Arrow unit={unit} />
         </View>
       )}
+      {drawn && (
       <View style={[styles.ring, { left: sx - ringSize / 2, top: sy - ringSize / 2 }]}>
         <Svg width={ringSize} height={ringSize} viewBox={`${-RING_HALF} ${-RING_HALF} ${RING_HALF * 2} ${RING_HALF * 2}`}>
           <Circle r={RING} fill="none" stroke="#0A111C" strokeOpacity={0.4} strokeWidth={RING_W} />
@@ -119,11 +121,14 @@ export const AimGuide: React.FC<Props> = memo(({ store, pieces, seat, unit, turn
           />
         </Svg>
       </View>
+      )}
+      {drawn && (
       <View style={[styles.label, { left: sx - 22, top: label - 9, borderColor: color }]}>
         <Text allowFontScaling={false} style={styles.labelText} testID="carrom-power">
           {Math.round(aim.power / 10)}
         </Text>
       </View>
+      )}
     </View>
   );
 });
