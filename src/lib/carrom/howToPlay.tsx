@@ -6,15 +6,23 @@ import { Btn } from '../chess/ui';
 import { HOW_TO_PLAY, VARIANT_NAMES, VARIANT_TEXT } from './words';
 import { VARIANTS } from './pickers';
 
-/** The rules on one sheet. */
-export const howToPlay = (onClose: () => void): SheetContent => ({
+// The website shoots by pulling back, and so does the app where that is switched on.
+const [, , ...RULES] = HOW_TO_PLAY;
+const SLIDE_STEPS: typeof HOW_TO_PLAY = [
+  ['Place the striker', "Slide it along your line. The arrows beside it move it a little. It can't stand on a piece."],
+  ['Aim', 'Touch the board where you want to shoot. The line stays when you lift your finger, and the round arrows turn it a little.'],
+  ['Slide to shoot', 'Slide the bar to the right for the power and let go. Slide it back to cancel.'],
+];
+
+/** The rules on one sheet. `pull`: this phone shoots by pulling back. */
+export const howToPlay = (onClose: () => void, pull = false): SheetContent => ({
   id: 'how-to',
   kind: 'sheet',
   title: 'How to play',
   onClose,
   body: (
     <>
-      {HOW_TO_PLAY.map(([title, text], index) => (
+      {(pull ? HOW_TO_PLAY : [...SLIDE_STEPS, ...RULES]).map(([title, text], index) => (
         <View key={title} style={styles.step}>
           <View style={styles.number}>
             <Text style={styles.numberText}>{index + 1}</Text>

@@ -14,6 +14,7 @@ import { allGames, isDeviceSetup, useDeviceGames } from '../deviceGame';
 import { useLudoRequest } from '../ludo/useServerGame';
 import { MiniBoard } from './BoardArt';
 import { howToPlay } from './howToPlay';
+import { usePullBack } from './usePullBack';
 import { CARROM_DEVICE } from './device';
 import { carromLan } from './lan';
 import { MenuHero } from './MenuHero';
@@ -97,6 +98,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
   const [mode, setMode] = useState<CarromMode | null>(null);
   const [showNearby, setShowNearby] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [pull] = usePullBack();
   const [serverGames, setGames] = useState<CarromSummary[] | null>(null);
   // Against the computer and two on one phone: those games live on this phone.
   const here = useDeviceGames<CarromSummary>(CARROM_DEVICE, me, focused);
@@ -221,7 +223,7 @@ export const CarromMenu: React.FC<CarromScreenProps> = ({ me, myProfile, sound, 
           () => setEndingNearby(false),
         )
       : showHelp
-        ? howToPlay(() => setShowHelp(false))
+        ? howToPlay(() => setShowHelp(false), pull)
         : joinRoom.content || newGame;
 
   const inviteRow = (invite: (typeof invites.invites)[number]) => (

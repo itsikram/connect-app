@@ -46,7 +46,7 @@ const finger = (id, from) => {
     keeps: () => handlers().onResponderTerminationRequest(touch(from, last, at)) === false,
     down: () => send('onResponderGrant'),
     to: (x, y) => send('onResponderMove', { x, y }),
-    up: () => send('onResponderRelease'),
+    up: (x, y) => send('onResponderRelease', x === undefined ? undefined : { x, y }),
   };
 };
 
@@ -64,6 +64,38 @@ Object.assign(phone, {
     await hand.to(300 + dx, 300 + dy);
     if (hold) await act(() => new Promise((done) => setTimeout(done, hold)));
     await hand.up();
+  },
+  /** Where the board is touched, from its top left with the frame, for a spot as it is seen there. */
+  spot: (x, y) => ({ x: ((x + 62) * phone.boardWidth()) / 1000, y: ((y + 62) * phone.boardWidth()) / 1000 }),
+  /** A finger that touches the board at a spot (as seen: the player's own line is at 842) and lifts. */
+  async aimAt(x, y) {
+    await phone.myTurn();
+    const hand = finger('carrom-touch', phone.spot(x, y));
+    if (!hand.wants()) throw new Error('The board does not take the finger');
+    await hand.down();
+    await hand.up();
+  },
+  /** A finger on the bar: 235 points wide, so 176.25 points are full power. */
+  async bar() {
+    await phone.myTurn();
+    await act(async () => phone.get('carrom-shot-bar').props.onLayout({ nativeEvent: { layout: { width: 235, height: 58 } } }));
+    const hand = finger('carrom-shot-bar', { x: 25, y: 20 });
+    return { ...hand, power: (part) => hand.to(25 + 176.25 * part, 20), upAt: (part) => hand.up(25 + 176.25 * part, 20) };
+  },
+  /** Aims at a spot and slides for the power, a part of 1. */
+  async shoot(x, y, power) {
+    await phone.aimAt(x, y);
+    const hand = await phone.bar();
+    if (!hand.wants()) throw new Error('The bar does not take the finger');
+    await hand.down();
+    await hand.power(power / 2);
+    await hand.power(power);
+    await hand.up();
+  },
+  /** Something from the menu with the three dots. */
+  async choose(id) {
+    await phone.press('carrom-more');
+    await phone.press(id);
   },
   /** Width of the board without its frame. */
   boardWidth: () => {

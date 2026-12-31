@@ -148,7 +148,7 @@ describe('aiming', () => {
     jest.useFakeTimers();
     const sent: any[] = [];
     const sender = createAimSender((view) => sent.push(view.x));
-    const move = (x: number) => sender.push({ x, aim: null, mine: true });
+    const move = (x: number) => sender.push({ x, aim: null });
     move(1);
     move(2);
     move(3);

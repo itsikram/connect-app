@@ -51,28 +51,28 @@ export const PlaceSlider: React.FC<Props> = memo(({ store, size, height, turned,
   live.current = { unit, turned, enabled, onPlace, onPlaced };
 
   const responder = useMemo(() => {
-    let from = 0;
     let lifted = 0;
+    let from = 0;
     const putDown = () => {
       if (store.get().x !== lifted) live.current.onPlaced?.();
     };
-    const place = (at: number) => {
+    // From where it stands, however far from it the finger came down.
+    const move = (by: number) => {
       const now = live.current;
-      if (!now.enabled) return;
-      const seen = at / now.unit - FRAME;
-      now.onPlace(now.turned ? SIZE - seen : seen);
+      if (now.enabled) now.onPlace(lifted + (by / now.unit) * (now.turned ? -1 : 1));
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => live.current.enabled,
       onMoveShouldSetPanResponder: () => false,
       // Neither a scrolling page nor the swipe back may take the striker away.
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (event) => {
-        from = event.nativeEvent.locationX;
+      onPanResponderGrant: ({ nativeEvent }) => {
+        from = nativeEvent.pageX;
         lifted = store.get().x;
-        place(from);
       },
-      onPanResponderMove: (_event, move) => place(from + move.dx),
+      onPanResponderMove: ({ nativeEvent }, { numberActiveTouches }) => {
+        if (numberActiveTouches <= 1) move(nativeEvent.pageX - from);
+      },
       onPanResponderRelease: putDown,
       onPanResponderTerminate: putDown,
     });
@@ -99,7 +99,6 @@ export const PlaceSlider: React.FC<Props> = memo(({ store, size, height, turned,
         onStep(STEP * right * (turned ? -1 : 1));
       }}
     >
-      {/* The finger's place is measured from the row, so nothing inside it takes a touch. */}
       <View pointerEvents="none" style={[styles.part, { left: (FRAME + LEFT) * unit, top: height / 2 - HALF * unit }]}>
         <Track unit={unit} />
       </View>

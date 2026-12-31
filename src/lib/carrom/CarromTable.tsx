@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Share, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ChessSheet, Pair, type SheetContent } from '../chess/ChessSheet';
 import { Header } from '../chess/Header';
@@ -16,8 +16,9 @@ import { LockedRoom, RoomPanel, useGameRoom } from '../gameRoom';
 import { useBoardRoom } from '../ludo/useBoardRoom';
 import { useConnectSearch } from '../ludo/useConnectSearch';
 import { useConnectionHealth } from '../ludo/useConnectionHealth';
-import { createAimSender, createAimStore, stepAlong } from './aim';
+import { createAimSender, createAimStore, pinOf, stepAlong, turnWay, wayTo, type Way } from './aim';
 import { Board } from './Board';
+import { tick } from './feel';
 import { howToPlay } from './howToPlay';
 import { useCarromLink } from './device';
 import { CARROM_LAN, carromLan } from './lan';
@@ -25,25 +26,35 @@ import { LEVEL_TEXT } from './pickers';
 import { PieceArt } from './PieceArt';
 import { PlaceSlider } from './PlaceSlider';
 import { PlayerBar } from './PlayerBar';
+import { ShotBar } from './ShotBar';
+import { StepButton } from './StepButton';
+import { TableMenu } from './TableMenu';
 import { SIZE, nearestFree } from './physics';
 import { POINTS_TO_WIN } from './rules';
 import { soundFor } from './sounds';
 import { useCarromMatch } from './useCarromMatch';
 import { useComputerPlayer } from './useComputerPlayer';
+import { usePullBack } from './usePullBack';
 import { VARIANT_NAMES, outcomeText, resultText } from './words';
 import type { CarromScreenProps } from './CarromMenu';
-import type { Aim, AimEvent, CarromAnswer, CarromPlayer, CarromShot } from './types';
+import type { Aim, AimEvent, CarromAnswer, CarromPlayer, CarromShot, Spot } from './types';
 
 const TURN_KEY = 'carrom.turnBoard'; // "0" when the board should stay still in pass & play
-const HINT_KEY = 'carrom.hintSeen'; // how to shoot, told once on this phone
+const HINT_KEY = 'carrom.slideHintSeen'; // how to shoot, told once on this phone
 const TURN_AFTER_MS = 650;
 const RESULT_AFTER_MS = 900;
 const SAY_MS = 1600;
 const PAGE_END = 8;
-const SLIDER = 48;
-const SLIDER_SLIM = 44;
+const SLIDER = 52;
+const SLIDER_SLIM = 46;
 const TOOLS = 58;
 const TOOLS_SLIM = 48;
+const MIDDLE: Spot = [SIZE / 2, SIZE / 2];
+/** One tap, held down, and held for longer: degrees, and board units for the striker. */
+const TURNS = [0.1, 0.2, 0.6];
+const STEPS = [4, 6, 14];
+const LONG_COUNT = 14;
+const stepOf = (sizes: number[], count: number) => sizes[count === 0 ? 0 : count < LONG_COUNT ? 1 : 2];
 type Ask = 'resign' | 'restart';
 const ANSWER_TEXT: Record<string, string> = { rematch_declined: "They don't want a rematch now." };
 const GONE: Record<string, [string, string]> = {
@@ -109,6 +120,8 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   const [facing, setFacing] = useState<number | null>(null); // pass & play: the seat the board is turned to
   const [showResult, setShowResult] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [pull, setPull] = usePullBack();
   const [hint, setHint] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +133,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   const autoAcceptRef = useRef(false);
   const lastAimRef = useRef<AimEvent | null>(null); // the other player's, also when it comes too early
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const live = useRef<{ onEvent: (kind: string, detail?: any) => void; onAim: () => void; keepsResult?: boolean }>({ onEvent: () => {}, onAim: () => {} });
+  const live = useRef<{ onEvent: (kind: string, detail?: any) => void; onAim: () => void; keepsResult?: boolean; canAim?: boolean; aimAgain?: () => void }>({ onEvent: () => {}, onAim: () => {} });
 
   useEffect(() => {
     const all = timers.current;
@@ -241,9 +254,10 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   const placesRef = useRef<Record<number, number>>({});
   const pieces = state?.pieces;
   const boardKey = state && `${state.epoch}.${state.round}.${state.shots}.${turnSeat}`;
+  live.current.canAim = canAim;
   useEffect(() => {
     if (!pieces) return;
-    store.set({ x: nearestFree(pieces, turnSeat, placesRef.current[turnSeat] ?? SIZE / 2) ?? SIZE / 2, aim: null, mine: true });
+    store.set({ x: nearestFree(pieces, turnSeat, placesRef.current[turnSeat] ?? SIZE / 2) ?? SIZE / 2, aim: null, pin: null, mine: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardKey, store]);
   // An aim that came while the last shot was still rolling here.
@@ -261,7 +275,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     if (watched) sender.push(store.get());
   }, [watched, sender, store]);
   const show = useCallback(
-    (view: { x?: number; aim?: Aim | null }) => {
+    (view: { x?: number; aim?: Aim | null; pin?: Spot | null; look?: number }) => {
       const before = store.get();
       store.set({ ...view, mine: true });
       // Only what is new: a finger that hardly moves must not use up the turn of the next aim.
@@ -273,10 +287,58 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     (x: number | null) => {
       if (x === null || !canAim) return;
       placesRef.current[turnSeat] = x;
-      show({ x });
+      const { aim, pin, look } = store.get();
+      if (pull || !aim || !pin) {
+        show({ x });
+        return;
+      }
+      // The striker goes along its line, and goes on aiming at the same thing.
+      show({ x, aim: { ...(wayTo(turnSeat, x, pin) || aim), power: 0 }, look: look + 1 });
     },
-    [canAim, turnSeat, show],
+    [canAim, turnSeat, show, pull, store],
   );
+  /** The aim that stays: a direction, until the bar gives it power. */
+  const pointTo = useCallback(
+    (way: Way, looking = 1) => {
+      const { x, look } = store.get();
+      show({ aim: { dx: way.dx, dy: way.dy, power: 0 }, pin: pinOf(pieces || [], turnSeat, x, way), look: look + looking });
+    },
+    [pieces, turnSeat, show, store],
+  );
+  const onPoint = useCallback(
+    (spot: Spot) => {
+      const way = canAim && wayTo(turnSeat, store.get().x, spot);
+      if (way) pointTo(way);
+    },
+    [canAim, turnSeat, pointTo, store],
+  );
+  const lastRef = useRef<{ key: typeof boardKey; way: Way } | null>(null);
+  const onTurn = (degrees: number) => {
+    const { aim } = store.get();
+    if (canAim && aim) pointTo(turnWay(aim, degrees));
+  };
+  const onPower = useCallback(
+    (power: number) => {
+      const { aim } = store.get();
+      if (canAim && aim) show({ aim: { ...aim, power } });
+    },
+    [canAim, show, store],
+  );
+  const soundOn = sound.enabled;
+  const onTick = useCallback(() => {
+    if (soundOn) tick(); // switched off together, as with every other touch of a game
+  }, [soundOn]);
+  // There is always a line to start from: at the middle of the board, or the one
+  // of a shot that was refused.
+  const startAim = useCallback(() => {
+    if (!canAim) return;
+    const { x, aim, pin } = store.get();
+    if (pull) {
+      if (pin) show({ aim: null, pin: null });
+    } else if (!aim) pointTo(lastRef.current?.key === boardKey ? lastRef.current.way : wayTo(turnSeat, x, MIDDLE)!, 0);
+  }, [canAim, boardKey, pull, turnSeat, pointTo, show, store]);
+  live.current.aimAgain = startAim;
+  useEffect(startAim, [startAim]);
   const onPlace = useCallback((x: number) => placeAt(nearestFree(pieces || [], turnSeat, x)), [placeAt, pieces, turnSeat]);
   const onStep = useCallback((step: number) => placeAt(stepAlong(pieces || [], turnSeat, store.get().x, step)), [placeAt, pieces, turnSeat, store]);
   const onAim = useCallback((aim: Aim | null) => (canAim ? show({ aim }) : store.set({ aim: null })), [canAim, show, store]);
@@ -359,8 +421,18 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
     setNotice('');
     sender.stop();
     if (hint) closeHint();
+    lastRef.current = { key: boardKey, way: next };
     const result = report(await actions.shoot(next));
-    if (result && !result.ok) sound.play('error');
+    if (!result || result.ok) return;
+    sound.play('error');
+    // Refused before anything was shown: the aim is there again.
+    if (live.current.canAim && !store.get().aim) live.current.aimAgain?.();
+  };
+  const slideShot = () => {
+    const { x, aim } = store.get();
+    if (!aim) return;
+    store.set({ aim: null, pin: null });
+    shoot({ x, ...aim });
   };
   const shareLink = async () => {
     const url = `${SITE}/carrom-game/${encodeURIComponent(gameId)}`;
@@ -517,7 +589,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
         : hint && canAim
           ? {
               id: 'hint',
-              text: 'Pull back anywhere on the board, then let go to shoot.',
+              text: pull ? 'Pull back anywhere on the board, then let go to shoot.' : 'Touch the board to aim. Then slide the bar to shoot.',
               buttons: [<Btn key="ok" small label="Got it" onPress={closeHint} testID="carrom-hint-ok" />],
             }
           : null;
@@ -614,7 +686,7 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
         </>
       ),
     };
-  } else if (showHelp) content = howToPlay(() => setShowHelp(false));
+  } else if (showHelp) content = howToPlay(() => setShowHelp(false), pull);
   else if (ended && showResult) {
     content = resultCard({
       title: outcome.title,
@@ -655,20 +727,23 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
   // gets lower (`slim`) before the board gets smaller.
   const switches = mode === 'local' && isMember;
   const wide = Math.min(room.width - 12, 660);
-  const slim = room.height - (2 * 60 + SLIDER + TOOLS + (switches ? 44 : 0) + 6 * 8) < wide;
+  const slim = room.height - (2 * 60 + SLIDER + TOOLS + 6 * 8) < wide;
   const gap = slim ? 5 : 8;
   const slider = slim ? SLIDER_SLIM : SLIDER;
   const guess = slim
-    ? { above: 46, below: 46 + slider + TOOLS_SLIM + (switches ? 44 : 0) + 2 * gap }
-    : { above: 60, below: 60 + slider + TOOLS + (switches ? 48 : 0) + 2 * gap };
+    ? { above: 46, below: 46 + slider + TOOLS_SLIM + 2 * gap }
+    : { above: 60, below: 60 + slider + TOOLS + 2 * gap };
   const size = Math.floor(Math.max(150, Math.min(wide, room.heightLeft(guess, 2 * gap + PAGE_END))));
   const bottom = turned ? 1 : 0;
-  // A banner stands where nothing is needed right now, so the board keeps its size.
+  // A banner stands where nothing is needed right now, so the board keeps its size:
+  // on the slider, or while this player aims on the other one's bar.
   const overSlider = Boolean(banner) && !canAim;
   const replaying = Boolean(shot?.replay);
   const counted = players.map((p, seat) => `${names[seat]} ${p.score}${classic ? ' of 9' : ' points'}`).join(', ');
   const whose = !playing ? '' : ` ${turnSeat === viewer ? 'Your turn' : `${names[turnSeat]} plays`}.`;
 
+  const low = slim ? TOOLS_SLIM : TOOLS;
+  const way = turned ? -1 : 1;
   const tools = isMember && !lobby && (
     <View style={styles.tools}>
       {ended ? (
@@ -686,18 +761,38 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
           <Tool slim={slim} icon="trophy" label="Result" onPress={() => setShowResult(true)} testID="carrom-tool-result" />
           <Tool slim={slim} icon="plus" label="New game" onPress={toMenu} testID="carrom-tool-new" />
         </>
+      ) : replaying ? (
+        <Tool slim={slim} icon="play" label="Skip" onPress={actions.skip} testID="carrom-tool-skip" />
       ) : (
         <>
-          <Tool
-            slim={slim}
-            icon="play"
-            label={replaying ? 'Skip' : 'Replay'}
-            disabled={!replaying && !snapshot.canReplay}
-            onPress={replaying ? actions.skip : actions.replay}
-            testID="carrom-tool-replay"
+          <StepButton
+            icon="restart"
+            caption="Aim"
+            label="Turn the aim left"
+            height={low}
+            enabled={canAim && !pull}
+            onStep={(count) => onTurn(-stepOf(TURNS, count))}
+            testID="carrom-turn-left"
           />
-          {!withPerson && <Tool slim={slim} icon="restart" label="Restart" disabled={!ready || busy} onPress={() => setAsk('restart')} testID="carrom-tool-restart" />}
-          <Tool slim={slim} icon="flag" label="Give up" danger disabled={!ready || busy || (mode === 'local' && !settled)} onPress={() => setAsk('resign')} testID="carrom-tool-resign" />
+          {pull ? (
+            <View style={styles.pullNote}>
+              <Text style={styles.pullText} numberOfLines={2}>
+                Pull back on the board and let go
+              </Text>
+            </View>
+          ) : (
+            <ShotBar store={store} height={low} enabled={canAim} onPower={onPower} onTick={onTick} onShoot={slideShot} />
+          )}
+          <StepButton
+            icon="restart"
+            mirrored
+            caption="Aim"
+            label="Turn the aim right"
+            height={low}
+            enabled={canAim && !pull}
+            onStep={(count) => onTurn(stepOf(TURNS, count))}
+            testID="carrom-turn-right"
+          />
         </>
       )}
     </View>
@@ -719,14 +814,15 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
         game="carrom"
         buttons={[
           { icon: sound.enabled ? 'soundOn' : 'soundOff', label: 'Sound', on: sound.enabled, onPress: sound.toggle, testID: 'carrom-sound' },
-          { icon: 'help', label: 'How to play', onPress: () => setShowHelp(true), testID: 'carrom-help' },
+          !(isMember && playing) && { icon: 'help', label: 'How to play', onPress: () => setShowHelp(true), testID: 'carrom-help' },
           isMember && playing && { icon: 'pause', label: 'Pause', disabled: paused || !ready || busy, onPress: () => run(actions.pause), testID: 'carrom-pause' },
+          isMember && playing && { icon: 'more', label: 'More', on: showMenu, onPress: () => setShowMenu(!showMenu), testID: 'carrom-more' },
         ]}
       />
       <View style={styles.room} onLayout={room.on.page} testID="carrom-room">
         <View style={[styles.column, { gap, maxWidth: Math.max(size, 340) }]}>
           <View style={styles.part} onLayout={room.on.above}>
-            {barFor(1 - bottom)}
+            {banner && !overSlider ? <View style={[styles.overBar, { minHeight: slim ? 46 : 60 }]}>{bannerView}</View> : barFor(1 - bottom)}
           </View>
           <Board
             snapshot={snapshot}
@@ -736,7 +832,9 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             turned={turned}
             store={store}
             canAim={canAim}
+            pull={pull}
             onAim={onAim}
+            onPoint={onPoint}
             onShoot={shoot}
             still={reduceMotion}
             label={`Carrom board. ${counted}.${whose}`}
@@ -748,27 +846,18 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
             {overSlider ? (
               bannerView
             ) : (
-              <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onPlaced={onPlaced} onStep={onStep} />
-            )}
-            {/* As high with a banner as with the tools, so the board stays where it is. */}
-            <View style={[styles.low, !lobby && { minHeight: slim ? TOOLS_SLIM : TOOLS }]}>{banner && !overSlider ? bannerView : tools}</View>
-            {switches && (
-              <View style={styles.switch}>
-                <Text style={styles.switchText}>Turn the board to each player</Text>
-                <Switch
-                  value={turnBoard}
-                  onValueChange={(on) => {
-                    setTurnBoard(on);
-                    setFacing(null);
-                    AsyncStorage.setItem(TURN_KEY, on ? '1' : '0').catch(() => {});
-                  }}
-                  trackColor={{ true: C.accent, false: '#33465C' }}
-                  thumbColor="#FFFFFF"
-                  accessibilityLabel="Turn the board to each player"
-                  testID="carrom-turn-switch"
-                />
+              <View style={styles.slider}>
+                <PlaceSlider store={store} size={size} height={slider} turned={turned} enabled={canAim} onPlace={onPlace} onPlaced={onPlaced} onStep={onStep} />
+                {isMember && !ended && (
+                  // Beside the track, over the ends of the slider's row.
+                  <View style={styles.moves} pointerEvents="box-none">
+                    <StepButton icon="back" caption="Move" label="Move the striker left" height={slider - 4} enabled={canAim} onStep={(count) => onStep(-way * stepOf(STEPS, count))} testID="carrom-move-left" />
+                    <StepButton icon="next" caption="Move" label="Move the striker right" height={slider - 4} enabled={canAim} onStep={(count) => onStep(way * stepOf(STEPS, count))} testID="carrom-move-right" />
+                  </View>
+                )}
               </View>
             )}
+            <View style={[styles.low, !lobby && { minHeight: low }]}>{tools}</View>
           </View>
         </View>
 
@@ -800,6 +889,28 @@ export const CarromTable: React.FC<CarromScreenProps & { gameId: string; acceptI
           />
         ) : null}
 
+        {showMenu && isMember && playing && !paused && (
+          <TableMenu
+            onClose={() => setShowMenu(false)}
+            rows={[
+              { label: 'Replay last shot', disabled: !snapshot.canReplay || replaying, onPress: actions.replay, testID: 'carrom-tool-replay' },
+              !withPerson && { label: 'Restart', disabled: !ready || busy, onPress: () => setAsk('restart'), testID: 'carrom-tool-restart' },
+              { label: 'How to play', onPress: () => setShowHelp(true), testID: 'carrom-help' },
+              { label: 'Shoot by pulling back', on: pull, onPress: () => setPull(!pull), testID: 'carrom-pull-switch' },
+              switches && {
+                label: 'Turn the board to each player',
+                on: turnBoard,
+                onPress: () => {
+                  setTurnBoard(!turnBoard);
+                  setFacing(null);
+                  AsyncStorage.setItem(TURN_KEY, turnBoard ? '0' : '1').catch(() => {});
+                },
+                testID: 'carrom-turn-switch',
+              },
+              { label: 'Give up', danger: true, disabled: !ready || busy || (mode === 'local' && !settled), onPress: () => setAsk('resign'), testID: 'carrom-tool-resign' },
+            ]}
+          />
+        )}
         {Boolean(notice) && !invite && <Notice text={notice} onClose={() => setNotice('')} game="carrom" />}
         {invite && (
           <LiveInvite
@@ -824,9 +935,13 @@ const styles = StyleSheet.create({
   column: { width: '100%', alignItems: 'center', paddingHorizontal: 6 },
   part: { alignSelf: 'stretch' },
   low: { alignSelf: 'stretch', justifyContent: 'center' },
-  tools: { alignSelf: 'stretch', flexDirection: 'row', gap: 8 },
-  switch: { alignSelf: 'stretch', minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
-  switchText: { color: C.muted, fontSize: 14, fontWeight: '600' },
+  tools: { alignSelf: 'stretch', flexDirection: 'row', gap: 8, direction: 'ltr' },
+  overBar: { justifyContent: 'center' },
+  slider: { alignSelf: 'stretch', justifyContent: 'center' },
+  // Left stays left in Arabic or Urdu, as on the slider between them.
+  moves: { ...StyleSheet.absoluteFill, direction: 'ltr', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pullNote: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  pullText: { color: C.muted, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   saying: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24 },
   said: {
     paddingHorizontal: 18,
