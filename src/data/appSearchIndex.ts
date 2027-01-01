@@ -40,6 +40,7 @@ export type AppSearchAction =
 export type AppSearchFlag =
   | 'walletEnabled'
   | 'recoveryEnabled'
+  | 'bugReports'
   | 'subscriptionEnabled'
   | 'iosStayConnected'
   | 'assistantWidgets';
@@ -152,7 +153,7 @@ const TILES: AppSearchItem[] = [
     private: true,
   }),
   tile('wallet', WEB.wallet, 'Your coins', 'coin balance কয়েন টাকা', menu('Wallet'), { flag: 'walletEnabled' }),
-  tile('bug-reports', WEB['bug-reports'], 'Mark what is wrong and copy it as a message', 'report correction', menu('BugReports'), { after: true }),
+  tile('bug-reports', WEB['bug-reports'], 'Mark what is wrong and copy it as a message', 'report correction', menu('BugReports'), { after: true, flag: 'bugReports' }),
   tile('settings', WEB.settings, 'Change how Connect works', '', menu('Settings'), {
     // Not the Menu's words (theme, password…): those find the setting itself here.
     words: 'setting preferences options control সেটিংস',

@@ -13,6 +13,7 @@ const app = read('App.tsx');
 const everything = availableAppSearchItems('android', {
   walletEnabled: true,
   recoveryEnabled: true,
+  bugReports: true,
   subscriptionEnabled: true,
   assistantWidgets: true,
 });

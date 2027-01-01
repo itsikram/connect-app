@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { useAppLockShown } from '../../lib/appLockState';
-import { onBugRequest, useReporterState, type BugRequest } from '../../lib/bugReport/reporterState';
+import { checkBugAccess, onBugRequest, setReporterAccount, useReporterState, type BugRequest } from '../../lib/bugReport/reporterState';
 
 /**
- * The bug button over every screen, while it is switched on in Menu > Bug
- * reports. Until then (or until that screen asks for something) nothing of it
- * is loaded.
+ * The bug button over every screen, for the people chosen in the admin panel,
+ * until they hide it in Menu > Bug reports. While it is not shown (and until
+ * that screen asks for something) nothing of it is loaded.
  */
 const BugReporterHost = () => {
   const myId = useSelector((state: RootState) => String((state.profile as any)?._id || ''));
@@ -15,6 +16,16 @@ const BugReporterHost = () => {
   const locked = useAppLockShown();
   const [first, setFirst] = useState<BugRequest | null>(null);
 
+  useEffect(() => {
+    setReporterAccount(myId);
+  }, [myId]);
+  // Back in the app: the list in the admin panel may have changed.
+  useEffect(() => {
+    const watch = AppState.addEventListener('change', next => {
+      if (next === 'active') checkBugAccess();
+    });
+    return () => watch.remove();
+  }, []);
   useEffect(() => onBugRequest(request => setFirst(now => now || request)), []);
 
   if (!myId || (!on && !first)) return null;

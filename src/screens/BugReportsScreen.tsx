@@ -28,7 +28,7 @@ const BugReportsScreen = () => {
   const { colors, isDarkMode } = useTheme();
   const { showToast } = useModernToast();
   const myId = useSelector((state: RootState) => String((state.profile as any)?._id || ''));
-  const { on } = useReporterState();
+  const { allowed, on } = useReporterState();
   const [reports, setReports] = useState<BugReport[]>([]);
   const [copying, setCopying] = useState<string | null>(null);
 
@@ -158,23 +158,29 @@ const BugReportsScreen = () => {
               Mark what is wrong, type a few words, copy the message and paste it where the bug gets fixed. Reports stay on this phone until
               you copy them.
             </Text>
-            <View style={[styles.card, styles.switchRow, card]}>
-              <View style={styles.words}>
-                <Text style={[styles.name, primary]}>Bug button on every screen</Text>
-                <Text style={[styles.meta, muted]}>Picture, video or a written note, from any screen. Drag it if it is in the way.</Text>
-              </View>
-              <Switch
-                value={on}
-                onValueChange={setBugButtonOn}
-                trackColor={{ true: colors.primary, false: colors.border.secondary }}
-                accessibilityLabel="Bug button on every screen"
-              />
-            </View>
-            <View style={styles.starts}>
-              {start('Write a note', 'pen', () => requestBugReport({ kind: 'note' }))}
-              {start('Choose a picture', 'image', () => requestBugReport({ kind: 'choose' }))}
-              {canCapture() ? start('Record the screen', 'video', () => requestBugReport({ kind: 'video' })) : null}
-            </View>
+            {allowed ? (
+              <>
+                <View style={[styles.card, styles.switchRow, card]}>
+                  <View style={styles.words}>
+                    <Text style={[styles.name, primary]}>Bug button on every screen</Text>
+                    <Text style={[styles.meta, muted]}>Picture, video or a written note, from any screen. Drag it if it is in the way.</Text>
+                  </View>
+                  <Switch
+                    value={on}
+                    onValueChange={setBugButtonOn}
+                    trackColor={{ true: colors.primary, false: colors.border.secondary }}
+                    accessibilityLabel="Bug button on every screen"
+                  />
+                </View>
+                <View style={styles.starts}>
+                  {start('Write a note', 'pen', () => requestBugReport({ kind: 'note' }))}
+                  {start('Choose a picture', 'image', () => requestBugReport({ kind: 'choose' }))}
+                  {canCapture() ? start('Record the screen', 'video', () => requestBugReport({ kind: 'video' })) : null}
+                </View>
+              </>
+            ) : (
+              <Text style={[styles.intro, primary]}>Bug reports are not switched on for your account.</Text>
+            )}
             {fresh.length > 1 ? (
               <TouchableOpacity
                 style={[styles.all, { backgroundColor: colors.primary }]}
@@ -189,12 +195,12 @@ const BugReportsScreen = () => {
             ) : null}
           </View>
         }
-        ListEmptyComponent={
+        ListEmptyComponent={!allowed ? null : (
           <View style={styles.empty}>
             <Icon name="bug" size={34} color={colors.text.secondary} />
             <Text style={[styles.meta, muted]}>No reports yet.</Text>
           </View>
-        }
+        )}
       />
     </SafeAreaView>
   );

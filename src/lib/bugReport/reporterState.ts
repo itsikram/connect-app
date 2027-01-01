@@ -1,19 +1,32 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import api from '../api';
 import type { BugReport } from './reportText';
 
-/* The bug button: on or off on this phone, where it stands, and how to call it. */
+/*
+ * The bug button: who gets it, on or off on this phone, where it stands, and
+ * how to call it. The people are chosen in the admin panel (Settings > Bug
+ * button). For them it is on until they hide it; nobody else sees any of it.
+ * Same as the website's src/bugReport/reporterState.js.
+ */
+const ALLOWED_KEY = 'connect_bug_button_for'; // the last account seen on the list
 const ON_KEY = 'connect_bug_button';
 const PLACE_KEY = 'connect_bug_button_place';
+const ASK_AGAIN_MS = 5 * 60 * 1000;
 
 export type ButtonPlace = { side: 'left' | 'right'; y: number };
-type State = { on: boolean; place: ButtonPlace };
+type State = { allowed: boolean; on: boolean; place: ButtonPlace };
 
-let state: State = { on: false, place: { side: 'right', y: 0.62 } };
+let state: State = { allowed: false, on: false, place: { side: 'right', y: 0.62 } };
 let loading: Promise<void> | null = null;
+let hidden = false;
+let lastAllowed = '';
+let account = '';
+let askedAt = 0;
 const listeners = new Set<() => void>();
-const set = (next: Partial<State>) => {
+const set = (next: Partial<Omit<State, 'on'>>) => {
   state = { ...state, ...next };
+  state.on = state.allowed && !hidden;
   listeners.forEach(listener => listener());
 };
 
@@ -28,9 +41,14 @@ const placeFrom = (json: string | null): ButtonPlace | null => {
 const load = () => {
   loading =
     loading ||
-    Promise.all([AsyncStorage.getItem(ON_KEY), AsyncStorage.getItem(PLACE_KEY)])
-      .then(([on, place]) => set({ on: on === '1', place: placeFrom(place) || state.place }))
+    Promise.all([AsyncStorage.getItem(ON_KEY), AsyncStorage.getItem(PLACE_KEY), AsyncStorage.getItem(ALLOWED_KEY)])
+      .then(([on, place, allowedFor]) => {
+        hidden = on === '0';
+        lastAllowed = allowedFor || '';
+        set({ place: placeFrom(place) || state.place });
+      })
       .catch(() => {});
+  return loading;
 };
 const keep = (key: string, value: string) => {
   AsyncStorage.setItem(key, value).catch(() => {});
@@ -47,8 +65,37 @@ const current = () => state;
 export const useReporterState = () => useSyncExternalStore(subscribe, current, current);
 
 export const setBugButtonOn = (on: boolean) => {
-  set({ on });
+  hidden = !on;
+  set({});
   keep(ON_KEY, on ? '1' : '0');
+};
+
+/** Asks the server about the signed-in account; without an answer the last one stands. */
+export const checkBugAccess = async (again = false) => {
+  const asked = account;
+  if (!asked || (!again && Date.now() - askedAt < ASK_AGAIN_MS)) return;
+  askedAt = Date.now();
+  try {
+    const { data } = await api.get('/bug-reports/access');
+    if (asked !== account || typeof data?.allowed !== 'boolean') return;
+    if (data.allowed || lastAllowed === asked) {
+      lastAllowed = data.allowed ? asked : '';
+      keep(ALLOWED_KEY, lastAllowed);
+    }
+    set({ allowed: data.allowed });
+  } catch {
+    if (asked === account) askedAt = 0;
+  }
+};
+
+export const setReporterAccount = async (id: string) => {
+  if (id === account) return;
+  account = id;
+  set({ allowed: false });
+  await load();
+  if (id !== account) return;
+  set({ allowed: Boolean(id) && lastAllowed === id });
+  await checkBugAccess(true);
 };
 export const keepButtonPlace = (place: ButtonPlace) => {
   set({ place });

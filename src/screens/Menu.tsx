@@ -16,6 +16,7 @@ import { AuthContext } from '../contexts/AuthContext';
 import { useTabBarScroll } from '../contexts/HeaderVisibilityContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
+import { useReporterState } from '../lib/bugReport/reporterState';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store';
 import { useNavigation } from '@react-navigation/native';
@@ -171,6 +172,7 @@ const Menu = () => {
   const { colors: themeColors, isDarkMode } = useTheme();
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
+  const { allowed: bugReports } = useReporterState();
   const { width: windowWidth } = useWindowDimensions();
   const columns = columnsFor(windowWidth);
   const [query, setQuery] = useState('');
@@ -267,10 +269,11 @@ const Menu = () => {
       if (isTileLeftOut(id)) return false;
       if (id === 'wallet' && !walletEnabled) return false;
       if (id === 'recovery' && !recoveryEnabled) return false;
+      if (id === 'bug-reports' && !bugReports) return false;
       if (id === 'adBlocker' && Platform.OS !== 'android') return false;
       return Boolean(user) || GUEST_IDS.has(id);
     },
-    [user, walletEnabled, recoveryEnabled],
+    [user, walletEnabled, recoveryEnabled, bugReports],
   );
 
   const tilesFor = useCallback(

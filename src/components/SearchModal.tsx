@@ -23,6 +23,7 @@ import Icon from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
 import { useFeatureFlag } from '../contexts/FeatureFlagContext';
+import { useReporterState } from '../lib/bugReport/reporterState';
 import {
   availableAppSearchItems,
   type AppSearchAction,
@@ -247,16 +248,18 @@ const SearchModal: React.FC<SearchModalProps> = ({
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
   const subscriptionEnabled = useFeatureFlag('subscriptionEnabled');
+  const { allowed: bugReports } = useReporterState();
   const appItems = useMemo(
     () =>
       availableAppSearchItems(Platform.OS, {
         walletEnabled,
         recoveryEnabled,
         subscriptionEnabled,
+        bugReports,
         iosStayConnected: keepAliveAvailable(),
         assistantWidgets: hasAssistantWidgets(),
       }),
-    [recoveryEnabled, subscriptionEnabled, walletEnabled],
+    [bugReports, recoveryEnabled, subscriptionEnabled, walletEnabled],
   );
   const appMatches = useMemo(
     () => (visible && trimmedQuery ? searchAppItems(appItems, trimmedQuery).map(toSearchItem) : []),
