@@ -9,6 +9,7 @@ import android.util.Log
 import android.os.Build
 import com.connect.app.CallNotificationPackage
 import com.connect.app.assistant.AssistantWidgetPackage
+import com.connect.app.bugreport.BugReportPackage
 import com.connect.app.links.AppLinksPackage
 import com.connect.app.security.DirectUnlockPackage
 import com.connect.app.share.ShareIntentPackage
@@ -99,6 +100,7 @@ class MainApplication : Application(), ReactApplication {
     packages.add(LudoLanPackage())
     packages.add(WalkiePackage())
     packages.add(LanLinkPackage())
+    packages.add(BugReportPackage())
     return packages
   }
 

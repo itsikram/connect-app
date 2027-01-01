@@ -29,6 +29,7 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   'walkie-talkie': { title: 'Walkie-talkie', faIcon: 'broadcast-tower', colors: BRAND_TILES.dark },
   // The Connect icon set draws 'phone-record' (a phone with a record dot), as on the web.
   'call-recordings': { title: 'Call recordings', faIcon: 'phone-record', colors: BRAND_TILES.mid },
+  'bug-reports': { title: 'Bug reports', faIcon: 'bug', colors: BRAND_TILES.dark },
   'find-friends': { title: 'Find friends', faIcon: 'user-plus', colors: BRAND_TILES.deep },
   videos: { title: 'Videos', faIcon: 'play', colors: BRAND_TILES.mid },
   'media-player': { title: 'Media Player', faIcon: 'music', colors: BRAND_TILES.deep },
@@ -99,6 +100,7 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   'walkie-talkie': 'push to talk ptt radio voice',
   'connect-share': 'share send files transfer nearby nfc tap wifi hotspot airdrop quick share',
   'call-recordings': 'recorded calls recording record saved calls রেকর্ড',
+  'bug-reports': 'bug report issue error problem screenshot screen record note feedback fix সমস্যা ভুল',
   videos: 'watch reels clips',
   mediaPlayer: 'music song audio play',
   downloads: 'downloads offline movies',

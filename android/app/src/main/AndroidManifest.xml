@@ -282,6 +282,13 @@
         android:name="expo.modules.notifications.service.NotificationsService"
         tools:node="remove" />
 
+      <!-- Menu > Bug reports: a video of the screen, after Android's own question
+           (see bugreport/ScreenRecordService.kt). -->
+      <service
+        android:name="com.connect.app.bugreport.ScreenRecordService"
+        android:exported="false"
+        android:foregroundServiceType="mediaProjection" />
+
       <service
         android:name="com.connect.app.IncomingCallRingService"
         android:exported="false"

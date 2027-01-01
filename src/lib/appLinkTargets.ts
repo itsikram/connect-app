@@ -71,6 +71,7 @@ const HOME = first('Home', 'HomeMain');
 const MENU_PAGES: Record<string, [screen: string, tile?: string]> = {
   about: ['About'],
   'blood-pressure': ['BloodPressure', 'blood-pressure'],
+  'bug-reports': ['BugReports', 'bug-reports'],
   calendar: ['MyCalendar'],
   'call-recordings': ['CallRecordings'],
   downloads: ['Downloads'],

@@ -995,6 +995,7 @@ export const FA_NAMES: Record<string, string> = {
   'briefcase': 'briefcase',
   'broadcast-tower': 'broadcast-tower',
   'broom': 'broom',
+  'bug': 'bug',
   'calculator': 'calculator',
   'calendar': 'calendar',
   'calendar-alt': 'calendar-days',

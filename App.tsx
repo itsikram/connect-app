@@ -53,6 +53,7 @@ import { AuthProvider, AuthContext } from './src/contexts/AuthContext';
 import { ThemeProvider, ThemeContext } from './src/contexts/ThemeContext';
 import LoginScreen from './src/screens/LoginScreen';
 import AppLock from './src/components/AppLock';
+import BugReporterHost from './src/components/bugReport/BugReporterHost';
 import AccountSwitcher from './src/components/accounts/AccountSwitcher';
 import { ADD_ACCOUNT_SCREEN, CREATE_ACCOUNT_SCREEN } from './src/components/accounts/useOpenAccount';
 import RegisterScreen from './src/screens/RegisterScreen';
@@ -439,6 +440,7 @@ function MenuStack() {
       <Stack.Screen name="WalkieTalkie" getComponent={() => require('./src/screens/WalkieTalkieScreen').default} />
       <Stack.Screen name="ConnectShare" getComponent={() => require('./src/screens/ConnectShareScreen').default} />
       <Stack.Screen name="CallRecordings" getComponent={() => require('./src/screens/CallRecordingsScreen').default} />
+      <Stack.Screen name="BugReports" getComponent={() => require('./src/screens/BugReportsScreen').default} />
       <Stack.Screen name="BloodPressure" getComponent={() => require('./src/screens/BloodPressureScreen').default} />
       <Stack.Screen name="AdBlocker" getComponent={() => require('./src/screens/AdBlockerScreen').default} />
       <Stack.Screen name="Tasks" getComponent={() => require('./src/screens/Tasks').default} />
@@ -855,6 +857,7 @@ function AppWithTopProgress() {
           <AppContent />
         </DarkPageContext.Provider>
         <AccountSwitcher />
+        <BugReporterHost />
         <AppLock />
         {/* <SwipeTabsOverlay navigationRef={navigationRef} />
         <FloatingButton

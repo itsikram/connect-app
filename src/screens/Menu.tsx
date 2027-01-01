@@ -99,7 +99,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: 'more',
     title: 'More',
-    ids: ['fitness', 'emotion-detector', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'settings'],
+    ids: ['fitness', 'emotion-detector', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'bug-reports', 'settings'],
   },
   {
     id: 'internet',
@@ -221,6 +221,7 @@ const Menu = () => {
       'walkie-talkie': menu('WalkieTalkie'),
       'connect-share': menu('ConnectShare'),
       'call-recordings': menu('CallRecordings'),
+      'bug-reports': menu('BugReports'),
       videos: () => go('Videos'),
       mediaPlayer: menu('MediaPlayer'),
       downloads: menu('Downloads'),
