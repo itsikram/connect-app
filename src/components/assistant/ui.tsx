@@ -82,8 +82,8 @@ export const TalkFields = ({ t, value, onChange }: FieldProps) => (
 export const memoryFacts = (t: AssistantTexts) => [t.memoryHow, t.memoryOnlyAsked, t.memoryPrivacy, t.noSecrets];
 
 const styles = StyleSheet.create({
-  hint: { fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingVertical: 8 },
-  points: { paddingHorizontal: 16, paddingVertical: 8, gap: 10 },
+  hint: { fontSize: 13, lineHeight: 18, paddingVertical: 8 },
+  points: { paddingVertical: 8, gap: 10 },
   point: { flexDirection: 'row', gap: 10 },
   dot: { width: 7, height: 7, borderRadius: 4, marginTop: 7 },
   pointText: { flex: 1, fontSize: 14, lineHeight: 20 },

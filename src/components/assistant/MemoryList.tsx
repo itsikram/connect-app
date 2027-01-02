@@ -137,13 +137,15 @@ const MemoryList = ({ bn, t }: { bn: boolean; t: AssistantTexts }) => {
   return (
     <View>
       <View style={styles.add}>
-        <SettingsInput
-          value={draft}
-          onChangeText={text => setDraft(text.slice(0, MAX))}
-          placeholder={t.memoryAdd}
-          accessibilityLabel={t.memoryAdd}
-          autoCapitalize="sentences"
-        />
+        <View style={styles.wide}>
+          <SettingsInput
+            value={draft}
+            onChangeText={text => setDraft(text.slice(0, MAX))}
+            placeholder={t.memoryAdd}
+            accessibilityLabel={t.memoryAdd}
+            autoCapitalize="sentences"
+          />
+        </View>
         <SettingsButton title={t.save} tone="primary" disabled={!draft.trim() || busy === 'add'} onPress={() => void add()} />
       </View>
       {problem ? <Hint problem>{problem}</Hint> : null}
@@ -203,12 +205,13 @@ const MemoryList = ({ bn, t }: { bn: boolean; t: AssistantTexts }) => {
 };
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: 16, paddingVertical: 8, alignItems: 'stretch' },
-  add: { paddingHorizontal: 16, paddingVertical: 8, gap: 10, alignItems: 'flex-end' },
-  memory: { marginHorizontal: 16, paddingVertical: 12, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  pad: { paddingVertical: 8, alignItems: 'stretch' },
+  wide: { alignSelf: 'stretch' },
+  add: { paddingVertical: 8, gap: 10, alignItems: 'flex-end' },
+  memory: { paddingVertical: 12, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
   text: { fontSize: 15, lineHeight: 21 },
   when: { fontSize: 12 },
-  all: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 16 },
+  all: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 16 },
 });
 
 export default MemoryList;

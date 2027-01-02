@@ -127,7 +127,7 @@ const VoicePicker = ({ bn, t, myId }: { bn: boolean; t: AssistantTexts; myId?: s
               </View>
             </>
           ) : (
-            <TouchableOpacity style={styles.make} onPress={() => setMaking(true)} accessibilityRole="button">
+            <TouchableOpacity style={styles.make} onPress={() => setMaking(true)} accessibilityRole="button" accessibilityLabel={`${t.myVoiceMake}. ${t.myVoiceHelp}`}>
               <Icon name="mic" size={22} color={colors.primary} />
               <View style={styles.names}>
                 <Text style={[styles.name, { color: colors.primary }]}>{t.myVoiceMake}</Text>
@@ -151,14 +151,14 @@ const VoicePicker = ({ bn, t, myId }: { bn: boolean; t: AssistantTexts; myId?: s
 };
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 13, fontWeight: '700', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 8 },
+  heading: { fontSize: 13, fontWeight: '700', paddingTop: 16, paddingBottom: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingRight: 0 },
   choice: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
   names: { flex: 1 },
   name: { fontSize: 15, fontWeight: '600' },
   about: { fontSize: 13, marginTop: 1 },
-  make: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 16 },
-  buttons: { paddingHorizontal: 16, paddingBottom: 8, alignItems: 'flex-start' },
+  make: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
+  buttons: { paddingBottom: 8, alignItems: 'flex-start' },
 });
 
 export default VoicePicker;

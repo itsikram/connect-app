@@ -123,10 +123,10 @@ const VoicePeople = ({
 };
 
 const styles = StyleSheet.create({
-  title: { fontSize: 15, fontWeight: '700', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 },
+  title: { fontSize: 15, fontWeight: '700', paddingTop: 14, paddingBottom: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
   name: { flex: 1, fontSize: 15 },
-  search: { paddingHorizontal: 16, paddingVertical: 8 },
+  search: { paddingVertical: 8 },
 });
 
 export default VoicePeople;

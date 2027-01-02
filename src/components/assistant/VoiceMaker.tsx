@@ -273,20 +273,20 @@ const VoiceMaker = ({ bn, t, onClose }: { bn: boolean; t: AssistantTexts; onClos
 };
 
 const styles = StyleSheet.create({
-  title: { fontSize: 17, fontWeight: '700', paddingHorizontal: 16, paddingTop: 14 },
-  consent: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8 },
+  title: { fontSize: 17, fontWeight: '700', paddingTop: 14 },
+  consent: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8 },
   consentText: { flex: 1, fontSize: 15, fontWeight: '600' },
-  reading: { paddingHorizontal: 16, gap: 10 },
+  reading: { gap: 10 },
   line: { fontSize: 17, lineHeight: 27 },
   lastLabel: { fontSize: 13 },
   last: { fontWeight: '700' },
-  meter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 14 },
+  meter: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 14 },
   time: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   bar: { flex: 1, height: 10, borderRadius: 5, overflow: 'hidden' },
   fill: { height: 10, borderRadius: 5 },
-  sending: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  sending: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
   sendingText: { flex: 1, fontSize: 15, lineHeight: 21 },
-  buttons: { padding: 16 },
+  buttons: { paddingVertical: 16 },
 });
 
 export default VoiceMaker;

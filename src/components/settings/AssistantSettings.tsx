@@ -81,7 +81,7 @@ const AssistantSettings = () => {
 };
 
 const styles = StyleSheet.create({
-  button: { alignItems: 'flex-end', paddingHorizontal: 16, paddingBottom: 12 },
+  button: { alignItems: 'flex-end', paddingBottom: 12 },
 });
 
 export default AssistantSettings;

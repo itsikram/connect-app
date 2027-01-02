@@ -59,8 +59,8 @@ const AssistantSetup = ({ bn, onDone }: { bn: boolean; onDone: () => void }) => 
         {step === 2 ? <>{heading(t.memory)}<Points lines={memoryFacts(t)} /></> : null}
         {step === 3 ? <>{heading(t.voice)}<VoicePicker bn={bn} t={t} /></> : null}
       </ScrollView>
-      {problem ? <Hint problem>{problem}</Hint> : null}
       <View style={styles.buttons}>
+        {problem ? <Hint problem>{problem}</Hint> : null}
         <SettingsButtons>
           {step > 0 ? <SettingsButton title={t.back} disabled={busy} onPress={() => setStep(step - 1)} /> : null}
           {!last ? <SettingsButton title={t.skip} disabled={busy} onPress={() => void go(null)} /> : null}
@@ -76,9 +76,9 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 16 },
   title: { fontSize: 20, fontWeight: '700' },
   scroll: { flex: 1 },
-  content: { paddingBottom: 16 },
-  lead: { fontSize: 15, lineHeight: 21, paddingHorizontal: 16, paddingVertical: 10 },
-  heading: { fontSize: 17, fontWeight: '700', paddingHorizontal: 16, paddingTop: 14 },
+  content: { paddingHorizontal: 16, paddingBottom: 16 },
+  lead: { fontSize: 15, lineHeight: 21, paddingVertical: 10 },
+  heading: { fontSize: 17, fontWeight: '700', paddingTop: 14 },
   buttons: { padding: 16 },
 });
 
