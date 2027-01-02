@@ -36,7 +36,7 @@ object PrivateSessions {
 
   private val configs = HashMap<String, Config>()
 
-  // Without all of these a site would see the real phone or the app's name.
+  // Without all of these a site would see the real phone.
   fun supported(): Boolean = listOf(
     WebViewFeature.MULTI_PROFILE,
     WebViewFeature.DOCUMENT_START_SCRIPT,
@@ -58,7 +58,8 @@ object PrivateSessions {
       val settings = webView.settings
       settings.userAgentString = config.userAgent
       WebSettingsCompat.setUserAgentMetadata(settings, metadata(config))
-      // Every request would carry "X-Requested-With: com.connect.app".
+      // Every request carries "X-Requested-With: com.connect.app". Seen on
+      // WebView 134 and 149: they do not offer this setting, so it still does.
       if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
         WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
       }

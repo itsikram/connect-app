@@ -157,6 +157,10 @@ test.each([
   mockNative.describe.mockImplementationOnce(describe as any);
   await open();
   expect(mockWebView.opened).toEqual([]);
+  await press('What is hidden');
+  const shown = JSON.stringify(tree!.toJSON());
+  expect(shown).toContain('No page is open');
+  expect(shown).not.toContain('iPhone');
 });
 
 test('typed words are searched, addresses open', async () => {

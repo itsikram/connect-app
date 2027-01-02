@@ -155,7 +155,7 @@ function WideButton({ label, onPress }: { label: string; onPress: () => void }) 
 type SheetProps = {
   visible: boolean;
   onClose: () => void;
-  /** The phone sites see; null on an iPhone. */
+  /** The phone sites see; null on an iPhone, or while no page can open. */
   device: string | null;
   keep: boolean;
   /** Missing where an identity cannot be kept. */
@@ -192,19 +192,25 @@ export function PrivateSheet({ visible, onClose, device, keep, onKeep, onNewIden
         >
           <ScrollView>
             <Text style={[styles.sheetTitle, { color: colors.text.primary }]}>
-              {device ? `Sites see a ${device}` : 'Sites see an ordinary iPhone'}
+              {device
+                ? `Sites see a ${device}`
+                : Platform.OS === 'ios'
+                  ? 'Sites see an ordinary iPhone'
+                  : 'No page is open'}
             </Text>
             <Text style={[styles.heading, { color: colors.text.secondary }]}>Hidden</Text>
-            {line('check', device ? 'Your phone model and the Connect app' : 'The Connect app')}
+            {line('check', Platform.OS === 'ios' ? 'The Connect app' : 'Your phone model')}
             {line('check', 'Cookies and sign-ins from before')}
             {line('check', 'Drawing and sound fingerprints')}
             {line('check', 'Your exact GPS position')}
             <Text style={[styles.heading, { color: colors.text.secondary }]}>Not hidden</Text>
             {line('visibility', 'Your internet address (IP), city and time zone')}
+            {/* Android's web view adds the app's name to every request. */}
+            {Platform.OS === 'ios' ? null : line('visibility', 'That you use the Connect app')}
             {line('visibility', 'Who you are, if you sign in')}
             {line('visibility', 'That protection is on, if a site looks for it')}
             {onKeep ? (
-              <View style={styles.keep}>
+              <Pressable onPress={() => onKeep(!keep)} accessible={false} style={styles.keep}>
                 <Text style={[styles.keepText, { color: colors.text.primary }]}>
                   Keep this identity when I leave
                 </Text>
@@ -215,7 +221,7 @@ export function PrivateSheet({ visible, onClose, device, keep, onKeep, onNewIden
                   trackColor={{ true: colors.primary, false: colors.border.primary }}
                   thumbColor="#FFFFFF"
                 />
-              </View>
+              </Pressable>
             ) : null}
             <WideButton label="New identity" onPress={onNewIdentity} />
           </ScrollView>
