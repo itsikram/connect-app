@@ -35,6 +35,7 @@ export type AppSearchAction =
 
 /**
  * iosStayConnected: the iPhone app installed with Sideloadly (no Apple push).
+ * personalAi: the people the admin gave the Personal AI to.
  * assistantWidgets: a build that has the Connect AI home screen widgets.
  */
 export type AppSearchFlag =
@@ -42,6 +43,7 @@ export type AppSearchFlag =
   | 'recoveryEnabled'
   | 'subscriptionEnabled'
   | 'iosStayConnected'
+  | 'personalAi'
   | 'assistantWidgets';
 
 /** What navigation.navigate() gets. */
@@ -152,6 +154,7 @@ const TILES: AppSearchItem[] = [
     private: true,
   }),
   tile('wallet', WEB.wallet, 'Your coins', 'coin balance কয়েন টাকা', menu('Wallet'), { flag: 'walletEnabled' }),
+  tile('personal-ai', WEB['personal-ai'], "Your assistant's name, memory and voice", 'assistant agent memory remember memories voice clone my voice talk সহকারী স্মৃতি মনে রাখো কণ্ঠ', menu('Settings', { tab: 'assistant' }), { flag: 'personalAi' }),
   tile('settings', WEB.settings, 'Change how Connect works', '', menu('Settings'), {
     // Not the Menu's words (theme, password…): those find the setting itself here.
     words: 'setting preferences options control সেটিংস',
@@ -278,6 +281,7 @@ const SECTION_EXTRAS: Record<SettingsSectionId, { faIcon: string; words: string 
   message: { faIcon: 'comments', words: 'chat message messages' },
   preference: { faIcon: 'sliders-h', words: 'preferences appearance language sounds' },
   permissions: { faIcon: 'key', words: 'allow access' },
+  assistant: { faIcon: 'magic', words: 'ai agent assistant memory remember voice clone elevenlabs talk সহকারী স্মৃতি কণ্ঠ' },
   storage: { faIcon: 'hdd', words: 'space cache' },
 };
 
@@ -290,6 +294,7 @@ const SECTIONS: AppSearchItem[] = SETTINGS_SECTIONS.map(({ id, title, hint }) =>
   colors: DARK,
   words: `${SECTION_EXTRAS[id].words} setting সেটিংস`,
   target: menu('Settings', { tab: id }),
+  ...(id === 'assistant' ? { flag: 'personalAi' as const } : null),
 }));
 
 type SettingRow = [
@@ -365,6 +370,9 @@ const SETTING_ROWS: SettingRow[] = [
   ['permissions', 'Show over other apps', 'Show over other apps', 'incoming call overlay popup display on top', ANDROID],
   ['permissions', 'Background activity', 'Background activity', 'battery optimization unrestricted calls late missed not ringing', ANDROID],
 
+  ['assistant', "Your assistant's name", "Your assistant's name", 'rename ai agent call me language style নাম', { flag: 'personalAi' }],
+  ['assistant', 'Voice', "Your assistant's voice", 'clone my voice ready made phone speak allow connect কণ্ঠ', { flag: 'personalAi' }],
+  ['assistant', 'Memory', "Your assistant's memory", 'memories remember forget delete pin search স্মৃতি মনে', { flag: 'personalAi' }],
   ['storage', 'Google Drive', 'Google Drive', 'backup chat files cloud keep connect disconnect'],
   ['storage', 'Use less data', 'Use less data', 'mobile data saver internet usage mb megabytes cellular low save package ইন্টারনেট ডাটা এমবি', IPHONE],
   ['storage', 'Temporary files', 'Clear temporary files', 'cache free space stuck refresh reload slow old'],

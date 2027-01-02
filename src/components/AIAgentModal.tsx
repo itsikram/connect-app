@@ -114,7 +114,10 @@ import {
   findAgentSetting,
   resolveAgentSetting,
 } from '../services/agentSettings';
-import { AgentActionIntent } from '../services/agentActionCatalog';
+import {
+  AgentActionIntent,
+  PERSONAL_ACTIONS,
+} from '../services/agentActionCatalog';
 import {
   currentSessionMessages,
   decideSessionChange,
@@ -128,6 +131,29 @@ import { GAMES, type GameId } from '../lib/games';
 import { startAgentYoutubeDownload } from '../lib/agentYoutube';
 import { glassFill, glassHairline } from '../theme/glass';
 import { PLAY_STORE } from '../config/store';
+import {
+  askedToRemember,
+  isAskedFor,
+  isOnlyAssistantName,
+  memoryLines,
+  reminderTime,
+  withoutAssistantName,
+} from '../assistant/assistantRules';
+import {
+  clearVoiceNote,
+  findMemories,
+  forgetMemory,
+  getAssistant,
+  listMemories,
+  refreshAssistant,
+  rememberThis,
+  setAssistantAccount,
+  useAssistant,
+  voiceIsGone,
+} from '../assistant/assistantState';
+import { assistantTexts, problemText } from '../assistant/assistantTexts';
+import { useHeardVoice } from '../assistant/serverVoice';
+import AssistantSetup from './assistant/AssistantSetup';
 import { useReport } from './report/useReport';
 
 interface Props {
@@ -659,6 +685,9 @@ const AIAgentModal: React.FC<Props> = ({
     [miniPosition],
   );
   const sendRef = React.useRef<(textOverride?: string) => void>(() => {});
+  const personal = useAssistant();
+  const heardVoice = useHeardVoice();
+  const [setupClosed, setSetupClosed] = React.useState(false);
   const speechControllerRef = React.useRef<ReturnType<
     typeof createAgentSpeechController
   > | null>(null);
@@ -680,6 +709,20 @@ const AIAgentModal: React.FC<Props> = ({
     (profile as Record<string, unknown> | null)?._id || '',
   );
   const ownProfileIdRef = React.useRef(ownProfileId);
+  // The Personal AI belongs to the account that is signed in. The agent is
+  // always mounted (App.tsx), so this is the one place that says who it is.
+  React.useEffect(() => {
+    setSetupClosed(false);
+    void setAssistantAccount(ownProfileId);
+  }, [ownProfileId]);
+  // Another device may have changed the name or the voice meanwhile.
+  React.useEffect(() => {
+    if (visible) void refreshAssistant({ again: false });
+  }, [visible]);
+  React.useEffect(() => {
+    socketOn('assistant:voice-gone', voiceIsGone);
+    return () => socketOff('assistant:voice-gone', voiceIsGone);
+  }, [socketOff, socketOn]);
   // The saved chat has been restored (or there was none): only then is the
   // conversation saved back, so a failed load never wipes the saved one.
   const historyLoadedRef = React.useRef(false);
@@ -1720,6 +1763,72 @@ const AIAgentModal: React.FC<Props> = ({
       );
     });
 
+  /** A yes or no about one memory, also read aloud. */
+  const askAboutMemory = (question: string, bangla: boolean) =>
+    new Promise<boolean>(resolve => {
+      void speakLine(question);
+      Alert.alert(assistantTexts(bangla).memory, question.slice(0, 400), [
+        { text: bangla ? 'না' : 'No', style: 'cancel', onPress: () => resolve(false) },
+        { text: bangla ? 'হ্যাঁ' : 'Yes', onPress: () => resolve(true) },
+      ], { cancelable: true, onDismiss: () => resolve(false) });
+    });
+
+  /**
+   * The Personal AI's memory for one request: saved only when the person asked
+   * for it, deleted only after a yes.
+   */
+  const memoryActions = (text: string, lastAgentText: string, bangla: boolean) => {
+    const lines = memoryLines(bangla);
+    const attempt = async (work: () => Promise<string>, failed = lines.failed) => {
+      if (!getAssistant().allowed) throw new Error(lines.failed);
+      try {
+        return await work();
+      } catch (error: any) {
+        throw new Error(
+          error?.response?.data?.code ? problemText(error, bangla) : failed,
+        );
+      }
+    };
+    return {
+      remember: (memory: { text: string; topic: string; replaces: string }) =>
+        attempt(async () => {
+          const asked = askedToRemember({ text, lastAgentText, replaces: memory.replaces });
+          if (!asked && !(await askAboutMemory(lines.offer(memory.text), bangla)))
+            return lines.notSaved;
+          const saved = await rememberThis(memory);
+          return lines.saved(saved.memory.text, saved.replaced);
+        }),
+      remindMe: ({ text: what, date, time }: { text: string; date: string; time: string }) =>
+        attempt(async () => {
+          const due = reminderTime(date, time);
+          if (!what || !due) return what ? lines.remindWhen : lines.remindWhat;
+          await api.post('/tasks', { text: what.slice(0, 500), taskTime: due });
+          return lines.remind(what, due);
+        }, assistantTexts(bangla).tryAgain),
+      recall: (query: string) =>
+        attempt(async () => {
+          const { memories, total } = await findMemories(query);
+          return memories.length ? lines.found(memories, total) : lines.nothing;
+        }),
+      forgetMemory: ({ id: memoryId, query }: { id: string; query: string }) =>
+        attempt(async () => {
+          const named = memoryId
+            ? (await listMemories()).memories.find(memory => memory.id === memoryId)
+            : undefined;
+          const found = named
+            ? [named]
+            : query
+            ? (await findMemories(query)).memories.slice(0, 3)
+            : [];
+          if (!found.length) return lines.nothing;
+          if (found.length > 1) return lines.which(found);
+          if (!(await askAboutMemory(lines.askForget(found[0].text), bangla)))
+            return lines.kept;
+          return lines.forgotten((await forgetMemory(found[0].id)).text);
+        }),
+    };
+  };
+
   /** Keeps what "him", "that task" and similar can mean next time. */
   const rememberPerson = (
     person: { id: string; name?: string },
@@ -1936,8 +2045,11 @@ const AIAgentModal: React.FC<Props> = ({
 
   const send = async (textOverride?: string) => {
     clearVoiceAutoSend();
-    const text = (textOverride ?? input).trim();
-    if (!text || loading || !visibleRef.current) return;
+    const typed = (textOverride ?? input).trim();
+    if (!typed || loading || !visibleRef.current) return;
+    // "Maya, open my notes": the name is no part of the request.
+    const calledName = getAssistant().allowed ? getAssistant().assistant.name : '';
+    const text = calledName ? withoutAssistantName(typed, calledName) : typed;
     // In Auto, answer (and speak) in the language the user just used.
     const replyLanguage: Exclude<AgentSpeechLanguage, 'auto'> =
       language === 'auto' ? detectAgentSpeechLanguage(text) : speechLanguage;
@@ -1953,11 +2065,28 @@ const AIAgentModal: React.FC<Props> = ({
         {
           id: id(),
           type: 'user',
-          content: text,
+          content: typed,
           timestamp: new Date().toISOString(),
         },
       ]);
     };
+
+    if (calledName && isOnlyAssistantName(text, calledName)) {
+      echoUser();
+      const answer = assistantTexts(
+        replyLanguage === 'bn-BD' || settings.language === 'bn',
+      ).yes(getAssistant().assistant.callMe);
+      setMessages(previous => [
+        ...previous,
+        { id: id(), type: 'agent', content: answer, timestamp: new Date().toISOString() },
+      ]);
+      await speakLine(answer);
+      if (voiceConversationRef.current && visibleRef.current && !isVoiceBusy() && !listeningRef.current) {
+        const started = await startListening(listenLanguage);
+        if (!started) setVoiceConversationMode(false);
+      }
+      return;
+    }
 
     // "Stop / bye / থামো" ends a hands-free conversation politely.
     if (voiceConversationRef.current && STOP_CONVERSATION.test(text)) {
@@ -2013,7 +2142,7 @@ const AIAgentModal: React.FC<Props> = ({
       const at = new Date().toISOString();
       setMessages(previous => [
         ...previous,
-        { id: id(), type: 'user', content: text, timestamp: at, newSession: true },
+        { id: id(), type: 'user', content: typed, timestamp: at, newSession: true },
         { id: id(), type: 'agent', content: ready, timestamp: at },
       ]);
       await speakLine(ready);
@@ -2048,7 +2177,7 @@ const AIAgentModal: React.FC<Props> = ({
     const user: AgentMessage = {
       id: id(),
       type: 'user',
-      content: text,
+      content: typed,
       timestamp: new Date().toISOString(),
       ...(sessionChange ? { newSession: true } : null),
     };
@@ -2166,7 +2295,12 @@ const AIAgentModal: React.FC<Props> = ({
           // Usually already spoken while streaming; update() skips repeats.
           say(visibleReply);
         }
-        const adapter = buildAdapter(shouldSpeak, replyLanguage);
+        const lastAgentText =
+          [...messages].reverse().find(item => item.type !== 'user')?.content || '';
+        const adapter = {
+          ...buildAdapter(shouldSpeak, replyLanguage),
+          ...memoryActions(text, lastAgentText, replyLanguage === 'bn-BD'),
+        };
         // Ask mode shows Run buttons, except in a hands-free conversation
         // (as on the web): there the plan runs and sensitive steps still ask.
         if (
@@ -2219,6 +2353,12 @@ const AIAgentModal: React.FC<Props> = ({
           // Auto mode skips confirmation for sensitive actions; destructive
           // ones (block, remove connect, delete, logout) always confirm.
           skipConfirmation: autoMode,
+          // Planned by the AI, but not in the person's own words: it may come
+          // from a memory or an earlier chat, so it needs a yes.
+          mustConfirm: action =>
+            !fastPlan &&
+            getAssistant().allowed &&
+            !isAskedFor(action.action, { text, lastAgentText }),
           onResolvedUser: rememberPerson,
           onAmbiguousUser: (action, choices, rest) => {
             ambiguityRef.current = { action, choices, rest };
@@ -2305,7 +2445,10 @@ const AIAgentModal: React.FC<Props> = ({
         );
         const coachAnswer = results
           .filter(
-            result => result.ok && HEALTH_COACH_ACTIONS.has(result.action),
+            result =>
+              result.ok &&
+              (HEALTH_COACH_ACTIONS.has(result.action) ||
+                PERSONAL_ACTIONS.has(result.action)),
           )
           .map(result => result.message)
           .join(' ');
@@ -3347,12 +3490,19 @@ const AIAgentModal: React.FC<Props> = ({
     : transcribe.listening
     ? colors.status.error
     : colors.status.success;
+  const words = assistantTexts(bn);
+  const agentName = (personal.allowed && personal.assistant.name) || '';
+  const spokenBy = agentTalking && heardVoice ? words.aiVoice(heardVoice) : '';
+  const showSetup =
+    personal.allowed && personal.loaded && !personal.assistant.setupDone && !setupClosed;
   const statusLabel = runningActionLabel
     ? `Running · ${runningActionLabel}`
     : voiceRefining
     ? 'Understanding your voice…'
     : loading
     ? 'Thinking…'
+    : spokenBy
+    ? spokenBy
     : transcribe.listening
     ? 'Listening…'
     : voiceConversation
@@ -3587,7 +3737,7 @@ const AIAgentModal: React.FC<Props> = ({
                   <Text
                     style={[styles.heading, { color: colors.text.primary }]}
                   >
-                    Connect AI
+                    {agentName || 'Connect AI'}
                   </Text>
                   <View style={styles.statusLine}>
                     <View
@@ -3719,6 +3869,30 @@ const AIAgentModal: React.FC<Props> = ({
                     />
                   ) : null}
                 </Pressable>
+                {personal.allowed ? (
+                  <Pressable
+                    onPress={() => {
+                      void toggleVoice();
+                    }}
+                    style={[
+                      styles.toolbarChip,
+                      { backgroundColor: colors.primary },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: transcribe.listening }}
+                  >
+                    <Icon
+                      name={transcribe.listening ? 'stop' : 'mic'}
+                      size={15}
+                      color={colors.onPrimary}
+                    />
+                    <Text
+                      style={[styles.toolbarChipText, { color: colors.onPrimary }]}
+                    >
+                      {transcribe.listening ? words.endTalk : words.talk}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <View style={styles.flex} />
                 <Pressable
                   onPress={clear}
@@ -3747,6 +3921,24 @@ const AIAgentModal: React.FC<Props> = ({
                   </Text>
                 </Pressable>
               </View>
+              {personal.allowed && personal.voice.note === 'voice_gone' ? (
+                <Pressable
+                  onPress={() => {
+                    void clearVoiceNote();
+                  }}
+                  style={[styles.voiceNote, { backgroundColor: `${colors.primary}1F` }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${words.voiceGone} ${words.ok}`}
+                >
+                  <Text style={[styles.voiceNoteText, { color: colors.text.primary }]}>
+                    {words.voiceGone}
+                  </Text>
+                  <Text style={[styles.voiceNoteOk, { color: colors.primary }]}>{words.ok}</Text>
+                </Pressable>
+              ) : null}
+              {showSetup ? (
+                <AssistantSetup bn={bn} onDone={() => setSetupClosed(true)} />
+              ) : null}
               {providerMenuOpen && availableProviders.length > 0 && (
                 <View
                   style={[
@@ -4034,9 +4226,10 @@ const AIAgentModal: React.FC<Props> = ({
                       style={[styles.voicePhase, { color: voicePhase.color }]}
                     >
                       {agentTalking && !voicePhase.busy
-                        ? bn
+                        ? spokenBy ||
+                          (bn
                           ? 'বলছি…'
-                          : 'Speaking…'
+                          : 'Speaking…')
                         : voicePhase.label}
                     </Text>
                     <Text
@@ -4253,7 +4446,7 @@ const AIAgentModal: React.FC<Props> = ({
                   : transcribe.listening
                   ? voiceTranscript || 'Listening…'
                   : agentTalking
-                  ? 'Speaking…'
+                  ? spokenBy || 'Speaking…'
                   : 'Tap to open'}
               </Text>
             </View>
@@ -4525,6 +4718,17 @@ const styles = StyleSheet.create({
   },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusText: { fontSize: 12, flexShrink: 1 },
+  voiceNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    margin: 10,
+    marginBottom: 0,
+    padding: 12,
+    borderRadius: 14,
+  },
+  voiceNoteText: { flex: 1, fontSize: 13 },
+  voiceNoteOk: { fontSize: 14, fontWeight: '700' },
   headerButton: {
     width: 36,
     height: 36,

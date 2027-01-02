@@ -288,6 +288,34 @@ const pauseOtherAudibleVideos = (current: any) => {
   });
 };
 
+// The Personal AI speaks: music and videos in Connect are quiet meanwhile.
+const QUIET = 0.15;
+const quietened = new Map<any, { before: number; quiet: number }>();
+export const quietenVideos = () => {
+  if (quietened.size) return;
+  activeVideoPlayers.forEach((player) => {
+    try {
+      if (!player.playing || player.muted) return;
+      const before = player.volume;
+      player.volume = before * QUIET;
+      quietened.set(player, { before, quiet: player.volume });
+    } catch (_) {
+      activeVideoPlayers.delete(player);
+    }
+  });
+};
+export const restoreVideos = () => {
+  quietened.forEach(({ before, quiet }, player) => {
+    try {
+      // Changed by somebody meanwhile: that is what they want now.
+      if (Math.abs(player.volume - quiet) < 0.01) player.volume = before;
+    } catch (_) {
+      // Released natively.
+    }
+  });
+  quietened.clear();
+};
+
 /** Keeps `player` to that rule, for as long as the component is shown. */
 export const useOneAudibleVideo = (player: any) => {
   useEffect(() => {

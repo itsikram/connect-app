@@ -21,6 +21,12 @@ jest.mock('../src/lib/callSession', () => ({
   isCallBusy: () => mockCallBusy,
 }));
 
+// Without the Personal AI: the phone voice only (see assistantVoice.test.ts).
+jest.mock('../src/lib/avCompat', () => ({ quietenVideos: () => {}, restoreVideos: () => {} }));
+jest.mock('../src/lib/api', () => ({ __esModule: true, default: {} }));
+jest.mock('expo-file-system', () => ({}));
+jest.mock('@react-native-async-storage/async-storage', () => ({}));
+
 import * as Speech from 'expo-speech';
 import {
   createAgentSpeechController,

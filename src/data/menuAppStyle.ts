@@ -54,6 +54,7 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: BRAND_TILES.dark },
   marketplace: { title: 'Marketplace', faIcon: 'store', colors: BRAND_TILES.mid },
   wallet: { title: 'Wallet', faIcon: 'wallet', colors: BRAND_TILES.dark },
+  'personal-ai': { title: 'Personal AI', faIcon: 'magic', colors: BRAND_TILES.deep },
   settings: { title: 'Settings', faIcon: 'cog', colors: BRAND_TILES.deep },
 };
 
@@ -123,6 +124,7 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   'emotion-detector': 'emotion detector face expression mood feeling',
   recovery: 'quit smoking drugs rehab',
   wallet: 'coins money payment',
+  'personal-ai': 'assistant agent memory remember voice clone সহকারী স্মৃতি কণ্ঠ',
   settings: 'privacy account theme dark mode language notifications password',
   gallery: 'photos pictures images',
   cricbuzz: 'cricbuzz score sports live',

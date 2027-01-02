@@ -37,6 +37,10 @@ export type AgentActionName =
   | 'INVITE_POLICE_PLAYER'
   | 'INVITE_CALLBREAK_PLAYER'
   | 'INVITE_POOL_PLAYER'
+  | 'REMIND_ME'
+  | 'REMEMBER'
+  | 'RECALL'
+  | 'FORGET_MEMORY'
   | 'CREATE_NOTE'
   | 'CREATE_EVENT'
   | 'CREATE_HABIT'
@@ -250,6 +254,24 @@ const ACTIONS: readonly [
   ],
   ['DELETE_TASK', 'Delete task', true, true, 'taskQuery | taskId'],
   ['CREATE_NOTE', 'Create note', true, false, 'content, title?'],
+  // Personal AI: only offered to people who have it. They ask by themselves
+  // where it is needed (see the adapter in AIAgentModal).
+  [
+    'REMEMBER',
+    'Remember something',
+    false,
+    false,
+    'text, topic?, replaces? (id of the memory it corrects)',
+  ],
+  [
+    'REMIND_ME',
+    'Set a reminder',
+    false,
+    false,
+    'text, date (YYYY-MM-DD), time (HH:mm)',
+  ],
+  ['RECALL', 'Look up memories', false, false, 'query?'],
+  ['FORGET_MEMORY', 'Forget a memory', false, false, 'memoryId | query'],
   [
     'CREATE_EVENT',
     'Add calendar event',
@@ -460,10 +482,18 @@ const PROMPT_HIDDEN_ACTIONS = new Set<AgentActionName>([
  * Compact, model-facing description of every action the mobile app can run.
  * Injected into the system prompt so the model only plans real actions.
  */
-export const describeAgentActionsForPrompt = () =>
+export const PERSONAL_ACTIONS = new Set<string>([
+  'REMIND_ME',
+  'REMEMBER',
+  'RECALL',
+  'FORGET_MEMORY',
+]);
+export const describeAgentActionsForPrompt = ({ memory = false } = {}) =>
   describeActionList(
     AGENT_ACTION_CATALOG.filter(
-      definition => !PROMPT_HIDDEN_ACTIONS.has(definition.name),
+      definition =>
+        !PROMPT_HIDDEN_ACTIONS.has(definition.name) &&
+        (memory || !PERSONAL_ACTIONS.has(definition.name)),
     ),
   );
 
@@ -495,6 +525,11 @@ const ACTION_ALIASES: Record<string, AgentActionName> = {
   BLOCK: 'BLOCK_USER',
   UNBLOCK: 'UNBLOCK_USER',
   ADD_TASK: 'CREATE_TASK',
+  SAVE_MEMORY: 'REMEMBER',
+  MEMORIZE: 'REMEMBER',
+  RECALL_MEMORY: 'RECALL',
+  FORGET: 'FORGET_MEMORY',
+  DELETE_MEMORY: 'FORGET_MEMORY',
   CREATE_TODO: 'CREATE_TASK',
   LIST_TASKS: 'VIEW_TASKS',
   SHOW_TASKS: 'VIEW_TASKS',
@@ -806,6 +841,19 @@ export type MobileAgentActionAdapter = {
   stopVoiceInput?: () => void | Promise<void>;
   speakText?: (text: string) => void | Promise<void>;
   stopSpeaking?: () => void | Promise<void>;
+  /** The Personal AI's memory; each answers with what to tell the person. */
+  remember?: (memory: {
+    text: string;
+    topic: string;
+    replaces: string;
+  }) => Promise<string>;
+  remindMe?: (reminder: {
+    text: string;
+    date: string;
+    time: string;
+  }) => Promise<string>;
+  recall?: (query: string) => Promise<string>;
+  forgetMemory?: (memory: { id: string; query: string }) => Promise<string>;
   logout?: () => void | Promise<void>;
   clearAgentChat?: () => void | Promise<void>;
   startAudioCall?: (
@@ -898,6 +946,8 @@ export type AgentActionResult = {
 };
 
 export type AgentActionExecutionOptions = {
+  /** Asks first, also in auto mode (see isAskedFor in assistant/assistantRules). */
+  mustConfirm?: (action: AgentActionIntent) => boolean;
   confirm?: (
     definition: AgentActionDefinition,
     action: AgentActionIntent,
@@ -1281,6 +1331,7 @@ export async function executeAgentActions(
     }
     const needsConfirmation =
       definition.destructive ||
+      options.mustConfirm?.(action) ||
       (definition.sensitive && !options.skipConfirmation);
     // Destructive actions are confirmed further down, once it is known who
     // they are about.
@@ -1746,6 +1797,45 @@ export async function executeAgentActions(
         if (!adapter.deleteTask)
           throw new Error('Task deletion is unavailable.');
         await adapter.deleteTask(taskId);
+      } else if (action.action === 'REMEMBER') {
+        const text = pickText(
+          parameters.text,
+          parameters.content,
+          action.messageText,
+        );
+        if (!text) throw new Error('What should I remember?');
+        if (!adapter.remember) throw new Error('Memory is unavailable.');
+        customMessage = await adapter.remember({
+          text,
+          topic: pickText(parameters.topic),
+          replaces: pickText(parameters.replaces),
+        });
+      } else if (action.action === 'REMIND_ME') {
+        if (!adapter.remindMe) throw new Error('Reminders are unavailable.');
+        customMessage = await adapter.remindMe({
+          text: pickText(
+            parameters.text,
+            parameters.title,
+            action.messageText,
+          ),
+          date: pickText(parameters.date),
+          time: pickText(parameters.time),
+        });
+      } else if (action.action === 'RECALL') {
+        if (!adapter.recall) throw new Error('Memory is unavailable.');
+        customMessage = await adapter.recall(
+          pickText(parameters.query, parameters.text, action.searchQuery),
+        );
+      } else if (action.action === 'FORGET_MEMORY') {
+        if (!adapter.forgetMemory) throw new Error('Memory is unavailable.');
+        customMessage = await adapter.forgetMemory({
+          id: pickText(parameters.memoryId, parameters.id),
+          query: pickText(
+            parameters.query,
+            parameters.text,
+            action.searchQuery,
+          ),
+        });
       } else if (action.action === 'CREATE_NOTE') {
         const content = pickText(
           parameters.content,

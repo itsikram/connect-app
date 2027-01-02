@@ -6,6 +6,13 @@ import {
   agentSpeechStarted,
 } from './agentEcho';
 import { isCallBusy } from '../lib/callSession';
+import { quietenVideos, restoreVideos } from '../lib/avCompat';
+import { getAssistant } from '../assistant/assistantStore';
+import {
+  createServerVoice,
+  MAX_PIECE,
+  serverVoiceReady,
+} from '../assistant/serverVoice';
 
 export type AgentSpeechLanguage = 'auto' | 'bn-BD' | 'en-US';
 type AgentSpeechControllerOptions = {
@@ -131,6 +138,37 @@ export const stopAllAgentSpeech = async () => {
   );
 };
 
+/** The next piece of `text` to say, or '' while its sentence is not complete. */
+const nextPiece = (text: string, flush: boolean) => {
+  if (!serverVoiceReady()) {
+    // While the reply is still streaming, speak whole sentences only (or
+    // a long run cut at a space): taking whatever had arrived made the
+    // agent say half words ("I'm tak…", "…ing that now").
+    return (
+      (flush
+        ? text
+        : text.match(/^.+?[.!?।॥]+(?:\s|$)/u)?.[0] ||
+          (text.length > 180 ? text.match(/^.{1,180}\s/u)?.[0] : '')) || ''
+    );
+  }
+  // The server's voice: always one sentence, and never too long for it.
+  const sentence =
+    text.match(/^.+?[.!?।॥]+(?=\s|$)\s*/u)?.[0] || (flush ? text : '');
+  if (sentence.length <= MAX_PIECE && (sentence || text.length <= MAX_PIECE))
+    return sentence;
+  return text.match(new RegExp(`^.{1,${MAX_PIECE}}(?=\\s)\\s*`, 'u'))?.[0] || text.slice(0, MAX_PIECE);
+};
+
+// Music and videos in Connect come back when no speaker talks any more.
+const talking = new Set<object>();
+const setTalking = (owner: object, on: boolean) => {
+  if (!getAssistant().allowed && !talking.size) return;
+  if (on) talking.add(owner);
+  else talking.delete(owner);
+  if (talking.size) quietenVideos();
+  else restoreVideos();
+};
+
 /**
  * Expo Speech does not expose a PCM stream, but it safely queues sentence-sized
  * chunks. This gives the agent low-latency playback while allowing cancellation.
@@ -152,6 +190,8 @@ export function createAgentSpeechController(
   let voicesPromise: Promise<Speech.Voice[]> | null = null;
   let speechStartNotified = false;
   let stopped = false;
+  // The Personal AI's voice; the phone voice below is its safety net.
+  const serverVoice = createServerVoice();
   // Utterances this controller handed to the TTS engine that have not ended.
   let utterances = 0;
   const trackUtterance = (delta: 1 | -1) => {
@@ -169,6 +209,8 @@ export function createAgentSpeechController(
     flushRequested = false;
     speechStartNotified = false;
     liveControllers.delete(controller);
+    serverVoice.stop();
+    setTalking(controller, false);
     // Speech.stop() is global: only call it for speech this controller
     // started, so closing an idle agent never cuts off a message being read
     // aloud (speakMessagePlayback) or another app feature using TTS.
@@ -191,18 +233,30 @@ export function createAgentSpeechController(
           pending = '';
           break;
         }
-        // While the reply is still streaming, speak whole sentences only (or
-        // a long run cut at a space): taking whatever had arrived made the
-        // agent say half words ("I'm tak…", "…ing that now").
-        const match = flushRequested
-          ? [pending]
-          : pending.match(/^.+?[.!?।॥]+(?:\s|$)/u) ||
-            (pending.length > 180 ? pending.match(/^.{1,180}\s/u) : null);
-        if (!match) break;
-        const rawChunk = match[0];
+        const rawChunk = nextPiece(pending, flushRequested);
+        if (!rawChunk) break;
         const chunk = normalize(rawChunk);
         pending = pending.slice(rawChunk.length).trimStart();
         if (!chunk) continue;
+        if (serverVoiceReady()) {
+          serverVoice.prepare(chunk);
+          if (!speechStartNotified) {
+            speechStartNotified = true;
+            await options.onSpeechStart?.();
+          }
+          if (drainGeneration !== generation || stopped || isCallBusy()) break;
+          setTalking(controller, true);
+          agentSpeechStarted(chunk);
+          trackUtterance(1);
+          const following = normalize(nextPiece(pending, flushRequested));
+          if (following) serverVoice.prepare(following);
+          const said = await serverVoice.say(chunk);
+          trackUtterance(-1);
+          if (drainGeneration !== generation || stopped) break;
+          agentSpeechEnded();
+          if (said) continue;
+          if (isCallBusy()) break;
+        }
         const resolvedLanguage =
           language === 'auto' ? detectAgentSpeechLanguage(chunk) : language;
         if (!availableVoices) {
@@ -225,6 +279,7 @@ export function createAgentSpeechController(
           await options.onSpeechStart?.();
         }
         if (drainGeneration !== generation || stopped || isCallBusy()) break;
+        setTalking(controller, true);
         await speak(
           chunk,
           spokenLanguage as any,
@@ -239,6 +294,7 @@ export function createAgentSpeechController(
       if (stopped || (!pending && utterances === 0)) {
         liveControllers.delete(controller);
       }
+      if (stopped || !pending) setTalking(controller, false);
     }
   };
 

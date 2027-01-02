@@ -8,6 +8,8 @@ export const SETTINGS_SECTIONS = [
   { id: 'message', title: 'Chats', hint: 'Typing, face mode, background', icon: 'chat' },
   { id: 'preference', title: 'Display and sound', hint: 'Theme, language, ringtone', icon: 'tune' },
   { id: 'permissions', title: 'Permissions', hint: 'Microphone, camera, notifications', icon: 'vpn-key' },
+  // Only for people who have it: see useSettingsSections in Settings.tsx.
+  { id: 'assistant', title: 'Personal AI', hint: 'Name, memory, voice', icon: 'auto-awesome' },
   { id: 'storage', title: 'Storage', hint: 'Google Drive, temporary files', icon: 'storage' },
 ] as const;
 
