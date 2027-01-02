@@ -38,6 +38,7 @@ import UserPP from './UserPP';
 import VoiceTextInput from './VoiceTextInput';
 import { glassFill, glassHairline } from '../theme/glass';
 import { hasAssistantWidgets } from '../lib/assistantWidget';
+import { useAssistant } from '../assistant/assistantState';
 import { keepAliveAvailable } from '../lib/iosBackground';
 
 interface SearchModalProps {
@@ -247,16 +248,18 @@ const SearchModal: React.FC<SearchModalProps> = ({
   const walletEnabled = useFeatureFlag('walletEnabled');
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
   const subscriptionEnabled = useFeatureFlag('subscriptionEnabled');
+  const { allowed: personalAi } = useAssistant();
   const appItems = useMemo(
     () =>
       availableAppSearchItems(Platform.OS, {
         walletEnabled,
         recoveryEnabled,
         subscriptionEnabled,
+        personalAi,
         iosStayConnected: keepAliveAvailable(),
         assistantWidgets: hasAssistantWidgets(),
       }),
-    [recoveryEnabled, subscriptionEnabled, walletEnabled],
+    [personalAi, recoveryEnabled, subscriptionEnabled, walletEnabled],
   );
   const appMatches = useMemo(
     () => (visible && trimmedQuery ? searchAppItems(appItems, trimmedQuery).map(toSearchItem) : []),

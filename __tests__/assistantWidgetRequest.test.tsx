@@ -93,6 +93,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => {}), removeItem: jest.fn(async () => {}) },
 }));
 jest.mock('../src/lib/avCompat', () => ({ Audio: { Sound: { createAsync: jest.fn(async () => ({ sound: { unloadAsync: async () => {}, stopAsync: async () => {}, replayAsync: async () => {} } })) }, setAudioModeAsync: jest.fn(async () => {}) } }));
+jest.mock('expo-file-system', () => ({}));
+jest.mock('../src/components/assistant/AssistantSetup', () => 'AssistantSetup');
 jest.mock('../src/lib/callSession', () => ({ isCallBusy: () => false, newCallChannelName: () => 'c' }));
 jest.mock('../src/lib/callEvents', () => ({ emitStartAudioCall: jest.fn(), emitStartVideoCall: jest.fn() }));
 jest.mock('../src/lib/navigationService', () => ({ navigate: jest.fn() }));

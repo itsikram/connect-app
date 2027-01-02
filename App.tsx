@@ -353,6 +353,9 @@ const SafeScreen = React.memo(
             case 'VpnBrowser':
               component = await import('./src/screens/VpnBrowserScreen');
               break;
+            case 'PrivateBrowser':
+              component = await import('./src/screens/PrivateBrowserScreen');
+              break;
             case 'Cricbuzz':
               component = await import('./src/screens/CricbuzzScreen');
               break;
@@ -502,6 +505,9 @@ function MenuStack() {
       <Stack.Screen name="YouTube" component={YouTubeScreen} />
       <Stack.Screen name="VpnBrowser">
         {props => <SafeScreen {...props} screenName="VpnBrowser" />}
+      </Stack.Screen>
+      <Stack.Screen name="PrivateBrowser">
+        {props => <SafeScreen {...props} screenName="PrivateBrowser" />}
       </Stack.Screen>
       <Stack.Screen name="Cricbuzz">
         {props => <SafeScreen {...props} screenName="Cricbuzz" />}
@@ -699,6 +705,7 @@ function TabBarWithLudoCheck(props: any) {
     routeName === 'Facebook' ||
     routeName === 'YouTube' ||
     routeName === 'VpnBrowser' ||
+    routeName === 'PrivateBrowser' ||
     routeName === 'Cricbuzz' ||
     routeName === 'GoogleMaps' ||
     routeName === 'GoogleContacts' ||

@@ -24,6 +24,9 @@ public final class VpnWebViewStores: NSObject {
   static let closedPort: UInt16 = 9
   /// Where the local proxy listens; `closedPort` while it does not.
   private(set) static var port: UInt16 = closedPort
+  /// On while the Private Browser is in front: its private stores browse
+  /// directly and never get the proxy.
+  static var direct = false
   private static let stores = NSHashTable<WKWebsiteDataStore>.weakObjects()
 
   static var supported: Bool {
@@ -34,6 +37,7 @@ public final class VpnWebViewStores: NSObject {
   /// Called by react-native-webview for each new private store.
   @objc(prepare:)
   public static func prepare(_ store: WKWebsiteDataStore) {
+    if direct { return }
     stores.add(store)
     apply(to: store)
   }

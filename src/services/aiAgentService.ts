@@ -5,6 +5,7 @@ import { describeAgentActionsForPrompt } from './agentActionCatalog';
 import { AgentMemory, describeAgentContext } from './agentPromptContext';
 import { readPlanJson } from './agentPlanJson';
 import { buildAgentPrompt } from './agentSystemPrompt';
+import { getAssistant } from '../assistant/assistantStore';
 import { describeAgentSettingsForPrompt } from './agentSettings';
 import { RELATIONSHIP_OPTIONS } from './agentRelations';
 import { CompleteRequest, rewritePostDraft } from './postWriter';
@@ -28,7 +29,8 @@ export interface AIProviderStatus {
 export const buildAgentSystemPrompt = (compact = false, context = '') =>
   buildAgentPrompt({
     compact,
-    actions: describeAgentActionsForPrompt(),
+    memory: getAssistant().allowed && !compact,
+    actions: describeAgentActionsForPrompt({ memory: getAssistant().allowed }),
     settings: describeAgentSettingsForPrompt(),
     relationships: RELATIONSHIP_OPTIONS.join(', '),
     context: context || describeAgentContext(),
@@ -205,6 +207,10 @@ export async function streamAgentReply(
     // The action catalog is in the prompt; the server's own tool list uses
     // other names, so do not attach it.
     useTools: false,
+    // The Personal AI: the server adds its settings and the memories that fit.
+    ...(!plainSystem && getAssistant().allowed
+      ? { assistant: { text: message } }
+      : {}),
   };
   const token = await getAuthToken();
   if (signal?.aborted) throw abortError();

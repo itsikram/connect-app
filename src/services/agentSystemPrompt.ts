@@ -143,15 +143,33 @@ export const describeActionList = (
   return lines.join('\n');
 };
 
+// Only for people who have the Personal AI. What is saved, and the rules for
+// using it, follow at the end of the prompt (added by the server).
+export const AGENT_MEMORY_PROMPT = `
+MEMORY
+- "Remember that ...", "মনে রাখো", "mone rekho" -> REMEMBER with text as a full sentence and real dates.
+  A correction of a saved memory -> REMEMBER with its id as replaces.
+- "What do you remember about X?" -> answer from SAVED MEMORIES; RECALL only when some are not shown.
+- "Forget that", "ভুলে যাও" -> FORGET_MEMORY with the memoryId from SAVED MEMORIES.
+- "Remind me ...", "মনে করিয়ে দিও", "mone koriye dio" with a time -> REMIND_ME with the date and time worked out
+  from TODAY: it sends a notification. Use it instead of CREATE_EVENT, and never REMEMBER for it. No time given ->
+  ask for one. An appointment without "remind me" stays CREATE_EVENT.
+"remember that my passport expires on 12 March 2029" -> {"type":"action","message":"Saving that.","actions":[{"action":"REMEMBER","parameters":{"text":"The user's passport expires on 12 March 2029.","topic":"passport"}}]}
+"remind me tomorrow at 9 about the dentist" -> {"type":"action","message":"Setting a reminder.","actions":[{"action":"REMIND_ME","parameters":{"text":"Dentist","date":"2026-01-02","time":"09:00"}}]}
+`.trim();
+
 /** The whole system prompt: the fixed part first, what changes last. */
 export const buildAgentPrompt = ({
   compact = false,
+  memory = false,
   actions = '',
   settings = '',
   relationships = '',
   context = '',
 }: {
   compact?: boolean;
+  /** The person has the Personal AI. */
+  memory?: boolean;
   actions?: string;
   settings?: string;
   relationships?: string;
@@ -159,6 +177,7 @@ export const buildAgentPrompt = ({
 } = {}) =>
   [
     compact ? AGENT_COMPACT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT,
+    memory ? AGENT_MEMORY_PROMPT : '',
     `AVAILABLE ACTIONS (name(parameters): purpose):\n${actions}`,
     !compact && settings ? `SETTINGS (key=values): ${settings}` : '',
     !compact && relationships ? `RELATIONSHIP TYPES: ${relationships}` : '',

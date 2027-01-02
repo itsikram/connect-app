@@ -9,6 +9,7 @@ const TILES = new Set([
   'youtube',
   'cricbuzz',
   'facebook',
+  'privateBrowser',
   'vpnBrowser',
   'adBlocker',
   'maps',

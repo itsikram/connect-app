@@ -94,6 +94,21 @@ jest.mock('../src/lib/assistantWidget', () => ({
 }));
 const mockNav = { push: jest.fn(), navigate: jest.fn() };
 const mockRoute = { params: undefined as any };
+jest.mock('../src/assistant/assistantState', () => {
+  const state = {
+    allowed: true, loaded: true, voiceEnabled: true,
+    assistant: { name: 'Maya', callMe: '', language: 'both', style: 'friendly', setupDone: true },
+    voice: { choice: 'device', label: '', note: '' },
+  };
+  return {
+    useAssistant: () => state, getAssistant: () => state, onAssistantChange: () => () => {}, onVoiceGone: () => () => {},
+    refreshAssistant: async () => state,
+    listMemories: async () => ({ memories: [], max: 500 }),
+    listVoices: async () => ({ ready: [], mine: null, connects: [], allowed: [], charactersToday: 0, charactersPerDay: 3000 }),
+  };
+});
+jest.mock('../src/components/assistant/SampleButton', () => 'SampleButton');
+jest.mock('../src/components/assistant/VoiceMaker', () => 'VoiceMaker');
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, useRoute: () => mockRoute }));
 jest.mock('react-native-vector-icons/MaterialIcons', () => 'Icon', { virtual: true });
 jest.mock('../src/components/VoiceTextInput', () => 'VoiceTextInput');

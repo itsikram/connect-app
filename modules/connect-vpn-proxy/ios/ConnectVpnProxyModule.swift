@@ -78,6 +78,15 @@ public final class ConnectVpnProxyModule: Module {
         completion: { count in promise.resolve(count) })
     }
 
+    // The Private Browser opens private pages without the VPN. Resolves once
+    // the page opened next follows it.
+    AsyncFunction("setDirectStores") { (direct: Bool, promise: Promise) in
+      DispatchQueue.main.async {
+        VpnWebViewStores.direct = direct
+        promise.resolve()
+      }
+    }
+
     Function("cancelFind") {
       self.finder.cancel()
     }

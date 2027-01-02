@@ -54,6 +54,7 @@ export const WEB_MENU_STYLE: Record<string, MenuAppStyle> = {
   recovery: { title: 'Recovery', faIcon: 'hand-holding-heart', colors: BRAND_TILES.dark },
   marketplace: { title: 'Marketplace', faIcon: 'store', colors: BRAND_TILES.mid },
   wallet: { title: 'Wallet', faIcon: 'wallet', colors: BRAND_TILES.dark },
+  'personal-ai': { title: 'Personal AI', faIcon: 'magic', colors: BRAND_TILES.deep },
   settings: { title: 'Settings', faIcon: 'cog', colors: BRAND_TILES.deep },
 };
 
@@ -65,6 +66,7 @@ export const APP_ONLY_MENU_STYLE: Record<string, MenuAppStyle> = {
   gallery: { title: 'Gallery', faIcon: 'images', colors: BRAND_TILES.mid },
   cricbuzz: { title: 'Cricket', faIcon: 'trophy', colors: ['#22C55E', '#15803D'] },
   facebook: { title: 'Facebook', faIcon: 'facebook-f', brand: true, colors: ['#3B82F6', '#1D4ED8'] },
+  privateBrowser: { title: 'Private Browser', faIcon: 'eye-slash', colors: BRAND_TILES.dark },
   vpnBrowser: { title: 'VPN Browser', faIcon: 'globe', colors: BRAND_TILES.deep },
   adBlocker: { title: 'Ad blocker', faIcon: 'ban', colors: BRAND_TILES.dark },
   maps: { title: 'Maps', faIcon: 'map-marked-alt', colors: ['#10B981', '#047857'] },
@@ -122,10 +124,12 @@ export const MENU_SEARCH_WORDS: Record<string, string> = {
   'emotion-detector': 'emotion detector face expression mood feeling',
   recovery: 'quit smoking drugs rehab',
   wallet: 'coins money payment',
+  'personal-ai': 'assistant agent memory remember voice clone সহকারী স্মৃতি কণ্ঠ',
   settings: 'privacy account theme dark mode language notifications password',
   gallery: 'photos pictures images',
   cricbuzz: 'cricbuzz score sports live',
   facebook: 'fb social',
+  privateBrowser: 'incognito identity anonymous hide device web internet',
   vpnBrowser: 'private internet web proxy',
   adBlocker: 'ads block adblock advertisement popup vpn dns xiaomi samsung',
   maps: 'google directions places location',

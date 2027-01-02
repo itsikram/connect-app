@@ -36,6 +36,7 @@ import {
 } from '../data/menuAppStyle';
 import { PLAY_STORE } from '../config/store';
 import { isTileLeftOut } from '../config/playLeftOut';
+import { useAssistant } from '../assistant/assistantState';
 import { quickAppTile, useQuickApps } from '../hooks/useQuickApps';
 import useRecentMenuTiles from '../hooks/useRecentMenuTiles';
 import useAskLogout from '../hooks/useAskLogout';
@@ -99,12 +100,12 @@ const SECTIONS: SectionDef[] = [
   {
     id: 'more',
     title: 'More',
-    ids: ['fitness', 'emotion-detector', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'settings'],
+    ids: ['fitness', 'emotion-detector', 'heart-rate', 'blood-pressure', 'recovery', 'wallet', 'personal-ai', 'settings'],
   },
   {
     id: 'internet',
     title: 'Web & Google',
-    ids: ['facebook', 'vpnBrowser', 'adBlocker', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
+    ids: ['facebook', 'privateBrowser', 'vpnBrowser', 'adBlocker', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
   },
 ];
 
@@ -135,6 +136,7 @@ const GUEST_IDS = new Set([
   'youtube',
   'cricbuzz',
   'facebook',
+  'privateBrowser',
   'vpnBrowser',
   'adBlocker',
   'maps',
@@ -170,6 +172,7 @@ const Menu = () => {
   const unreadMessages = useSelector((state: RootState) => state.chat.unreadMessageCount);
   const { colors: themeColors, isDarkMode } = useTheme();
   const walletEnabled = useFeatureFlag('walletEnabled');
+  const { allowed: hasPersonalAi } = useAssistant();
   const recoveryEnabled = useFeatureFlag('recoveryEnabled');
   const { width: windowWidth } = useWindowDimensions();
   const columns = columnsFor(windowWidth);
@@ -244,10 +247,12 @@ const Menu = () => {
       'blood-pressure': menu('BloodPressure'),
       recovery: menu('RecoveryHome'),
       wallet: () => go('Wallet'),
+      'personal-ai': () => go('Settings', { tab: 'assistant' }),
       settings: () => go('Settings'),
       gallery: () => go('Home', { screen: 'Gallery' }),
       cricbuzz: menu('Cricbuzz'),
       facebook: menu('Facebook'),
+      privateBrowser: () => go('PrivateBrowser'),
       vpnBrowser: () => go('VpnBrowser'),
       adBlocker: menu('AdBlocker'),
       maps: menu('GoogleMaps'),
@@ -266,10 +271,11 @@ const Menu = () => {
       if (isTileLeftOut(id)) return false;
       if (id === 'wallet' && !walletEnabled) return false;
       if (id === 'recovery' && !recoveryEnabled) return false;
+      if (id === 'personal-ai' && !hasPersonalAi) return false;
       if (id === 'adBlocker' && Platform.OS !== 'android') return false;
       return Boolean(user) || GUEST_IDS.has(id);
     },
-    [user, walletEnabled, recoveryEnabled],
+    [hasPersonalAi, user, walletEnabled, recoveryEnabled],
   );
 
   const tilesFor = useCallback(

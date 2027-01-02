@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import WebAppScreen, { WebAppShortcut } from '../components/webapp/WebAppScreen';
 import { VpnBar, VpnCover, VpnPageError, VpnSheet } from '../components/webapp/VpnControls';
+import { addressOrSearch } from '../lib/browserAddress';
 import {
   connectVpn,
   disconnectVpn,
@@ -20,17 +21,7 @@ const BROWSER_USER_AGENT =
 
 /** Address-bar input: a web address opens directly, anything else is searched. */
 export function browserInputToUrl(input: string): string {
-  const text = input.trim();
-  if (!text) return DEFAULT_URL;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
-  const looksLikeAddress =
-    !/\s/.test(text) &&
-    (/^localhost(:\d+)?(\/|$)/i.test(text) ||
-      /^[^/?#]+\.[a-z]{2,}(:\d+)?([/?#]|$)/i.test(text) ||
-      /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(text));
-  return looksLikeAddress
-    ? `https://${text}`
-    : `https://www.google.com/search?q=${encodeURIComponent(text)}`;
+  return addressOrSearch(input, DEFAULT_URL, 'https://www.google.com/search?q=');
 }
 
 const SHORTCUTS: WebAppShortcut[] = [

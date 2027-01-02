@@ -32,6 +32,7 @@ import {
 } from '../components/settings/sections';
 import { GlassIconTile, glassGlyph } from '../components/glass/GlassList';
 import { glassFill, glassHairline } from '../theme/glass';
+import { useAssistant } from '../assistant/assistantState';
 
 // Loaded when first opened, and then at once: no loading state in between.
 const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
@@ -43,6 +44,7 @@ const PAGES: Record<SettingsSectionId, () => React.ComponentType> = {
   message: () => require('../components/settings/MessageSettings').default,
   preference: () => require('../components/settings/PreferenceSettings').default,
   permissions: () => require('../components/settings/PermissionsSettings').default,
+  assistant: () => require('../components/settings/AssistantSettings').default,
   storage: () => require('../components/settings/StorageSettings').default,
 };
 
@@ -58,6 +60,7 @@ const Settings = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const section = findSettingsSection(route?.params?.tab);
+  const { allowed: hasPersonalAi } = useAssistant();
   const Page = section ? PAGES[section.id]() : null;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [saveBar, setSaveBar] = useState<SettingsSaveBar | null>(null);
@@ -115,7 +118,7 @@ const Settings = () => {
                 </SettingsScrollContext.Provider>
               ) : (
                 <SettingsCard>
-                  {SETTINGS_SECTIONS.map(item => (
+                  {SETTINGS_SECTIONS.filter(({ id }) => id !== 'assistant' || hasPersonalAi).map(item => (
                     <TouchableOpacity
                       key={item.id}
                       style={styles.item}
