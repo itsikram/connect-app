@@ -91,6 +91,8 @@ export type WebAppScreenProps = {
   cover?: React.ReactNode;
   /** Receives a function that loads the page again. */
   reloadRef?: React.RefObject<(() => void) | null>;
+  /** Receives a function that opens an address in the page. */
+  openRef?: React.RefObject<((url: string) => void) | null>;
 };
 
 /**
@@ -134,6 +136,7 @@ export default function WebAppScreen({
   header,
   cover,
   reloadRef,
+  openRef,
 }: WebAppScreenProps) {
   const { colors } = useTheme();
   const { showToast } = useToast();
@@ -191,6 +194,14 @@ export default function WebAppScreen({
     },
     [source.uri],
   );
+
+  useEffect(() => {
+    if (!openRef) return undefined;
+    openRef.current = open;
+    return () => {
+      openRef.current = null;
+    };
+  }, [open, openRef]);
 
   // Android back: screen hook first, then page history, then leave.
   useFocusEffect(

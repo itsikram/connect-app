@@ -157,6 +157,7 @@ const TILES: AppSearchItem[] = [
     words: 'setting preferences options control সেটিংস',
   }),
   tile('facebook', APP.facebook, 'Facebook inside Connect', 'ফেসবুক', menu('Facebook')),
+  tile('privateBrowser', APP.privateBrowser, 'A new identity for every visit', 'incognito anonymous', menu('PrivateBrowser')),
   tile('vpnBrowser', APP.vpnBrowser, 'Browse the web privately', 'vpn browser', menu('VpnBrowser')),
   tile('adBlocker', APP.adBlocker, 'Blocks ads on the whole phone', 'advert', menu('AdBlocker'), { androidOnly: true }),
   tile('maps', APP.maps, 'Google Maps', 'map ম্যাপ', menu('GoogleMaps')),

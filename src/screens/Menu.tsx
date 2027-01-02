@@ -104,7 +104,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: 'internet',
     title: 'Web & Google',
-    ids: ['facebook', 'vpnBrowser', 'adBlocker', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
+    ids: ['facebook', 'privateBrowser', 'vpnBrowser', 'adBlocker', 'maps', 'contacts', 'gmail', 'calendar', 'drive', 'photos'],
   },
 ];
 
@@ -135,6 +135,7 @@ const GUEST_IDS = new Set([
   'youtube',
   'cricbuzz',
   'facebook',
+  'privateBrowser',
   'vpnBrowser',
   'adBlocker',
   'maps',
@@ -248,6 +249,7 @@ const Menu = () => {
       gallery: () => go('Home', { screen: 'Gallery' }),
       cricbuzz: menu('Cricbuzz'),
       facebook: menu('Facebook'),
+      privateBrowser: () => go('PrivateBrowser'),
       vpnBrowser: () => go('VpnBrowser'),
       adBlocker: menu('AdBlocker'),
       maps: menu('GoogleMaps'),

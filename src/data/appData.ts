@@ -150,6 +150,15 @@ export const sampleApps: AppItem[] = [
     },
   },
   {
+    id: 'privateBrowser',
+    name: 'Private Browser',
+    icon: 'visibility-off',
+    color: '#0E7490',
+    onPress: () => {
+      console.log('Private Browser pressed');
+    },
+  },
+  {
     id: 'vpnBrowser',
     name: 'VPN Browser',
     icon: 'vpn-key',

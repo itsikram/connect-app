@@ -30,6 +30,7 @@ const LEFT_OUT_SCREENS = new Set(
     // Blocks ads in other apps; a VPN over free public proxies.
     'AdBlockerScreen',
     'VpnBrowserScreen',
+    'PrivateBrowserScreen',
     // Other companies' sites inside our own window, with their downloads and ad blocking.
     'YouTubeScreen',
     'FacebookScreen',
